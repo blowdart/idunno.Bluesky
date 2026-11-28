@@ -20,6 +20,54 @@ public class SpaceMembershipTests
     private const string MemberDid = "did:plc:member";
     private const string AlphaSpaceUri = "at:space/did:plc:fixture/app.bsky.bookmark/fixture";
 
+    [Fact]
+    public async Task WriterManagementUsesAccountCredentialsAndCorrectRepository()
+    {
+        Uri service = TestServerBuilder.DefaultUri;
+        TestServer server = TestServerBuilder.CreateServer(service, async context =>
+        {
+            Assert.Equal(HttpMethods.Post, context.Request.Method);
+            Assert.StartsWith("Bearer ", context.Request.Headers.Authorization.ToString());
+            using JsonDocument body = await JsonDocument.ParseAsync(context.Request.Body);
+            Assert.Equal(SpaceUri, body.RootElement.GetProperty("space").GetString());
+            string expectedRepo = context.Request.Path.Value switch
+            {
+                "/xrpc/com.atproto.space.removeWriter" => MemberDid,
+                "/xrpc/com.atproto.space.clearRecords" => "did:plc:owner",
+                _ => throw new InvalidOperationException("Unexpected endpoint.")
+            };
+            Assert.Equal(expectedRepo, body.RootElement.GetProperty("repo").GetString());
+            context.Response.ContentType = "application/json";
+            await context.Response.WriteAsync("{}");
+        });
+        using AtProtoAgent agent = CreateAgent(service, server);
+        SpaceAtUri space = new(SpaceUri);
+        Assert.True((await agent.RemoveSpaceWriter(space, new Did(MemberDid), cancellationToken: TestContext.Current.CancellationToken)).Succeeded);
+        Assert.True((await agent.ClearSpaceRecords(space, cancellationToken: TestContext.Current.CancellationToken)).Succeeded);
+        SpaceAtUri record = new(SpaceUri + "/did:plc:member/app.bsky.feed.post/record-key");
+        await Assert.ThrowsAsync<ArgumentException>(() => agent.RemoveSpaceWriter(record, new Did(MemberDid), cancellationToken: TestContext.Current.CancellationToken));
+        await Assert.ThrowsAsync<ArgumentException>(() => agent.ClearSpaceRecords(record, cancellationToken: TestContext.Current.CancellationToken));
+    }
+
+    [Theory]
+    [InlineData("SpaceNotFound")]
+    [InlineData("NotAuthorized")]
+    public async Task RemoveWriterReturnsTypedErrors(string error)
+    {
+        Uri service = TestServerBuilder.DefaultUri;
+        TestServer server = TestServerBuilder.CreateServer(service, async context =>
+        {
+            Assert.Equal("/xrpc/com.atproto.space.removeWriter", context.Request.Path);
+            context.Response.StatusCode = StatusCodes.Status400BadRequest;
+            context.Response.ContentType = "application/json";
+            await context.Response.WriteAsync($$"""{"error":"{{error}}","message":"test"}""");
+        });
+        using AtProtoAgent agent = CreateAgent(service, server);
+        AtProtoHttpResult<EmptyResponse> result = await agent.RemoveSpaceWriter(new SpaceAtUri(SpaceUri), new Did(MemberDid), cancellationToken: TestContext.Current.CancellationToken);
+        Assert.False(result.Succeeded);
+        Assert.Equal(error, result.AtErrorDetail?.GetType().Name);
+    }
+
     [Theory]
     [InlineData(StatusCodes.Status200OK)]
     [InlineData(StatusCodes.Status204NoContent)]

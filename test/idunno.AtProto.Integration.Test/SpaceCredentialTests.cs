@@ -84,6 +84,94 @@ public class SpaceCredentialTests
         Assert.Equal("before &/record", fixture.LastCursor);
     }
 
+    [Fact]
+    public async Task ListWritersUsesAuthorityAudienceAndReturnsBothUpdateTypes()
+    {
+        using SpaceTestServer fixture = new();
+        using AtProtoAgent reader = fixture.CreateAgent(false);
+        using SpaceCredential credential = Assert.IsType<SpaceCredential>((await reader.AuthorizeSpaceSync(s_space, cancellationToken: TestContext.Current.CancellationToken)).Result);
+        AtProtoHttpResult<PagedReadOnlyCollection<SpaceWriterUpdate>> result = await reader.ListSpaceWriters(
+            space: s_space,
+            credential: credential,
+            limit: 2,
+            cursor: "before &/revision",
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.True(result.Succeeded);
+        Assert.Equal("next", result.Result.Cursor);
+        Assert.Equal(s_author, Assert.IsType<SpaceRepoWrite>(result.Result[0]).Repo);
+        Assert.Equal(s_user, Assert.IsType<SpaceRepoRemoved>(result.Result[1]).Repo);
+        Assert.Equal("before &/revision", fixture.LastCursor);
+        Assert.Equal("2", fixture.LastWriterLimit);
+        await Assert.ThrowsAsync<InvalidDataException>(() => reader.ListSpaceWriters(s_space, credential, limit: 1, cancellationToken: TestContext.Current.CancellationToken));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => reader.ListSpaceWriters(s_space, credential, limit: 0, cancellationToken: TestContext.Current.CancellationToken));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => reader.ListSpaceWriters(s_space, credential, limit: 1001, cancellationToken: TestContext.Current.CancellationToken));
+        await Assert.ThrowsAsync<ArgumentException>(() => reader.ListSpaceWriters(s_record, credential, cancellationToken: TestContext.Current.CancellationToken));
+        await Assert.ThrowsAsync<ArgumentException>(() => reader.ListSpaceWriters(new SpaceAtUri("at:space/did:plc:owner/app.bsky.bookmark/other"), credential, cancellationToken: TestContext.Current.CancellationToken));
+    }
+
+    [Theory]
+    [InlineData("listWritersPresent", true)]
+    [InlineData("listWritersRemoved", false)]
+    public async Task ListWritersReadsSanitizedAlphaResponses(string capture, bool isWrite)
+    {
+        // The captured write's binary data and identifying fields were replaced during sanitization.
+        JsonElement body = await LoadAlphaCapture(capture);
+        using SpaceTestServer fixture = new() { WriterListing = body.GetRawText() };
+        using AtProtoAgent reader = fixture.CreateAgent(false);
+        using SpaceCredential credential = Assert.IsType<SpaceCredential>((await reader.AuthorizeSpaceSync(s_space, cancellationToken: TestContext.Current.CancellationToken)).Result);
+        AtProtoHttpResult<PagedReadOnlyCollection<SpaceWriterUpdate>> result = await reader.ListSpaceWriters(s_space, credential, cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.True(result.Succeeded);
+        SpaceWriterUpdate update = Assert.Single(result.Result);
+        Assert.Equal(new Did("did:plc:fixture"), update.Repo);
+        Assert.Equal("fixture-cursor", result.Result.Cursor);
+        if (isWrite)
+        {
+            SpaceRepoWrite write = Assert.IsType<SpaceRepoWrite>(update);
+            Assert.Equal(new byte[] { 1, 2, 3 }, write.Data.ToBytes());
+        }
+        else
+        {
+            Assert.IsType<SpaceRepoRemoved>(update);
+        }
+    }
+
+    [Theory]
+    [InlineData("SpaceNotFound", "SpaceNotFound")]
+    [InlineData("RepoTakendown", "RepoTakenDown")]
+    [InlineData("RepoDeactivated", "RepoDeactivated")]
+    public async Task ListWritersReturnsTypedErrors(string error, string errorType)
+    {
+        using SpaceTestServer fixture = new() { ErrorEndpoint = "listWriters", Error = error };
+        using AtProtoAgent reader = fixture.CreateAgent(false);
+        using SpaceCredential credential = Assert.IsType<SpaceCredential>((await reader.AuthorizeSpaceSync(s_space, cancellationToken: TestContext.Current.CancellationToken)).Result);
+        AtProtoHttpResult<PagedReadOnlyCollection<SpaceWriterUpdate>> result = await reader.ListSpaceWriters(s_space, credential, cancellationToken: TestContext.Current.CancellationToken);
+        Assert.False(result.Succeeded);
+        Assert.Equal(errorType, result.AtErrorDetail?.GetType().Name);
+    }
+
+    [Theory]
+    [InlineData("""{"repos":[null]}""", true)]
+    [InlineData("""{"repos":[{"$type":"com.atproto.space.defs#repoRemoved","repo":null,"spaceRev":"3k4duaz5vfs2b"}]}""", false)]
+    [InlineData("""{"repos":[{"$type":"com.atproto.space.defs#futureUpdate"}]}""", false)]
+    public async Task ListWritersRejectsInvalidUpdates(string body, bool throws)
+    {
+        using SpaceTestServer fixture = new() { WriterListing = body };
+        using AtProtoAgent reader = fixture.CreateAgent(false);
+        using SpaceCredential credential = Assert.IsType<SpaceCredential>((await reader.AuthorizeSpaceSync(s_space, cancellationToken: TestContext.Current.CancellationToken)).Result);
+        if (throws)
+        {
+            await Assert.ThrowsAsync<InvalidDataException>(() => reader.ListSpaceWriters(s_space, credential, cancellationToken: TestContext.Current.CancellationToken));
+        }
+        else
+        {
+            AtProtoHttpResult<PagedReadOnlyCollection<SpaceWriterUpdate>> result = await reader.ListSpaceWriters(s_space, credential, cancellationToken: TestContext.Current.CancellationToken);
+            Assert.False(result.Succeeded);
+            Assert.Equal("InvalidResponse", result.AtErrorDetail?.Error);
+        }
+    }
+
     [Theory]
     [InlineData("SpaceNotFound")]
     [InlineData("SpaceDeleted")]
@@ -152,11 +240,13 @@ public class SpaceCredentialTests
         {
             fixture.Clock.Advance(TimeSpan.FromMinutes(10));
             await Assert.ThrowsAsync<InvalidOperationException>(() => reader.GetSpaceRecord(s_record, credential, TestContext.Current.CancellationToken));
+            await Assert.ThrowsAsync<InvalidOperationException>(() => reader.ListSpaceWriters(s_space, credential, cancellationToken: TestContext.Current.CancellationToken));
         }
         else
         {
             credential.Dispose();
             await Assert.ThrowsAsync<ObjectDisposedException>(() => reader.GetSpaceRecord(s_record, credential, TestContext.Current.CancellationToken));
+            await Assert.ThrowsAsync<ObjectDisposedException>(() => reader.ListSpaceWriters(s_space, credential, cancellationToken: TestContext.Current.CancellationToken));
         }
 
         Assert.Equal(requests, fixture.Requests);
@@ -379,6 +469,7 @@ public class SpaceCredentialTests
         internal string? RecordMutation { get; init; }
         internal string? ListingMutation { get; init; }
         internal JsonElement? ListingCapture { get; init; }
+        internal string? WriterListing { get; init; }
         internal bool ExpireDuringResolution { get; init; }
         internal bool FailAuthorizationTransport { get; init; }
         internal bool UseDefaultDirectory { get; init; }
@@ -386,6 +477,7 @@ public class SpaceCredentialTests
         internal int Requests { get; private set; }
         internal List<Did> KeyShares { get; } = [];
         internal string? LastCursor { get; private set; }
+        internal string? LastWriterLimit { get; private set; }
 
         /// <summary>Creates an agent with optional account credentials but one fixed clock for the complete flow.</summary>
         internal AtProtoAgent CreateAgent(bool authenticated)
@@ -488,11 +580,27 @@ public class SpaceCredentialTests
                 return;
             }
 
-            Assert.Equal(s_author.Value, context.Request.Query["repo"].ToString());
-            VerifyProof(context);
+            Did audience = endpoint == "listWriters" ? s_space.SpaceDid : s_author;
+            if (endpoint != "listWriters")
+            {
+                Assert.Equal(s_author.Value, context.Request.Query["repo"].ToString());
+            }
+
+            VerifyProof(context, audience);
             if (ErrorEndpoint == endpoint)
             {
                 await WriteError(context);
+                return;
+            }
+
+            if (endpoint == "listWriters")
+            {
+                Assert.False(context.Request.Query.ContainsKey("repo"));
+                LastCursor = context.Request.Query["cursor"].ToString();
+                LastWriterLimit = context.Request.Query["limit"].ToString();
+                await context.Response.WriteAsync(WriterListing ?? """
+                    {"repos":[{"$type":"com.atproto.space.defs#repoWrite","repo":"did:plc:writer","repoRev":"3k4duaz5vfs2b","data":{"$bytes":"AQID"},"spaceRev":"3k4duaz5vfs2b"},{"$type":"com.atproto.space.defs#repoRemoved","repo":"did:plc:user","spaceRev":"3k4duaz5vfs2c"}],"cursor":"next"}
+                    """);
                 return;
             }
 
@@ -587,20 +695,20 @@ public class SpaceCredentialTests
         }
 
         /// <summary>Verifies the request using an independently constructed RFC 9421 signature base.</summary>
-        private void VerifyProof(HttpContext context)
+        private void VerifyProof(HttpContext context, Did audience)
         {
             string authorization = context.Request.Headers.Authorization.ToString();
             const string scheme = "Atproto-Space-Credential ";
             Assert.StartsWith(scheme, authorization);
             Did key = _credentials[authorization[scheme.Length..]];
-            Assert.Equal(s_author.Value, context.Request.Headers["Atproto-Space-Audience"].ToString());
+            Assert.Equal(audience.Value, context.Request.Headers["Atproto-Space-Audience"].ToString());
             const string parameters = "(\"authorization\" \"atproto-space-audience\");tag=\"atproto-space-credential\"";
             Assert.Equal("sig=" + parameters, context.Request.Headers["Signature-Input"].ToString());
             string signature = context.Request.Headers["Signature"].ToString();
             using ECDiffieHellman publicKey = SpaceCrypto.ParseDidKey(key);
             using ECDsa verifier = ECDsa.Create(publicKey.ExportParameters(false));
             Assert.True(verifier.VerifyData(
-                data: Encoding.ASCII.GetBytes($"\"authorization\": {authorization}\n\"atproto-space-audience\": {s_author}\n\"@signature-params\": {parameters}"),
+                data: Encoding.ASCII.GetBytes($"\"authorization\": {authorization}\n\"atproto-space-audience\": {audience}\n\"@signature-params\": {parameters}"),
                 signature: Convert.FromBase64String(signature[5..^1]),
                 hashAlgorithm: HashAlgorithmName.SHA256,
                 signatureFormat: DSASignatureFormat.IeeeP1363FixedFieldConcatenation));

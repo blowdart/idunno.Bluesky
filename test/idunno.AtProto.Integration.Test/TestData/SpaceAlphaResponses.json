@@ -41,6 +41,30 @@
     "statusCode": 200,
     "body": { "records": [] }
   },
+  "listWritersPresent": {
+    "statusCode": 200,
+    "body": {
+      "cursor": "fixture-cursor",
+      "repos": [{
+        "repo": "did:plc:fixture",
+        "repoRev": "3n3fi3e5esr2j",
+        "data": { "$bytes": "AQID" },
+        "spaceRev": "3n3fi3e5mmr2j",
+        "$type": "com.atproto.space.defs#repoWrite"
+      }]
+    }
+  },
+  "listWritersRemoved": {
+    "statusCode": 200,
+    "body": {
+      "cursor": "fixture-cursor",
+      "repos": [{
+        "repo": "did:plc:fixture",
+        "spaceRev": "3n3fi3fqlo32i",
+        "$type": "com.atproto.space.defs#repoRemoved"
+      }]
+    }
+  },
   "createSpace": {
     "statusCode": 200,
     "body": {

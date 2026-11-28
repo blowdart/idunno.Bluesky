@@ -242,24 +242,16 @@ idunno.AtProto.Repo.AtProtoRepositoryRecord<TRecord>.AtProtoRepositoryRecord(idu
 [BSKYSpaces]idunno.AtProto.Space.SpaceRepoRemoved.Equals(idunno.AtProto.Space.SpaceRepoRemoved? other) -> bool
 [BSKYSpaces]idunno.AtProto.Space.SpaceRepoRemoved.PrevSpaceRev.get -> idunno.AtProto.TimestampIdentifier?
 [BSKYSpaces]idunno.AtProto.Space.SpaceRepoRemoved.PrevSpaceRev.init -> void
-[BSKYSpaces]idunno.AtProto.Space.SpaceRepoRemoved.Repo.get -> idunno.AtProto.Did!
-[BSKYSpaces]idunno.AtProto.Space.SpaceRepoRemoved.Repo.init -> void
 [BSKYSpaces]idunno.AtProto.Space.SpaceRepoRemoved.SpaceRepoRemoved() -> void
-[BSKYSpaces]idunno.AtProto.Space.SpaceRepoRemoved.SpaceRev.get -> idunno.AtProto.TimestampIdentifier!
-[BSKYSpaces]idunno.AtProto.Space.SpaceRepoRemoved.SpaceRev.init -> void
 [BSKYSpaces]idunno.AtProto.Space.SpaceRepoWrite
 [BSKYSpaces]idunno.AtProto.Space.SpaceRepoWrite.Data.get -> idunno.AtProto.Bytes!
 [BSKYSpaces]idunno.AtProto.Space.SpaceRepoWrite.Data.init -> void
 [BSKYSpaces]idunno.AtProto.Space.SpaceRepoWrite.Equals(idunno.AtProto.Space.SpaceRepoWrite? other) -> bool
 [BSKYSpaces]idunno.AtProto.Space.SpaceRepoWrite.PrevSpaceRev.get -> idunno.AtProto.TimestampIdentifier?
 [BSKYSpaces]idunno.AtProto.Space.SpaceRepoWrite.PrevSpaceRev.init -> void
-[BSKYSpaces]idunno.AtProto.Space.SpaceRepoWrite.Repo.get -> idunno.AtProto.Did!
-[BSKYSpaces]idunno.AtProto.Space.SpaceRepoWrite.Repo.init -> void
 [BSKYSpaces]idunno.AtProto.Space.SpaceRepoWrite.RepoRev.get -> idunno.AtProto.TimestampIdentifier!
 [BSKYSpaces]idunno.AtProto.Space.SpaceRepoWrite.RepoRev.init -> void
 [BSKYSpaces]idunno.AtProto.Space.SpaceRepoWrite.SpaceRepoWrite() -> void
-[BSKYSpaces]idunno.AtProto.Space.SpaceRepoWrite.SpaceRev.get -> idunno.AtProto.TimestampIdentifier!
-[BSKYSpaces]idunno.AtProto.Space.SpaceRepoWrite.SpaceRev.init -> void
 [BSKYSpaces]idunno.AtProto.Space.SpaceView
 [BSKYSpaces]idunno.AtProto.Space.SpaceView.Data.get -> idunno.AtProto.Bytes?
 [BSKYSpaces]idunno.AtProto.Space.SpaceView.Data.init -> void
@@ -293,8 +285,6 @@ idunno.AtProto.Repo.AtProtoRepositoryRecord<TRecord>.AtProtoRepositoryRecord(idu
 [BSKYSpaces]override idunno.AtProto.Space.SpaceView.ToString() -> string!
 [BSKYSpaces]override sealed idunno.AtProto.Space.SpaceCommit.Equals(idunno.AtProto.Repo.AtProtoObject? other) -> bool
 [BSKYSpaces]override sealed idunno.AtProto.Space.SpaceDescription.Equals(idunno.AtProto.Repo.AtProtoObject? other) -> bool
-[BSKYSpaces]override sealed idunno.AtProto.Space.SpaceRepoRemoved.Equals(idunno.AtProto.Repo.AtProtoObject? other) -> bool
-[BSKYSpaces]override sealed idunno.AtProto.Space.SpaceRepoWrite.Equals(idunno.AtProto.Repo.AtProtoObject? other) -> bool
 [BSKYSpaces]override sealed idunno.AtProto.Space.SpaceView.Equals(idunno.AtProto.Repo.AtProtoObject? other) -> bool
 [BSKYSpaces]static idunno.AtProto.AtProtoServer.CreateSpace(idunno.AtProto.Nsid! spaceType, idunno.AtProto.Space.SpacePolicy! policy, idunno.AtProto.RecordKey? skey, System.Uri! service, idunno.AtProto.Authentication.AccessCredentials! accessCredentials, System.Net.Http.HttpClient! httpClient, string? serviceProxy = null, System.Func<idunno.AtProto.Authentication.AtProtoCredential!, System.Threading.CancellationToken, System.Threading.Tasks.Task!>? onCredentialsUpdated = null, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null, int maximumResponseSize = 33554432, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.SpaceAtUri!>!>!
 [BSKYSpaces]static idunno.AtProto.AtProtoServer.DeleteSpace(idunno.AtProto.SpaceAtUri! space, System.Uri! service, idunno.AtProto.Authentication.AccessCredentials! accessCredentials, System.Net.Http.HttpClient! httpClient, string? serviceProxy = null, System.Func<idunno.AtProto.Authentication.AtProtoCredential!, System.Threading.CancellationToken, System.Threading.Tasks.Task!>? onCredentialsUpdated = null, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null, int maximumResponseSize = 33554432, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Repo.DeleteResult!>!>!
@@ -374,3 +364,36 @@ idunno.AtProto.Repo.AtProtoRepositoryRecord<TRecord>.AtProtoRepositoryRecord(idu
 [BSKYSpaces]idunno.AtProto.UnsupportedPolicy.UnsupportedPolicy(idunno.AtProto.AtErrorDetail! atErrorDetail) -> void
 idunno.AtProto.SegmentNotFound
 idunno.AtProto.SegmentNotFound.SegmentNotFound(idunno.AtProto.AtErrorDetail! atErrorDetail) -> void
+[BSKYSpaces]abstract idunno.AtProto.Space.SpaceWriterUpdate.Repo.get -> idunno.AtProto.Did!
+[BSKYSpaces]abstract idunno.AtProto.Space.SpaceWriterUpdate.Repo.init -> void
+[BSKYSpaces]abstract idunno.AtProto.Space.SpaceWriterUpdate.SpaceRev.get -> idunno.AtProto.TimestampIdentifier!
+[BSKYSpaces]abstract idunno.AtProto.Space.SpaceWriterUpdate.SpaceRev.init -> void
+[BSKYSpaces]idunno.AtProto.AtProtoAgent.ClearSpaceRecords(idunno.AtProto.SpaceAtUri! space, string? serviceProxy = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.EmptyResponse!>!>!
+[BSKYSpaces]idunno.AtProto.AtProtoAgent.ListSpaceWriters(idunno.AtProto.SpaceAtUri! space, idunno.AtProto.Space.SpaceCredential! credential, int? limit = null, string? cursor = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.PagedReadOnlyCollection<idunno.AtProto.Space.SpaceWriterUpdate!>!>!>!
+[BSKYSpaces]idunno.AtProto.AtProtoAgent.RemoveSpaceWriter(idunno.AtProto.SpaceAtUri! space, idunno.AtProto.Did! repo, string? serviceProxy = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.EmptyResponse!>!>!
+[BSKYSpaces]idunno.AtProto.Space.SpaceWriterUpdate
+[BSKYSpaces]idunno.AtProto.Space.SpaceWriterUpdate.SpaceWriterUpdate() -> void
+[BSKYSpaces]idunno.AtProto.Space.SpaceWriterUpdate.SpaceWriterUpdate(idunno.AtProto.Space.SpaceWriterUpdate! original) -> void
+[BSKYSpaces]override abstract idunno.AtProto.Space.SpaceWriterUpdate.<Clone>$() -> idunno.AtProto.Space.SpaceWriterUpdate!
+[BSKYSpaces]override idunno.AtProto.Space.SpaceRepoRemoved.Repo.get -> idunno.AtProto.Did!
+[BSKYSpaces]override idunno.AtProto.Space.SpaceRepoRemoved.Repo.init -> void
+[BSKYSpaces]override idunno.AtProto.Space.SpaceRepoRemoved.SpaceRev.get -> idunno.AtProto.TimestampIdentifier!
+[BSKYSpaces]override idunno.AtProto.Space.SpaceRepoRemoved.SpaceRev.init -> void
+[BSKYSpaces]override idunno.AtProto.Space.SpaceRepoWrite.Repo.get -> idunno.AtProto.Did!
+[BSKYSpaces]override idunno.AtProto.Space.SpaceRepoWrite.Repo.init -> void
+[BSKYSpaces]override idunno.AtProto.Space.SpaceRepoWrite.SpaceRev.get -> idunno.AtProto.TimestampIdentifier!
+[BSKYSpaces]override idunno.AtProto.Space.SpaceRepoWrite.SpaceRev.init -> void
+[BSKYSpaces]override idunno.AtProto.Space.SpaceWriterUpdate.EqualityContract.get -> System.Type!
+[BSKYSpaces]override idunno.AtProto.Space.SpaceWriterUpdate.Equals(object? obj) -> bool
+[BSKYSpaces]override idunno.AtProto.Space.SpaceWriterUpdate.GetHashCode() -> int
+[BSKYSpaces]override idunno.AtProto.Space.SpaceWriterUpdate.PrintMembers(System.Text.StringBuilder! builder) -> bool
+[BSKYSpaces]override idunno.AtProto.Space.SpaceWriterUpdate.ToString() -> string!
+[BSKYSpaces]override sealed idunno.AtProto.Space.SpaceRepoRemoved.Equals(idunno.AtProto.Space.SpaceWriterUpdate? other) -> bool
+[BSKYSpaces]override sealed idunno.AtProto.Space.SpaceRepoWrite.Equals(idunno.AtProto.Space.SpaceWriterUpdate? other) -> bool
+[BSKYSpaces]override sealed idunno.AtProto.Space.SpaceWriterUpdate.Equals(idunno.AtProto.Repo.AtProtoObject? other) -> bool
+[BSKYSpaces]static idunno.AtProto.AtProtoServer.ClearSpaceRecords(idunno.AtProto.SpaceAtUri! space, System.Uri! service, idunno.AtProto.Authentication.AccessCredentials! accessCredentials, System.Net.Http.HttpClient! httpClient, string? serviceProxy = null, System.Func<idunno.AtProto.Authentication.AtProtoCredential!, System.Threading.CancellationToken, System.Threading.Tasks.Task!>? onCredentialsUpdated = null, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null, int maximumResponseSize = 33554432, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.EmptyResponse!>!>!
+[BSKYSpaces]static idunno.AtProto.AtProtoServer.ListSpaceWriters(idunno.AtProto.SpaceAtUri! space, idunno.AtProto.Space.SpaceCredential! credential, System.Uri! service, System.Net.Http.HttpClient! httpClient, int? limit = null, string? cursor = null, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null, int maximumResponseSize = 33554432, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.PagedReadOnlyCollection<idunno.AtProto.Space.SpaceWriterUpdate!>!>!>!
+[BSKYSpaces]static idunno.AtProto.AtProtoServer.RemoveSpaceWriter(idunno.AtProto.SpaceAtUri! space, idunno.AtProto.Did! repo, System.Uri! service, idunno.AtProto.Authentication.AccessCredentials! accessCredentials, System.Net.Http.HttpClient! httpClient, string? serviceProxy = null, System.Func<idunno.AtProto.Authentication.AtProtoCredential!, System.Threading.CancellationToken, System.Threading.Tasks.Task!>? onCredentialsUpdated = null, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null, int maximumResponseSize = 33554432, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.EmptyResponse!>!>!
+[BSKYSpaces]static idunno.AtProto.Space.SpaceWriterUpdate.operator !=(idunno.AtProto.Space.SpaceWriterUpdate? left, idunno.AtProto.Space.SpaceWriterUpdate? right) -> bool
+[BSKYSpaces]static idunno.AtProto.Space.SpaceWriterUpdate.operator ==(idunno.AtProto.Space.SpaceWriterUpdate? left, idunno.AtProto.Space.SpaceWriterUpdate? right) -> bool
+[BSKYSpaces]virtual idunno.AtProto.Space.SpaceWriterUpdate.Equals(idunno.AtProto.Space.SpaceWriterUpdate? other) -> bool

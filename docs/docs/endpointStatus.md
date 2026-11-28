@@ -207,6 +207,7 @@
 | | [com.atproto.server.getSession](https://endpoints.bsky.app/#bluesky-app/tag/comatprotoserver/GET/xrpc/com.atproto.server.getSession) | `AtProtoAgent.GetSession()` | ✔ |
 | | [com.atproto.server.refreshSession](https://endpoints.bsky.app/#bluesky-app/tag/comatprotoserver/POST/xrpc/com.atproto.server.refreshSession) | `AtProtoAgent.RefreshSession()` | ✔ |
 | **Space** | [com.atproto.space.authorizeSpaceSync](https://github.com/bluesky-social/atproto/blob/355b73380411a24c751b9896ee9e17f5b593bca7/lexicons/com/atproto/space/authorizeSpaceSync.json) | `AtProtoAgent.AuthorizeSpaceSync()` | ✔ Experimental |
+| | [com.atproto.space.clearRecords](https://github.com/bluesky-social/atproto/blob/355b73380411a24c751b9896ee9e17f5b593bca7/lexicons/com/atproto/space/clearRecords.json) | `AtProtoAgent.ClearSpaceRecords()` | ✔ Experimental |
 | | [com.atproto.space.createRecord](https://github.com/bluesky-social/atproto/blob/047d6032a21be01df8447489f0d6b59d2cc60af8/lexicons/com/atproto/space/createRecord.json) | `AtProtoAgent.CreateSpaceRecord()` | ✔ Experimental |
 | | [com.atproto.space.createSpace](https://github.com/bluesky-social/atproto/blob/047d6032a21be01df8447489f0d6b59d2cc60af8/lexicons/com/atproto/space/createSpace.json) | `AtProtoAgent.CreateSpace()` | ✔ Experimental |
 | | [com.atproto.space.deleteRecord](https://github.com/bluesky-social/atproto/blob/047d6032a21be01df8447489f0d6b59d2cc60af8/lexicons/com/atproto/space/deleteRecord.json) | `AtProtoAgent.DeleteSpaceRecord()` | ✔ Experimental |
@@ -216,7 +217,9 @@
 | | [com.atproto.space.getSpace](https://github.com/bluesky-social/atproto/blob/047d6032a21be01df8447489f0d6b59d2cc60af8/lexicons/com/atproto/space/getSpace.json) | `AtProtoAgent.GetSpace()` | ✔ Experimental |
 | | [com.atproto.space.listRecords](https://github.com/bluesky-social/atproto/blob/355b73380411a24c751b9896ee9e17f5b593bca7/lexicons/com/atproto/space/listRecords.json) | `AtProtoAgent.ListSpaceRecords()` | ✔ Experimental |
 | | [com.atproto.space.listSpaces](https://github.com/bluesky-social/atproto/blob/047d6032a21be01df8447489f0d6b59d2cc60af8/lexicons/com/atproto/space/listSpaces.json) | `AtProtoAgent.ListSpaces()` | ✔ Experimental |
+| | [com.atproto.space.listWriters](https://github.com/bluesky-social/atproto/blob/355b73380411a24c751b9896ee9e17f5b593bca7/lexicons/com/atproto/space/listWriters.json) | `AtProtoAgent.ListSpaceWriters()` | ✔ Experimental |
 | | [com.atproto.space.putRecord](https://github.com/bluesky-social/atproto/blob/047d6032a21be01df8447489f0d6b59d2cc60af8/lexicons/com/atproto/space/putRecord.json) | `AtProtoAgent.PutSpaceRecord()` | ✔ Experimental |
+| | [com.atproto.space.removeWriter](https://github.com/bluesky-social/atproto/blob/355b73380411a24c751b9896ee9e17f5b593bca7/lexicons/com/atproto/space/removeWriter.json) | `AtProtoAgent.RemoveSpaceWriter()` | ✔ Experimental |
 | | [com.atproto.space.updateSpace](https://github.com/bluesky-social/atproto/blob/047d6032a21be01df8447489f0d6b59d2cc60af8/lexicons/com/atproto/space/updateSpace.json) | `AtProtoAgent.UpdateSpace()` | ✔ Experimental |
 | **Sync** | [com.atproto.sync.getBlob](https://github.com/bluesky-social/atproto/blob/main/lexicons/com/atproto/sync/getBlob.json) | `AtProtoAgent.GetBlob()` | ✔ |
 | | [com.atproto.sync.getBlocks](https://github.com/bluesky-social/atproto/blob/main/lexicons/com/atproto/sync/getBlocks.json) | `AtProtoAgent.GetBlocks()` | ✔ |

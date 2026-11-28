@@ -4,8 +4,6 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Text.Json.Serialization;
 
-using idunno.AtProto.Repo;
-
 #pragma warning disable IDE0130 // Namespace does not match folder structure.
 namespace idunno.AtProto.Space;
 #pragma warning restore IDE0130 // Namespace does not match folder structure.
@@ -14,13 +12,13 @@ namespace idunno.AtProto.Space;
 /// Describes a repository write included in a space synchronization event.
 /// </summary>
 [Experimental("BSKYSpaces", UrlFormat = "https://bluesky.idunno.dev/docs/spaces.html")]
-public sealed record SpaceRepoWrite : AtProtoObject
+public sealed record SpaceRepoWrite : SpaceWriterUpdate
 {
     /// <summary>
     /// Gets or sets the repository DID.
     /// </summary>
     [JsonRequired]
-    public required Did Repo { get; init; }
+    public override required Did Repo { get; init; }
 
     /// <summary>
     /// Gets or sets the repository revision.
@@ -38,7 +36,7 @@ public sealed record SpaceRepoWrite : AtProtoObject
     /// Gets or sets the current space revision.
     /// </summary>
     [JsonRequired]
-    public required TimestampIdentifier SpaceRev { get; init; }
+    public override required TimestampIdentifier SpaceRev { get; init; }
 
     /// <summary>
     /// Gets or sets the previous space revision, if any.

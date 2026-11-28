@@ -2,7 +2,7 @@
 
 AT Protocol Spaces are an alpha feature for permissioned data. The APIs in this library are experimental and may change or be removed. Using them emits the `BSKYSpaces` diagnostic; see the linked page for current guidance.
 
-The current implementation supports creating, inspecting, listing, updating and deleting spaces, managing members, checking managed-space access, authorizing space credentials, and creating, replacing, deleting, reading or listing records within a space. Archive synchronization and subscriptions are not yet exposed. Space reads are separate from ordinary public repository reads.
+The current implementation supports creating, inspecting, listing, updating and deleting spaces, managing members and writers, checking managed-space access, authorizing space credentials, and creating, replacing, deleting, reading or listing records within a space. Archive synchronization and subscriptions are not yet exposed. Space reads are separate from ordinary public repository reads.
 
 ## Authentication
 
@@ -46,6 +46,10 @@ Each authorization returns a separately owned disposable credential. Dispose it 
 `GetSpaceRecord` signs the credential and exact repository audience using HTTP Message Signatures. It requests a response MAC using a fresh ephemeral P-256 key, derives the export-only HPKE secret using platform ECDH and HKDF, and checks the response's MAC, requested URI and canonical DAG-CBOR CID before returning the original record value. No additional cryptography package is required. Missing or invalid authentication raises `InvalidDataException`; ordinary endpoint errors still return `AtErrorDetail`. The original JSON is hashed without normalizing embedded alpha-era URI strings.
 
 `ListSpaceRecords` supports an optional collection, limit (1–1000, default 50), cursor and `excludeValues`. It sends the same credential proof and checks supplied values against their CIDs, but **the alpha protocol defines no response MAC for listings**. The listing's CIDs, authorship and completeness are not authenticated. Use `GetSpaceRecord` to authenticate individual returned identities; doing so still cannot prove listing completeness.
+
+`ListSpaceWriters` uses the space credential to query the authority's PDS and returns `SpaceRepoWrite` and `SpaceRepoRemoved` updates in space-revision order. Its limit is 1–1000, default 100. A repository can appear again on a later page if updated while paging; its latest update wins. The cursor is a space revision, not an offset. Removed writers may be forgotten after 72 hours, so restart without a cursor and discard absent repositories when resuming from an older revision. The writer listing is not response-MAC authenticated and does not prove completeness or freshness. Unknown update types cause the response to fail rather than being silently ignored.
+
+`RemoveSpaceWriter` requires the space authority's account session and removes a repository from the writer set, not its stored records. A later authorized write adds it back. `ClearSpaceRecords` instead deletes the authenticated account's own records in the space, preserving published configuration records in the authority's repository. It does not delete other writers' records.
 
 The credential proof deliberately covers only the credential and repository audience, not the request method or URL. It is reusable until expiry. Response MACs are not transferable proof of authorship, and neither mechanism encrypts records. Custom HTTP clients must protect resolved services against SSRF and disable automatic redirects.
 
