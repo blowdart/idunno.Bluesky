@@ -13,14 +13,14 @@ public partial class AtProtoAgent
     /// <param name="space">The space reference, not a record URI.</param>
     /// <param name="serviceProxy">The service proxy, if any.</param>
     /// <param name="cancellationToken">A token that can cancel the operation.</param>
-    /// <returns>The verified delegation token and HTTP response metadata.</returns>
+    /// <returns>The verified delegation token owned by the caller, and HTTP response metadata.</returns>
     /// <exception cref="ArgumentNullException">The space is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException">The URI addresses a record rather than a space.</exception>
     /// <exception cref="AuthenticationRequiredException">The agent is not authenticated.</exception>
     /// <exception cref="InvalidDataException">The returned token cannot be verified.</exception>
     /// <remarks>
     /// <para>The delegation is not a membership grant. The token expires after at most one minute and can be
-    /// passed to <see cref="AuthorizeSpaceSync"/> only once.</para>
+    /// passed to <see cref="AuthorizeSpaceSync"/> only once. Dispose a successful token when no longer needed.</para>
     /// </remarks>
     [Experimental("BSKYSpaces", UrlFormat = "https://bluesky.idunno.dev/docs/spaces.html")]
     public Task<AtProtoHttpResult<SpaceDelegationToken>> GetSpaceDelegationToken(
@@ -50,13 +50,14 @@ public partial class AtProtoAgent
 
     /// <summary>Discovers the space authority and obtains a fresh, verified credential for space reads.</summary>
     /// <param name="space">The space reference, not a record URI.</param>
-    /// <param name="delegationToken">The optional user delegation token, consumed by this attempt.</param>
+    /// <param name="delegationToken">The optional user delegation token, consumed when the request is prepared and owned by the caller.</param>
     /// <param name="clientAttestation">The optional application-signed client-attestation JWT.</param>
     /// <param name="notify">The optional notification registration.</param>
     /// <param name="cancellationToken">A token that can cancel the operation.</param>
     /// <returns>The verified credential owned by the caller, and HTTP response metadata.</returns>
     /// <exception cref="ArgumentNullException">The space is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException">The URI addresses a record or the authority cannot be discovered.</exception>
+    /// <exception cref="ObjectDisposedException">The delegation token has been disposed.</exception>
     /// <exception cref="InvalidOperationException">The delegation is expired or has already been consumed.</exception>
     /// <exception cref="InvalidDataException">The issued credential cannot be verified.</exception>
     /// <remarks>
@@ -64,7 +65,8 @@ public partial class AtProtoAgent
     /// <c>AppNotAuthorized</c>, <c>NotAuthorized</c>, <c>InvalidDelegationToken</c>, <c>InvalidClientAttestation</c>,
     /// <c>RegistrationNotConfirmed</c>, <c>RepoTakendown</c> or <c>RepoDeactivated</c>.</para>
     /// <para>This method does not require an account session and never forwards one to the authority.
-    /// Dispose successful credentials when finished. Authorize again to renew; every authorization uses a new key.</para>
+    /// The caller retains ownership of the delegation token. Dispose successful credentials when finished.
+    /// Authorize again to renew; every authorization uses a new key.</para>
     /// </remarks>
     [Experimental("BSKYSpaces", UrlFormat = "https://bluesky.idunno.dev/docs/spaces.html")]
     public async Task<AtProtoHttpResult<SpaceCredential>> AuthorizeSpaceSync(

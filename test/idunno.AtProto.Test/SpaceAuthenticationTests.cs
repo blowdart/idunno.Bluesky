@@ -183,8 +183,39 @@ public class SpaceAuthenticationTests
         clock.Advance(TimeSpan.FromMinutes(10));
 
         Assert.True(credential.IsExpired);
+        Assert.False(credential.IsDisposed);
         Assert.Throws<ObjectDisposedException>(() => key.SignData("test"u8, HashAlgorithmName.SHA256));
         Assert.Throws<InvalidOperationException>(() => credential.EnsureUsable(s_space));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DisposingCredentialRejectsMetadataButReportsDisposal(bool expired)
+    {
+        FakeTimeProvider clock = CreateClock();
+        ECDsa key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using SpaceCredential credential = CreateCredential(key, clock);
+        if (expired)
+        {
+            clock.Advance(TimeSpan.FromMinutes(10));
+        }
+
+        Assert.False(credential.IsDisposed);
+        Assert.Equal(expired, credential.IsExpired);
+        credential.Dispose();
+        credential.Dispose();
+
+        Assert.True(credential.IsDisposed);
+        Assert.Throws<ObjectDisposedException>(() => credential.Space);
+        Assert.Throws<ObjectDisposedException>(() => credential.KeyId);
+        Assert.Throws<ObjectDisposedException>(() => credential.IssuedAt);
+        Assert.Throws<ObjectDisposedException>(() => credential.ExpiresAt);
+        Assert.Throws<ObjectDisposedException>(() => credential.TokenId);
+        Assert.Throws<ObjectDisposedException>(() => credential.SpaceRev);
+        Assert.Throws<ObjectDisposedException>(() => credential.IsExpired);
+        Assert.Throws<ObjectDisposedException>(() => credential.EnsureUsable(s_space));
+        Assert.Throws<ObjectDisposedException>(() => key.SignData("test"u8, HashAlgorithmName.SHA256));
     }
 
     [Fact]
@@ -204,7 +235,7 @@ public class SpaceAuthenticationTests
     public async Task DelegationIsConsumedByOnlyOneConcurrentAuthorizationAttempt()
     {
         FakeTimeProvider clock = CreateClock();
-        SpaceDelegationToken delegation = new(
+        using SpaceDelegationToken delegation = new(
             token: "token",
             space: s_space,
             issuer: new Did("did:plc:user"),
@@ -228,13 +259,14 @@ public class SpaceAuthenticationTests
         start.SetResult();
         Assert.Single(await Task.WhenAll(attempts), succeeded => succeeded);
         Assert.True(delegation.IsUsed);
+        Assert.False(delegation.IsDisposed);
     }
 
     [Fact]
     public void WrongSpaceDoesNotConsumeDelegationAndExpirationPreventsUse()
     {
         FakeTimeProvider clock = CreateClock();
-        SpaceDelegationToken token = new(
+        using SpaceDelegationToken token = new(
             token: "token",
             space: s_space,
             issuer: new Did("did:plc:user"),
@@ -245,6 +277,98 @@ public class SpaceAuthenticationTests
         clock.Advance(TimeSpan.FromMinutes(1));
         Assert.True(token.IsExpired);
         Assert.Throws<InvalidOperationException>(() => token.Consume(s_space));
+        Assert.True(token.IsUsed);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void DisposingDelegationRejectsMetadataButReportsDisposal(bool consumed, bool expired)
+    {
+        FakeTimeProvider clock = CreateClock();
+        Did issuer = new("did:plc:user");
+        DateTimeOffset expiresAt = clock.GetUtcNow().AddMinutes(1);
+        using SpaceDelegationToken token = new(
+            token: "token",
+            space: s_space,
+            issuer: issuer,
+            expiresAt: expiresAt,
+            clock: clock);
+
+        if (consumed)
+        {
+            Assert.Equal("token", token.Consume(s_space));
+        }
+        else if (expired)
+        {
+            clock.Advance(TimeSpan.FromMinutes(1));
+            Assert.Throws<InvalidOperationException>(() => token.Consume(s_space));
+        }
+        else
+        {
+            Assert.False(token.IsUsed);
+        }
+
+        Assert.False(token.IsDisposed);
+        Assert.Equal(expired, token.IsExpired);
+        Assert.Equal(s_space, token.Space);
+        Assert.Equal(issuer, token.Issuer);
+        Assert.Equal(expiresAt, token.ExpiresAt);
+        Assert.Equal(consumed || expired, token.IsUsed);
+        token.Dispose();
+        token.Dispose();
+
+        Assert.True(token.IsDisposed);
+        Assert.Throws<ObjectDisposedException>(() => token.Space);
+        Assert.Throws<ObjectDisposedException>(() => token.Issuer);
+        Assert.Throws<ObjectDisposedException>(() => token.ExpiresAt);
+        Assert.Throws<ObjectDisposedException>(() => token.IsExpired);
+        Assert.Throws<ObjectDisposedException>(() => token.IsUsed);
+        Assert.Throws<ObjectDisposedException>(() => token.Consume(s_space));
+        Assert.Throws<ObjectDisposedException>(() => token.Consume(new SpaceAtUri("at:space/did:plc:owner/app.bsky.bookmark/other")));
+    }
+
+    [Fact]
+    public async Task DisposalAndConsumptionOfDelegationAreAtomic()
+    {
+        FakeTimeProvider clock = CreateClock();
+        using SpaceDelegationToken token = new(
+            token: "token",
+            space: s_space,
+            issuer: new Did("did:plc:user"),
+            expiresAt: clock.GetUtcNow().AddMinutes(1),
+            clock: clock);
+        TaskCompletionSource start = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        async Task<string?> Consume()
+        {
+            await start.Task;
+            try
+            {
+                return token.Consume(s_space);
+            }
+            catch (ObjectDisposedException)
+            {
+                return null;
+            }
+        }
+
+        async Task Dispose()
+        {
+            await start.Task;
+            token.Dispose();
+        }
+
+        Task<string?> consumption = Consume();
+        Task disposal = Dispose();
+        start.SetResult();
+        string? consumed = await consumption;
+        await disposal;
+
+        Assert.True(consumed is null or "token");
+        Assert.True(token.IsDisposed);
+        Assert.Throws<ObjectDisposedException>(() => token.Consume(s_space));
     }
 
     /// <summary>Decodes an RFC vector's uncompressed P-256 public point.</summary>

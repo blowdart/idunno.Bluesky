@@ -11,12 +11,23 @@ namespace idunno.AtProto.Space;
 /// <remarks>
 /// <para>Authorization consumes the token even if the request fails, because a transport failure cannot establish
 /// whether the authority received it. Obtain another token before retrying. This token contains no membership grant.</para>
+/// <para>The caller owns the token and should dispose it when no longer needed, including when authorization never
+/// consumes it. Disposal releases the token reference but does not guarantee erasure of managed strings, revoke the
+/// token, or cancel an authorization already in progress. After disposal, <see cref="IsDisposed"/> is the only readable property.</para>
 /// </remarks>
 [Experimental("BSKYSpaces", UrlFormat = "https://bluesky.idunno.dev/docs/spaces.html")]
-public sealed class SpaceDelegationToken
+public sealed class SpaceDelegationToken : IDisposable
 {
-    private string? _token;
+#if NET9_0_OR_GREATER
+    private readonly Lock _gate = new();
+#else
+    private readonly object _gate = new();
+#endif
+    private readonly SpaceAtUri _space;
+    private readonly DateTimeOffset _expiresAt;
     private readonly TimeProvider _clock;
+    private string? _token;
+    private bool _disposed;
 
     /// <summary>Initializes a new instance of the <see cref="SpaceDelegationToken"/> class with a verified token.</summary>
     internal SpaceDelegationToken(
@@ -27,47 +38,117 @@ public sealed class SpaceDelegationToken
         TimeProvider clock)
     {
         _token = token;
-        Space = space;
+        _space = space;
         Issuer = issuer;
-        ExpiresAt = expiresAt;
+        _expiresAt = expiresAt;
         _clock = clock;
     }
 
     /// <summary>Gets the space for which delegation was granted.</summary>
     /// <value>The verified target space reference.</value>
-    public SpaceAtUri Space { get; }
+    /// <exception cref="ObjectDisposedException">The token has been disposed.</exception>
+    public SpaceAtUri Space => GetMetadata(_space);
 
     /// <summary>Gets the DID of the user on whose behalf the application acts.</summary>
     /// <value>The verified delegation issuer.</value>
-    public Did Issuer { get; }
+    /// <exception cref="ObjectDisposedException">The token has been disposed.</exception>
+    public Did Issuer => GetMetadata(field);
 
     /// <summary>Gets the time at which the token becomes unusable.</summary>
     /// <value>The issuer's signed expiry time.</value>
-    public DateTimeOffset ExpiresAt { get; }
+    /// <exception cref="ObjectDisposedException">The token has been disposed.</exception>
+    public DateTimeOffset ExpiresAt => GetMetadata(_expiresAt);
 
     /// <summary>Gets a value that indicates whether the token has expired.</summary>
     /// <value><see langword="true"/> if the expiry time has been reached; otherwise, <see langword="false"/>.</value>
-    public bool IsExpired => _clock.GetUtcNow() >= ExpiresAt;
+    /// <exception cref="ObjectDisposedException">The token has been disposed.</exception>
+    public bool IsExpired
+    {
+        get
+        {
+            lock (_gate)
+            {
+                ObjectDisposedException.ThrowIf(_disposed, this);
+                return _clock.GetUtcNow() >= _expiresAt;
+            }
+        }
+    }
 
-    /// <summary>Gets a value that indicates whether an authorization attempt has consumed the token.</summary>
-    /// <value><see langword="true"/> if the secret has been consumed or released after expiry; otherwise, <see langword="false"/>.</value>
-    public bool IsUsed => Volatile.Read(ref _token) is null;
+    /// <summary>Gets a value that indicates whether the token secret has been consumed or released.</summary>
+    /// <value><see langword="true"/> if the secret was consumed or released during an attempt to use an expired token;
+    /// otherwise, <see langword="false"/>.</value>
+    /// <exception cref="ObjectDisposedException">The token has been disposed.</exception>
+    public bool IsUsed
+    {
+        get
+        {
+            lock (_gate)
+            {
+                ObjectDisposedException.ThrowIf(_disposed, this);
+                return _token is null;
+            }
+        }
+    }
+
+    /// <summary>Gets a value that indicates whether the token has been disposed.</summary>
+    /// <value><see langword="true"/> if the token has been disposed; otherwise, <see langword="false"/>.</value>
+    /// <remarks><para>Consumption and expiration do not dispose the token. Another thread can dispose it after this value is read.</para></remarks>
+    public bool IsDisposed
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _disposed;
+            }
+        }
+    }
+
+    /// <summary>Releases the token reference and prevents further use.</summary>
+    public void Dispose()
+    {
+        lock (_gate)
+        {
+            _disposed = true;
+            _token = null;
+        }
+    }
 
     /// <summary>Atomically consumes a live token after validating its exact target space.</summary>
     internal string Consume(SpaceAtUri space)
     {
-        if (space != Space)
+        lock (_gate)
         {
-            throw new ArgumentException("The delegation token belongs to another space.", nameof(space));
-        }
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (space != _space)
+            {
+                throw new ArgumentException("The delegation token belongs to another space.", nameof(space));
+            }
 
-        if (IsExpired)
+            if (_clock.GetUtcNow() >= _expiresAt)
+            {
+                _token = null;
+                throw new InvalidOperationException("The delegation token has expired. Request another token.");
+            }
+
+            string token = _token ??
+                throw new InvalidOperationException("The delegation token has already been used. Request another token.");
+            _token = null;
+            return token;
+        }
+    }
+
+    /// <summary>Returns metadata only while the token is not disposed.</summary>
+    /// <typeparam name="T">The type of the metadata.</typeparam>
+    /// <param name="value">The metadata value.</param>
+    /// <returns>The metadata value.</returns>
+    /// <exception cref="ObjectDisposedException">The token has been disposed.</exception>
+    private T GetMetadata<T>(T value)
+    {
+        lock (_gate)
         {
-            Interlocked.Exchange(ref _token, null);
-            throw new InvalidOperationException("The delegation token has expired. Request another token.");
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            return value;
         }
-
-        return Interlocked.Exchange(ref _token, null) ??
-            throw new InvalidOperationException("The delegation token has already been used. Request another token.");
     }
 }

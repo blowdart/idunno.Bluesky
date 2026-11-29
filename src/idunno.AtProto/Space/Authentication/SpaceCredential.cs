@@ -16,6 +16,7 @@ namespace idunno.AtProto.Space;
 /// <para>Dispose this object when access is no longer needed. Expiration automatically destroys the private key.
 /// Obtain a new credential by authorizing again; credentials are not automatically renewed or persisted.
 /// A credential is usable across the repository hosts of its one space, independently of the account session.</para>
+/// <para>After disposal, <see cref="IsDisposed"/> is the only readable property. Expiration does not dispose the credential.</para>
 /// </remarks>
 [Experimental("BSKYSpaces", UrlFormat = "https://bluesky.idunno.dev/docs/spaces.html")]
 public sealed class SpaceCredential : IDisposable
@@ -25,10 +26,13 @@ public sealed class SpaceCredential : IDisposable
 #else
     private readonly object _gate = new();
 #endif
+    private readonly SpaceAtUri _space;
+    private readonly DateTimeOffset _expiresAt;
     private readonly TimeProvider _clock;
     private ECDsa? _key;
     private string? _token;
     private ITimer? _expiryTimer;
+    private bool _expired;
     private bool _disposed;
 
     /// <summary>Initializes a new instance of the <see cref="SpaceCredential"/> class and takes ownership of its proof key.</summary>
@@ -43,10 +47,10 @@ public sealed class SpaceCredential : IDisposable
         TimestampIdentifier? spaceRev,
         TimeProvider clock)
     {
-        Space = space;
+        _space = space;
         KeyId = keyId;
         IssuedAt = issuedAt;
-        ExpiresAt = expiresAt;
+        _expiresAt = expiresAt;
         TokenId = tokenId;
         SpaceRev = spaceRev;
         _clock = clock;
@@ -63,31 +67,62 @@ public sealed class SpaceCredential : IDisposable
 
     /// <summary>Gets the space to which this credential grants access.</summary>
     /// <value>The exact space reference verified during authorization.</value>
-    public SpaceAtUri Space { get; }
+    /// <exception cref="ObjectDisposedException">The credential has been disposed.</exception>
+    public SpaceAtUri Space => GetMetadata(_space);
 
     /// <summary>Gets the public P-256 key DID to which this credential is bound.</summary>
     /// <value>The public proof key's DID, not its private material.</value>
-    public Did KeyId { get; }
+    /// <exception cref="ObjectDisposedException">The credential has been disposed.</exception>
+    public Did KeyId => GetMetadata(field);
 
     /// <summary>Gets the credential's verified issuance time.</summary>
     /// <value>The authority's signed issuance time.</value>
-    public DateTimeOffset IssuedAt { get; }
+    /// <exception cref="ObjectDisposedException">The credential has been disposed.</exception>
+    public DateTimeOffset IssuedAt => GetMetadata(field);
 
     /// <summary>Gets the time at which the credential becomes unusable.</summary>
     /// <value>The authority's signed expiry time.</value>
-    public DateTimeOffset ExpiresAt { get; }
+    /// <exception cref="ObjectDisposedException">The credential has been disposed.</exception>
+    public DateTimeOffset ExpiresAt => GetMetadata(_expiresAt);
 
     /// <summary>Gets the identifier used by the authority for revocation.</summary>
     /// <value>The verified JWT identifier.</value>
-    public string TokenId { get; }
+    /// <exception cref="ObjectDisposedException">The credential has been disposed.</exception>
+    public string TokenId => GetMetadata(field);
 
     /// <summary>Gets the space revision returned during authorization, if one exists.</summary>
     /// <value>The authority's revision, or <see langword="null"/> when none was returned.</value>
-    public TimestampIdentifier? SpaceRev { get; }
+    /// <exception cref="ObjectDisposedException">The credential has been disposed.</exception>
+    public TimestampIdentifier? SpaceRev => GetMetadata(field);
 
     /// <summary>Gets a value that indicates whether the credential has expired.</summary>
     /// <value><see langword="true"/> if expiry has occurred; otherwise, <see langword="false"/>.</value>
-    public bool IsExpired { get => Volatile.Read(ref field) || _clock.GetUtcNow() >= ExpiresAt; private set; }
+    /// <exception cref="ObjectDisposedException">The credential has been disposed.</exception>
+    public bool IsExpired
+    {
+        get
+        {
+            lock (_gate)
+            {
+                ObjectDisposedException.ThrowIf(_disposed, this);
+                return _expired || _clock.GetUtcNow() >= _expiresAt;
+            }
+        }
+    }
+
+    /// <summary>Gets a value that indicates whether the credential has been disposed.</summary>
+    /// <value><see langword="true"/> if the credential has been disposed; otherwise, <see langword="false"/>.</value>
+    /// <remarks><para>Expiration does not dispose the credential. Another thread can dispose it after this value is read.</para></remarks>
+    public bool IsDisposed
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _disposed;
+            }
+        }
+    }
 
     /// <summary>Destroys the private key and releases the credential and expiry timer.</summary>
     public void Dispose()
@@ -134,14 +169,14 @@ public sealed class SpaceCredential : IDisposable
     private void ValidateUse(SpaceAtUri space)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        if (IsExpired || _key is null || _token is null)
+        if (_expired || _clock.GetUtcNow() >= _expiresAt || _key is null || _token is null)
         {
-            IsExpired = true;
+            _expired = true;
             DestroyKey();
             throw new InvalidOperationException("The space credential has expired. Authorize the space again.");
         }
 
-        if (space != Space)
+        if (space != _space)
         {
             throw new ArgumentException("The credential belongs to another space.", nameof(space));
         }
@@ -152,8 +187,22 @@ public sealed class SpaceCredential : IDisposable
     {
         lock (_gate)
         {
-            IsExpired = true;
+            _expired = true;
             DestroyKey();
+        }
+    }
+
+    /// <summary>Returns metadata only while the credential is not disposed.</summary>
+    /// <typeparam name="T">The type of the metadata.</typeparam>
+    /// <param name="value">The metadata value.</param>
+    /// <returns>The metadata value.</returns>
+    /// <exception cref="ObjectDisposedException">The credential has been disposed.</exception>
+    private T GetMetadata<T>(T value)
+    {
+        lock (_gate)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            return value;
         }
     }
 

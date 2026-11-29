@@ -47,16 +47,17 @@ public class SpaceCredentialTests
         using AtProtoAgent reader = fixture.CreateAgent(authenticatedReader);
         AtProtoHttpResult<SpaceDelegationToken> delegation = await account.GetSpaceDelegationToken(s_space, cancellationToken: TestContext.Current.CancellationToken);
         Assert.True(delegation.Succeeded);
-        Assert.Equal(s_user, delegation.Result.Issuer);
+        using SpaceDelegationToken token = delegation.Result;
+        Assert.Equal(s_user, token.Issuer);
         AtProtoHttpResult<SpaceCredential> authorized = await reader.AuthorizeSpaceSync(
             space: s_space,
-            delegationToken: delegation.Result,
+            delegationToken: token,
             clientAttestation: "client-assertion",
             notify: new SpaceNotificationRegistration(new Uri("https://app.example/notify"), "notification-secret"),
             cancellationToken: TestContext.Current.CancellationToken);
         Assert.True(authorized.Succeeded);
         using SpaceCredential credential = authorized.Result;
-        Assert.True(delegation.Result.IsUsed);
+        Assert.True(token.IsUsed);
         Assert.Equal(authenticatedReader, reader.IsAuthenticated);
         Assert.Equal(fixture.Clock.GetUtcNow().AddMinutes(10), credential.ExpiresAt);
 
@@ -82,6 +83,161 @@ public class SpaceCredentialTests
         Assert.Equal(s_record, Assert.Single(list.Result).Uri);
         Assert.Equal("next &/record", list.Result.Cursor);
         Assert.Equal("before &/record", fixture.LastCursor);
+    }
+
+    [Fact]
+    public async Task SpaceSessionAcquiresCredentialLazilyAndReusesItForReads()
+    {
+        using SpaceTestServer fixture = new();
+        using AtProtoAgent agent = fixture.CreateAgent(true);
+        SpaceSession session = agent.BeginSpaceSession(s_space);
+
+        Assert.False(session.IsDisposed);
+        Assert.Equal(s_space, session.Space);
+        Assert.Equal(0, fixture.Authorizations);
+
+        AtProtoHttpResult<PagedReadOnlyCollection<SpaceWriterUpdate>> writers = await session.ListWriters(
+            cancellationToken: TestContext.Current.CancellationToken);
+        Assert.True(writers.Succeeded);
+        Assert.True(fixture.DelegationProvided);
+
+        AtProtoHttpResult<PagedReadOnlyCollection<AtProtoRepositoryRecord>> records = await session.ListRecords(
+            repo: s_author,
+            collection: new Nsid("app.bsky.bookmark"),
+            cancellationToken: TestContext.Current.CancellationToken);
+        Assert.True(records.Succeeded);
+        Assert.Equal(s_record, Assert.Single(records.Result).Uri);
+
+        AtProtoHttpResult<AtProtoRepositoryRecord> record = await session.GetRecord(
+            s_record,
+            TestContext.Current.CancellationToken);
+        Assert.True(record.Succeeded);
+        Assert.Equal(s_record, record.Result.Uri);
+        Assert.Equal(1, fixture.Authorizations);
+
+        await agent.EndSpaceSession(session);
+        Assert.True(session.IsDisposed);
+        await Assert.ThrowsAsync<ObjectDisposedException>(() => session.ListWriters(cancellationToken: TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task SpaceSessionRenewsCredentialBeforeExpiry()
+    {
+        using SpaceTestServer fixture = new();
+        using AtProtoAgent agent = fixture.CreateAgent(true);
+        await using SpaceSession session = agent.BeginSpaceSession(s_space);
+
+        Assert.True((await session.ListWriters(cancellationToken: TestContext.Current.CancellationToken)).Succeeded);
+        fixture.Clock.Advance(TimeSpan.FromMinutes(9));
+        Assert.True((await session.ListWriters(cancellationToken: TestContext.Current.CancellationToken)).Succeeded);
+
+        Assert.Equal(2, fixture.Authorizations);
+    }
+
+    [Fact]
+    public async Task ConcurrentSpaceSessionReadsShareOneCredentialRefresh()
+    {
+        TaskCompletionSource authorizationReceived = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource releaseAuthorization = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using SpaceTestServer fixture = new()
+        {
+            OnAuthorizationReceived = async cancellationToken =>
+            {
+                authorizationReceived.TrySetResult();
+                await releaseAuthorization.Task.WaitAsync(cancellationToken);
+            }
+        };
+        using AtProtoAgent agent = fixture.CreateAgent(true);
+        await using SpaceSession session = agent.BeginSpaceSession(s_space);
+
+        Task<AtProtoHttpResult<PagedReadOnlyCollection<AtProtoRepositoryRecord>>> records = session.ListRecords(
+            repo: s_author,
+            cancellationToken: TestContext.Current.CancellationToken);
+        await authorizationReceived.Task.WaitAsync(TestContext.Current.CancellationToken);
+        Task<AtProtoHttpResult<PagedReadOnlyCollection<SpaceWriterUpdate>>> writers = session.ListWriters(
+            cancellationToken: TestContext.Current.CancellationToken);
+        ValueTask disposing = session.DisposeAsync();
+        releaseAuthorization.TrySetResult();
+
+        Assert.True((await records).Succeeded);
+        Assert.True((await writers).Succeeded);
+        await disposing;
+        Assert.Equal(1, fixture.Authorizations);
+    }
+
+    [Fact]
+    public async Task EndingSpaceSessionWaitsForOperationsAndRejectsNewOnes()
+    {
+        TaskCompletionSource authorizationReceived = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource releaseAuthorization = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using SpaceTestServer fixture = new()
+        {
+            OnAuthorizationReceived = async cancellationToken =>
+            {
+                authorizationReceived.TrySetResult();
+                await releaseAuthorization.Task.WaitAsync(cancellationToken);
+            }
+        };
+        using AtProtoAgent agent = fixture.CreateAgent(true);
+        SpaceSession session = agent.BeginSpaceSession(s_space);
+
+        Task<AtProtoHttpResult<PagedReadOnlyCollection<AtProtoRepositoryRecord>>> records = session.ListRecords(
+            repo: s_author,
+            cancellationToken: TestContext.Current.CancellationToken);
+        await authorizationReceived.Task.WaitAsync(TestContext.Current.CancellationToken);
+        Task ending = agent.EndSpaceSession(session);
+
+        Assert.True(session.IsDisposed);
+        Assert.False(ending.IsCompleted);
+        await Assert.ThrowsAsync<ObjectDisposedException>(() => session.ListWriters(cancellationToken: TestContext.Current.CancellationToken));
+
+        releaseAuthorization.TrySetResult();
+        Assert.True((await records).Succeeded);
+        await ending;
+        Assert.True(session.IsDisposed);
+    }
+
+    [Fact]
+    public async Task ReplacingAgentCredentialsAndDisposingAgentEndSpaceSessions()
+    {
+        using SpaceTestServer fixture = new();
+        using AtProtoAgent agent = fixture.CreateAgent(true);
+        SpaceSession session = agent.BeginSpaceSession(s_space);
+
+        agent.Credentials = new AccessCredentials(
+            service: TestServerBuilder.DefaultUri,
+            authenticationType: AuthenticationType.UsernamePassword,
+            accessJwt: JwtBuilder.CreateJwt(s_user, timeProvider: fixture.Clock),
+            refreshToken: "replacement-refresh");
+
+        Assert.True(session.IsDisposed);
+        Assert.Throws<ObjectDisposedException>(() => session.Space);
+        await session.DisposeAsync();
+
+        using AtProtoAgent disposedAgent = fixture.CreateAgent(true);
+        SpaceSession disposedSession = disposedAgent.BeginSpaceSession(s_space);
+        disposedAgent.Dispose();
+
+        Assert.True(disposedSession.IsDisposed);
+        await disposedSession.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task SpaceSessionPreservesAuthorizationErrorsAndRetriesOnNextCall()
+    {
+        using SpaceTestServer fixture = new() { ErrorEndpoint = "authorizeSpaceSync", Error = "NotAuthorized" };
+        using AtProtoAgent agent = fixture.CreateAgent(true);
+        await using SpaceSession session = agent.BeginSpaceSession(s_space);
+
+        AtProtoHttpResult<PagedReadOnlyCollection<SpaceWriterUpdate>> first = await session.ListWriters(
+            cancellationToken: TestContext.Current.CancellationToken);
+        AtProtoHttpResult<PagedReadOnlyCollection<SpaceWriterUpdate>> second = await session.ListWriters(
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.False(first.Succeeded);
+        Assert.Equal("NotAuthorized", first.AtErrorDetail?.Error);
+        Assert.False(second.Succeeded);
+        Assert.Equal(2, fixture.Authorizations);
     }
 
     [Fact]
@@ -188,7 +344,7 @@ public class SpaceCredentialTests
         using SpaceTestServer fixture = new() { ErrorEndpoint = "authorizeSpaceSync", Error = error };
         using AtProtoAgent account = fixture.CreateAgent(true);
         using AtProtoAgent reader = fixture.CreateAgent(false);
-        SpaceDelegationToken delegation = Assert.IsType<SpaceDelegationToken>((await account.GetSpaceDelegationToken(s_space, cancellationToken: TestContext.Current.CancellationToken)).Result);
+        using SpaceDelegationToken delegation = Assert.IsType<SpaceDelegationToken>((await account.GetSpaceDelegationToken(s_space, cancellationToken: TestContext.Current.CancellationToken)).Result);
         AtProtoHttpResult<SpaceCredential> response = await reader.AuthorizeSpaceSync(s_space, delegation, cancellationToken: TestContext.Current.CancellationToken);
         Assert.False(response.Succeeded);
         Assert.Equal(error, response.AtErrorDetail!.Error);
@@ -203,7 +359,8 @@ public class SpaceCredentialTests
     {
         using SpaceTestServer fixture = new();
         using AtProtoAgent account = fixture.CreateAgent(true);
-        SpaceDelegationToken delegation = Assert.IsType<SpaceDelegationToken>((await account.GetSpaceDelegationToken(s_space, cancellationToken: TestContext.Current.CancellationToken)).Result);
+        using AtProtoAgent reader = fixture.CreateAgent(false);
+        using SpaceDelegationToken delegation = Assert.IsType<SpaceDelegationToken>((await account.GetSpaceDelegationToken(s_space, cancellationToken: TestContext.Current.CancellationToken)).Result);
         using CancellationTokenSource canceled = new();
         canceled.Cancel();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => AtProtoServer.AuthorizeSpaceSync(
@@ -214,6 +371,58 @@ public class SpaceCredentialTests
             cancellationToken: canceled.Token));
         Assert.False(delegation.IsUsed);
         Assert.Equal(0, fixture.Authorizations);
+        AtProtoHttpResult<SpaceCredential> retry = await reader.AuthorizeSpaceSync(s_space, delegation, cancellationToken: TestContext.Current.CancellationToken);
+        Assert.True(retry.Succeeded);
+        using SpaceCredential credential = retry.Result;
+        Assert.True(delegation.IsUsed);
+    }
+
+    [Fact]
+    public async Task DisposedDelegationIsRejectedWithoutSendingAuthorization()
+    {
+        using SpaceTestServer fixture = new();
+        using AtProtoAgent account = fixture.CreateAgent(true);
+        using AtProtoAgent reader = fixture.CreateAgent(false);
+        using SpaceDelegationToken delegation = Assert.IsType<SpaceDelegationToken>((await account.GetSpaceDelegationToken(s_space, cancellationToken: TestContext.Current.CancellationToken)).Result);
+        delegation.Dispose();
+
+        await Assert.ThrowsAsync<ObjectDisposedException>(() => reader.AuthorizeSpaceSync(s_space, delegation, cancellationToken: TestContext.Current.CancellationToken));
+        Assert.Equal(0, fixture.Authorizations);
+    }
+
+    [Fact]
+    public async Task DisposingDelegationDoesNotCancelAnAuthorizationAlreadyInProgress()
+    {
+        TaskCompletionSource received = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using SpaceTestServer fixture = new()
+        {
+            OnAuthorizationReceived = async cancellationToken =>
+            {
+                received.TrySetResult();
+                await release.Task.WaitAsync(cancellationToken);
+            }
+        };
+        using AtProtoAgent account = fixture.CreateAgent(true);
+        using AtProtoAgent reader = fixture.CreateAgent(false);
+        using SpaceDelegationToken delegation = Assert.IsType<SpaceDelegationToken>((await account.GetSpaceDelegationToken(s_space, cancellationToken: TestContext.Current.CancellationToken)).Result);
+        Task<AtProtoHttpResult<SpaceCredential>> pending = reader.AuthorizeSpaceSync(s_space, delegation, cancellationToken: TestContext.Current.CancellationToken);
+        try
+        {
+            await received.Task.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+            Assert.True(fixture.DelegationProvided);
+            Assert.True(delegation.IsUsed);
+            delegation.Dispose();
+        }
+        finally
+        {
+            release.TrySetResult();
+        }
+
+        AtProtoHttpResult<SpaceCredential> result = await pending;
+        Assert.True(result.Succeeded);
+        using SpaceCredential credential = result.Result;
+        Assert.True(delegation.IsDisposed);
     }
 
     [Fact]
@@ -222,7 +431,7 @@ public class SpaceCredentialTests
         using SpaceTestServer fixture = new() { FailAuthorizationTransport = true };
         using AtProtoAgent account = fixture.CreateAgent(true);
         using AtProtoAgent reader = fixture.CreateAgent(false);
-        SpaceDelegationToken delegation = Assert.IsType<SpaceDelegationToken>((await account.GetSpaceDelegationToken(s_space, cancellationToken: TestContext.Current.CancellationToken)).Result);
+        using SpaceDelegationToken delegation = Assert.IsType<SpaceDelegationToken>((await account.GetSpaceDelegationToken(s_space, cancellationToken: TestContext.Current.CancellationToken)).Result);
         await Assert.ThrowsAsync<HttpRequestException>(() => reader.AuthorizeSpaceSync(s_space, delegation, cancellationToken: TestContext.Current.CancellationToken));
         Assert.True(delegation.IsUsed);
     }
@@ -473,6 +682,8 @@ public class SpaceCredentialTests
         internal bool ExpireDuringResolution { get; init; }
         internal bool FailAuthorizationTransport { get; init; }
         internal bool UseDefaultDirectory { get; init; }
+        internal Func<CancellationToken, Task>? OnAuthorizationReceived { get; init; }
+        internal bool DelegationProvided { get; private set; }
         internal int Authorizations { get; private set; }
         internal int Requests { get; private set; }
         internal List<Did> KeyShares { get; } = [];
@@ -550,6 +761,9 @@ public class SpaceCredentialTests
                 Assert.False(context.Request.Headers.ContainsKey("Authorization"));
                 using JsonDocument request = await JsonDocument.ParseAsync(context.Request.Body, cancellationToken: context.RequestAborted);
                 Assert.Equal(s_space.ToString(), request.RootElement.GetProperty("space").GetString());
+                DelegationProvided = request.RootElement.TryGetProperty("delegationToken", out JsonElement delegation) &&
+                    delegation.ValueKind == JsonValueKind.String &&
+                    !string.IsNullOrEmpty(delegation.GetString());
                 Did key = new(request.RootElement.GetProperty("credentialKey").GetString()!);
                 using ECDiffieHellman parsed = SpaceCrypto.ParseDidKey(key);
                 if (request.RootElement.TryGetProperty("notify", out JsonElement notify))
@@ -557,6 +771,11 @@ public class SpaceCredentialTests
                     Assert.Equal("https://app.example/notify", notify.GetProperty("endpoint").GetString());
                     Assert.Equal("notification-secret", notify.GetProperty("token").GetString());
                     Assert.Equal("client-assertion", request.RootElement.GetProperty("clientAttestation").GetString());
+                }
+
+                if (OnAuthorizationReceived is not null)
+                {
+                    await OnAuthorizationReceived(context.RequestAborted);
                 }
 
                 if (ErrorEndpoint == endpoint)

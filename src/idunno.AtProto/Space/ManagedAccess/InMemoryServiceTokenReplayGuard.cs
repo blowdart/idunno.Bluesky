@@ -27,7 +27,11 @@ public sealed class InMemoryServiceTokenReplayGuard : IServiceTokenReplayGuard
     private static readonly TimeSpan s_clockSkew = TimeSpan.FromSeconds(5);
 
 #pragma warning disable IDE0330 // System.Threading.Lock is unavailable on the net8.0 target.
+#if NET9_0_OR_GREATER
+    private readonly Lock _lock = new();
+#else
     private readonly object _lock = new();
+#endif
 #pragma warning restore IDE0330
     private readonly Dictionary<string, DateTimeOffset> _identifiers = [];
     private readonly Dictionary<string, DateTimeOffset> _hashes = [];

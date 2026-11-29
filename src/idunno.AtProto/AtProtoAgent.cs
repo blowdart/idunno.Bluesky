@@ -22,6 +22,8 @@ namespace idunno.AtProto;
 /// </summary>
 public partial class AtProtoAgent : Agent
 {
+    private const string DefaultService = "https://api.bsky.app";
+
     /// <summary>
     /// Tracks disposal of this class only.
     /// </summary>
@@ -35,6 +37,27 @@ public partial class AtProtoAgent : Agent
 
     private readonly ILogger<AtProtoAgent> _logger;
     internal readonly DirectoryAgent _directoryAgent;
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="AtProtoAgent"/> class using the Bluesky API service.
+    /// </summary>
+    /// <remarks>
+    /// <para>The initial service is <c>https://api.bsky.app</c>.</para>
+    /// </remarks>
+    public AtProtoAgent() : this(options: null)
+    {
+    }
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="AtProtoAgent"/> class using the Bluesky API service.
+    /// </summary>
+    /// <param name="options">The options used to configure the agent, or <see langword="null"/>.</param>
+    /// <remarks>
+    /// <para>The initial service is <c>https://api.bsky.app</c>.</para>
+    /// </remarks>
+    public AtProtoAgent(AtProtoAgentOptions? options) : this(new Uri(DefaultService), options)
+    {
+    }
 
     /// <summary>
     /// Creates a new instance of <see cref="AtProtoAgent"/>
@@ -412,6 +435,7 @@ public partial class AtProtoAgent : Agent
         }
 
         _atProtoAgentDisposed = true;
+        InvalidateSpaceSessions();
 
         if (disposing)
         {

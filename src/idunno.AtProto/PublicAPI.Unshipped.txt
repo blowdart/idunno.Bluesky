@@ -1,11 +1,14 @@
 #nullable enable
 [BSKYSpaces]idunno.AtProto.AtProtoAgent.AuthorizeSpaceSync(idunno.AtProto.SpaceAtUri! space, idunno.AtProto.Space.SpaceDelegationToken? delegationToken = null, string? clientAttestation = null, idunno.AtProto.Space.SpaceNotificationRegistration? notify = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Space.SpaceCredential!>!>!
+[BSKYSpaces]idunno.AtProto.AtProtoAgent.BeginSpaceSession(idunno.AtProto.SpaceAtUri! space) -> idunno.AtProto.Space.SpaceSession!
+[BSKYSpaces]idunno.AtProto.AtProtoAgent.EndSpaceSession(idunno.AtProto.Space.SpaceSession! session) -> System.Threading.Tasks.Task!
 [BSKYSpaces]idunno.AtProto.AtProtoAgent.GetSpaceDelegationToken(idunno.AtProto.SpaceAtUri! space, string? serviceProxy = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Space.SpaceDelegationToken!>!>!
 [BSKYSpaces]idunno.AtProto.AtProtoAgent.GetSpaceRecord(idunno.AtProto.SpaceAtUri! uri, idunno.AtProto.Space.SpaceCredential! credential, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Repo.AtProtoRepositoryRecord!>!>!
 [BSKYSpaces]idunno.AtProto.AtProtoAgent.ListSpaceRecords(idunno.AtProto.SpaceAtUri! space, idunno.AtProto.AtIdentifier! repo, idunno.AtProto.Space.SpaceCredential! credential, idunno.AtProto.Nsid? collection = null, int? limit = null, string? cursor = null, bool excludeValues = false, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.PagedReadOnlyCollection<idunno.AtProto.Repo.AtProtoRepositoryRecord!>!>!>!
 [BSKYSpaces]idunno.AtProto.Space.SpaceCredential
 [BSKYSpaces]idunno.AtProto.Space.SpaceCredential.Dispose() -> void
 [BSKYSpaces]idunno.AtProto.Space.SpaceCredential.ExpiresAt.get -> System.DateTimeOffset
+[BSKYSpaces]idunno.AtProto.Space.SpaceCredential.IsDisposed.get -> bool
 [BSKYSpaces]idunno.AtProto.Space.SpaceCredential.IsExpired.get -> bool
 [BSKYSpaces]idunno.AtProto.Space.SpaceCredential.IssuedAt.get -> System.DateTimeOffset
 [BSKYSpaces]idunno.AtProto.Space.SpaceCredential.KeyId.get -> idunno.AtProto.Did!
@@ -13,7 +16,9 @@
 [BSKYSpaces]idunno.AtProto.Space.SpaceCredential.SpaceRev.get -> idunno.AtProto.TimestampIdentifier?
 [BSKYSpaces]idunno.AtProto.Space.SpaceCredential.TokenId.get -> string!
 [BSKYSpaces]idunno.AtProto.Space.SpaceDelegationToken
+[BSKYSpaces]idunno.AtProto.Space.SpaceDelegationToken.Dispose() -> void
 [BSKYSpaces]idunno.AtProto.Space.SpaceDelegationToken.ExpiresAt.get -> System.DateTimeOffset
+[BSKYSpaces]idunno.AtProto.Space.SpaceDelegationToken.IsDisposed.get -> bool
 [BSKYSpaces]idunno.AtProto.Space.SpaceDelegationToken.IsExpired.get -> bool
 [BSKYSpaces]idunno.AtProto.Space.SpaceDelegationToken.Issuer.get -> idunno.AtProto.Did!
 [BSKYSpaces]idunno.AtProto.Space.SpaceDelegationToken.IsUsed.get -> bool
@@ -22,6 +27,13 @@
 [BSKYSpaces]idunno.AtProto.Space.SpaceNotificationRegistration.Endpoint.get -> System.Uri!
 [BSKYSpaces]idunno.AtProto.Space.SpaceNotificationRegistration.SpaceNotificationRegistration(System.Uri! endpoint, string! token) -> void
 [BSKYSpaces]idunno.AtProto.Space.SpaceNotificationRegistration.Token.get -> string!
+[BSKYSpaces]idunno.AtProto.Space.SpaceSession
+[BSKYSpaces]idunno.AtProto.Space.SpaceSession.DisposeAsync() -> System.Threading.Tasks.ValueTask
+[BSKYSpaces]idunno.AtProto.Space.SpaceSession.GetRecord(idunno.AtProto.SpaceAtUri! uri, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Repo.AtProtoRepositoryRecord!>!>!
+[BSKYSpaces]idunno.AtProto.Space.SpaceSession.IsDisposed.get -> bool
+[BSKYSpaces]idunno.AtProto.Space.SpaceSession.ListRecords(idunno.AtProto.AtIdentifier! repo, idunno.AtProto.Nsid? collection = null, int? limit = null, string? cursor = null, bool excludeValues = false, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.PagedReadOnlyCollection<idunno.AtProto.Repo.AtProtoRepositoryRecord!>!>!>!
+[BSKYSpaces]idunno.AtProto.Space.SpaceSession.ListWriters(int? limit = null, string? cursor = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.PagedReadOnlyCollection<idunno.AtProto.Space.SpaceWriterUpdate!>!>!>!
+[BSKYSpaces]idunno.AtProto.Space.SpaceSession.Space.get -> idunno.AtProto.SpaceAtUri!
 [BSKYSpaces]static idunno.AtProto.AtProtoServer.AuthorizeSpaceSync(idunno.AtProto.SpaceAtUri! space, System.Uri! service, System.Net.Http.HttpClient! httpClient, idunno.AtProto.Space.SpaceDelegationToken? delegationToken = null, string? clientAttestation = null, idunno.AtProto.Space.SpaceNotificationRegistration? notify = null, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null, int maximumResponseSize = 33554432, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Space.SpaceCredential!>!>!
 [BSKYSpaces]static idunno.AtProto.AtProtoServer.GetSpaceDelegationToken(idunno.AtProto.SpaceAtUri! space, System.Uri! service, idunno.AtProto.Authentication.AccessCredentials! accessCredentials, System.Net.Http.HttpClient! httpClient, string? serviceProxy = null, System.Func<idunno.AtProto.Authentication.AtProtoCredential!, System.Threading.CancellationToken, System.Threading.Tasks.Task!>? onCredentialsUpdated = null, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null, int maximumResponseSize = 33554432, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Space.SpaceDelegationToken!>!>!
 [BSKYSpaces]static idunno.AtProto.AtProtoServer.GetSpaceRecord(idunno.AtProto.SpaceAtUri! uri, idunno.AtProto.Space.SpaceCredential! credential, System.Uri! service, System.Net.Http.HttpClient! httpClient, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null, int maximumResponseSize = 33554432, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Repo.AtProtoRepositoryRecord!>!>!
@@ -144,6 +156,8 @@ static idunno.AtProto.ServiceAuthentication.VerifyAsync(string! token, idunno.At
 static idunno.AtProto.ServiceAuthentication.VerifyAsync(string! token, idunno.AtProto.AtProtoServiceReference! audience, idunno.AtProto.Nsid! method, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<idunno.AtProto.ServiceAuthenticationResult!>!
 static idunno.AtProto.ServiceAuthentication.VerifyAsync(string! token, idunno.AtProto.AtProtoServiceReference! audience, idunno.AtProto.Nsid! method, System.TimeProvider? timeProvider, System.TimeSpan? maximumLifetime, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<idunno.AtProto.ServiceAuthenticationResult!>!
 static idunno.AtProto.ServiceAuthentication.VerifyAsync(string! token, idunno.AtProto.AtProtoServiceReference! audience, idunno.AtProto.Nsid! method, System.Net.Http.HttpClient! httpClient, System.TimeProvider? timeProvider = null, System.TimeSpan? maximumLifetime = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.ServiceAuthenticationResult!>!
+idunno.AtProto.AtProtoAgent.AtProtoAgent() -> void
+idunno.AtProto.AtProtoAgent.AtProtoAgent(idunno.AtProto.AtProtoAgentOptions? options) -> void
 idunno.AtProto.AtProtoAgent.GetServiceAuth(System.Uri! service, idunno.AtProto.AtProtoServiceReference! audience, idunno.AtProto.Nsid! lxm, System.TimeSpan? expiry = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Authentication.ServiceCredential!>!>!
 static idunno.AtProto.AtProtoServer.GetServiceAuth(idunno.AtProto.AtProtoServiceReference! audience, System.TimeSpan? expiry, idunno.AtProto.Nsid! lxm, System.Uri! service, idunno.AtProto.Authentication.AccessCredentials! accessCredentials, System.Net.Http.HttpClient! httpClient, System.Func<idunno.AtProto.Authentication.AtProtoCredential!, System.Threading.CancellationToken, System.Threading.Tasks.Task!>? credentialsUpdated = null, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null, int maximumResponseSize = 33554432, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Authentication.ServiceCredential!>!>!
 idunno.AtProto.Jetstream.AtProtoJetstreamBuilder.StreamBufferCapacity.get -> int
@@ -397,3 +411,29 @@ idunno.AtProto.SegmentNotFound.SegmentNotFound(idunno.AtProto.AtErrorDetail! atE
 [BSKYSpaces]static idunno.AtProto.Space.SpaceWriterUpdate.operator !=(idunno.AtProto.Space.SpaceWriterUpdate? left, idunno.AtProto.Space.SpaceWriterUpdate? right) -> bool
 [BSKYSpaces]static idunno.AtProto.Space.SpaceWriterUpdate.operator ==(idunno.AtProto.Space.SpaceWriterUpdate? left, idunno.AtProto.Space.SpaceWriterUpdate? right) -> bool
 [BSKYSpaces]virtual idunno.AtProto.Space.SpaceWriterUpdate.Equals(idunno.AtProto.Space.SpaceWriterUpdate? other) -> bool
+[BSKYSpaces]idunno.AtProto.Space.SpaceScopeActions
+[BSKYSpaces]idunno.AtProto.Space.SpaceScopeActions.Create = 4 -> idunno.AtProto.Space.SpaceScopeActions
+[BSKYSpaces]idunno.AtProto.Space.SpaceScopeActions.Delete = 16 -> idunno.AtProto.Space.SpaceScopeActions
+[BSKYSpaces]idunno.AtProto.Space.SpaceScopeActions.None = 0 -> idunno.AtProto.Space.SpaceScopeActions
+[BSKYSpaces]idunno.AtProto.Space.SpaceScopeActions.Read = 2 -> idunno.AtProto.Space.SpaceScopeActions
+[BSKYSpaces]idunno.AtProto.Space.SpaceScopeActions.ReadSelf = 1 -> idunno.AtProto.Space.SpaceScopeActions
+[BSKYSpaces]idunno.AtProto.Space.SpaceScopeActions.Update = 8 -> idunno.AtProto.Space.SpaceScopeActions
+[BSKYSpaces]idunno.AtProto.Space.SpaceScopeBuilder
+[BSKYSpaces]idunno.AtProto.Space.SpaceScopeBuilder.Build() -> string!
+[BSKYSpaces]idunno.AtProto.Space.SpaceScopeBuilder.WithActions(idunno.AtProto.Space.SpaceScopeActions actions) -> idunno.AtProto.Space.SpaceScopeBuilder!
+[BSKYSpaces]idunno.AtProto.Space.SpaceScopeBuilder.WithAnyAuthority() -> idunno.AtProto.Space.SpaceScopeBuilder!
+[BSKYSpaces]idunno.AtProto.Space.SpaceScopeBuilder.WithAnyCollection() -> idunno.AtProto.Space.SpaceScopeBuilder!
+[BSKYSpaces]idunno.AtProto.Space.SpaceScopeBuilder.WithAnySpaceKey() -> idunno.AtProto.Space.SpaceScopeBuilder!
+[BSKYSpaces]idunno.AtProto.Space.SpaceScopeBuilder.WithAuthority(idunno.AtProto.Did! authority) -> idunno.AtProto.Space.SpaceScopeBuilder!
+[BSKYSpaces]idunno.AtProto.Space.SpaceScopeBuilder.WithCollections(params idunno.AtProto.Nsid![]! collections) -> idunno.AtProto.Space.SpaceScopeBuilder!
+[BSKYSpaces]idunno.AtProto.Space.SpaceScopeBuilder.WithManageOperations(idunno.AtProto.Space.SpaceScopeManageOperations operations) -> idunno.AtProto.Space.SpaceScopeBuilder!
+[BSKYSpaces]idunno.AtProto.Space.SpaceScopeBuilder.WithSelfAuthority() -> idunno.AtProto.Space.SpaceScopeBuilder!
+[BSKYSpaces]idunno.AtProto.Space.SpaceScopeBuilder.WithSpaceKey(string! spaceKey) -> idunno.AtProto.Space.SpaceScopeBuilder!
+[BSKYSpaces]idunno.AtProto.Space.SpaceScopeManageOperations
+[BSKYSpaces]idunno.AtProto.Space.SpaceScopeManageOperations.Create = 1 -> idunno.AtProto.Space.SpaceScopeManageOperations
+[BSKYSpaces]idunno.AtProto.Space.SpaceScopeManageOperations.Delete = 4 -> idunno.AtProto.Space.SpaceScopeManageOperations
+[BSKYSpaces]idunno.AtProto.Space.SpaceScopeManageOperations.None = 0 -> idunno.AtProto.Space.SpaceScopeManageOperations
+[BSKYSpaces]idunno.AtProto.Space.SpaceScopeManageOperations.Update = 2 -> idunno.AtProto.Space.SpaceScopeManageOperations
+[BSKYSpaces]static idunno.AtProto.Space.SpaceScopeBuilder.ForAnySpaceType() -> idunno.AtProto.Space.SpaceScopeBuilder!
+[BSKYSpaces]static idunno.AtProto.Space.SpaceScopeBuilder.ForSpace(idunno.AtProto.SpaceAtUri! space) -> idunno.AtProto.Space.SpaceScopeBuilder!
+[BSKYSpaces]static idunno.AtProto.Space.SpaceScopeBuilder.ForSpaceType(idunno.AtProto.Nsid! spaceType) -> idunno.AtProto.Space.SpaceScopeBuilder!

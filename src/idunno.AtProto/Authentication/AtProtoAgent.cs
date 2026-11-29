@@ -496,6 +496,8 @@ public partial class AtProtoAgent
                     Service = OriginalService;
                 }
             }
+
+            InvalidateSpaceSessions();
         }
     }
 
@@ -1776,6 +1778,7 @@ public partial class AtProtoAgent
         }
 
         ForgetExchangedRefreshTokens();
+        InvalidateSpaceSessions();
 
         // Kept if something has already been recorded, so that a path which clears twice still reports the session
         // which was actually ended rather than the empty agent the second clear saw.
@@ -1843,6 +1846,7 @@ public partial class AtProtoAgent
         // whatever session comes next. Left in place, a later login whose refresh token happened to match one of them
         // would have its first refresh treated as already spent and be cleared immediately.
         ForgetExchangedRefreshTokens();
+        InvalidateSpaceSessions();
 
         return cleared;
     }
@@ -3431,6 +3435,8 @@ public partial class AtProtoAgent
                     _credentialGeneration++;
                     Service = accessCredentials.Service;
                 }
+
+                InvalidateSpaceSessions();
 
                 // Any remembered token records an exchange made by a session which is not the one being started, whether
                 // this login displaced that session or it had already ended, so none of them describe the new session.

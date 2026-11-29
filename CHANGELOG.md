@@ -88,8 +88,12 @@
 
 #### idunno.AtProto
 
+* Added an `AtProtoAgent` constructor that defaults to the Bluesky API when no service URI is supplied.
+* Added `SpaceScopeBuilder` for requesting specific OAuth permissions for spaces.
+* Log a warning when a granted space scope contains an authority that may be decoded incorrectly.
 * Added experimental AT Protocol Spaces support for creating, inspecting, listing, updating and deleting spaces; typed space policies, published policy and membership records, member and writer management, managed-space access checks and synchronization definitions; creating, replacing, deleting, reading and listing records in a space; and typed `AtProtoError` mappings for the Spaces lexicon errors, such as `SpaceNotFound` and `SpaceDeleted`. Archive synchronization and subscriptions remain unsupported.
-* Added verified single-use space delegation and disposable, expiring proof-key credentials, explicit renewal, signed credential reads and export-only HPKE response-MAC verification for individual records using platform cryptography. Record listings check supplied values against CIDs but have no response-MAC profile and do not authenticate authorship or completeness.
+* Added verified, disposable single-use space delegation and disposable, expiring proof-key credentials with disposal-state checks, explicit renewal, signed credential reads and export-only HPKE response-MAC verification for individual records using platform cryptography. Record listings check supplied values against CIDs but have no response-MAC profile and do not authenticate authorship or completeness.
+* Added agent-managed, disposable `SpaceSession` instances that lazily acquire, cache and renew credentials for space reads, with explicit `EndSpaceSession` and `IAsyncDisposable` shutdown.
 * Added a framework-neutral managed-space `checkAccess` handler that verifies authority service tokens, prevents replay, rejects malformed client ID URIs and delegates access decisions to the managing application.
 * Streaming synchronization and Jetstream archive responses preserve typed protocol errors, including the archive's `SegmentNotFound` error.
 * Rejects permissioned space URIs in repository record reads and deletes rather than treating the space authority as a repository.
@@ -472,6 +476,7 @@
 
 #### Samples
 
+* Added `Samples.Bulletin`, which lists existing posts from the board's writers, creates a timestamped post on the user's Bulletin board and deletes it on request.
 * Added `Samples.BotSdk`, a reply-only durable bot sample with developer-mode simulation, in-memory storage, and health and metrics endpoints.
 * Added `Samples.LabelerAgent` commands to issue and negate labels for accounts or records with readable change/no-op outcomes, list labels supported by a remote labeler, and publicly query published labels by account or AT URI with automatic pagination, verified handles, friendly local dates and explicit negation and expiry status.
 * Added optional `--expires-in` durations and `--expires-at` absolute dates to the sample's `label` command, with mutually exclusive options and future-expiry validation before issuance.

@@ -8,11 +8,31 @@ The current implementation supports creating, inspecting, listing, updating and 
 
 Space methods called with the account's own session reject app passwords, including privileged app passwords, with `InvalidToken` (`Bad token scope`). Use OAuth with the appropriate `space:` scopes, or a full account-password session for scripts and tests. The SDK returns the server error in `AtErrorDetail`; it does not convert an app-password session into a full session. Requests authenticated with a space credential, delegation token, or service authentication are unaffected by this restriction.
 
+`SpaceScopeBuilder` builds a `space:` scope with explicitly selected actions. Include `atproto` separately in the OAuth options. For example, to inspect your own Bulletin board and create and delete posts:
+
+```csharp
+string spaceScope = SpaceScopeBuilder.ForSpaceType(new Nsid("my.bulletin.board"))
+    .WithSpaceKey("self")
+    .WithCollections(new Nsid("my.bulletin.post"))
+    .WithActions(SpaceScopeActions.ReadSelf | SpaceScopeActions.Create | SpaceScopeActions.Delete)
+    .Build();
+
+OAuthOptions options = new()
+{
+    ClientId = "http://localhost",
+    Scopes = ["atproto", spaceScope]
+};
+```
+
+The authority defaults to the account being authorized, and the space key defaults to any key. Read actions do not depend on collection permissions. When a named space type has no collections specified, an authorization server may expand its declared collections for writes; a wildcard space type cannot be expanded this way. Specify collections explicitly when possible. The reference scope formatter cannot safely round-trip explicit authority DIDs containing percent escapes, so `Build` rejects them. A `self` scope can also be affected if the authorized account's DID contains percent escapes, because the reference authorization server substitutes that DID into the issued scope. The SDK logs a warning when a directly returned space scope exposes an authority that may be decoded incorrectly. Opaque `ref:` scope references cannot be inspected for this issue.
+
 ## Space credentials and authenticated reads
+
+### Manual credential management
 
 `GetSpaceDelegationToken` obtains a short-lived user delegation from the account's PDS. `AuthorizeSpaceSync` resolves the space authority's PDS and exchanges that delegation, an optional supplied client attestation, or the policy's other authorization mechanism for a `SpaceCredential`. Despite its name, authorization alone does not synchronize records.
 
-The SDK verifies delegation and credential JWT signatures against the issuer's DID signing key, their exact space and issuer, their lifetime, and the credential's binding to a freshly generated P-256 proof key. Agents use their configured PLC directory for host discovery and issuer/author-key verification. Delegation tokens are single-use: authorization consumes one even if the HTTP request fails, because the authority might have received it. A canceled operation that never starts authorization does not consume it.
+The SDK verifies delegation and credential JWT signatures against the issuer's DID signing key, their exact space and issuer, their lifetime, and the credential's binding to a freshly generated P-256 proof key. Agents use their configured PLC directory for host discovery and issuer/author-key verification. Delegation tokens are single-use: authorization consumes one even if the HTTP request fails, because the authority might have received it. A canceled operation that never starts authorization does not consume it. The caller owns the delegation token and must dispose it when finished, including when it was never consumed; authorization does not dispose it. Disposal releases the SDK's token reference but cannot guarantee erasure of managed strings, revoke the token, or cancel an authorization already in progress.
 
 Handle unsuccessful results through `StatusCode` and `AtErrorDetail`, as with other agent methods. For example, after obtaining a space reference and full record URI:
 
@@ -23,9 +43,10 @@ AtProtoHttpResult<SpaceDelegationToken> delegation = await accountAgent.GetSpace
 
 if (delegation.Succeeded)
 {
+    using SpaceDelegationToken token = delegation.Result;
     AtProtoHttpResult<SpaceCredential> authorization = await readerAgent.AuthorizeSpaceSync(
         space: space,
-        delegationToken: delegation.Result,
+        delegationToken: token,
         cancellationToken: cancellationToken);
 
     if (authorization.Succeeded)
@@ -41,7 +62,23 @@ if (delegation.Succeeded)
 
 These types are in `idunno.AtProto`, `idunno.AtProto.Space`, and `idunno.AtProto.Repo`. The reading agent does not need an account session. Authorization and reads do not forward the account's access token, even when the destination is the account's PDS.
 
-Each authorization returns a separately owned disposable credential. Dispose it when access is no longer needed; expiry also releases its token and destroys its private key. Renewal is explicit and generates a new proof key. The SDK does not expose raw tokens for persistence or support credential import. A credential is scoped to one space but can be used with different record authors' PDSs in that space. Revocation can invalidate it before its advertised expiry, so handle authorization failures rather than retrying indefinitely.
+Each explicit authorization returns a separately owned disposable credential. Dispose it when access is no longer needed; expiry also releases its token and destroys its private key. Both the credential and delegation token expose `IsDisposed`, which remains readable after disposal; their other properties throw `ObjectDisposedException`. Expiration and delegation consumption do not set `IsDisposed`. Checking `IsDisposed` does not prevent another thread from disposing the object before it is used. The SDK does not expose raw tokens for persistence or support credential import. A credential is scoped to one space but can be used with different record authors' PDSs in that space. Revocation can invalidate it before its advertised expiry, so handle authorization failures rather than retrying indefinitely.
+
+### Agent-managed session
+
+For repeated reads, `BeginSpaceSession` manages the credential lifecycle on an authenticated agent. The session lazily obtains the delegation and credential on first use, caches the credential, and renews it shortly before expiry. Concurrent requests share renewal through a single-flight gate. Renewal failures are returned to the calling read; the session does not fall back to an expired credential. Existing operations are allowed to finish when the session ends, while new ones are rejected. `EndSpaceSession` waits for those operations and releases the credential; `SpaceSession` also implements `IAsyncDisposable`, so `await using` is a convenient alternative. Logout, replacing or clearing the agent's credentials, or disposing the agent ends its sessions.
+
+```csharp
+await using SpaceSession session = agent.BeginSpaceSession(space);
+
+AtProtoHttpResult<PagedReadOnlyCollection<AtProtoRepositoryRecord>> records =
+    await session.ListRecords(repo: writerDid, cancellationToken: cancellationToken);
+
+AtProtoHttpResult<PagedReadOnlyCollection<SpaceWriterUpdate>> writers =
+    await session.ListWriters(cancellationToken: cancellationToken);
+```
+
+Call `await agent.EndSpaceSession(session)` explicitly when the end of the session is determined at runtime; disposal at the end of the `await using` scope is idempotent.
 
 `GetSpaceRecord` signs the credential and exact repository audience using HTTP Message Signatures. It requests a response MAC using a fresh ephemeral P-256 key, derives the export-only HPKE secret using platform ECDH and HKDF, and checks the response's MAC, requested URI and canonical DAG-CBOR CID before returning the original record value. No additional cryptography package is required. Missing or invalid authentication raises `InvalidDataException`; ordinary endpoint errors still return `AtErrorDetail`. The original JSON is hashed without normalizing embedded alpha-era URI strings.
 

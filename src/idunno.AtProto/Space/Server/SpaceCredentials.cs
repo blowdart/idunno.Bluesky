@@ -24,14 +24,15 @@ public static partial class AtProtoServer
     /// <param name="loggerFactory">The optional logger factory.</param>
     /// <param name="maximumResponseSize">The maximum buffered response size.</param>
     /// <param name="cancellationToken">A token that can cancel the operation.</param>
-    /// <returns>The verified delegation token and HTTP response metadata.</returns>
+    /// <returns>The verified delegation token owned by the caller, and HTTP response metadata.</returns>
     /// <exception cref="ArgumentNullException">A required argument is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException">The URI addresses a record rather than a space.</exception>
     /// <exception cref="AccessTokenException">The account credentials do not match the service.</exception>
     /// <exception cref="InvalidDataException">The returned token fails issuer, audience, subject, signature or lifetime verification.</exception>
     /// <remarks>
     /// <para>The client must protect DID resolution against SSRF and disable automatic redirects.
-    /// Delegation does not grant membership; the space authority decides whether to issue a credential.</para>
+    /// Delegation does not grant membership; the space authority decides whether to issue a credential.
+    /// Dispose a successful delegation token when no longer needed.</para>
     /// </remarks>
     [Experimental("BSKYSpaces", UrlFormat = "https://bluesky.idunno.dev/docs/spaces.html")]
     public static Task<AtProtoHttpResult<SpaceDelegationToken>> GetSpaceDelegationToken(
@@ -61,6 +62,7 @@ public static partial class AtProtoServer
     [Experimental("BSKYSpaces", UrlFormat = "https://bluesky.idunno.dev/docs/spaces.html")]
     [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "The response is registered in SpaceSourceGenerationContext.")]
     [UnconditionalSuppressMessage("AOT", "IL3050", Justification = "The response is registered in SpaceSourceGenerationContext.")]
+    [SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope", Justification = "The verified delegation token is returned to the caller in the HTTP result.")]
     internal static async Task<AtProtoHttpResult<SpaceDelegationToken>> GetSpaceDelegationTokenCore(
         SpaceAtUri space,
         Uri service,
@@ -123,7 +125,7 @@ public static partial class AtProtoServer
     /// <param name="space">The space reference, not a record URI.</param>
     /// <param name="service">The space authority's host.</param>
     /// <param name="httpClient">The HTTP client used for the request and authority DID resolution.</param>
-    /// <param name="delegationToken">The optional, single-use user delegation token.</param>
+    /// <param name="delegationToken">The optional, single-use user delegation token, owned by the caller.</param>
     /// <param name="clientAttestation">The optional client-attestation JWT signed by the application's published key.</param>
     /// <param name="notify">The optional notification registration.</param>
     /// <param name="loggerFactory">The optional logger factory.</param>
@@ -132,13 +134,15 @@ public static partial class AtProtoServer
     /// <returns>The verified credential owned by the caller, and HTTP response metadata.</returns>
     /// <exception cref="ArgumentNullException">A required argument is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException">The URI addresses a record or the delegation belongs to another space.</exception>
+    /// <exception cref="ObjectDisposedException">The delegation token has been disposed.</exception>
     /// <exception cref="InvalidOperationException">The delegation token is expired or has already been consumed.</exception>
     /// <exception cref="InvalidDataException">The returned credential fails token or key-binding verification.</exception>
     /// <remarks>
     /// <para>The endpoint may return <c>SpaceNotFound</c>, <c>SpaceDeleted</c>, <c>AccountNotAuthorized</c>,
     /// <c>AppNotAuthorized</c>, <c>NotAuthorized</c>, <c>InvalidDelegationToken</c>, <c>InvalidClientAttestation</c>,
     /// <c>RegistrationNotConfirmed</c>, <c>RepoTakendown</c> or <c>RepoDeactivated</c>.</para>
-    /// <para>Each call generates a new P-256 key. Dispose successful credentials when no longer needed.
+    /// <para>Each call generates a new P-256 key. The caller retains ownership of the delegation token.
+    /// Dispose successful credentials when no longer needed.
     /// The client must protect DID resolution against SSRF and disable automatic redirects.
     /// No account-session credentials are sent to the authority.</para>
     /// </remarks>

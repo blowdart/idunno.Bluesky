@@ -7,6 +7,7 @@ using System.Text.Json;
 using idunno.AtProto.Authentication;
 
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Testing;
 using Microsoft.Extensions.Time.Testing;
 using Microsoft.IdentityModel.JsonWebTokens;
 
@@ -201,6 +202,65 @@ public class OAuthAccessTokenValidationTests
             grantedScope);
 
         Assert.Equal(grantedScope ?? expected, effective);
+    }
+
+    [Theory]
+    [InlineData("did:web:localhost%3A8080", "atproto space:my.bulletin.board?authority=did:web:localhost%3A8080&action=read", true)]
+    [InlineData("did:plc:other", "atproto space:my.bulletin.board?authority=did:web:localhost%3A8080&action=read", true)]
+    [InlineData("did:web:localhost%3A8080", "atproto space:my.bulletin.board?authority=did:web:localhost%3a8080&action=read", true)]
+    [InlineData("did:web:localhost%3A8080", "atproto space:my.bulletin.board?authority=did%3Aweb%3Alocalhost%3A8080", true)]
+    [InlineData("did:web:localhost%3A8080", "atproto space:my.bulletin.board?authority=did:web:localhost:8080", true)]
+    [InlineData("did:plc:other", "atproto space:my.first.board?action=read space:my.second.board?%61uthority=did:web:localhost%3A8080", true)]
+    [InlineData("did:web:localhost%3A8080", "atproto space:my.bulletin.board?authority=did:web:localhost%253A8080", false)]
+    [InlineData("did:web:localhost%3A8080", "atproto space:my.bulletin.board?authority=did%3Aweb%3Alocalhost%253A8080", false)]
+    [InlineData("did:web:example.com", "atproto space:my.bulletin.board?authority=did%3Aweb%3Aexample.com", false)]
+    [InlineData("did:web:localhost%3A8080", "atproto space:my.bulletin.board?authority=did:plc:other", false)]
+    [InlineData("did:web:localhost%3A8080", "atproto space:my.bulletin.board?skey=a%3Ab", false)]
+    [InlineData("did:web:localhost%3A8080", "atproto repo:com.example.post?authority=did:web:localhost%3A8080", false)]
+    [InlineData("did:plc:other", "atproto space:my.bulletin.board?authority=did:web:localhost%3", false)]
+    [InlineData("did:web:localhost%3A8080", "ref:opaque", false)]
+    public void GrantedSpaceScopeWarnsWhenItsAuthorityMayBeDecodedIncorrectly(string subject, string scope, bool expectWarning)
+    {
+        using FakeLoggerProvider provider = new();
+        using ILoggerFactory loggerFactory = LoggerFactory.Create(builder => builder.AddProvider(provider));
+        OAuthClient client = CreateOAuthClient(loggerFactory: loggerFactory);
+        Guid correlationId = Guid.NewGuid();
+
+        Assert.Equal(scope, client.ValidateAccessToken(CreateToken(subject: subject, scope: scope), s_authority, correlationId));
+
+        IEnumerable<FakeLogRecord> warnings = provider.Collector.GetSnapshot().Where(record => record.Id.Id == 608);
+        if (expectWarning)
+        {
+            FakeLogRecord warning = Assert.Single(warnings);
+            Assert.Equal(LogLevel.Warning, warning.Level);
+            Assert.Contains("space requests may fail", warning.Message, StringComparison.Ordinal);
+            Assert.Contains(correlationId.ToString(), warning.Message, StringComparison.Ordinal);
+        }
+        else
+        {
+            Assert.Empty(warnings);
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void SpaceScopeWarningUsesTheEffectiveResponseScope(bool affectedResponse)
+    {
+        const string affected = "atproto space:my.bulletin.board?authority=did:web:localhost%3A8080";
+        const string unaffected = "atproto space:my.bulletin.board?authority=did:web:localhost%253A8080";
+        using FakeLoggerProvider provider = new();
+        using ILoggerFactory loggerFactory = LoggerFactory.Create(builder => builder.AddProvider(provider));
+        OAuthClient client = CreateOAuthClient(loggerFactory: loggerFactory);
+
+        string effective = client.ValidateAccessToken(
+            accessToken: CreateToken(subject: "did:web:localhost%3A8080", scope: affectedResponse ? unaffected : affected),
+            expectedAuthority: s_authority,
+            correlationId: Guid.NewGuid(),
+            grantedScope: affectedResponse ? affected : unaffected);
+
+        Assert.Equal(affectedResponse ? affected : unaffected, effective);
+        Assert.Equal(affectedResponse ? 1 : 0, provider.Collector.GetSnapshot().Count(record => record.Id.Id == 608));
     }
 
     [Fact]
