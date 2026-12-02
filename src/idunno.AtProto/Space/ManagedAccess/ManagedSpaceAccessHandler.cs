@@ -282,7 +282,7 @@ public sealed class ManagedSpaceAccessHandler
     /// <returns>Always <see langword="false"/>, so the exception is never caught.</returns>
     private bool LogFailure(Exception exception)
     {
-        SpaceLogger.AccessCheckFailed(_logger, exception);
+        SpaceLogger.AccessCheckFailed(_logger, exception.GetType().Name);
         return false;
     }
 

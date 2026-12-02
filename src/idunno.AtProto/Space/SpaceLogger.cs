@@ -20,8 +20,8 @@ internal static partial class SpaceLogger
     [LoggerMessage(3001, LogLevel.Warning, "Managed space access check rejected with outcome {outcome}")]
     internal static partial void AccessCheckRejected(ILogger logger, string outcome);
 
-    [LoggerMessage(3002, LogLevel.Error, "Managed space access check failed")]
-    internal static partial void AccessCheckFailed(ILogger logger, Exception exception);
+    [LoggerMessage(3002, LogLevel.Error, "Managed space access check failed with exception type {exceptionType}")]
+    internal static partial void AccessCheckFailed(ILogger logger, string exceptionType);
 
     [LoggerMessage(3010, LogLevel.Debug, "Space session credential {outcome}")]
     internal static partial void CredentialObtained(ILogger logger, string outcome);

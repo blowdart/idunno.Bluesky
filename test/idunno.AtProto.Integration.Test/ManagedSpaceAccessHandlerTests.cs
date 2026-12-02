@@ -10,6 +10,7 @@ using idunno.AtProto.Space;
 
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
 
 using static idunno.AtProto.Integration.Test.FirehoseTestData;
@@ -58,6 +59,42 @@ public sealed class ManagedSpaceAccessHandlerTests
         using JsonDocument body = JsonDocument.Parse(response.Body);
         Assert.True(body.RootElement.GetProperty("read").GetBoolean());
         Assert.False(body.RootElement.GetProperty("write").GetBoolean());
+    }
+
+    /// <summary>
+    /// Confirms unexpected exception details are not included in access-check logs.
+    /// </summary>
+    [Fact]
+    public async Task Handle_DeciderThrows_LogsExceptionTypeWithoutExceptionDetails()
+    {
+        const string privateValue = "private at:space/did:plc:secret?token=secret";
+        FakeTimeProvider time = CreateClock();
+        using ECDsa key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using TestServer resolver = CreateResolver(TestDid, key);
+        using HttpClient client = resolver.CreateClient();
+        using RecordingLoggerProvider logs = new();
+        using ILoggerFactory loggerFactory = LoggerFactory.Create(builder => builder.AddProvider(logs));
+        InvalidOperationException exception = new(privateValue);
+        ManagedSpaceAccessHandler handler = CreateHandler(
+            new ThrowingDecider(exception),
+            client,
+            time,
+            loggerFactory);
+        string token = CreateToken(key, time, TestDid, s_managingApp.ToString(), s_method.ToString(), "throwing-token");
+
+        InvalidOperationException thrown = await Assert.ThrowsAsync<InvalidOperationException>(() => handler.Handle(
+            authorization: $"Bearer {token}",
+            space: SpaceUri,
+            repo: OtherDid,
+            clientId: null,
+            cancellationToken: TestContext.Current.CancellationToken));
+
+        Assert.Same(exception, thrown);
+        RecordedLogEntry entry = Assert.Single(logs.Entries);
+        Assert.Equal(3002, entry.EventId);
+        Assert.Null(entry.Exception);
+        Assert.Contains(nameof(InvalidOperationException), entry.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(privateValue, entry.Message, StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -211,15 +248,17 @@ public sealed class ManagedSpaceAccessHandlerTests
     /// Creates a handler with the supplied decider, test HTTP client and clock.
     /// </summary>
     private static ManagedSpaceAccessHandler CreateHandler(
-        CountingDecider decider,
+        IManagedSpaceAccessDecider decider,
         HttpClient? httpClient,
-        TimeProvider timeProvider) =>
+        TimeProvider timeProvider,
+        ILoggerFactory? loggerFactory = null) =>
         new(
             options: new ManagedSpaceAccessHandlerOptions { ManagingApp = s_managingApp },
             decider: decider,
             replayGuard: new InMemoryServiceTokenReplayGuard(timeProvider: timeProvider),
             httpClient: httpClient,
-            timeProvider: timeProvider);
+            timeProvider: timeProvider,
+            loggerFactory: loggerFactory);
 
     /// <summary>
     /// Creates a resolver that serves the selected issuer's test DID document.
@@ -308,5 +347,22 @@ public sealed class ManagedSpaceAccessHandlerTests
             LastCheck = check;
             return ValueTask.FromResult(access);
         }
+    }
+
+    /// <summary>
+    /// Throws a configured exception when asked to decide access.
+    /// </summary>
+    private sealed class ThrowingDecider(Exception exception) : IManagedSpaceAccessDecider
+    {
+        /// <summary>
+        /// Returns the configured exception as a failed access decision.
+        /// </summary>
+        /// <param name="check">The authenticated access check.</param>
+        /// <param name="cancellationToken">A cancellation token.</param>
+        /// <returns>A failed access decision.</returns>
+        public ValueTask<ManagedSpaceAccess> CheckAccess(
+            ManagedSpaceAccessCheck check,
+            CancellationToken cancellationToken) =>
+            ValueTask.FromException<ManagedSpaceAccess>(exception);
     }
 }
