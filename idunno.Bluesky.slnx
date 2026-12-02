@@ -126,6 +126,7 @@
     <File Path="docs/docs/requestsAndResponses.md" />
     <File Path="docs/docs/savingAndRestoringAuthentication.md" />
     <File Path="docs/docs/sourceGeneration.md" />
+    <File Path="docs/docs/spaces.md" />
     <File Path="docs/docs/threadGatesAndPostGates.md" />
     <File Path="docs/docs/timeline.md" />
     <File Path="docs/docs/toc.yml" />
@@ -206,6 +207,15 @@
     <File Path="docs/docs/oauth/progressiveAuthorization.md" />
     <File Path="docs/docs/oauth/progressiveAuthorizationAspNet.md" />
   </Folder>
+  <Folder Name="/docs/docs/spaces/">
+    <File Path="docs/docs/spaces/access.md" />
+    <File Path="docs/docs/spaces/calendar.md" />
+    <File Path="docs/docs/spaces/data.md" />
+    <File Path="docs/docs/spaces/getting-started.md" />
+    <File Path="docs/docs/spaces/index.md" />
+    <File Path="docs/docs/spaces/migration.md" />
+    <File Path="docs/docs/spaces/sync.md" />
+  </Folder>
   <Folder Name="/docs/docs/tutorials/">
     <File Path="docs/docs/tutorials/blockingUsers.md" />
     <File Path="docs/docs/tutorials/creatingAPost.md" />
@@ -250,14 +260,6 @@
       <Build Solution="CodeQL|*" Project="false" />
       <Build Solution="Release|*" Project="false" />
     </Project>
-    <Project Path="samples/Samples.Bot/Samples.Bot.csproj">
-      <Build Solution="CodeQL|*" Project="false" />
-      <Build Solution="Release|*" Project="false" />
-    </Project>
-    <Project Path="samples/Samples.BotSdk/Samples.BotSdk.csproj">
-      <Build Solution="CodeQL|*" Project="false" />
-      <Build Solution="Release|*" Project="false" />
-    </Project>
     <Project Path="samples/Samples.BulkDelete/Samples.BulkDelete.csproj">
       <Build Solution="CodeQL|*" Project="false" />
       <Build Solution="Release|*" Project="false" />
@@ -290,10 +292,6 @@
       <Build Solution="CodeQL|*" Project="false" />
       <Build Solution="Release|*" Project="false" />
     </Project>
-    <Project Path="samples/Samples.Firehose/Samples.Firehose.csproj">
-      <Build Solution="CodeQL|*" Project="false" />
-      <Build Solution="Release|*" Project="false" />
-    </Project>
     <Project Path="samples/Samples.Logging/Samples.Logging.csproj">
       <Build Solution="CodeQL|*" Project="false" />
       <Build Solution="Release|*" Project="false" />
@@ -303,10 +301,6 @@
       <Build Solution="Release|*" Project="false" />
     </Project>
     <Project Path="samples/Samples.LoginDiscovery/Samples.LoginDiscovery.csproj">
-      <Build Solution="CodeQL|*" Project="false" />
-      <Build Solution="Release|*" Project="false" />
-    </Project>
-    <Project Path="samples/Samples.ModerationLabels/Samples.ModerationLabels.csproj">
       <Build Solution="CodeQL|*" Project="false" />
       <Build Solution="Release|*" Project="false" />
     </Project>
@@ -374,6 +368,7 @@
   <Folder Name="/src/">
     <File Path="src/.editorconfig" />
     <File Path="src/Directory.Build.props" />
+    <Project Path="src/idunno.AtProto.AspNet.Spaces/idunno.AtProto.AspNet.Spaces.csproj" />
     <Project Path="src/idunno.AtProto.OAuthCallback/idunno.AtProto.OAuthCallback.csproj" />
     <Project Path="src/idunno.AtProto.Types/idunno.AtProto.Types.csproj" />
     <Project Path="src/idunno.AtProto/idunno.AtProto.csproj" />
@@ -406,6 +401,26 @@
     <Project Path="src/idunno.Bluesky.Labeler.Host.PostgreSQL/idunno.Bluesky.Labeler.Host.PostgreSQL.csproj" />
     <Project Path="src/idunno.Bluesky.Labeler/idunno.Bluesky.Labeler.csproj" />
   </Folder>
+  <Folder Name="/samples/Bots/">
+    <Project Path="samples/Samples.Bot/Samples.Bot.csproj">
+      <Build Solution="CodeQL|*" Project="false" />
+      <Build Solution="Release|*" Project="false" />
+    </Project>
+    <Project Path="samples/Samples.BotSdk/Samples.BotSdk.csproj">
+      <Build Solution="CodeQL|*" Project="false" />
+      <Build Solution="Release|*" Project="false" />
+    </Project>
+  </Folder>
+  <Folder Name="/samples/Firehose/">
+    <Project Path="samples/Samples.Firehose/Samples.Firehose.csproj">
+      <Build Solution="CodeQL|*" Project="false" />
+      <Build Solution="Release|*" Project="false" />
+    </Project>
+    <Project Path="samples/Samples.ModerationLabels/Samples.ModerationLabels.csproj">
+      <Build Solution="CodeQL|*" Project="false" />
+      <Build Solution="Release|*" Project="false" />
+    </Project>
+  </Folder>
   <Folder Name="/samples/Jetstream/">
     <Project Path="samples/Samples.Jetstream/Samples.Jetstream.csproj">
       <Build Solution="CodeQL|*" Project="false" />
@@ -434,6 +449,16 @@
       <Build Solution="Release|*" Project="false" />
     </Project>
     <Project Path="samples/Samples.ProgressiveOAuth/Samples.ProgressiveOAuth.csproj">
+      <Build Solution="CodeQL|*" Project="false" />
+      <Build Solution="Release|*" Project="false" />
+    </Project>
+  </Folder>
+  <Folder Name="/samples/Spaces/">
+    <Project Path="samples/Samples.AspNetCalendar/Samples.AspNetCalendar.csproj">
+      <Build Solution="CodeQL|*" Project="false" />
+      <Build Solution="Release|*" Project="false" />
+    </Project>
+    <Project Path="samples/Samples.Bulletin/Samples.Bulletin.csproj">
       <Build Solution="CodeQL|*" Project="false" />
       <Build Solution="Release|*" Project="false" />
     </Project>
@@ -473,6 +498,10 @@
   <Folder Name="/test/">
     <File Path="test/.editorconfig" />
     <File Path="test/Directory.Build.props" />
+    <Project Path="test/Samples.AspNetCalendar.Test/Samples.AspNetCalendar.Test.csproj">
+      <Build Solution="CodeQL|*" Project="false" />
+      <Build Solution="Release|*" Project="false" />
+    </Project>
     <Project Path="test/Samples.AspNetProgressiveAuthentication.Test/Samples.AspNetProgressiveAuthentication.Test.csproj">
       <Build Solution="CodeQL|*" Project="false" />
       <Build Solution="Release|*" Project="false" />
@@ -489,6 +518,9 @@
       <Build Solution="CodeQL|*" Project="false" />
     </Project>
     <Project Path="test/idunno.AtProto.Integration.Test/idunno.AtProto.Integration.Test.csproj">
+      <Build Solution="CodeQL|*" Project="false" />
+    </Project>
+    <Project Path="test/idunno.AtProto.AspNet.Spaces.Test/idunno.AtProto.AspNet.Spaces.Test.csproj">
       <Build Solution="CodeQL|*" Project="false" />
     </Project>
     <Project Path="test/idunno.AtProto.OAuthCallback.Test/idunno.AtProto.OAuthCallback.Test.csproj">

@@ -25,9 +25,11 @@ public static class AtProtoJsonSerializerOptions
     internal static JsonSerializerOptions CreateMutableOptions() => new(JsonSerializerOptions.Web)
     {
         AllowOutOfOrderMetadataProperties = true,
-        TypeInfoResolver = SourceGenerationContext.Default,
+        TypeInfoResolver = SourceGenerationTypeInfoResolver,
     };
 
+    internal static IJsonTypeInfoResolver SourceGenerationTypeInfoResolver { get; } =
+        JsonTypeInfoResolver.Combine(SourceGenerationContext.Default, SpaceSourceGenerationContext.Default);
     /// <summary>
     /// Creates read-only JSON options for AtProto types after applying caller configuration.
     /// </summary>

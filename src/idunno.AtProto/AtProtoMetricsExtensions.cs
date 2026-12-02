@@ -5,6 +5,7 @@ using idunno.AtProto;
 using idunno.AtProto.DidPlcDirectory;
 using idunno.AtProto.Firehose;
 using idunno.AtProto.Jetstream;
+using idunno.AtProto.Space;
 
 #pragma warning disable IDE0130 // Namespace does not match folder structure
 namespace OpenTelemetry.Metrics;
@@ -77,4 +78,15 @@ public static class AtProtoMetricsExtensions
         return builder.AddMeter(DidHandleCacheMetrics.MeterName);
     }
 
+    /// <summary>
+    /// Enables the instrumentation data collection for AT Protocol Spaces operations, recorded by <see cref="SpaceMetrics"/>.
+    /// </summary>
+    /// <param name="builder"><see cref="MeterProviderBuilder"/> being configured.</param>
+    /// <returns>The instance of <see cref="MeterProviderBuilder"/> to chain the calls.</returns>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="builder"/> is <see langword="null"/>.</exception>
+    public static MeterProviderBuilder AddAtProtoSpacesMetrics(this MeterProviderBuilder builder)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        return builder.AddMeter(SpaceMetrics.MeterName);
+    }
 }

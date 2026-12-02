@@ -60,6 +60,24 @@ items:
       - name: Production Configuration
         href: productionConfiguration.md
 
+  - name: Spaces
+    href: spaces/index.md
+    items:
+      - name: Overview and concepts
+        href: spaces/index.md
+      - name: Getting started in .NET
+        href: spaces/getting-started.md
+      - name: Data and records
+        href: spaces/data.md
+      - name: Access and authentication
+        href: spaces/access.md
+      - name: Shared ASP.NET calendar
+        href: spaces/calendar.md
+      - name: Synchronization
+        href: spaces/sync.md
+      - name: Migration and archives
+        href: spaces/migration.md
+
   - name: Advanced Topics
     items:
       - name: Configuration

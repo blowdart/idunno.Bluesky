@@ -111,6 +111,8 @@ var agent = new BlueskyAgent(new BlueskyAgentOptions()
     });
 ```
 
+For lower-level AT Protocol access, `AtProtoAgent` also defaults to `https://api.bsky.app` when constructed without a service URI. Supply a service URI explicitly to use another initial service.
+
 To act on the user's behalf, choose only the permissions required for your features. See [OAuth permissions](oauth/oauthPermissions.md) for granular scopes and typed permission sets.
 
 To start an OAuth login process you must first create an instance of `OAuthClient` build a URI to send the user to, save the state from the

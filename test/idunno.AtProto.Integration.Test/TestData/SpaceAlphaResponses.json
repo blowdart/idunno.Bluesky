@@ -1,0 +1,187 @@
+{
+  "getDelegationToken": {
+    "statusCode": 200,
+    "body": { "token": "<redacted>" }
+  },
+  "authorizeSpaceSync": {
+    "statusCode": 200,
+    "body": { "credential": "<redacted>", "spaceRev": "3n3cwms7dcm2j" }
+  },
+  "getRecord": {
+    "statusCode": 200,
+    "body": {
+      "uri": "at:space/did:plc:fixture/app.bsky.bookmark/fixture/did:plc:fixture/org.example.space.plan/self",
+      "cid": "bafyreicyj7vwd46tjxojgmo3x6hy6witjvohdthvddogfnwgttawpnxk6a",
+      "value": { "text": "space credential live check", "$type": "org.example.space.plan" }
+    }
+  },
+  "listRecords": {
+    "statusCode": 200,
+    "body": {
+      "cursor": "fixture-cursor",
+      "records": [{
+        "collection": "org.example.space.plan",
+        "rkey": "self",
+        "cid": "bafyreicyj7vwd46tjxojgmo3x6hy6witjvohdthvddogfnwgttawpnxk6a",
+        "value": { "text": "space credential live check", "$type": "org.example.space.plan" }
+      }]
+    }
+  },
+  "listRecordsExcluded": {
+    "statusCode": 200,
+    "body": {
+      "records": [{
+        "collection": "org.example.space.plan",
+        "rkey": "self",
+        "cid": "bafyreicyj7vwd46tjxojgmo3x6hy6witjvohdthvddogfnwgttawpnxk6a"
+      }]
+    }
+  },
+  "listRecordsNext": {
+    "statusCode": 200,
+    "body": { "records": [] }
+  },
+  "listWritersPresent": {
+    "statusCode": 200,
+    "body": {
+      "cursor": "fixture-cursor",
+      "repos": [{
+        "repo": "did:plc:fixture",
+        "repoRev": "3n3fi3e5esr2j",
+        "data": { "$bytes": "AQID" },
+        "spaceRev": "3n3fi3e5mmr2j",
+        "$type": "com.atproto.space.defs#repoWrite"
+      }]
+    }
+  },
+  "listWritersRemoved": {
+    "statusCode": 200,
+    "body": {
+      "cursor": "fixture-cursor",
+      "repos": [{
+        "repo": "did:plc:fixture",
+        "spaceRev": "3n3fi3fqlo32i",
+        "$type": "com.atproto.space.defs#repoRemoved"
+      }]
+    }
+  },
+  "listBlobs": {
+    "statusCode": 200,
+    "body": {
+      "cids": ["bafkreia3ww67kqsgkxy6bfgu4dxxyp52b3e2ghqbpoj7qt4iuupfx6c45a"]
+    }
+  },
+  "getLatestCommit": {
+    "statusCode": 200,
+    "body": {
+      "commit": {
+        "ver": 1,
+        "repo": "did:plc:fixture",
+        "space": "at:space/did:plc:fixture/app.bsky.bookmark/fixture",
+        "rev": "3k4duaz5vfs2b",
+        "data": { "$bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" }
+      }
+    }
+  },
+  "listRepoOps": {
+    "statusCode": 200,
+    "body": {
+      "commit": {
+        "ver": 1,
+        "repo": "did:plc:fixture",
+        "space": "at:space/did:plc:fixture/app.bsky.bookmark/fixture",
+        "rev": "3k4duaz5vfs2b",
+        "data": { "$bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" }
+      },
+      "ops": [
+        {
+          "rev": "3k4duaz5vfs2b",
+          "collection": "com.example.fixture",
+          "rkey": "fixture",
+          "cid": "bafkreia3ww67kqsgkxy6bfgu4dxxyp52b3e2ghqbpoj7qt4iuupfx6c45a",
+          "prev": null
+        },
+        {
+          "rev": "3k4duaz5vfs2b",
+          "collection": "com.example.fixture",
+          "rkey": "fixture",
+          "cid": "bafkreia3ww67kqsgkxy6bfgu4dxxyp52b3e2ghqbpoj7qt4iuupfx6c45a",
+          "prev": "bafkreia3ww67kqsgkxy6bfgu4dxxyp52b3e2ghqbpoj7qt4iuupfx6c45a"
+        },
+        {
+          "rev": "3k4duaz5vfs2b",
+          "collection": "com.example.fixture",
+          "rkey": "fixture",
+          "cid": "bafkreia3ww67kqsgkxy6bfgu4dxxyp52b3e2ghqbpoj7qt4iuupfx6c45a",
+          "prev": null
+        }
+      ]
+    }
+  },
+  "applyWritesCreate": {
+    "statusCode": 200,
+    "body": {
+      "results": [
+        {
+          "$type": "com.atproto.space.applyWrites#createResult",
+          "uri": "at:space/did:plc:fixture/app.bsky.bookmark/fixture/did:plc:fixture/com.example.spaceprobe/batch-create",
+          "cid": "bafkreia3ww67kqsgkxy6bfgu4dxxyp52b3e2ghqbpoj7qt4iuupfx6c45a"
+        },
+        {
+          "$type": "com.atproto.space.applyWrites#createResult",
+          "uri": "at:space/did:plc:fixture/app.bsky.bookmark/fixture/did:plc:fixture/com.example.spaceprobe/batch-update",
+          "cid": "bafkreia3ww67kqsgkxy6bfgu4dxxyp52b3e2ghqbpoj7qt4iuupfx6c45a"
+        }
+      ]
+    }
+  },
+  "applyWritesUpdateDelete": {
+    "statusCode": 200,
+    "body": {
+      "results": [
+        {
+          "$type": "com.atproto.space.applyWrites#updateResult",
+          "uri": "at:space/did:plc:fixture/app.bsky.bookmark/fixture/did:plc:fixture/com.example.spaceprobe/batch-update",
+          "cid": "bafkreia3ww67kqsgkxy6bfgu4dxxyp52b3e2ghqbpoj7qt4iuupfx6c45a"
+        },
+        {
+          "$type": "com.atproto.space.applyWrites#deleteResult"
+        }
+      ]
+    }
+  },
+  "applyWritesEmpty": {
+    "statusCode": 200,
+    "body": { "results": [] }
+  },
+  "createSpace": {
+    "statusCode": 200,
+    "body": {
+      "space": "at:space/did:plc:fixture/app.bsky.bookmark/fixture"
+    }
+  },
+  "createRecord": {
+    "statusCode": 200,
+    "body": {
+      "uri": "at:space/did:plc:fixture/app.bsky.bookmark/fixture/did:plc:writer/app.bsky.feed.post/3k4duaz5vfs2b",
+      "cid": "bafyreig32pwtd7tcunqgzycd7hnquetiovko6jfbcwfwtj22gqvic7qqd4",
+      "validationStatus": "valid"
+    }
+  },
+  "putRecord": {
+    "statusCode": 200,
+    "body": {
+      "uri": "at:space/did:plc:fixture/app.bsky.bookmark/fixture/did:plc:writer/app.bsky.feed.post/3k4duaz5vfs2b",
+      "cid": "bafyreihdcj4pqoq37d3z6h6k7ed5iki5csu22ykeciks2dcbwfpdkrn7fe",
+      "validationStatus": "valid"
+    }
+  },
+  "deleteRecord": {
+    "statusCode": 200,
+    "body": {}
+  },
+  "deleteSpace": {
+    "statusCode": 200,
+    "body": null
+  }
+}

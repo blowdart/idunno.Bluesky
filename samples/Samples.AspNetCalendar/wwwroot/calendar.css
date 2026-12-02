@@ -1,0 +1,44 @@
+html {
+    font-family: system-ui, sans-serif;
+    line-height: 1.5;
+    color-scheme: light dark;
+}
+
+body {
+    max-width: 70rem;
+    margin: 2rem auto;
+    padding: 0 1rem;
+}
+
+nav, form, table, article {
+    margin-bottom: 1.5rem;
+}
+
+label, input {
+    display: block;
+}
+
+input, select, button {
+    font: inherit;
+    margin-bottom: 0.5rem;
+    max-width: 100%;
+}
+
+input {
+    width: 35rem;
+}
+
+th, td {
+    padding: 0.5rem;
+    text-align: left;
+    overflow-wrap: anywhere;
+}
+
+.record-uri {
+    overflow-wrap: anywhere;
+}
+
+.validation-summary-errors {
+    border-inline-start: 0.3rem solid currentColor;
+    padding-inline-start: 1rem;
+}

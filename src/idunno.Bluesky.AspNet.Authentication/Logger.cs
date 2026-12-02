@@ -48,6 +48,9 @@ internal static partial class Logger
     [LoggerMessage(30, LogLevel.Warning, "The handle '{handle}' returned for {did} does not resolve back to it, so no handle claim has been added.")]
     public static partial void HandleVerificationFailed(this ILogger logger, string handle, Did did);
 
+    [LoggerMessage(33, LogLevel.Warning, "Access to {path} was denied for authentication scheme {authenticationScheme}.", EventName = "AuthenticationSchemeForbidden")]
+    public static partial void AuthenticationSchemeForbidden(this ILogger logger, string authenticationScheme, string? path);
+
     // Manager Logging
     [LoggerMessage(20, LogLevel.Error, "OAuth state could not be prepared.")]
     public static partial void CouldNotPrepareOAuthState(this ILogger logger);

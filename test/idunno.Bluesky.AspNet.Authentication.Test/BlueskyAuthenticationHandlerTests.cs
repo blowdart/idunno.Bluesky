@@ -6,7 +6,11 @@ using System.Security.Claims;
 
 using idunno.AtProto;
 
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.Diagnostics.Metrics.Testing;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Testing;
 using Microsoft.Extensions.Time.Testing;
 
 namespace idunno.Bluesky.AspNet.Authentication.Test;
@@ -146,6 +150,58 @@ public class BlueskyAuthenticationHandlerTests
 
         Assert.StartsWith($"https://localhost{AuthenticationTestHost.LoginPath}", location, StringComparison.Ordinal);
         Assert.Contains(Uri.EscapeDataString("/test/challenge?page=2"), location, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("/calendar?view=week&filter=mine")]
+    public async Task AForbiddenRequestRedirectsToTheConfiguredDeniedPathAndLogsAWarning(string? returnUrl)
+    {
+        await using AuthenticationTestHost host = await AuthenticationTestHost.Create(
+            configureOptions: options =>
+            {
+                options.AccessDeniedPath = "/account/denied";
+                options.ReturnUrlParameter = "returnTo";
+            });
+        string requestPath = returnUrl is null
+            ? "/test/forbid?page=2"
+            : QueryHelpers.AddQueryString("/test/forbid", "returnUrl", returnUrl);
+
+        using HttpResponseMessage response = await host.Client.GetAsync(
+            new Uri(requestPath, UriKind.Relative),
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+        Uri location = Assert.IsType<Uri>(response.Headers.Location);
+        Assert.Equal("https://localhost/account/denied", location.GetLeftPart(UriPartial.Path));
+        Assert.Equal(returnUrl ?? requestPath, QueryHelpers.ParseQuery(location.Query)["returnTo"].ToString());
+        FakeLogRecord warning = Assert.Single(
+            host.Logs.GetSnapshot(),
+            record => record.Level == LogLevel.Warning &&
+                record.Id.Name == "AuthenticationSchemeForbidden");
+        Assert.Equal(typeof(BlueskyAuthenticationHandler).FullName, warning.Category);
+    }
+
+    [Fact]
+    public async Task AForbiddenRequestInvokesTheApplicationsAccessDeniedEvent()
+    {
+        await using AuthenticationTestHost host = await AuthenticationTestHost.Create(
+            configureOptions: options =>
+            {
+                options.Events.OnRedirectToAccessDenied = context =>
+                {
+                    context.Response.StatusCode = StatusCodes.Status403Forbidden;
+                    return context.Response.WriteAsync("Application access denied", context.HttpContext.RequestAborted);
+                };
+            });
+
+        using HttpResponseMessage response = await host.Client.GetAsync(
+            new Uri("/test/forbid", UriKind.Relative),
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Null(response.Headers.Location);
+        Assert.Equal("Application access denied", await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
     }
 
     [Theory]

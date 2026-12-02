@@ -12,6 +12,8 @@ using idunno.AtProto.Authentication;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.AspNetCore.WebUtilities;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Testing;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
 
@@ -439,6 +441,43 @@ public class OAuthLoginResponseTests
         Assert.Equal(credentials.OAuthClientId, refreshed.OAuthClientId);
         Assert.Equal(expected, server.RefreshRequestedScopes);
         Assert.Equal(server.RequestedClientId, server.RefreshRequestedClientId);
+    }
+
+    [Fact]
+    public async Task LoginAndRefreshWarnForAnAffectedGrantedSpaceAuthority()
+    {
+        const string accountDid = "did:web:localhost%3A8080";
+        const string granted = "atproto space:my.bulletin.board?authority=did:web:localhost%3A8080&skey=self&action=read_self";
+        using FakeLoggerProvider provider = new();
+        using ILoggerFactory loggerFactory = LoggerFactory.Create(builder => builder.AddProvider(provider));
+        LoginTestServer server = new() { TokenSubject = accountDid, ResponseScope = granted };
+        OAuthOptions options = new(ClientId, s_returnUri)
+        {
+            Scopes = ["atproto", "space:my.bulletin.board?skey=self&action=read_self"]
+        };
+        OAuthClient client = CreateClient(server, options, loggerFactory);
+
+        await client.BuildOAuth2LoginUri(
+            service: s_service,
+            authority: s_authority,
+            returnUri: s_returnUri,
+            cancellationToken: TestContext.Current.CancellationToken);
+        OAuthLoginState state = client.State!;
+        DPoPAccessCredentials? credentials = await client.ProcessOAuth2LoginResponse(
+            CallbackData(state.State),
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.NotNull(credentials);
+        Assert.Equal(accountDid, credentials.Did.ToString());
+        Assert.Single(provider.Collector.GetSnapshot(), record => record.Id.Id == 608 && record.Level == LogLevel.Warning);
+
+        DPoPAccessCredentials? refreshed = await client.RefreshCredentials(
+            new DPoPRefreshCredential(credentials),
+            s_authority,
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.NotNull(refreshed);
+        Assert.Equal(2, provider.Collector.GetSnapshot().Count(record => record.Id.Id == 608 && record.Level == LogLevel.Warning));
     }
 
     [Theory]
@@ -1078,10 +1117,10 @@ public class OAuthLoginResponseTests
             RequestedScope = "atproto"
         });
 
-    private static OAuthClient CreateClient(LoginTestServer server, OAuthOptions? options = null) =>
+    private static OAuthClient CreateClient(LoginTestServer server, OAuthOptions? options = null, ILoggerFactory? loggerFactory = null) =>
         new(httpClientConfigurator: httpClient => httpClient,
             innerHandlerFactory: server.TestServer.CreateHandler,
-            loggerFactory: null,
+            loggerFactory: loggerFactory,
             options: options ?? new OAuthOptions(ClientId, s_returnUri));
 
     private static string CreateAccessJwt(Did did) =>
@@ -1151,6 +1190,11 @@ public class OAuthLoginResponseTests
         internal bool OmitJwtScope { get; set; }
 
         internal string ResponseScope { get; set; } = "atproto";
+
+        /// <summary>
+        /// Gets or sets the subject DID issued in access tokens.
+        /// </summary>
+        internal string TokenSubject { get; set; } = AccountDid;
 
         /// <summary>
         /// Gets or sets a value indicating whether the token response omits its top level <c>scope</c> member.
@@ -1314,7 +1358,7 @@ public class OAuthLoginResponseTests
                     response.ContentType = TokenResponseContentType;
                     await response.WriteAsync($$"""
                         {
-                          "access_token": "{{(OmitJwtScope ? JwtBuilder.CreateJwt(new Did(AccountDid), issuer: Authority, audience: ServerDid) : CreateAccessJwt(new Did(AccountDid)))}}",
+                          "access_token": "{{(OmitJwtScope ? JwtBuilder.CreateJwt(new Did(TokenSubject), issuer: Authority, audience: ServerDid) : CreateAccessJwt(new Did(TokenSubject)))}}",
                           "token_type": "{{(IssueBearerToken ? "Bearer" : "DPoP")}}",
                           "expires_in": 900,
                           "refresh_token": "refreshToken"{{scopeMember}}

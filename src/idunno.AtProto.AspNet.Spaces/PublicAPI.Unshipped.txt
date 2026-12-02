@@ -1,0 +1,7 @@
+#nullable enable
+idunno.AtProto.AspNet.Spaces.ManagedSpaceAccessEndpointRouteBuilderExtensions
+static idunno.AtProto.AspNet.Spaces.ManagedSpaceAccessEndpointRouteBuilderExtensions.AddManagedSpaceAccess<TDecider>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, System.Action<idunno.AtProto.Space.ManagedSpaceAccessHandlerOptions!>! configureOptions) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
+static idunno.AtProto.AspNet.Spaces.ManagedSpaceAccessEndpointRouteBuilderExtensions.MapManagedSpaceCheckAccess(this Microsoft.AspNetCore.Routing.IEndpointRouteBuilder! endpoints) -> Microsoft.AspNetCore.Builder.IEndpointConventionBuilder!
+idunno.AtProto.AspNet.Spaces.SpaceNotificationEndpointRouteBuilderExtensions
+static idunno.AtProto.AspNet.Spaces.SpaceNotificationEndpointRouteBuilderExtensions.AddSpaceNotificationReceiver<TReceiver>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
+static idunno.AtProto.AspNet.Spaces.SpaceNotificationEndpointRouteBuilderExtensions.MapSpaceNotificationEndpoints(this Microsoft.AspNetCore.Routing.IEndpointRouteBuilder! endpoints) -> Microsoft.AspNetCore.Builder.IEndpointConventionBuilder!

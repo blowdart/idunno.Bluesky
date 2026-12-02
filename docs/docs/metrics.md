@@ -505,6 +505,25 @@ Hits and misses are only recorded by `ResolveHandleAsync()`; `TryGetCachedHandle
 | `total.invalid_handles` | Counter&lt;long&gt; | {resolutions} | Resolutions which failed, timed out, or returned a handle which did not resolve back to the DID, and so returned `handle.invalid`. |
 | `total.invalidations` | Counter&lt;long&gt; | {invalidations} | Calls to `Invalidate()`, including those made by the firehose or Jetstream for identity events. |
 
+## idunno.AtProto.Spaces
+
+The `idunno.AtProto.Spaces` Meter reports managed-space access decisions, session credential lookups and local verification failures. Register it with `AddAtProtoSpacesMetrics()`.
+
+All tags use bounded outcome, operation or protocol-code values; the meter does not include space URIs, DIDs, record keys, tokens, key material, response bodies or exception messages.
+
+| Name | Instrument Type | Unit | Description | Tags |
+| --- | --- | --- | --- | --- |
+| `total.access_checks` | Counter&lt;long&gt; | {checks} | Managed-space access checks answered or rejected by a managing application. | `outcome` |
+| `access_check.duration` | Histogram&lt;double&gt; | s | Duration of a managed-space access check, including token verification and the application's decision. | `outcome` |
+| `total.credential_lookups` | Counter&lt;long&gt; | {lookups} | Space-session credential lookups, including cached, issued, renewed and failed outcomes. | `outcome` |
+| `total.verification_failures` | Counter&lt;long&gt; | {failures} | Space responses rejected because a token, signature, MAC, archive, record or blob failed verification. | `operation`, `code` |
+
+Access outcomes include `read_write`, `read`, `write`, `none`, `authority`, `authentication_required`, `invalid_request`, `invalid_token`, `untrusted_issuer`, `replayed`, `issuer_unavailable`, `canceled` and `failed`. Credential outcomes are `cached`, `issued`, `renewed` and `failed`. Verification operations are `get_delegation_token`, `import_delegation_token`, `authorize_sync`, `get_record`, `list_records`, `get_latest_commit`, `get_repo`, `read_repo`, `list_repo_ops` and `get_blob`; codes are fixed protocol values. An `import_delegation_token` failure means an externally supplied delegation proof failed verification. A `get_blob` failure means downloaded space blob bytes did not match the requested CID.
+
+The Spaces meter is separate from the generic HTTP client meter. Space blob downloads and STAR snapshots now use the streaming `AtProtoHttpClient` path, including its ordinary HTTP instrumentation and account-authentication nonce handling, without buffering successful stream bodies. Spaces verification failures are counted separately. Own-account session reads do not perform a space-credential lookup and therefore do not increment `total.credential_lookups`; their integrity failures still use the existing verification operations.
+
+Managed-access and credential lifecycle events, and verification failures from agent operations (including streamed snapshot enumeration), are also written as structured logs. These logs use bounded outcomes, HTTP status codes, exception type names or protocol codes and do not include credentials or response content. Offline `SpaceRepoReader.OpenAsync()` has no logger; its verification failures are counted but not logged.
+
 ## idunno.AtProto.Directory
 
 The `idunno.AtProto.Directory` Meter reports measures from the `idunno.DidPlcDirectory` service.

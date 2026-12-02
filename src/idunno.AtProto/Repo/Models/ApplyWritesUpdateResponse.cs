@@ -8,4 +8,6 @@ namespace idunno.AtProto.Repo.Models;
 /// </summary>
 internal sealed record ApplyWritesUpdateResponse(AtUri Uri, Cid Cid) : ApplyWritesResponseBase
 {
+    /// <summary>Gets the server's optional validation status.</summary>
+    public string? ValidationStatus { get; init; }
 }

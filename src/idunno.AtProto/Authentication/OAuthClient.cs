@@ -2,6 +2,7 @@
 // Licensed under the MIT License.
 
 using System.Diagnostics;
+using System.Net;
 using System.Runtime.InteropServices;
 using System.Security.Claims;
 
@@ -621,6 +622,77 @@ public class OAuthClient
     }
 
     /// <summary>
+    /// Warns when a granted space authority may be changed by query-parameter decoding.
+    /// </summary>
+    /// <param name="grantedScopes">The effective granted scope string.</param>
+    /// <param name="subject">The authenticated account's DID.</param>
+    /// <param name="correlationId">The correlation identifier for the token exchange.</param>
+    private void WarnOnSpaceScopeAuthorityEncoding(string grantedScopes, string subject, Guid correlationId)
+    {
+        if (!_logger.IsEnabled(LogLevel.Warning))
+        {
+            return;
+        }
+
+        string decodedSubject = WebUtility.UrlDecode(subject);
+        foreach (string scope in grantedScopes.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (!scope.StartsWith("space:", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            int queryStart = scope.IndexOf('?', StringComparison.Ordinal);
+            if (queryStart < 0)
+            {
+                continue;
+            }
+
+            foreach (string parameter in scope[(queryStart + 1)..].Split('&', StringSplitOptions.RemoveEmptyEntries))
+            {
+                int equals = parameter.IndexOf('=', StringComparison.Ordinal);
+                if (equals < 0 || !string.Equals(WebUtility.UrlDecode(parameter[..equals]), "authority", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                string authority = parameter[(equals + 1)..];
+                string decodedAuthority = WebUtility.UrlDecode(authority);
+                bool unprotectedDid = Did.TryParse(authority, out _) && ContainsUnprotectedPercentEscape(authority);
+                bool decodedSelf = !string.Equals(subject, decodedSubject, StringComparison.Ordinal) &&
+                    string.Equals(decodedAuthority, decodedSubject, StringComparison.Ordinal);
+
+                if (unprotectedDid || decodedSelf)
+                {
+                    Logger.OAuthSpaceScopeAuthorityEncoding(_logger, authority, correlationId);
+                    break;
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Detects percent escapes that are not protected as literal percent signs in a query parameter.
+    /// </summary>
+    /// <param name="value">The encoded query parameter value.</param>
+    /// <returns><see langword="true"/> if an unprotected escape is present; otherwise, <see langword="false"/>.</returns>
+    private static bool ContainsUnprotectedPercentEscape(string value)
+    {
+        for (int i = 0; i < value.Length - 2; i++)
+        {
+            if (value[i] == '%' &&
+                char.IsAsciiHexDigit(value[i + 1]) &&
+                char.IsAsciiHexDigit(value[i + 2]) &&
+                (value[i + 1] != '2' || value[i + 2] != '5'))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
     /// Processes the login response received from the client URI generated from CreateOAuth2StartUri().
     /// </summary>
     /// <param name="state">The state the needs to be hold between starting the authorize request and the response.</param>
@@ -977,6 +1049,8 @@ public class OAuthClient
             Logger.OAuthTokenHasMismatchedAuthority(_logger, issuer, expectedAuthority, correlationId);
             throw new OAuthException("Unexpected access token issuer");
         }
+
+        WarnOnSpaceScopeAuthorityEncoding(scopeValue, accessToken.Subject, correlationId);
 
         return scopeValue;
     }

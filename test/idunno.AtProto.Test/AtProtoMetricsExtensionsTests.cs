@@ -4,6 +4,7 @@
 using System.Diagnostics.Metrics;
 
 using idunno.AtProto.Firehose;
+using idunno.AtProto.Space;
 
 using OpenTelemetry;
 using OpenTelemetry.Metrics;
@@ -48,6 +49,44 @@ public class AtProtoMetricsExtensionsTests
         Assert.True(provider.ForceFlush());
         Assert.Contains("test.firehose.messages", exporter.MetricNames);
         Assert.DoesNotContain("test.unregistered.messages", exporter.MetricNames);
+    }
+
+    [Fact]
+    public void AddAtProtoSpacesMetricsRejectsNull()
+    {
+        Assert.Throws<ArgumentNullException>(
+            "builder",
+            () => AtProtoMetricsExtensions.AddAtProtoSpacesMetrics(null!));
+    }
+
+    [Fact]
+    public void AddAtProtoSpacesMetricsReturnsTheBuilder()
+    {
+        MeterProviderBuilder builder = Sdk.CreateMeterProviderBuilder();
+
+        Assert.Same(builder, builder.AddAtProtoSpacesMetrics());
+    }
+
+    [Fact]
+    public void AddAtProtoSpacesMetricsCollectsOnlyTheSpacesMeter()
+    {
+        using RecordingMetricExporter exporter = new();
+        using PeriodicExportingMetricReader reader = new(exporter);
+        using MeterProvider provider = Sdk.CreateMeterProviderBuilder()
+            .AddAtProtoSpacesMetrics()
+            .AddReader(reader)
+            .Build();
+        using Meter spacesMeter = new(SpaceMetrics.MeterName, SpaceMetrics.MeterVersion);
+        using Meter otherMeter = new("idunno.AtProto.Test.Unregistered");
+        Counter<long> spacesCounter = spacesMeter.CreateCounter<long>("test.spaces.operations");
+        Counter<long> otherCounter = otherMeter.CreateCounter<long>("test.unregistered.operations");
+
+        spacesCounter.Add(1);
+        otherCounter.Add(1);
+
+        Assert.True(provider.ForceFlush());
+        Assert.Contains("test.spaces.operations", exporter.MetricNames);
+        Assert.DoesNotContain("test.unregistered.operations", exporter.MetricNames);
     }
 
     // Microsoft.Extensions.Diagnostics.Testing (MetricCollector<T>) attaches directly to System.Diagnostics.Metrics

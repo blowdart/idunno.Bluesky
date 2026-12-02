@@ -389,6 +389,9 @@ internal static partial class Logger
     [LoggerMessage(607, LogLevel.Warning, "OAuth authorization server did not grant the requested scope {requestedScope}, it granted \"{grantedScopes}\", correlation {correlation}")]
     internal static partial void OAuthScopeNotGranted(ILogger logger, Guid correlation, string requestedScope, string grantedScopes);
 
+    [LoggerMessage(608, LogLevel.Warning, "Granted space scope authority {authority} may be misinterpreted when the server decodes percent escapes; space requests may fail, correlation {correlation}")]
+    internal static partial void OAuthSpaceScopeAuthorityEncoding(ILogger logger, string authority, Guid correlation);
+
     [LoggerMessage(610, LogLevel.Debug, "OAuthClient refresh called for token issued by {service} against authority {authority}")]
     internal static partial void OAuthClientRefreshCalled(ILogger logger, Uri service, Uri authority);
 

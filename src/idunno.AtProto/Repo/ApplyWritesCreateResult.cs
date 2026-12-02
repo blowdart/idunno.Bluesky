@@ -19,24 +19,7 @@ public sealed record ApplyWritesCreateResult : IApplyWritesResult
 
         StrongReference = new(Uri, Cid);
 
-        // Attempting to avoid the trimming errors with enum use
-        // See https://github.com/dotnet/runtime/issues/114307
-        if (response.ValidationStatus is not null)
-        {
-            switch (response.ValidationStatus.ToUpperInvariant())
-            {
-                case "UNKNOWN":
-                    ValidationStatus = Repo.ValidationStatus.Unknown;
-                    break;
-
-                case "VALID":
-                    ValidationStatus = Repo.ValidationStatus.Valid;
-                    break;
-
-                default:
-                    break;
-            }
-        }
+        ValidationStatus = ValidationStatusParser.Parse(response.ValidationStatus);
     }
 
     /// <summary>

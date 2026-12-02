@@ -297,6 +297,7 @@ public class ServerTests
         Assert.Null(result.Result);
         Assert.Equal(System.Net.HttpStatusCode.BadRequest, result.StatusCode);
         Assert.Equal("BlobNotFound", result.AtErrorDetail?.Error);
+        Assert.IsType<AtProtoError>(result.AtErrorDetail, exactMatch: false);
         Assert.Equal("Blob not found.", result.AtErrorDetail?.Message);
     }
 
@@ -361,6 +362,7 @@ public class ServerTests
         Assert.False(result.Succeeded);
         Assert.Equal(System.Net.HttpStatusCode.BadRequest, result.StatusCode);
         Assert.Equal("BlockNotFound", result.AtErrorDetail?.Error);
+        Assert.IsType<BlockNotFound>(result.AtErrorDetail);
     }
 
     [Fact]
@@ -410,12 +412,12 @@ public class ServerTests
     }
 
     [Theory]
-    [InlineData("RecordNotFound")]
-    [InlineData("RepoNotFound")]
-    [InlineData("RepoTakendown")]
-    [InlineData("RepoSuspended")]
-    [InlineData("RepoDeactivated")]
-    public async Task DirectGetSyncRecordReturnsAtProtoErrorDetails(string error)
+    [InlineData("RecordNotFound", typeof(RecordNotFound))]
+    [InlineData("RepoNotFound", typeof(RepoNotFound))]
+    [InlineData("RepoTakendown", typeof(RepoTakenDown))]
+    [InlineData("RepoSuspended", typeof(RepoSuspended))]
+    [InlineData("RepoDeactivated", typeof(RepoDeactivated))]
+    public async Task DirectGetSyncRecordReturnsAtProtoErrorDetails(string error, Type expectedErrorType)
     {
         string domainName = TestServerBuilder.CreateRandomHostName();
 
@@ -438,6 +440,7 @@ public class ServerTests
         Assert.False(result.Succeeded);
         Assert.Equal(System.Net.HttpStatusCode.BadRequest, result.StatusCode);
         Assert.Equal(error, result.AtErrorDetail?.Error);
+        Assert.IsType(expectedErrorType, result.AtErrorDetail);
     }
 
     [Theory]

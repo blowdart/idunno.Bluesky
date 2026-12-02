@@ -17,6 +17,8 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Testing;
 
 namespace idunno.Bluesky.AspNet.Authentication.Test;
 
@@ -95,6 +97,11 @@ internal sealed class AuthenticationTestHost : IAsyncDisposable
     internal IMeterFactory MeterFactory => _host.Services.GetRequiredService<IMeterFactory>();
 
     /// <summary>
+    /// Gets the log records emitted while handling test requests.
+    /// </summary>
+    internal FakeLogCollector Logs => _host.Services.GetFakeLogCollector();
+
+    /// <summary>
     /// The identity store the configured scheme is using.
     /// </summary>
     internal IIdentityStore IdentityStore { get; private set; } = default!;
@@ -147,6 +154,7 @@ internal sealed class AuthenticationTestHost : IAsyncDisposable
                     services.AddMetrics();
                     services.AddRouting();
                     services.AddDataProtection();
+                    services.AddLogging(logging => logging.AddFakeLogging());
 
                     services.Configure<BlueskyAgentOptions>(options =>
                         options.OAuthOptions = oAuthOptions ?? new OAuthOptions("https://localhost/client-metadata.json")
@@ -420,6 +428,10 @@ internal sealed class AuthenticationTestHost : IAsyncDisposable
         });
 
         endpoints.MapGet("/test/challenge", context => context.ChallengeAsync(Scheme));
+        endpoints.MapGet("/test/forbid", context => context.ForbidAsync(Scheme, new AuthenticationProperties
+        {
+            RedirectUri = context.Request.Query["returnUrl"].FirstOrDefault()
+        }));
 
         endpoints.MapGet("/test/signin/clock", async context =>
         {

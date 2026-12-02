@@ -47,6 +47,20 @@ public class RepositoryResultTests
         Assert.Equal("applyWritesUpdateResponse", exception.ParamName, StringComparer.Ordinal);
     }
 
+    [Theory]
+    [InlineData(null, null)]
+    [InlineData("valid", ValidationStatus.Valid)]
+    [InlineData("unknown", ValidationStatus.Unknown)]
+    [InlineData("future-status", ValidationStatus.Unknown)]
+    public void ApplyWritesResultsPreserveValidationStatus(string? value, ValidationStatus? expected)
+    {
+        ApplyWritesCreateResult create = new(new ApplyWritesCreateResponse(s_firstUri, s_firstCid) { ValidationStatus = value });
+        ApplyWritesUpdateResult update = new(new ApplyWritesUpdateResponse(s_firstUri, s_firstCid) { ValidationStatus = value });
+
+        Assert.Equal(expected, create.ValidationStatus);
+        Assert.Equal(expected, update.ValidationStatus);
+    }
+
     [Fact]
     public void AtProtoRecordCopyConstructorThrowsOnANullRecord()
     {
