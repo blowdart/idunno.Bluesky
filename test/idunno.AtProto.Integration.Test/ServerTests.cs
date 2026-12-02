@@ -412,12 +412,12 @@ public class ServerTests
     }
 
     [Theory]
-    [InlineData("RecordNotFound")]
-    [InlineData("RepoNotFound")]
-    [InlineData("RepoTakendown")]
-    [InlineData("RepoSuspended")]
-    [InlineData("RepoDeactivated")]
-    public async Task DirectGetSyncRecordReturnsAtProtoErrorDetails(string error)
+    [InlineData("RecordNotFound", typeof(RecordNotFound))]
+    [InlineData("RepoNotFound", typeof(RepoNotFound))]
+    [InlineData("RepoTakendown", typeof(RepoTakenDown))]
+    [InlineData("RepoSuspended", typeof(RepoSuspended))]
+    [InlineData("RepoDeactivated", typeof(RepoDeactivated))]
+    public async Task DirectGetSyncRecordReturnsAtProtoErrorDetails(string error, Type expectedErrorType)
     {
         string domainName = TestServerBuilder.CreateRandomHostName();
 
@@ -440,7 +440,7 @@ public class ServerTests
         Assert.False(result.Succeeded);
         Assert.Equal(System.Net.HttpStatusCode.BadRequest, result.StatusCode);
         Assert.Equal(error, result.AtErrorDetail?.Error);
-        Assert.IsType<AtErrorDetail>(result.AtErrorDetail, exactMatch: false);
+        Assert.IsType(expectedErrorType, result.AtErrorDetail);
     }
 
     [Theory]
