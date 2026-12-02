@@ -3,6 +3,7 @@
 
 using System.Buffers;
 using System.Diagnostics.CodeAnalysis;
+using System.Diagnostics.Metrics;
 using System.Text.Json;
 
 using idunno.AtProto.Space;
@@ -12,6 +13,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Primitives;
 
@@ -20,7 +22,6 @@ namespace idunno.AtProto.AspNet.Spaces;
 /// <summary>
 /// Adds ASP.NET Core hosting support for managed-space access checks.
 /// </summary>
-[Experimental("BSKYSpaces", UrlFormat = "https://bluesky.idunno.dev/docs/spaces.html")]
 public static class ManagedSpaceAccessEndpointRouteBuilderExtensions
 {
     /// <summary>
@@ -60,7 +61,9 @@ public static class ManagedSpaceAccessEndpointRouteBuilderExtensions
                 options: provider.GetRequiredService<IOptions<ManagedSpaceAccessHandlerOptions>>().Value,
                 decider: provider.GetRequiredService<IManagedSpaceAccessDecider>(),
                 replayGuard: provider.GetRequiredService<IServiceTokenReplayGuard>(),
-                timeProvider: provider.GetRequiredService<TimeProvider>()));
+                timeProvider: provider.GetRequiredService<TimeProvider>(),
+                loggerFactory: provider.GetService<ILoggerFactory>(),
+                meterFactory: provider.GetService<IMeterFactory>()));
 
         return services;
     }

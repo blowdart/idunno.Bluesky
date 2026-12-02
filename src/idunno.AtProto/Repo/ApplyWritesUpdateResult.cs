@@ -16,6 +16,7 @@ public sealed record ApplyWritesUpdateResult : IApplyWritesResult
 
         Uri = applyWritesUpdateResponse.Uri;
         Cid = applyWritesUpdateResponse.Cid;
+        ValidationStatus = ValidationStatusParser.Parse(applyWritesUpdateResponse.ValidationStatus);
     }
 
     /// <summary>
@@ -27,6 +28,10 @@ public sealed record ApplyWritesUpdateResult : IApplyWritesResult
     /// Gets the <see cref="Cid"/> of the record the write operation updated.
     /// </summary>
     public Cid Cid { get; init; }
+
+    /// <summary>Gets the validation status of the updated record, if supplied.</summary>
+    /// <value>The validation status, or <see langword="null"/> if the server omitted it.</value>
+    public ValidationStatus? ValidationStatus { get; }
 
     /// <summary>
     /// Gets the <see cref="StrongReference"/> of the record the write operation updated.

@@ -35,7 +35,9 @@ public sealed class BlobContent : IDisposable, IAsyncDisposable
     /// Gets the stream containing the blob bytes.
     /// </summary>
     /// <remarks>
-    /// <para>The stream reads directly from the HTTP response and is not buffered. The bytes are not verified against <see cref="Cid"/>.</para>
+    /// <para>The stream reads directly from the HTTP response and is not buffered. The bytes are not verified against <see cref="Cid"/>
+    /// unless the method that returned this content says otherwise. Space blobs from <c>GetSpaceBlob</c> are verified when the stream
+    /// reaches its end, and are unverified until it has been read to its end without an exception.</para>
     /// </remarks>
     public Stream Content { get; }
 

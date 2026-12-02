@@ -1,8 +1,6 @@
 // Copyright (c) Barry Dorrans. All rights reserved.
 // Licensed under the MIT License.
 
-using System.Diagnostics.CodeAnalysis;
-
 using idunno.AtProto.Repo;
 using idunno.AtProto.Space;
 
@@ -19,14 +17,16 @@ public partial class AtProtoAgent
     /// <exception cref="ArgumentException">The reference does not address a record, its host cannot be resolved, or the credential has another scope.</exception>
     /// <exception cref="InvalidOperationException">The credential has expired.</exception>
     /// <exception cref="ObjectDisposedException">The credential has been disposed.</exception>
-    /// <exception cref="InvalidDataException">The response MAC, author KEM key, record identity or CID is invalid.</exception>
+    /// <exception cref="SpaceKemException">The author's KEM key is invalid.</exception>
+    /// <exception cref="SpaceMacException">The response MAC cannot be verified.</exception>
+    /// <exception cref="SpaceRepoVerificationException">The record identity, value or CID is invalid.</exception>
+    /// <exception cref="SpaceException">A Spaces response fails verification.</exception>
     /// <remarks>
     /// <para>The endpoint may return <c>InvalidSpaceMac</c>, <c>RecordNotFound</c>, <c>SpaceNotFound</c>,
     /// <c>RepoNotFound</c>, <c>RepoTakendown</c>, <c>RepoSuspended</c> or <c>RepoDeactivated</c>.</para>
     /// <para>No account session is required or forwarded. Every request uses a fresh ephemeral P-256 key.
     /// MAC verification does not encrypt records or establish transferable proof of authorship.</para>
     /// </remarks>
-    [Experimental("BSKYSpaces", UrlFormat = "https://bluesky.idunno.dev/docs/spaces.html")]
     public async Task<AtProtoHttpResult<AtProtoRepositoryRecord>> GetSpaceRecord(
         SpaceAtUri uri,
         SpaceCredential credential,
@@ -41,15 +41,22 @@ public partial class AtProtoAgent
 
         credential.EnsureUsable(new SpaceAtUri(uri.SpaceDid, uri.SpaceType, uri.SpaceKey));
         (_, Uri service) = await ResolveSyncRepo(uri.AuthorDid, cancellationToken).ConfigureAwait(false);
-        return await AtProtoServer.GetSpaceRecordCore(
-            uri: uri,
-            credential: credential,
-            service: service,
-            httpClient: HttpClient,
-            loggerFactory: LoggerFactory,
-            maximumResponseSize: MaximumResponseSize,
-            plcDirectory: Options?.PlcDirectoryServer,
-            cancellationToken: cancellationToken).ConfigureAwait(false);
+        try
+        {
+            return await AtProtoServer.GetSpaceRecordCore(
+                uri: uri,
+                credential: credential,
+                service: service,
+                httpClient: HttpClient,
+                loggerFactory: LoggerFactory,
+                maximumResponseSize: MaximumResponseSize,
+                plcDirectory: Options?.PlcDirectoryServer,
+                cancellationToken: cancellationToken).ConfigureAwait(false);
+        }
+        catch (SpaceException ex) when (SpaceMetrics.Default.RecordVerificationFailure(SpaceOperation.GetRecord, ex, _logger))
+        {
+            throw;
+        }
     }
 
     /// <summary>Lists records in a space repository using a signed space credential.</summary>
@@ -67,7 +74,8 @@ public partial class AtProtoAgent
     /// <exception cref="ArgumentOutOfRangeException">The limit is outside 1 through 1000.</exception>
     /// <exception cref="InvalidOperationException">The credential has expired.</exception>
     /// <exception cref="ObjectDisposedException">The credential has been disposed.</exception>
-    /// <exception cref="InvalidDataException">The returned listing has an invalid identity, value or CID.</exception>
+    /// <exception cref="SpaceRepoVerificationException">The returned listing has an invalid identity, value or CID.</exception>
+    /// <exception cref="SpaceException">A Spaces response fails verification.</exception>
     /// <remarks>
     /// <para>The endpoint may return <c>SpaceNotFound</c>, <c>RepoNotFound</c>, <c>RepoTakendown</c>,
     /// <c>RepoSuspended</c>, <c>RepoDeactivated</c> or <c>InvalidCursor</c>.</para>
@@ -75,7 +83,6 @@ public partial class AtProtoAgent
     /// authenticate the listing, its completeness or authorship. Authenticate individual records with
     /// <see cref="GetSpaceRecord"/>. No account session is required or forwarded.</para>
     /// </remarks>
-    [Experimental("BSKYSpaces", UrlFormat = "https://bluesky.idunno.dev/docs/spaces.html")]
     public async Task<AtProtoHttpResult<PagedReadOnlyCollection<AtProtoRepositoryRecord>>> ListSpaceRecords(
         SpaceAtUri space,
         AtIdentifier repo,
@@ -101,18 +108,25 @@ public partial class AtProtoAgent
 
         credential.EnsureUsable(space);
         (Did did, Uri service) = await ResolveSyncRepo(repo, cancellationToken).ConfigureAwait(false);
-        return await AtProtoServer.ListSpaceRecords(
-            space: space,
-            repo: did,
-            credential: credential,
-            service: service,
-            httpClient: HttpClient,
-            collection: collection,
-            limit: limit,
-            cursor: cursor,
-            excludeValues: excludeValues,
-            loggerFactory: LoggerFactory,
-            maximumResponseSize: MaximumResponseSize,
-            cancellationToken: cancellationToken).ConfigureAwait(false);
+        try
+        {
+            return await AtProtoServer.ListSpaceRecords(
+                space: space,
+                repo: did,
+                credential: credential,
+                service: service,
+                httpClient: HttpClient,
+                collection: collection,
+                limit: limit,
+                cursor: cursor,
+                excludeValues: excludeValues,
+                loggerFactory: LoggerFactory,
+                maximumResponseSize: MaximumResponseSize,
+                cancellationToken: cancellationToken).ConfigureAwait(false);
+        }
+        catch (SpaceException ex) when (SpaceMetrics.Default.RecordVerificationFailure(SpaceOperation.ListRecords, ex, _logger))
+        {
+            throw;
+        }
     }
 }

@@ -1,7 +1,6 @@
 // Copyright (c) Barry Dorrans. All rights reserved.
 // Licensed under the MIT License.
 
-using System.Diagnostics.CodeAnalysis;
 using System.Text;
 
 #pragma warning disable IDE0130 // Namespace does not match folder structure.
@@ -31,7 +30,6 @@ namespace idunno.AtProto.Space;
 ///     .Build();
 /// </code>
 /// </example>
-[Experimental("BSKYSpaces", UrlFormat = "https://bluesky.idunno.dev/docs/spaces.html")]
 public sealed class SpaceScopeBuilder
 {
     private const string Wildcard = "*";

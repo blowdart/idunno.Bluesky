@@ -1,10 +1,6 @@
 // Copyright (c) Barry Dorrans. All rights reserved.
 // Licensed under the MIT License.
 
-#pragma warning disable BSKYSpaces
-
-using System.Diagnostics.CodeAnalysis;
-
 using idunno.AtProto.Space;
 
 namespace idunno.AtProto;
@@ -20,17 +16,18 @@ public partial class AtProtoAgent
 
     /// <summary>Begins a session for reading records in a space.</summary>
     /// <param name="space">The space reference, not a record URI.</param>
+    /// <param name="options">Optional authorization, schema and notification registration settings.</param>
     /// <returns>A session that lazily obtains, caches and renews a credential for the space.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="space"/> is <see langword="null"/>.</exception>
-    /// <exception cref="ArgumentException"><paramref name="space"/> addresses a record rather than a space.</exception>
-    /// <exception cref="AuthenticationRequiredException">The agent is not authenticated.</exception>
+    /// <exception cref="ArgumentException"><paramref name="space"/> addresses a record, or both authorization and client-attestation providers are configured.</exception>
     /// <exception cref="ObjectDisposedException">The agent has been disposed.</exception>
     /// <remarks>
-    /// <para>The account must have an OAuth grant that allows requesting a space delegation. Credentials are acquired
-    /// on the first read, not when this method is called. The returned session owns and renews its space credential.</para>
+    /// <para>When the agent is authenticated, its account must have an OAuth grant that allows requesting a space
+    /// delegation unless an external authorization provider is configured. An unauthenticated agent can use an external
+    /// provider or create a session for spaces that allow public reads. Credentials are
+    /// acquired on the first read, not when this method is called. The returned session owns and renews its space credential.</para>
     /// </remarks>
-    [Experimental("BSKYSpaces", UrlFormat = "https://bluesky.idunno.dev/docs/spaces.html")]
-    public SpaceSession BeginSpaceSession(SpaceAtUri space)
+    public SpaceSession BeginSpaceSession(SpaceAtUri space, SpaceSessionOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(space);
         if (space.IsRecord)
@@ -41,15 +38,19 @@ public partial class AtProtoAgent
         lock (_spaceSessionsGate)
         {
             ObjectDisposedException.ThrowIf(_atProtoAgentDisposed, this);
-            if (!IsAuthenticated || Did is not Did accountDid)
+            SpaceSessionOptions sessionOptions = options ?? new SpaceSessionOptions();
+            if (sessionOptions.AuthorizationProvider is not null && sessionOptions.ClientAttestationProvider is not null)
             {
-                throw new AuthenticationRequiredException();
+                throw new ArgumentException("An authorization provider must supply its own client attestation.", nameof(options));
             }
+
+            Did? accountDid = sessionOptions.AuthorizationProvider is null && sessionOptions.UseAccountDelegation && IsAuthenticated ? Did : null;
 
             SpaceSession session = new(
                 agent: this,
                 space: space,
                 accountDid: accountDid,
+                options: sessionOptions,
                 clock: Clock,
                 onEnded: RemoveSpaceSession);
             _spaceSessions.Add(session);
@@ -63,7 +64,6 @@ public partial class AtProtoAgent
     /// <exception cref="ArgumentNullException"><paramref name="session"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException"><paramref name="session"/> belongs to another agent.</exception>
     /// <remarks><para>This operation is idempotent and can be used alongside <see cref="IAsyncDisposable"/>.</para></remarks>
-    [Experimental("BSKYSpaces", UrlFormat = "https://bluesky.idunno.dev/docs/spaces.html")]
     public Task EndSpaceSession(SpaceSession session)
     {
         ArgumentNullException.ThrowIfNull(session);
@@ -100,5 +100,3 @@ public partial class AtProtoAgent
         }
     }
 }
-
-#pragma warning restore BSKYSpaces

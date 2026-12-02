@@ -1,8 +1,6 @@
 // Copyright (c) Barry Dorrans. All rights reserved.
 // Licensed under the MIT License.
 
-using System.Diagnostics.CodeAnalysis;
-
 using idunno.AtProto.Space;
 
 namespace idunno.AtProto;
@@ -25,9 +23,9 @@ public partial class AtProtoAgent
     /// <remarks>
     /// <para>The endpoint may return <c>SpaceNotFound</c>, <c>RepoTakendown</c> or <c>RepoDeactivated</c>.</para>
     /// <para>Updates are ordered by space revision. Removed writers can be forgotten after 72 hours; restart without a cursor if the last revision is older.
-    /// The listing is not response-MAC authenticated and does not prove completeness or freshness. No account session is forwarded.</para>
+    /// Unknown update types are skipped. The listing is not response-MAC authenticated and does not prove completeness or freshness.
+    /// No account session is forwarded.</para>
     /// </remarks>
-    [Experimental("BSKYSpaces", UrlFormat = "https://bluesky.idunno.dev/docs/spaces.html")]
     public async Task<AtProtoHttpResult<PagedReadOnlyCollection<SpaceWriterUpdate>>> ListSpaceWriters(
         SpaceAtUri space,
         SpaceCredential credential,
@@ -71,7 +69,6 @@ public partial class AtProtoAgent
     /// <exception cref="ArgumentException">The space addresses a record.</exception>
     /// <exception cref="AuthenticationRequiredException">The agent is not authenticated.</exception>
     /// <remarks><para>The endpoint may return <c>SpaceNotFound</c> or <c>NotAuthorized</c>. A subsequent authorized write adds the repository back. Removing a writer does not delete its records.</para></remarks>
-    [Experimental("BSKYSpaces", UrlFormat = "https://bluesky.idunno.dev/docs/spaces.html")]
     public async Task<AtProtoHttpResult<EmptyResponse>> RemoveSpaceWriter(
         SpaceAtUri space,
         Did repo,
@@ -107,7 +104,6 @@ public partial class AtProtoAgent
     /// <exception cref="ArgumentException">The space addresses a record.</exception>
     /// <exception cref="AuthenticationRequiredException">The agent is not authenticated.</exception>
     /// <remarks><para>In the authority's repository, published space configuration records are retained. This operation does not remove other writers' records.</para></remarks>
-    [Experimental("BSKYSpaces", UrlFormat = "https://bluesky.idunno.dev/docs/spaces.html")]
     public async Task<AtProtoHttpResult<EmptyResponse>> ClearSpaceRecords(
         SpaceAtUri space,
         string? serviceProxy = null,

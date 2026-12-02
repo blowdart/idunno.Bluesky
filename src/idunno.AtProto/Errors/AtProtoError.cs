@@ -32,7 +32,6 @@ public abstract class AtProtoError : AtErrorDetail
             return null;
         }
 
-#pragma warning disable BSKYSpaces
         return atErrorDetail.Error switch
         {
             AccountNotAuthorized.ErrorTitle => new AccountNotAuthorized(atErrorDetail),
@@ -66,8 +65,10 @@ public abstract class AtProtoError : AtErrorDetail
             InvalidHandle.ErrorTitle => new InvalidHandle(atErrorDetail),
             InvalidInviteCode.ErrorTitle => new InvalidInviteCode(atErrorDetail),
             InvalidPassword.ErrorTitle => new InvalidPassword(atErrorDetail),
+            InvalidRepoFile.ErrorTitle => new InvalidRepoFile(atErrorDetail),
             InvalidRequest.ErrorTitle => new InvalidRequest(atErrorDetail),
             InvalidSpaceMac.ErrorTitle => new InvalidSpaceMac(atErrorDetail),
+            InvalidSpaceMeta.ErrorTitle => new InvalidSpaceMeta(atErrorDetail),
             InvalidSwap.ErrorTitle => new InvalidSwap(atErrorDetail),
             InvalidToken.ErrorTitle => new InvalidToken(atErrorDetail),
             MethodNotImplemented.ErrorTitle => new MethodNotImplemented(atErrorDetail),
@@ -81,6 +82,7 @@ public abstract class AtProtoError : AtErrorDetail
             RecordNotFound.ErrorTitle => new RecordNotFound(atErrorDetail),
             RegistrationNotConfirmed.ErrorTitle => new RegistrationNotConfirmed(atErrorDetail),
             RepoDeactivated.ErrorTitle => new RepoDeactivated(atErrorDetail),
+            RepoMismatch.ErrorTitle => new RepoMismatch(atErrorDetail),
             RepoNotFound.ErrorTitle => new RepoNotFound(atErrorDetail),
             RepoSuspended.ErrorTitle => new RepoSuspended(atErrorDetail),
             RepoTakenDown.ErrorTitle => new RepoTakenDown(atErrorDetail),
@@ -99,6 +101,5 @@ public abstract class AtProtoError : AtErrorDetail
             XrpcNotSupported.ErrorTitle => new XrpcNotSupported(atErrorDetail),
             _ => atErrorDetail
         };
-#pragma warning restore BSKYSpaces
     }
 }

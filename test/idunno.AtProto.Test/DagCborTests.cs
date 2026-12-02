@@ -11,6 +11,7 @@ public class DagCborTests
     [Theory]
     [InlineData("""{"b":2,"a":1}""", "A2616101616202")]
     [InlineData("""{"array":[true,null,-1],"bytes":{"$bytes":"AQI="}}""", "A265617272617983F5F620656279746573420102")]
+    [InlineData("""{"array":[true,null,-1],"bytes":{"$bytes":"AQI"}}""", "A265617272617983F5F620656279746573420102")]
     public void OriginalJsonEncodesAsCanonicalDagCbor(string json, string expected)
     {
         using JsonDocument document = JsonDocument.Parse(json);
@@ -22,6 +23,7 @@ public class DagCborTests
     [InlineData("""{"number":1.5}""")]
     [InlineData("""{"number":9223372036854775808}""")]
     [InlineData("""{"bytes":{"$bytes":"invalid!"}}""")]
+    [InlineData("""{"bytes":{"$bytes":"AQ="}}""")]
     [InlineData("""{"link":{"$link":"invalid"}}""")]
     [InlineData("""{"link":{"$link":"invalid","extra":1}}""")]
     [InlineData("""{"bytes":{"$bytes":12}}""")]

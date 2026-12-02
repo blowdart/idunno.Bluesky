@@ -133,6 +133,7 @@ This is a test-only dependency and is not distributed in the labeler packages.
 
 Component                                                License
 -------------------------------------------------------  ----------
+Blake3.Managed                                           MIT
 DnsClient                                                Apache-2.0
 Duende.IdentityModel                                     Apache-2.0
 Duende.IdentityModel.OidcClient                          Apache-2.0
@@ -196,6 +197,7 @@ ZstdSharp.Port                                           MIT
 Runtime package copyright notices
 ---------------------------------
 
+Blake3.Managed: Copyright (c) 2025 Marius Vitkevičius
 DnsClient: Copyright (c) 2024 Michael Conrad
 Duende.IdentityModel and OidcClient packages: Duende Software
 idunno.Security.Ssrf: Copyright (c) 2026 Barry Dorrans

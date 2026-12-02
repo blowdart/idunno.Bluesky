@@ -1,0 +1,18 @@
+@page
+@model SetupModel
+@{
+    ViewData["Title"] = "Setup";
+}
+<h1>Create the shared calendar</h1>
+<p>@Model.Message</p>
+<dl>
+    <dt>Space authority</dt><dd>@Model.Settings.Owner</dd>
+    <dt>Space</dt><dd>@Model.Settings.Space</dd>
+    <dt>Managing application</dt><dd>@Model.Settings.ManagingApp</dd>
+</dl>
+<p>Before continuing, verify that your public HTTPS origin serves the DID document and OAuth metadata.
+    The authority's PDS must be able to reach this application.</p>
+<form method="post">
+    <button type="submit">Create or verify the managed calendar</button>
+</form>
+<p>An existing Space with a different policy is rejected, not silently converted.</p>

@@ -1,6 +1,7 @@
 // Copyright (c) Barry Dorrans. All rights reserved.
 // Licensed under the MIT License.
 
+using System.Diagnostics.Metrics;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -21,8 +22,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
-
-#pragma warning disable BSKYSpaces
 
 namespace idunno.AtProto.AspNet.Spaces.Test;
 
@@ -115,6 +114,32 @@ public sealed class ManagedSpaceAccessEndpointTests
     [Fact]
     public async Task MapManagedSpaceCheckAccess_ValidToken_ReturnsDeciderAccess()
     {
+        List<string?> accessCheckOutcomes = [];
+        List<string?> durationOutcomes = [];
+        using MeterListener listener = new();
+        listener.InstrumentPublished = (instrument, meterListener) =>
+        {
+            if (instrument.Meter.Name == SpaceMetrics.MeterName)
+            {
+                meterListener.EnableMeasurementEvents(instrument);
+            }
+        };
+        listener.SetMeasurementEventCallback<long>((instrument, _, tags, _) =>
+        {
+            if (instrument.Name == "idunno.atproto.spaces.total.access_checks")
+            {
+                accessCheckOutcomes.Add(GetOutcome(tags));
+            }
+        });
+        listener.SetMeasurementEventCallback<double>((instrument, _, tags, _) =>
+        {
+            if (instrument.Name == "idunno.atproto.spaces.access_check.duration")
+            {
+                durationOutcomes.Add(GetOutcome(tags));
+            }
+        });
+        listener.Start();
+
         FakeTimeProvider time = new(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
         using ECDsa key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
         using IHost resolverHost = await CreateResolverHostAsync(key);
@@ -139,6 +164,21 @@ public sealed class ManagedSpaceAccessEndpointTests
             cancellationToken: TestContext.Current.CancellationToken);
         Assert.True(body.RootElement.GetProperty("read").GetBoolean());
         Assert.True(body.RootElement.GetProperty("write").GetBoolean());
+        Assert.Contains("read_write", accessCheckOutcomes);
+        Assert.Contains("read_write", durationOutcomes);
+    }
+
+    private static string? GetOutcome(ReadOnlySpan<KeyValuePair<string, object?>> tags)
+    {
+        foreach (KeyValuePair<string, object?> tag in tags)
+        {
+            if (tag.Key == "outcome")
+            {
+                return tag.Value as string;
+            }
+        }
+
+        return null;
     }
 
     /// <summary>

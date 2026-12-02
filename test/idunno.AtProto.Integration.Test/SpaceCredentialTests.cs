@@ -1,8 +1,8 @@
 // Copyright (c) Barry Dorrans. All rights reserved.
 // Licensed under the MIT License.
 
-#pragma warning disable BSKYSpaces
-
+using System.ComponentModel.DataAnnotations;
+using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -12,15 +12,402 @@ using idunno.AtProto.Authentication;
 using idunno.AtProto.Repo;
 using idunno.AtProto.Space;
 using idunno.AtProto.Space.Models;
+using idunno.AtProto.Sync;
 
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.Diagnostics.Metrics.Testing;
 using Microsoft.Extensions.Time.Testing;
 
 namespace idunno.AtProto.Integration.Test;
 
 public class SpaceCredentialTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DelegationsCanBeHandedOffWithoutSharingAccountCredentials(bool bindIssuer)
+    {
+        using SpaceTestServer fixture = new();
+        using AtProtoAgent account = fixture.CreateAgent(true);
+        using AtProtoAgent daemon = fixture.CreateAgent(false);
+        using SpaceDelegationToken original = Assert.IsType<SpaceDelegationToken>((await account.GetSpaceDelegationToken(
+            s_space,
+            cancellationToken: TestContext.Current.CancellationToken)).Result);
+
+        string wireToken = original.Export();
+        Assert.True(original.IsUsed);
+        Assert.Throws<InvalidOperationException>(() => original.Export());
+        using SpaceDelegationToken imported = await daemon.ImportSpaceDelegationToken(
+            space: s_space,
+            token: wireToken,
+            issuer: bindIssuer ? s_user : null,
+            cancellationToken: TestContext.Current.CancellationToken);
+        Assert.Equal(s_user, imported.Issuer);
+        Assert.Equal(s_space, imported.Space);
+        AtProtoHttpResult<SpaceCredential> result = await daemon.AuthorizeSpaceSync(
+            space: s_space,
+            delegationToken: imported,
+            cancellationToken: TestContext.Current.CancellationToken);
+        Assert.True(result.Succeeded);
+        using SpaceCredential credential = result.Result;
+        Assert.True(imported.IsUsed);
+        Assert.True(fixture.DelegationProvided);
+        Assert.False(daemon.IsAuthenticated);
+    }
+
+    [Theory]
+    [InlineData("delegation-audience", "BadJwtAudience")]
+    [InlineData("delegation-binding", "BadJwtCnf")]
+    [InlineData("issuer", "BadJwtIss")]
+    [InlineData("space", "BadJwtSub")]
+    [InlineData("expired", "JwtExpired")]
+    [InlineData("type", "BadJwtType")]
+    [InlineData("signature", "BadJwtSignature")]
+    public async Task ImportedDelegationsMustPassTheSameVerificationAsPdsResponses(string mutation, string code)
+    {
+        using MetricCollector<long> failures = new(SpaceMetrics.Default.VerificationFailures);
+        using SpaceTestServer fixture = new() { TokenMutation = mutation == "type" ? null : mutation };
+        using SpaceTestServer otherIssuer = new();
+        using AtProtoAgent daemon = fixture.CreateAgent(false);
+        string token = mutation switch
+        {
+            "type" => fixture.SignToken(new Did("did:key:unused")),
+            "signature" => otherIssuer.SignToken(null),
+            _ => fixture.SignToken(null)
+        };
+        if (mutation == "expired")
+        {
+            fixture.Clock.Advance(TimeSpan.FromMinutes(1));
+        }
+
+        SpaceTokenException exception = await Assert.ThrowsAsync<SpaceTokenException>(() => daemon.ImportSpaceDelegationToken(
+            space: mutation == "space" ? new SpaceAtUri("at:space/did:plc:owner/app.bsky.bookmark/other") : s_space,
+            token: token,
+            issuer: mutation == "issuer" ? s_author : null,
+            cancellationToken: TestContext.Current.CancellationToken));
+        Assert.Equal(code, exception.Code);
+        Assert.Equal(0, fixture.Authorizations);
+        Assert.Contains(failures.GetMeasurementSnapshot(), failure =>
+            failure.Value == 1 &&
+            failure.Tags.Any(tag => tag.Key == "operation" && Equals(tag.Value, "import_delegation_token")) &&
+            failure.Tags.Any(tag => tag.Key == "code" && Equals(tag.Value, code)));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("not-a-jwt")]
+    [InlineData("a.e30.c")]
+    [InlineData("a.W10.c")]
+    public async Task ImportRejectsMalformedProofsBeforeDidResolution(string token)
+    {
+        using SpaceTestServer fixture = new();
+        using AtProtoAgent daemon = fixture.CreateAgent(false);
+
+        await Assert.ThrowsAsync<SpaceTokenException>(() => daemon.ImportSpaceDelegationToken(
+            space: s_space,
+            token: token,
+            cancellationToken: TestContext.Current.CancellationToken));
+        Assert.Equal(0, fixture.Requests);
+    }
+
+    [Theory]
+    [InlineData(0, 1)]
+    [InlineData(1, 2)]
+    public async Task ExternalAuthorizationRenewsPairedProofsWithoutUsingTheAgentsAccount(int rejections, int initialProofs)
+    {
+        using SpaceTestServer fixture = new() { RejectSpaceCredentialRequests = rejections };
+        using AtProtoAgent daemon = fixture.CreateAgent(false);
+        daemon.Credentials = new AccessCredentials(
+            service: TestServerBuilder.DefaultUri,
+            authenticationType: AuthenticationType.UsernamePassword,
+            accessJwt: JwtBuilder.CreateJwt(s_author, timeProvider: fixture.Clock),
+            refreshToken: "refresh");
+        List<SpaceDelegationToken> proofs = [];
+        SpaceSessionOptions options = new()
+        {
+            AuthorizationProvider = async cancellationToken =>
+            {
+                SpaceDelegationToken delegation = await daemon.ImportSpaceDelegationToken(
+                    space: s_space,
+                    token: fixture.SignToken(null),
+                    cancellationToken: cancellationToken);
+                proofs.Add(delegation);
+                return new SpaceAuthorizationProof(delegation, $"attestation-{proofs.Count}");
+            }
+        };
+        await using SpaceSession session = daemon.BeginSpaceSession(s_space, options);
+
+        Assert.True((await session.GetRecord(s_record, TestContext.Current.CancellationToken)).Succeeded);
+        Assert.Equal(initialProofs, proofs.Count);
+        Assert.Equal($"attestation-{initialProofs}", fixture.LastClientAttestation);
+        Assert.All(proofs, proof => Assert.True(proof.IsDisposed));
+        fixture.Clock.Advance(TimeSpan.FromMinutes(9));
+        Assert.True((await session.GetRecord(s_record, TestContext.Current.CancellationToken)).Succeeded);
+        Assert.Equal(initialProofs + 1, proofs.Count);
+        Assert.Equal($"attestation-{proofs.Count}", fixture.LastClientAttestation);
+        Assert.All(proofs, proof => Assert.True(proof.IsDisposed));
+        Assert.Equal(proofs.Count, fixture.Authorizations);
+        Assert.True(fixture.DelegationProvided);
+    }
+
+    [Fact]
+    public async Task ExternalAuthorizationFailureNeverFallsBackToPublicOrAccountAuthorization()
+    {
+        using SpaceTestServer fixture = new();
+        using AtProtoAgent daemon = fixture.CreateAgent(true);
+        InvalidOperationException failure = new("The application has no eligible grant.");
+        await using SpaceSession session = daemon.BeginSpaceSession(s_space, new SpaceSessionOptions
+        {
+            AuthorizationProvider = _ => Task.FromException<SpaceAuthorizationProof>(failure)
+        });
+
+        Assert.Same(failure, await Assert.ThrowsAsync<InvalidOperationException>(
+            () => session.ListWriters(cancellationToken: TestContext.Current.CancellationToken)));
+        Assert.Equal(0, fixture.Requests);
+    }
+
+    [Fact]
+    public async Task ExternalProofIsDisposedWhenTheAuthorityRefusesAuthorization()
+    {
+        using SpaceTestServer fixture = new() { ErrorEndpoint = "authorizeSpaceSync", Error = "AccountNotAuthorized" };
+        using AtProtoAgent daemon = fixture.CreateAgent(false);
+        SpaceDelegationToken proof = await daemon.ImportSpaceDelegationToken(
+            space: s_space,
+            token: fixture.SignToken(null),
+            cancellationToken: TestContext.Current.CancellationToken);
+        await using SpaceSession session = daemon.BeginSpaceSession(s_space, new SpaceSessionOptions
+        {
+            AuthorizationProvider = _ => Task.FromResult(new SpaceAuthorizationProof(proof))
+        });
+
+        AtProtoHttpResult<PagedReadOnlyCollection<SpaceWriterUpdate>> result = await session.ListWriters(
+            cancellationToken: TestContext.Current.CancellationToken);
+        Assert.False(result.Succeeded);
+        Assert.Equal("AccountNotAuthorized", result.AtErrorDetail?.Error);
+        Assert.True(proof.IsDisposed);
+        Assert.Equal(1, fixture.Authorizations);
+    }
+
+    [Fact]
+    public async Task CancellationAfterAnExternalHandoffStillDisposesTheProof()
+    {
+        using SpaceTestServer fixture = new();
+        using AtProtoAgent daemon = fixture.CreateAgent(false);
+        using CancellationTokenSource cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        SpaceDelegationToken proof = await daemon.ImportSpaceDelegationToken(
+            space: s_space,
+            token: fixture.SignToken(null),
+            cancellationToken: cancellation.Token);
+        await using SpaceSession session = daemon.BeginSpaceSession(s_space, new SpaceSessionOptions
+        {
+            AuthorizationProvider = _ =>
+            {
+                cancellation.Cancel();
+                return Task.FromResult(new SpaceAuthorizationProof(proof));
+            }
+        });
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => session.ListWriters(cancellationToken: cancellation.Token));
+        Assert.True(proof.IsDisposed);
+        Assert.Equal(0, fixture.Authorizations);
+    }
+
+    [Fact]
+    public void ExternalAuthorizationCannotBeCombinedWithAnIndependentAttestationProvider()
+    {
+        using SpaceTestServer fixture = new();
+        using AtProtoAgent daemon = fixture.CreateAgent(false);
+
+        Assert.Throws<ArgumentException>(() => daemon.BeginSpaceSession(s_space, new SpaceSessionOptions
+        {
+            AuthorizationProvider = _ => throw new InvalidOperationException("The provider must not be invoked."),
+            ClientAttestationProvider = _ => Task.FromResult("attestation")
+        }));
+        Assert.Equal(0, fixture.Requests);
+    }
+
+    [Fact]
+    public async Task AccountOwnedReadsDoNotAcquireSpaceCredentialsAndRetainCommitAndBlobVerification()
+    {
+        using SpaceTestServer fixture = new() { OwnAccountAuth = true, InvalidKemKey = false };
+        using AtProtoAgent agent = fixture.CreateAgent(true);
+        await using SpaceSession session = agent.BeginSpaceSession(s_space);
+
+        Assert.True((await session.GetRecord(s_record, TestContext.Current.CancellationToken)).Succeeded);
+        Assert.Empty(fixture.KeyShares);
+        Assert.True((await session.ListRecords(s_author, cancellationToken: TestContext.Current.CancellationToken)).Succeeded);
+        Assert.True((await session.GetLatestCommit(s_author, TestContext.Current.CancellationToken)).Succeeded);
+        AtProtoHttpResult<SpaceRepoSnapshot> snapshot = await session.GetRepoSnapshot(s_author, TestContext.Current.CancellationToken);
+        Assert.True(snapshot.Succeeded);
+        Assert.Empty(snapshot.Result.Records);
+        Assert.True((await session.ListRepoOps(s_author, cancellationToken: TestContext.Current.CancellationToken)).Succeeded);
+        Assert.Equal(3, fixture.SyncKeyShares.Count);
+        AtProtoHttpResult<BlobContent> blob = await session.GetBlob(s_author, s_blobCid, TestContext.Current.CancellationToken);
+        Assert.True(blob.Succeeded);
+        using (blob.Result)
+        {
+            using MemoryStream content = new();
+            await blob.Result.Content.CopyToAsync(content, TestContext.Current.CancellationToken);
+            Assert.Equal(s_blobBytes, content.ToArray());
+        }
+
+        Assert.True((await session.ListBlobs(s_author, cancellationToken: TestContext.Current.CancellationToken)).Succeeded);
+        Assert.Equal(0, fixture.Authorizations);
+    }
+
+    [Fact]
+    public async Task PublicReadSessionsNeverUseOwnAccountCredentials()
+    {
+        using SpaceTestServer fixture = new();
+        using AtProtoAgent agent = fixture.CreateAgent(false);
+        agent.Credentials = new AccessCredentials(
+            service: TestServerBuilder.DefaultUri,
+            authenticationType: AuthenticationType.UsernamePassword,
+            accessJwt: JwtBuilder.CreateJwt(s_author, timeProvider: fixture.Clock),
+            refreshToken: "refresh");
+        await using SpaceSession session = agent.BeginSpaceSession(s_space, new SpaceSessionOptions { UseAccountDelegation = false });
+
+        Assert.True((await session.GetRecord(s_record, TestContext.Current.CancellationToken)).Succeeded);
+        Assert.Equal(1, fixture.Authorizations);
+        Assert.False(fixture.DelegationProvided);
+        Assert.Single(fixture.KeyShares);
+    }
+
+    [Fact]
+    public async Task OwnRecordNeedsNoKemKeyButStillRejectsTamperedValues()
+    {
+        using SpaceTestServer fixture = new() { OwnAccountAuth = true, InvalidKemKey = true, RecordMutation = "body" };
+        using AtProtoAgent agent = fixture.CreateAgent(true);
+        await using SpaceSession session = agent.BeginSpaceSession(s_space);
+
+        await Assert.ThrowsAsync<SpaceRepoVerificationException>(() => session.GetRecord(s_record, TestContext.Current.CancellationToken));
+        Assert.Equal(0, fixture.Authorizations);
+    }
+
+    [Fact]
+    public async Task OwnCommitStillRequiresResponseMac()
+    {
+        using SpaceTestServer fixture = new() { OwnAccountAuth = true, SyncMutation = "missing-mac" };
+        using AtProtoAgent agent = fixture.CreateAgent(true);
+        await using SpaceSession session = agent.BeginSpaceSession(s_space);
+
+        await Assert.ThrowsAsync<SpaceMacException>(() => session.GetLatestCommit(s_author, TestContext.Current.CancellationToken));
+        Assert.Equal(0, fixture.Authorizations);
+    }
+
+    [Fact]
+    public async Task OwnAccountHttpRejectionDoesNotFallBackToSpaceAuthorization()
+    {
+        using SpaceTestServer fixture = new() { OwnAccountAuth = true, RejectSpaceCredentialRequests = 1 };
+        using AtProtoAgent agent = fixture.CreateAgent(true);
+        await using SpaceSession session = agent.BeginSpaceSession(s_space);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, (await session.GetRecord(s_record, TestContext.Current.CancellationToken)).StatusCode);
+        Assert.Equal(0, fixture.Authorizations);
+    }
+
+    [Fact]
+    public async Task TypedSpaceReadsValidateTheOriginalDiscriminatorAndReturnTypedValues()
+    {
+        using SpaceTestServer fixture = new() { OwnAccountAuth = true, RecordMutation = "typed" };
+        using AtProtoAgent agent = fixture.CreateAgent(true);
+        await using SpaceSession session = agent.BeginSpaceSession(s_space);
+        SpaceRecordSchema<AtProtoRecord> schema = new(
+            collection: s_record.Collection!,
+            typeInfo: SourceGenerationContext.Default.AtProtoRecord,
+            validate: record => record.ExtensionData?["text"].GetString() == "plan" ? [] : [new ValidationResult("Unexpected text.")]);
+
+        AtProtoHttpResult<AtProtoRepositoryRecord<AtProtoRecord>> response = await session.GetRecordData(
+            s_record, schema, TestContext.Current.CancellationToken);
+        Assert.True(response.Succeeded);
+        Assert.Equal("plan", response.Result.Value.ExtensionData!["text"].GetString());
+        SpaceRecordSchema<AtProtoRecord> rejecting = new(
+            collection: s_record.Collection!,
+            typeInfo: SourceGenerationContext.Default.AtProtoRecord,
+            validate: _ => [new ValidationResult("Rejected by lexicon validator.")]);
+        await Assert.ThrowsAsync<ValidationException>(() => session.GetRecordData(s_record, rejecting, TestContext.Current.CancellationToken));
+    }
+
+    [Theory]
+    [InlineData(30)]
+    [InlineData(90)]
+    public async Task ShortLivedCredentialsAreReusedUntilTheirHalfLife(int lifetimeSeconds)
+    {
+        using SpaceTestServer fixture = new() { CredentialLifetimeSeconds = lifetimeSeconds };
+        using AtProtoAgent agent = fixture.CreateAgent(false);
+        await using SpaceSession session = agent.BeginSpaceSession(s_space);
+
+        Assert.True((await session.GetRecord(s_record, TestContext.Current.CancellationToken)).Succeeded);
+        Assert.True((await session.GetRecord(s_record, TestContext.Current.CancellationToken)).Succeeded);
+        fixture.Clock.Advance(TimeSpan.FromSeconds(lifetimeSeconds / 2 - 1));
+        Assert.True((await session.GetRecord(s_record, TestContext.Current.CancellationToken)).Succeeded);
+        Assert.Equal(1, fixture.Authorizations);
+        fixture.Clock.Advance(TimeSpan.FromSeconds(1));
+        Assert.True((await session.GetRecord(s_record, TestContext.Current.CancellationToken)).Succeeded);
+        Assert.Equal(2, fixture.Authorizations);
+    }
+
+    [Theory]
+    [InlineData(1, 2)]
+    [InlineData(null, 101)]
+    public async Task OperationPagesCannotExceedRequestedOrDefaultLimits(int? limit, int count)
+    {
+        using SpaceTestServer fixture = new() { OperationCount = count };
+        using AtProtoAgent agent = fixture.CreateAgent(false);
+        await using SpaceSession session = agent.BeginSpaceSession(s_space);
+
+        await Assert.ThrowsAsync<SpaceRepoVerificationException>(() => session.ListRepoOps(
+            repo: s_author,
+            limit: limit,
+            cancellationToken: TestContext.Current.CancellationToken));
+    }
+
+    [Theory]
+    [InlineData(1, 2)]
+    [InlineData(null, 501)]
+    public async Task BlobPagesCannotExceedRequestedOrDefaultLimits(int? limit, int count)
+    {
+        using SpaceTestServer fixture = new()
+        {
+            BlobListing = JsonSerializer.Serialize(new { cids = Enumerable.Repeat(s_blobCid.Value, count) })
+        };
+        using AtProtoAgent agent = fixture.CreateAgent(false);
+        await using SpaceSession session = agent.BeginSpaceSession(s_space);
+
+        await Assert.ThrowsAsync<InvalidDataException>(() => session.ListBlobs(
+            repo: s_author,
+            limit: limit,
+            cancellationToken: TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task WholeSpaceEnumerationClassifiesInvalidKnownRecordsWithoutDroppingThem()
+    {
+        SpaceRecordSchema<AtProtoRecord> schema = new(
+            collection: s_record.Collection!,
+            typeInfo: SourceGenerationContext.Default.AtProtoRecord,
+            validate: _ => []);
+        using SpaceTestServer fixture = new()
+        {
+            SyncMutation = "star-valid-record",
+            WriterListing = """{"repos":[{"$type":"com.atproto.space.defs#repoWrite","repo":"did:plc:writer","repoRev":"3k4duaz5vfs2b","data":{"$bytes":"AQID"},"spaceRev":"3k4duaz5vfs2b"}]}"""
+        };
+        using AtProtoAgent agent = fixture.CreateAgent(false);
+        await using SpaceSession session = agent.BeginSpaceSession(s_space, new SpaceSessionOptions { Schema = new SpaceSchema(schema) });
+        List<SpaceAllRecordsItem> records = [];
+        await foreach (AtProtoHttpResult<SpaceAllRecordsItem> result in session.AllRecordsAsync(cancellationToken: TestContext.Current.CancellationToken))
+        {
+            Assert.True(result.Succeeded);
+            records.Add(result.Result);
+        }
+
+        SpaceAllRecordsItem record = Assert.Single(records);
+        Assert.Equal(SpaceRecordValidity.Invalid, record.Validation.Validity);
+        Assert.NotEmpty(record.Validation.Errors);
+        Assert.Equal("plan", record.Record.Value.GetProperty("text").GetString());
+    }
+
     private static readonly Did s_user = new("did:plc:user");
     private static readonly Did s_author = new("did:plc:writer");
     private static readonly SpaceAtUri s_space = new("at:space/did:plc:owner/app.bsky.bookmark/test");
@@ -32,6 +419,8 @@ public class SpaceCredentialTests
         collection: new Nsid("app.bsky.bookmark"),
         recordKey: new RecordKey("record"));
     private static readonly Cid s_cid = Cid.FromDagCbor(Convert.FromHexString("A1647465787464706C616E"));
+    private static readonly byte[] s_blobBytes = [0x89, 0x50, 0x4E, 0x47];
+    private static readonly Cid s_blobCid = new(1, 0x55, [0x12, 0x20, .. SHA256.HashData(s_blobBytes)]);
 
     [Theory]
     [InlineData(false, false)]
@@ -60,6 +449,7 @@ public class SpaceCredentialTests
         Assert.True(token.IsUsed);
         Assert.Equal(authenticatedReader, reader.IsAuthenticated);
         Assert.Equal(fixture.Clock.GetUtcNow().AddMinutes(10), credential.ExpiresAt);
+        Assert.Equal("client-assertion", fixture.LastClientAttestation);
 
         for (int read = 0; read < 2; read++)
         {
@@ -86,6 +476,285 @@ public class SpaceCredentialTests
     }
 
     [Fact]
+    public async Task AuthenticatedSpaceSyncReadsVerifyCommitsOperationsAndCompleteSnapshots()
+    {
+        using SpaceTestServer fixture = new();
+        using AtProtoAgent agent = fixture.CreateAgent(false);
+        using SpaceCredential credential = Assert.IsType<SpaceCredential>(
+            (await agent.AuthorizeSpaceSync(s_space, cancellationToken: TestContext.Current.CancellationToken)).Result);
+
+        AtProtoHttpResult<SpaceCommit> latest = await agent.GetSpaceLatestCommit(
+            space: s_space,
+            repo: s_author,
+            credential: credential,
+            cancellationToken: TestContext.Current.CancellationToken);
+        Assert.True(latest.Succeeded);
+        Assert.Equal(s_author, latest.Result.Repo);
+        Assert.Equal(s_space, latest.Result.Space);
+
+        AtProtoHttpResult<SpaceRepoOpsPage> operations = await agent.ListSpaceRepoOps(
+            space: s_space,
+            repo: s_author,
+            credential: credential,
+            since: new TimestampIdentifier("3k4duaz5vfs2b"),
+            limit: 1,
+            cursor: "after &/operation",
+            cancellationToken: TestContext.Current.CancellationToken);
+        Assert.True(operations.Succeeded);
+        SpaceRepoOp operation = Assert.Single(operations.Result.Ops);
+        Assert.Equal(s_record.Collection, operation.Collection);
+        Assert.Equal(s_record.RecordKey, operation.Rkey);
+        Assert.Equal(s_cid, operation.Cid);
+        Assert.Equal("plan", operation.Value?.GetProperty("text").GetString());
+        Assert.Equal("after &/operation", fixture.LastSyncCursor);
+        Assert.Equal("3k4duaz5vfs2b", fixture.LastSyncSince);
+        Assert.Equal("1", fixture.LastSyncLimit);
+
+        AtProtoHttpResult<SpaceRepoReader> snapshot = await agent.GetSpaceRepo(
+            space: s_space,
+            repo: s_author,
+            credential: credential,
+            cancellationToken: TestContext.Current.CancellationToken);
+        Assert.True(snapshot.Succeeded);
+        await using SpaceRepoReader reader = snapshot.Result;
+        Assert.Empty(await ReadAll(reader, TestContext.Current.CancellationToken));
+        Assert.True(reader.IsIntegrityVerified);
+        Assert.Equal(s_author, reader.Commit.Repo);
+        Assert.Equal(3, fixture.SyncKeyShares.Count);
+    }
+
+    [Fact]
+    public async Task SpaceSyncRejectsInvalidCommitMacBeforeReturningResponse()
+    {
+        using SpaceTestServer fixture = new() { SyncMutation = "mac" };
+        using AtProtoAgent agent = fixture.CreateAgent(false);
+        using SpaceCredential credential = Assert.IsType<SpaceCredential>(
+            (await agent.AuthorizeSpaceSync(s_space, cancellationToken: TestContext.Current.CancellationToken)).Result);
+
+        SpaceMacException exception = await Assert.ThrowsAsync<SpaceMacException>(() => agent.GetSpaceLatestCommit(
+            space: s_space,
+            repo: s_author,
+            credential: credential,
+            cancellationToken: TestContext.Current.CancellationToken));
+        Assert.Equal("InvalidSpaceMac", exception.Code);
+    }
+
+    [Fact]
+    public async Task SpaceRepoRejectsAnInvalidMacBeforeExposingTheReader()
+    {
+        using SpaceTestServer fixture = new() { SyncMutation = "mac" };
+        using AtProtoAgent agent = fixture.CreateAgent(false);
+        using SpaceCredential credential = Assert.IsType<SpaceCredential>(
+            (await agent.AuthorizeSpaceSync(s_space, cancellationToken: TestContext.Current.CancellationToken)).Result);
+
+        SpaceMacException exception = await Assert.ThrowsAsync<SpaceMacException>(() => agent.GetSpaceRepo(
+            space: s_space,
+            repo: s_author,
+            credential: credential,
+            cancellationToken: TestContext.Current.CancellationToken));
+        Assert.Equal("InvalidSpaceMac", exception.Code);
+    }
+
+    [Fact]
+    public async Task SpaceRepoDoesNotTrustSnapshotUntilTheFinalDigestMatches()
+    {
+        using SpaceTestServer fixture = new() { SyncMutation = "star-digest" };
+        using AtProtoAgent agent = fixture.CreateAgent(false);
+        using SpaceCredential credential = Assert.IsType<SpaceCredential>(
+            (await agent.AuthorizeSpaceSync(s_space, cancellationToken: TestContext.Current.CancellationToken)).Result);
+
+        AtProtoHttpResult<SpaceRepoReader> snapshot = await agent.GetSpaceRepo(
+            space: s_space,
+            repo: s_author,
+            credential: credential,
+            cancellationToken: TestContext.Current.CancellationToken);
+        Assert.True(snapshot.Succeeded);
+        await using SpaceRepoReader reader = snapshot.Result;
+        SpaceRepoVerificationException exception = await Assert.ThrowsAsync<SpaceRepoVerificationException>(
+            () => ReadAll(reader, TestContext.Current.CancellationToken));
+        Assert.Equal("InvalidSpaceRepo", exception.Code);
+        Assert.False(reader.IsIntegrityVerified);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SpaceRepoVerifiesNonEmptySnapshotsOnlyAfterFullEnumeration(bool complete)
+    {
+        using SpaceTestServer fixture = new() { SyncMutation = "star-valid-record" };
+        using AtProtoAgent agent = fixture.CreateAgent(false);
+        using SpaceCredential credential = Assert.IsType<SpaceCredential>(
+            (await agent.AuthorizeSpaceSync(s_space, cancellationToken: TestContext.Current.CancellationToken)).Result);
+        AtProtoHttpResult<SpaceRepoReader> snapshot = await agent.GetSpaceRepo(
+            space: s_space,
+            repo: s_author,
+            credential: credential,
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.True(snapshot.Succeeded);
+        await using SpaceRepoReader reader = snapshot.Result;
+        Assert.True(reader.IsCommitAuthenticated);
+        if (complete)
+        {
+            List<SpaceRepoRecord> records = await ReadAll(reader, TestContext.Current.CancellationToken);
+            Assert.Equal(s_cid, Assert.Single(records).Cid);
+            Assert.True(reader.IsIntegrityVerified);
+            Assert.True(SpaceRepoCommit.FromRecords(records).Matches(reader.Commit));
+        }
+        else
+        {
+            await foreach (SpaceRepoRecord record in reader.ReadRecordsAsync(TestContext.Current.CancellationToken))
+            {
+                Assert.Equal(s_cid, record.Cid);
+                break;
+            }
+
+            Assert.False(reader.IsIntegrityVerified);
+        }
+    }
+
+    [Theory]
+    [InlineData("star-magic")]
+    [InlineData("star-truncated")]
+    [InlineData("star-metadata")]
+    [InlineData("star-missing-type")]
+    public async Task SpaceRepoRejectsMalformedStarHeadersBeforeReturningAReader(string mutation)
+    {
+        using SpaceTestServer fixture = new() { SyncMutation = mutation };
+        using AtProtoAgent agent = fixture.CreateAgent(false);
+        using SpaceCredential credential = Assert.IsType<SpaceCredential>(
+            (await agent.AuthorizeSpaceSync(s_space, cancellationToken: TestContext.Current.CancellationToken)).Result);
+
+        await Assert.ThrowsAsync<StarParseException>(() => agent.GetSpaceRepo(
+            space: s_space,
+            repo: s_author,
+            credential: credential,
+            cancellationToken: TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task SpaceRepoRejectsAnUnsupportedArchiveProfileAsARepositoryError()
+    {
+        using SpaceTestServer fixture = new() { SyncMutation = "star-profile" };
+        using AtProtoAgent agent = fixture.CreateAgent(false);
+        using SpaceCredential credential = Assert.IsType<SpaceCredential>(
+            (await agent.AuthorizeSpaceSync(s_space, cancellationToken: TestContext.Current.CancellationToken)).Result);
+
+        SpaceRepoVerificationException exception = await Assert.ThrowsAsync<SpaceRepoVerificationException>(() => agent.GetSpaceRepo(
+            space: s_space,
+            repo: s_author,
+            credential: credential,
+            cancellationToken: TestContext.Current.CancellationToken));
+        Assert.Equal("InvalidSpaceRepo", exception.Code);
+    }
+
+    [Theory]
+    [InlineData("star-control")]
+    [InlineData("star-trailing")]
+    public async Task SpaceRepoRejectsMalformedRecordFramingDuringEnumeration(string mutation)
+    {
+        using SpaceTestServer fixture = new() { SyncMutation = mutation };
+        using AtProtoAgent agent = fixture.CreateAgent(false);
+        using SpaceCredential credential = Assert.IsType<SpaceCredential>(
+            (await agent.AuthorizeSpaceSync(s_space, cancellationToken: TestContext.Current.CancellationToken)).Result);
+        AtProtoHttpResult<SpaceRepoReader> snapshot = await agent.GetSpaceRepo(
+            space: s_space,
+            repo: s_author,
+            credential: credential,
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.True(snapshot.Succeeded);
+        await using SpaceRepoReader reader = snapshot.Result;
+        await Assert.ThrowsAsync<StarParseException>(() => ReadAll(reader, TestContext.Current.CancellationToken));
+        Assert.False(reader.IsIntegrityVerified);
+    }
+
+    [Theory]
+    [InlineData("star-bad-collection")]
+    [InlineData("star-bad-rkey")]
+    [InlineData("star-bad-utf8")]
+    [InlineData("star-bad-value")]
+    [InlineData("star-not-map")]
+    [InlineData("star-duplicate")]
+    public async Task SpaceRepoRejectsInvalidRecordsWithoutVerifyingTheSnapshot(string mutation)
+    {
+        using SpaceTestServer fixture = new() { SyncMutation = mutation };
+        using AtProtoAgent agent = fixture.CreateAgent(false);
+        using SpaceCredential credential = Assert.IsType<SpaceCredential>(
+            (await agent.AuthorizeSpaceSync(s_space, cancellationToken: TestContext.Current.CancellationToken)).Result);
+        AtProtoHttpResult<SpaceRepoReader> snapshot = await agent.GetSpaceRepo(
+            space: s_space,
+            repo: s_author,
+            credential: credential,
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.True(snapshot.Succeeded);
+        await using SpaceRepoReader reader = snapshot.Result;
+        SpaceRepoVerificationException exception = await Assert.ThrowsAsync<SpaceRepoVerificationException>(
+            () => ReadAll(reader, TestContext.Current.CancellationToken));
+        Assert.Equal("InvalidSpaceRepo", exception.Code);
+        if (mutation is "star-bad-collection" or "star-bad-rkey" or "star-bad-utf8" or "star-bad-value")
+        {
+            Assert.NotNull(exception.InnerException);
+        }
+
+        Assert.False(reader.IsIntegrityVerified);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RecordAndCommitReadsReportAnInvalidKemKey(bool commit)
+    {
+        using SpaceTestServer fixture = new() { InvalidKemKey = true };
+        using AtProtoAgent agent = fixture.CreateAgent(false);
+        using SpaceCredential credential = Assert.IsType<SpaceCredential>(
+            (await agent.AuthorizeSpaceSync(s_space, cancellationToken: TestContext.Current.CancellationToken)).Result);
+        Func<Task> read = commit
+            ? () => agent.GetSpaceLatestCommit(
+                space: s_space,
+                repo: s_author,
+                credential: credential,
+                cancellationToken: TestContext.Current.CancellationToken)
+            : () => agent.GetSpaceRecord(s_record, credential, TestContext.Current.CancellationToken);
+
+        SpaceKemException exception = await Assert.ThrowsAsync<SpaceKemException>(read);
+        Assert.Equal("InvalidKemKey", exception.Code);
+        Assert.IsType<InvalidDataException>(exception.InnerException);
+    }
+
+    [Theory]
+    [InlineData("operation-cid")]
+    [InlineData("operation-null-rev")]
+    [InlineData("operation-null-collection")]
+    [InlineData("operation-null-rkey")]
+    public async Task SpaceSyncRejectsOperationsWithInvalidIdentityOrValue(string mutation)
+    {
+        using SpaceTestServer fixture = new() { SyncMutation = mutation };
+        using AtProtoAgent agent = fixture.CreateAgent(false);
+        using SpaceCredential credential = Assert.IsType<SpaceCredential>(
+            (await agent.AuthorizeSpaceSync(s_space, cancellationToken: TestContext.Current.CancellationToken)).Result);
+
+        SpaceRepoVerificationException exception = await Assert.ThrowsAsync<SpaceRepoVerificationException>(() => agent.ListSpaceRepoOps(
+            space: s_space,
+            repo: s_author,
+            credential: credential,
+            cancellationToken: TestContext.Current.CancellationToken));
+        Assert.Equal("InvalidSpaceRepo", exception.Code);
+    }
+
+    private static async Task<List<SpaceRepoRecord>> ReadAll(SpaceRepoReader reader, CancellationToken cancellationToken)
+    {
+        List<SpaceRepoRecord> records = [];
+        await foreach (SpaceRepoRecord record in reader.ReadRecordsAsync(cancellationToken))
+        {
+            records.Add(record);
+        }
+
+        return records;
+    }
+
+    [Fact]
     public async Task SpaceSessionAcquiresCredentialLazilyAndReusesItForReads()
     {
         using SpaceTestServer fixture = new();
@@ -108,16 +777,280 @@ public class SpaceCredentialTests
         Assert.True(records.Succeeded);
         Assert.Equal(s_record, Assert.Single(records.Result).Uri);
 
+        AtProtoHttpResult<BlobContent> blob = await session.GetBlob(
+            repo: s_author,
+            cid: s_blobCid,
+            cancellationToken: TestContext.Current.CancellationToken);
+        Assert.True(blob.Succeeded);
+        await using BlobContent content = blob.Result;
+        using MemoryStream bytes = new();
+        await content.Content.CopyToAsync(bytes, TestContext.Current.CancellationToken);
+        Assert.Equal([0x89, 0x50, 0x4E, 0x47], bytes.ToArray());
+
+        AtProtoHttpResult<PagedCidCollection> blobs = await session.ListBlobs(
+            repo: s_author,
+            limit: 20,
+            cursor: "before &/blob",
+            cancellationToken: TestContext.Current.CancellationToken);
+        Assert.True(blobs.Succeeded);
+        Assert.Equal(s_cid, Assert.Single(blobs.Result));
+        Assert.Equal("next &/blob", blobs.Result.Cursor);
+        Assert.Equal("20", fixture.LastBlobLimit);
+        Assert.Equal("before &/blob", fixture.LastBlobCursor);
+
         AtProtoHttpResult<AtProtoRepositoryRecord> record = await session.GetRecord(
             s_record,
             TestContext.Current.CancellationToken);
         Assert.True(record.Succeeded);
         Assert.Equal(s_record, record.Result.Uri);
+
+        AtProtoHttpResult<SpaceCommit> latest = await session.GetLatestCommit(
+            s_author,
+            TestContext.Current.CancellationToken);
+        Assert.True(latest.Succeeded);
+        Assert.True((await session.ListRepoOps(
+            s_author,
+            cancellationToken: TestContext.Current.CancellationToken)).Succeeded);
+        AtProtoHttpResult<SpaceRepoReader> snapshot = await session.GetRepo(
+            s_author,
+            TestContext.Current.CancellationToken);
+        Assert.True(snapshot.Succeeded);
+        await using SpaceRepoReader snapshotReader = snapshot.Result;
+        int snapshotRecordCount = 0;
+        await foreach (SpaceRepoRecord repoRecord in snapshotReader.ReadRecordsAsync(TestContext.Current.CancellationToken))
+        {
+            _ = repoRecord;
+            snapshotRecordCount++;
+        }
+
+        Assert.Equal(0, snapshotRecordCount);
+        Assert.True(snapshotReader.IsIntegrityVerified);
         Assert.Equal(1, fixture.Authorizations);
 
         await agent.EndSpaceSession(session);
         Assert.True(session.IsDisposed);
         await Assert.ThrowsAsync<ObjectDisposedException>(() => session.ListWriters(cancellationToken: TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task SpaceSessionAllowsPublicReadsAndRenewsClientAttestation()
+    {
+        using SpaceTestServer fixture = new();
+        using AtProtoAgent agent = fixture.CreateAgent(true);
+        int attestations = 0;
+        SpaceSessionOptions options = new()
+        {
+            UseAccountDelegation = false,
+            ClientAttestationProvider = _ => Task.FromResult($"attestation-{++attestations}"),
+            NotificationRegistration = new SpaceNotificationRegistration(
+                new Uri("https://app.example/notify"),
+                "notification-secret")
+        };
+        await using SpaceSession session = agent.BeginSpaceSession(s_space, options);
+
+        Assert.True((await session.ListWriters(cancellationToken: TestContext.Current.CancellationToken)).Succeeded);
+        Assert.False(fixture.DelegationProvided);
+        Assert.Equal("attestation-1", fixture.LastClientAttestation);
+
+        fixture.Clock.Advance(TimeSpan.FromMinutes(9));
+        Assert.True((await session.ListWriters(cancellationToken: TestContext.Current.CancellationToken)).Succeeded);
+        Assert.Equal(2, attestations);
+        Assert.Equal("attestation-2", fixture.LastClientAttestation);
+        Assert.Equal(2, fixture.Authorizations);
+    }
+
+    [Fact]
+    public async Task SpaceSessionWriterPageEnumerationStopsOnRepeatedCursor()
+    {
+        using SpaceTestServer fixture = new()
+        {
+            WriterListing = """
+                {"repos":[{"$type":"com.atproto.space.defs#repoWrite","repo":"did:plc:writer","repoRev":"3k4duaz5vfs2b","data":{"$bytes":"AQID"},"spaceRev":"3k4duaz5vfs2b"}],"cursor":"repeat"}
+                """
+        };
+        using AtProtoAgent agent = fixture.CreateAgent(false);
+        await using SpaceSession session = agent.BeginSpaceSession(s_space);
+        int pageCount = 0;
+
+        await foreach (AtProtoHttpResult<PagedReadOnlyCollection<SpaceWriterUpdate>> page in session.ListWriterPagesAsync(
+            cancellationToken: TestContext.Current.CancellationToken))
+        {
+            Assert.True(page.Succeeded);
+            pageCount++;
+        }
+
+        Assert.Equal(2, pageCount);
+        Assert.Equal(2, fixture.WriterListRequests);
+    }
+
+    [Fact]
+    public async Task SpaceSessionAllRecordsReturnsRecordsFromVerifiedWriterSnapshots()
+    {
+        using SpaceTestServer fixture = new() { SyncMutation = "star-valid-record" };
+        using AtProtoAgent agent = fixture.CreateAgent(false);
+        await using SpaceSession session = agent.BeginSpaceSession(s_space);
+        List<AtProtoHttpResult<SpaceAllRecordsItem>> records = [];
+
+        await foreach (AtProtoHttpResult<SpaceAllRecordsItem> result in session.AllRecordsAsync(
+            cancellationToken: TestContext.Current.CancellationToken))
+        {
+            Assert.True(result.Succeeded);
+            records.Add(result);
+        }
+
+        SpaceAllRecordsItem item = Assert.IsType<SpaceAllRecordsItem>(Assert.Single(records).Result);
+        Assert.Equal(s_author, item.Repo);
+        Assert.Equal(s_record.Collection, item.Record.Collection);
+        Assert.Equal(s_record.RecordKey, item.Record.Rkey);
+        Assert.Equal(s_cid, item.Record.Cid);
+        Assert.Equal("plan", item.Record.Value.GetProperty("text").GetString());
+    }
+
+    [Fact]
+    public async Task SpaceSessionAllRecordsUsesTheLatestWriterUpdate()
+    {
+        using SpaceTestServer fixture = new()
+        {
+            SyncMutation = "star-valid-record",
+            WriterListing = """
+                {"repos":[{"$type":"com.atproto.space.defs#repoWrite","repo":"did:plc:writer","repoRev":"3k4duaz5vfs2b","data":{"$bytes":"AQID"},"spaceRev":"3k4duaz5vfs2b"},{"$type":"com.atproto.space.defs#repoRemoved","repo":"did:plc:writer","spaceRev":"3k4duaz5vfs2c"}]}
+                """
+        };
+        using AtProtoAgent agent = fixture.CreateAgent(false);
+        await using SpaceSession session = agent.BeginSpaceSession(s_space);
+
+        await foreach (AtProtoHttpResult<SpaceAllRecordsItem> _ in session.AllRecordsAsync(
+            cancellationToken: TestContext.Current.CancellationToken))
+        {
+            Assert.Fail("A removed writer must not be read.");
+        }
+
+        Assert.Empty(fixture.SyncKeyShares);
+    }
+
+    [Fact]
+    public async Task SpaceSessionAllRecordsReturnsWriterListingFailureAsTheFinalResult()
+    {
+        using SpaceTestServer fixture = new() { ErrorEndpoint = "listWriters", Error = "SpaceNotFound" };
+        using AtProtoAgent agent = fixture.CreateAgent(false);
+        await using SpaceSession session = agent.BeginSpaceSession(s_space);
+        List<AtProtoHttpResult<SpaceAllRecordsItem>> results = [];
+
+        await foreach (AtProtoHttpResult<SpaceAllRecordsItem> result in session.AllRecordsAsync(
+            cancellationToken: TestContext.Current.CancellationToken))
+        {
+            results.Add(result);
+        }
+
+        AtProtoHttpResult<SpaceAllRecordsItem> failure = Assert.Single(results);
+        Assert.False(failure.Succeeded);
+        Assert.Equal("SpaceNotFound", failure.AtErrorDetail?.Error);
+        Assert.Empty(fixture.SyncKeyShares);
+    }
+
+    [Theory]
+    [InlineData("RepoNotFound")]
+    [InlineData("RepoTakendown")]
+    [InlineData("RepoSuspended")]
+    [InlineData("RepoDeactivated")]
+    public async Task SpaceSessionAllRecordsSkipsUnavailableRepositories(string error)
+    {
+        using SpaceTestServer fixture = new() { ErrorEndpoint = "getRepo", Error = error };
+        using AtProtoAgent agent = fixture.CreateAgent(false);
+        await using SpaceSession session = agent.BeginSpaceSession(s_space);
+        int resultCount = 0;
+
+        await foreach (AtProtoHttpResult<SpaceAllRecordsItem> _ in session.AllRecordsAsync(
+            cancellationToken: TestContext.Current.CancellationToken))
+        {
+            resultCount++;
+        }
+
+        Assert.Equal(0, resultCount);
+    }
+
+    [Fact]
+    public async Task SpaceSessionSyncRepoFetchesMissingValuesAndVerifiesFinalState()
+    {
+        using SpaceTestServer fixture = new() { SyncMutation = "sync-record" };
+        using AtProtoAgent agent = fixture.CreateAgent(false);
+        await using SpaceSession session = agent.BeginSpaceSession(s_space);
+        SpaceRepoCommit initialState = new();
+
+        AtProtoHttpResult<SpaceRepoSyncResult> result = await session.SyncRepo(
+            repo: s_author,
+            headRevision: new TimestampIdentifier("3k4duaz5vfs2a"),
+            state: initialState.SetHash.GetState(),
+            lookup: static (_, _, _) => Task.FromResult<Cid?>(null),
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.True(result.Succeeded);
+        SpaceRepoChange change = Assert.Single(result.Result.Changes);
+        Assert.Equal(s_record.Collection, change.Collection);
+        Assert.Equal(s_record.RecordKey, change.Rkey);
+        Assert.Equal(s_cid, change.Cid);
+        Assert.Equal("plan", change.Value?.GetProperty("text").GetString());
+        Assert.True(new SpaceRepoCommit(result.Result.State.Span).Matches(result.Result.Commit));
+        Assert.Single(fixture.KeyShares);
+    }
+
+    [Fact]
+    public async Task SpaceSessionPullRepoFallsBackToVerifiedSnapshotAfterOperationVerificationFailure()
+    {
+        using SpaceTestServer fixture = new() { SyncMutation = "operation-cid" };
+        using AtProtoAgent agent = fixture.CreateAgent(false);
+        await using SpaceSession session = agent.BeginSpaceSession(s_space);
+        SpaceRepoCommit initialState = new();
+
+        AtProtoHttpResult<SpaceRepoPullResult> result = await session.PullRepo(
+            repo: s_author,
+            headRevision: new TimestampIdentifier("3k4duaz5vfs2a"),
+            state: initialState.SetHash.GetState(),
+            lookup: static (_, _, _) => Task.FromResult<Cid?>(null),
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.True(result.Succeeded);
+        Assert.Equal(SpaceRepoPullKind.Snapshot, result.Result.Kind);
+        Assert.NotNull(result.Result.Snapshot);
+        Assert.Empty(result.Result.Snapshot.Records);
+    }
+
+    [Fact]
+    public async Task SpaceSessionSyncRepoRetainsTheOriginalCidAcrossCoalescedOperations()
+    {
+        using SpaceTestServer fixture = new() { SyncMutation = "sync-record-double" };
+        using AtProtoAgent agent = fixture.CreateAgent(false);
+        await using SpaceSession session = agent.BeginSpaceSession(s_space);
+        SpaceRepoCommit initialState = new();
+
+        AtProtoHttpResult<SpaceRepoSyncResult> result = await session.SyncRepo(
+            repo: s_author,
+            headRevision: new TimestampIdentifier("3k4duaz5vfs2a"),
+            state: initialState.SetHash.GetState(),
+            lookup: static (_, _, _) => Task.FromResult<Cid?>(null),
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.True(result.Succeeded);
+        SpaceRepoChange change = Assert.Single(result.Result.Changes);
+        Assert.Null(change.Prev);
+        Assert.Equal(s_cid, change.Cid);
+    }
+
+    [Fact]
+    public async Task SpaceSessionPullRepoReportsMissingRepositoriesAsEmpty()
+    {
+        using SpaceTestServer fixture = new() { ErrorEndpoint = "getRepo", Error = "RepoNotFound" };
+        using AtProtoAgent agent = fixture.CreateAgent(false);
+        await using SpaceSession session = agent.BeginSpaceSession(s_space);
+
+        AtProtoHttpResult<SpaceRepoPullResult> result = await session.PullRepo(
+            s_author,
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.True(result.Succeeded);
+        Assert.Equal(SpaceRepoPullKind.Empty, result.Result.Kind);
+        Assert.Null(result.Result.Changes);
+        Assert.Null(result.Result.Snapshot);
     }
 
     [Fact]
@@ -132,6 +1065,37 @@ public class SpaceCredentialTests
         Assert.True((await session.ListWriters(cancellationToken: TestContext.Current.CancellationToken)).Succeeded);
 
         Assert.Equal(2, fixture.Authorizations);
+    }
+
+    [Fact]
+    public async Task SpaceSessionRenewsAndRetriesOnceAfterCredentialRejection()
+    {
+        using SpaceTestServer fixture = new() { RejectSpaceCredentialRequests = 1 };
+        using AtProtoAgent agent = fixture.CreateAgent(true);
+        await using SpaceSession session = agent.BeginSpaceSession(s_space);
+
+        AtProtoHttpResult<PagedReadOnlyCollection<SpaceWriterUpdate>> result = await session.ListWriters(
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.True(result.Succeeded);
+        Assert.Equal(2, fixture.Authorizations);
+        Assert.Equal(1, fixture.RejectedSpaceCredentialRequests);
+    }
+
+    [Fact]
+    public async Task SpaceSessionDoesNotRetryMoreThanOnceAfterCredentialRejection()
+    {
+        using SpaceTestServer fixture = new() { RejectSpaceCredentialRequests = 2 };
+        using AtProtoAgent agent = fixture.CreateAgent(true);
+        await using SpaceSession session = agent.BeginSpaceSession(s_space);
+
+        AtProtoHttpResult<PagedReadOnlyCollection<SpaceWriterUpdate>> result = await session.ListWriters(
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.False(result.Succeeded);
+        Assert.Equal(HttpStatusCode.Unauthorized, result.StatusCode);
+        Assert.Equal(2, fixture.Authorizations);
+        Assert.Equal(2, fixture.RejectedSpaceCredentialRequests);
     }
 
     [Fact]
@@ -163,6 +1127,209 @@ public class SpaceCredentialTests
         Assert.True((await writers).Succeeded);
         await disposing;
         Assert.Equal(1, fixture.Authorizations);
+    }
+
+    [Fact]
+    public async Task BlobReadsUseTheSpaceCredentialAndPreserveStreamingAndPagination()
+    {
+        using SpaceTestServer fixture = new();
+        using AtProtoAgent reader = fixture.CreateAgent(false);
+        using SpaceCredential credential = Assert.IsType<SpaceCredential>(
+            (await reader.AuthorizeSpaceSync(s_space, cancellationToken: TestContext.Current.CancellationToken)).Result);
+
+        AtProtoHttpResult<BlobContent> blob = await reader.GetSpaceBlob(
+            space: s_space,
+            repo: s_author,
+            cid: s_blobCid,
+            credential: credential,
+            cancellationToken: TestContext.Current.CancellationToken);
+        Assert.True(blob.Succeeded);
+        await using BlobContent content = blob.Result;
+        Assert.Equal(s_blobCid, content.Cid);
+        Assert.Equal("image/png", content.ContentType?.MediaType);
+        Assert.Equal(4, content.ContentLength);
+        using MemoryStream bytes = new();
+        await content.Content.CopyToAsync(bytes, TestContext.Current.CancellationToken);
+        Assert.Equal([0x89, 0x50, 0x4E, 0x47], bytes.ToArray());
+
+        AtProtoHttpResult<PagedCidCollection> listing = await reader.ListSpaceBlobs(
+            space: s_space,
+            repo: s_author,
+            credential: credential,
+            limit: 20,
+            cursor: "before &/blob",
+            cancellationToken: TestContext.Current.CancellationToken);
+        Assert.True(listing.Succeeded);
+        Assert.Equal(s_cid, Assert.Single(listing.Result));
+        Assert.Equal("next &/blob", listing.Result.Cursor);
+        Assert.Equal("20", fixture.LastBlobLimit);
+        Assert.Equal("before &/blob", fixture.LastBlobCursor);
+
+        AtProtoHttpResult<PagedCidCollection> defaultListing = await reader.ListSpaceBlobs(
+            space: s_space,
+            repo: s_author,
+            credential: credential,
+            cancellationToken: TestContext.Current.CancellationToken);
+        Assert.True(defaultListing.Succeeded);
+        Assert.Equal(string.Empty, fixture.LastBlobLimit);
+        Assert.Equal(string.Empty, fixture.LastBlobCursor);
+    }
+
+    [Theory]
+    [InlineData("getBlob", "BlobNotFound")]
+    [InlineData("getBlob", "SpaceNotFound")]
+    [InlineData("getBlob", "RepoNotFound")]
+    [InlineData("getBlob", "RepoTakendown")]
+    [InlineData("getBlob", "RepoSuspended")]
+    [InlineData("getBlob", "RepoDeactivated")]
+    [InlineData("listBlobs", "SpaceNotFound")]
+    [InlineData("listBlobs", "RepoNotFound")]
+    [InlineData("listBlobs", "RepoTakendown")]
+    [InlineData("listBlobs", "RepoSuspended")]
+    [InlineData("listBlobs", "RepoDeactivated")]
+    [InlineData("listBlobs", "InvalidCursor")]
+    public async Task BlobReadErrorsAreMappedAndPreserved(string endpoint, string error)
+    {
+        using SpaceTestServer fixture = new() { ErrorEndpoint = endpoint, Error = error };
+        using AtProtoAgent reader = fixture.CreateAgent(false);
+        using SpaceCredential credential = Assert.IsType<SpaceCredential>(
+            (await reader.AuthorizeSpaceSync(s_space, cancellationToken: TestContext.Current.CancellationToken)).Result);
+
+        AtErrorDetail? detail;
+        if (endpoint == "getBlob")
+        {
+            AtProtoHttpResult<BlobContent> response = await reader.GetSpaceBlob(
+                space: s_space,
+                repo: s_author,
+                cid: s_blobCid,
+                credential: credential,
+                cancellationToken: TestContext.Current.CancellationToken);
+            Assert.False(response.Succeeded);
+            Assert.Null(response.Result);
+            detail = response.AtErrorDetail;
+        }
+        else
+        {
+            AtProtoHttpResult<PagedCidCollection> response = await reader.ListSpaceBlobs(
+                space: s_space,
+                repo: s_author,
+                credential: credential,
+                cancellationToken: TestContext.Current.CancellationToken);
+            Assert.False(response.Succeeded);
+            detail = response.AtErrorDetail;
+        }
+
+        Assert.Equal(error, detail!.Error);
+        Assert.NotEqual(typeof(AtErrorDetail), detail.GetType());
+    }
+
+    [Fact]
+    public async Task ListSpaceBlobsRejectsNullCidCollections()
+    {
+        using SpaceTestServer fixture = new() { BlobListing = """{"cids":null}""" };
+        using AtProtoAgent reader = fixture.CreateAgent(false);
+        using SpaceCredential credential = Assert.IsType<SpaceCredential>(
+            (await reader.AuthorizeSpaceSync(s_space, cancellationToken: TestContext.Current.CancellationToken)).Result);
+
+        AtProtoHttpResult<PagedCidCollection> response = await reader.ListSpaceBlobs(
+            space: s_space,
+            repo: s_author,
+            credential: credential,
+            cancellationToken: TestContext.Current.CancellationToken);
+        Assert.False(response.Succeeded);
+        Assert.Equal("InvalidResponse", response.AtErrorDetail?.Error);
+    }
+
+    [Fact]
+    public async Task BlobReadsRejectRecordUrisBeforeResolvingRepository()
+    {
+        using SpaceTestServer fixture = new();
+        using AtProtoAgent reader = fixture.CreateAgent(false);
+        using SpaceCredential credential = Assert.IsType<SpaceCredential>(
+            (await reader.AuthorizeSpaceSync(s_space, cancellationToken: TestContext.Current.CancellationToken)).Result);
+        int requests = fixture.Requests;
+
+        await Assert.ThrowsAsync<ArgumentException>(() => reader.GetSpaceBlob(
+            space: s_record,
+            repo: s_author,
+            cid: s_blobCid,
+            credential: credential,
+            cancellationToken: TestContext.Current.CancellationToken));
+        await Assert.ThrowsAsync<ArgumentException>(() => reader.ListSpaceBlobs(
+            space: s_record,
+            repo: s_author,
+            credential: credential,
+            cancellationToken: TestContext.Current.CancellationToken));
+        Assert.Equal(requests, fixture.Requests);
+    }
+
+    [Fact]
+    public async Task SpaceBlobBytesThatDoNotMatchTheRequestedCidFailVerification()
+    {
+        using SpaceTestServer fixture = new() { BlobBytes = [0x89, 0x50, 0x4E, 0x48] };
+        using AtProtoAgent reader = fixture.CreateAgent(false);
+        using SpaceCredential credential = Assert.IsType<SpaceCredential>(
+            (await reader.AuthorizeSpaceSync(s_space, cancellationToken: TestContext.Current.CancellationToken)).Result);
+
+        AtProtoHttpResult<BlobContent> blob = await reader.GetSpaceBlob(
+            space: s_space,
+            repo: s_author,
+            cid: s_blobCid,
+            credential: credential,
+            cancellationToken: TestContext.Current.CancellationToken);
+        Assert.True(blob.Succeeded);
+        await using BlobContent content = blob.Result;
+
+        SpaceRepoVerificationException exception = await Assert.ThrowsAsync<SpaceRepoVerificationException>(
+            () => content.Content.CopyToAsync(Stream.Null, TestContext.Current.CancellationToken));
+        Assert.Equal("InvalidSpaceRepo", exception.Code);
+    }
+
+    [Fact]
+    public async Task SpaceBlobReadsRejectNonBlobCidsBeforeAnyRequest()
+    {
+        using SpaceTestServer fixture = new();
+        using AtProtoAgent reader = fixture.CreateAgent(false);
+        using SpaceCredential credential = Assert.IsType<SpaceCredential>(
+            (await reader.AuthorizeSpaceSync(s_space, cancellationToken: TestContext.Current.CancellationToken)).Result);
+        int requests = fixture.Requests;
+
+        ArgumentException exception = await Assert.ThrowsAsync<ArgumentException>(() => reader.GetSpaceBlob(
+            space: s_space,
+            repo: s_author,
+            cid: s_cid,
+            credential: credential,
+            cancellationToken: TestContext.Current.CancellationToken));
+        Assert.Equal("cid", exception.ParamName);
+        await Assert.ThrowsAsync<ArgumentException>(() => AtProtoServer.GetSpaceBlob(
+            space: s_space,
+            repo: s_author,
+            cid: s_cid,
+            credential: credential,
+            service: TestServerBuilder.DefaultUri,
+            httpClient: fixture.HttpClient,
+            cancellationToken: TestContext.Current.CancellationToken));
+        Assert.Equal(requests, fixture.Requests);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1001)]
+    public async Task ListSpaceBlobsRejectsLimitsOutsideTheLexiconRange(int limit)
+    {
+        using SpaceTestServer fixture = new();
+        using AtProtoAgent reader = fixture.CreateAgent(false);
+        using SpaceCredential credential = Assert.IsType<SpaceCredential>(
+            (await reader.AuthorizeSpaceSync(s_space, cancellationToken: TestContext.Current.CancellationToken)).Result);
+        int requests = fixture.Requests;
+
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => reader.ListSpaceBlobs(
+            space: s_space,
+            repo: s_author,
+            credential: credential,
+            limit: limit,
+            cancellationToken: TestContext.Current.CancellationToken));
+        Assert.Equal(requests, fixture.Requests);
     }
 
     [Fact]
@@ -293,6 +1460,27 @@ public class SpaceCredentialTests
         }
     }
 
+    [Fact]
+    public async Task ListBlobsReadsSanitizedAlphaResponse()
+    {
+        JsonElement body = await LoadAlphaCapture("listBlobs");
+        using SpaceTestServer fixture = new() { BlobListing = body.GetRawText() };
+        using AtProtoAgent reader = fixture.CreateAgent(false);
+        using SpaceCredential credential = Assert.IsType<SpaceCredential>(
+            (await reader.AuthorizeSpaceSync(s_space, cancellationToken: TestContext.Current.CancellationToken)).Result);
+        AtProtoHttpResult<PagedCidCollection> result = await reader.ListSpaceBlobs(
+            space: s_space,
+            repo: s_author,
+            credential: credential,
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.True(result.Succeeded);
+        Assert.Equal(
+            new Cid("bafkreia3ww67kqsgkxy6bfgu4dxxyp52b3e2ghqbpoj7qt4iuupfx6c45a"),
+            Assert.Single(result.Result));
+        Assert.Equal(body.TryGetProperty("cursor", out _) ? "fixture-cursor" : null, result.Result.Cursor);
+    }
+
     [Theory]
     [InlineData("SpaceNotFound", "SpaceNotFound")]
     [InlineData("RepoTakendown", "RepoTakenDown")]
@@ -310,7 +1498,6 @@ public class SpaceCredentialTests
     [Theory]
     [InlineData("""{"repos":[null]}""", true)]
     [InlineData("""{"repos":[{"$type":"com.atproto.space.defs#repoRemoved","repo":null,"spaceRev":"3k4duaz5vfs2b"}]}""", false)]
-    [InlineData("""{"repos":[{"$type":"com.atproto.space.defs#futureUpdate"}]}""", false)]
     public async Task ListWritersRejectsInvalidUpdates(string body, bool throws)
     {
         using SpaceTestServer fixture = new() { WriterListing = body };
@@ -326,6 +1513,31 @@ public class SpaceCredentialTests
             Assert.False(result.Succeeded);
             Assert.Equal("InvalidResponse", result.AtErrorDetail?.Error);
         }
+    }
+
+    [Fact]
+    public async Task ListWritersSkipsUnknownUpdateTypes()
+    {
+        using SpaceTestServer fixture = new()
+        {
+            WriterListing = """
+                {"repos":[{"$type":"com.atproto.space.defs#futureUpdate"},{"repo":"did:plc:unknown"},{"$type":"com.atproto.space.defs#repoRemoved","repo":"did:plc:writer","spaceRev":"3k4duaz5vfs2b"}],"cursor":"next"}
+                """
+        };
+        using AtProtoAgent reader = fixture.CreateAgent(false);
+        using SpaceCredential credential = Assert.IsType<SpaceCredential>(
+            (await reader.AuthorizeSpaceSync(s_space, cancellationToken: TestContext.Current.CancellationToken)).Result);
+
+        AtProtoHttpResult<PagedReadOnlyCollection<SpaceWriterUpdate>> result = await reader.ListSpaceWriters(
+            s_space,
+            credential,
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.True(result.Succeeded);
+        SpaceWriterUpdate update = Assert.Single(result.Result);
+        Assert.IsType<SpaceRepoRemoved>(update);
+        Assert.Equal(new Did("did:plc:writer"), update.Repo);
+        Assert.Equal("next", result.Result.Cursor);
     }
 
     [Theory]
@@ -450,37 +1662,66 @@ public class SpaceCredentialTests
             fixture.Clock.Advance(TimeSpan.FromMinutes(10));
             await Assert.ThrowsAsync<InvalidOperationException>(() => reader.GetSpaceRecord(s_record, credential, TestContext.Current.CancellationToken));
             await Assert.ThrowsAsync<InvalidOperationException>(() => reader.ListSpaceWriters(s_space, credential, cancellationToken: TestContext.Current.CancellationToken));
+            await Assert.ThrowsAsync<InvalidOperationException>(() => reader.GetSpaceBlob(
+                s_space,
+                s_author,
+                s_blobCid,
+                credential,
+                TestContext.Current.CancellationToken));
+            await Assert.ThrowsAsync<InvalidOperationException>(() => reader.ListSpaceBlobs(
+                s_space,
+                s_author,
+                credential,
+                cancellationToken: TestContext.Current.CancellationToken));
         }
         else
         {
             credential.Dispose();
             await Assert.ThrowsAsync<ObjectDisposedException>(() => reader.GetSpaceRecord(s_record, credential, TestContext.Current.CancellationToken));
             await Assert.ThrowsAsync<ObjectDisposedException>(() => reader.ListSpaceWriters(s_space, credential, cancellationToken: TestContext.Current.CancellationToken));
+            await Assert.ThrowsAsync<ObjectDisposedException>(() => reader.GetSpaceBlob(
+                s_space,
+                s_author,
+                s_blobCid,
+                credential,
+                TestContext.Current.CancellationToken));
+            await Assert.ThrowsAsync<ObjectDisposedException>(() => reader.ListSpaceBlobs(
+                s_space,
+                s_author,
+                credential,
+                cancellationToken: TestContext.Current.CancellationToken));
         }
 
         Assert.Equal(requests, fixture.Requests);
     }
 
     [Theory]
-    [InlineData("issuer")]
-    [InlineData("subject")]
-    [InlineData("audience")]
-    [InlineData("binding")]
-    [InlineData("type")]
-    [InlineData("algorithm")]
-    [InlineData("kid")]
-    [InlineData("expired")]
-    [InlineData("long-lived")]
-    [InlineData("future")]
-    [InlineData("not-before")]
-    [InlineData("missing-id")]
-    [InlineData("duplicate")]
-    [InlineData("signature")]
-    public async Task AuthorizationRejectsUntrustedCredentialClaimsAndSignatures(string mutation)
+    [InlineData("issuer", "BadJwtIss")]
+    [InlineData("subject", "BadJwtSub")]
+    [InlineData("audience", "BadJwtAudience")]
+    [InlineData("binding", "BadJwtCnf")]
+    [InlineData("type", "BadJwtType")]
+    [InlineData("type-and-missing-algorithm", "BadJwtType")]
+    [InlineData("algorithm", "BadJwtSignature")]
+    [InlineData("kid", "BadJwt")]
+    [InlineData("expired", "JwtExpired")]
+    [InlineData("long-lived", "BadJwt")]
+    [InlineData("future", "BadJwt")]
+    [InlineData("not-before", "BadJwt")]
+    [InlineData("missing-id", "BadJwt")]
+    [InlineData("duplicate", "BadJwt")]
+    [InlineData("signature", "BadJwtSignature")]
+    public async Task AuthorizationRejectsUntrustedCredentialClaimsAndSignatures(string mutation, string code)
     {
         using SpaceTestServer fixture = new() { TokenMutation = mutation };
         using AtProtoAgent reader = fixture.CreateAgent(false);
-        await Assert.ThrowsAsync<InvalidDataException>(() => reader.AuthorizeSpaceSync(s_space, cancellationToken: TestContext.Current.CancellationToken));
+        SpaceTokenException exception = await Assert.ThrowsAsync<SpaceTokenException>(
+            () => reader.AuthorizeSpaceSync(s_space, cancellationToken: TestContext.Current.CancellationToken));
+        Assert.Equal(code, exception.Code);
+        if (mutation == "signature")
+        {
+            Assert.IsType<InvalidDataException>(exception.InnerException);
+        }
     }
 
     [Fact]
@@ -488,7 +1729,22 @@ public class SpaceCredentialTests
     {
         using SpaceTestServer fixture = new() { ExpireDuringResolution = true };
         using AtProtoAgent reader = fixture.CreateAgent(false);
-        await Assert.ThrowsAsync<InvalidDataException>(() => reader.AuthorizeSpaceSync(s_space, cancellationToken: TestContext.Current.CancellationToken));
+        SpaceTokenException exception = await Assert.ThrowsAsync<SpaceTokenException>(
+            () => reader.AuthorizeSpaceSync(s_space, cancellationToken: TestContext.Current.CancellationToken));
+        Assert.Equal("JwtExpired", exception.Code);
+    }
+
+    [Theory]
+    [InlineData("delegation-audience", "BadJwtAudience")]
+    [InlineData("delegation-binding", "BadJwtCnf")]
+    public async Task DelegationRejectsInvalidAudienceOrConfirmation(string mutation, string code)
+    {
+        using SpaceTestServer fixture = new() { TokenMutation = mutation };
+        using AtProtoAgent account = fixture.CreateAgent(true);
+
+        SpaceTokenException exception = await Assert.ThrowsAsync<SpaceTokenException>(
+            () => account.GetSpaceDelegationToken(s_space, cancellationToken: TestContext.Current.CancellationToken));
+        Assert.Equal(code, exception.Code);
     }
 
     [Theory]
@@ -533,19 +1789,23 @@ public class SpaceCredentialTests
     }
 
     [Theory]
-    [InlineData("body")]
-    [InlineData("uri")]
-    [InlineData("cid")]
-    [InlineData("null-cid")]
-    [InlineData("invalid-json")]
-    [InlineData("mac")]
-    [InlineData("missing-mac")]
-    public async Task RecordReadRejectsTamperingWithoutReturningUnverifiedData(string mutation)
+    [InlineData("body", false)]
+    [InlineData("uri", false)]
+    [InlineData("cid", true)]
+    [InlineData("null-cid", false)]
+    [InlineData("invalid-json", false)]
+    [InlineData("mac", true)]
+    [InlineData("missing-mac", true)]
+    public async Task RecordReadRejectsTamperingWithoutReturningUnverifiedData(string mutation, bool macFailure)
     {
         using SpaceTestServer fixture = new() { RecordMutation = mutation };
         using AtProtoAgent reader = fixture.CreateAgent(false);
         using SpaceCredential credential = Assert.IsType<SpaceCredential>((await reader.AuthorizeSpaceSync(s_space, cancellationToken: TestContext.Current.CancellationToken)).Result);
-        await Assert.ThrowsAsync<InvalidDataException>(() => reader.GetSpaceRecord(s_record, credential, TestContext.Current.CancellationToken));
+        Task read() => reader.GetSpaceRecord(s_record, credential, TestContext.Current.CancellationToken);
+        SpaceException exception = macFailure
+            ? await Assert.ThrowsAsync<SpaceMacException>(read)
+            : await Assert.ThrowsAsync<SpaceRepoVerificationException>(read);
+        Assert.Equal(macFailure ? "InvalidSpaceMac" : "InvalidSpaceRepo", exception.Code);
     }
 
     [Theory]
@@ -559,13 +1819,14 @@ public class SpaceCredentialTests
         using SpaceTestServer fixture = new() { ListingMutation = mutation };
         using AtProtoAgent reader = fixture.CreateAgent(false);
         using SpaceCredential credential = Assert.IsType<SpaceCredential>((await reader.AuthorizeSpaceSync(s_space, cancellationToken: TestContext.Current.CancellationToken)).Result);
-        await Assert.ThrowsAsync<InvalidDataException>(() => reader.ListSpaceRecords(
+        SpaceRepoVerificationException exception = await Assert.ThrowsAsync<SpaceRepoVerificationException>(() => reader.ListSpaceRecords(
             space: s_space,
             repo: s_author,
             credential: credential,
             collection: new Nsid("app.bsky.bookmark"),
             limit: 1,
             cancellationToken: TestContext.Current.CancellationToken));
+        Assert.Equal("InvalidSpaceRepo", exception.Code);
     }
 
     [Fact]
@@ -638,6 +1899,24 @@ public class SpaceCredentialTests
         Assert.Equal(new TimestampIdentifier("3n3cwms7dcm2j"), credential.SpaceRev);
     }
 
+    [Fact]
+    public async Task RedactedAlphaSyncResponsesUseRegisteredSourceGeneratedMetadata()
+    {
+        JsonElement latestJson = await LoadAlphaCapture("getLatestCommit");
+        JsonElement operationsJson = await LoadAlphaCapture("listRepoOps");
+        SpaceLatestCommitResponse? latest = latestJson.Deserialize(SpaceSourceGenerationContext.Default.SpaceLatestCommitResponse);
+        SpaceRepoOpsPage? operations = operationsJson.Deserialize(SpaceSourceGenerationContext.Default.SpaceRepoOpsPage);
+
+        Assert.NotNull(latest);
+        Assert.NotNull(operations);
+        Assert.Equal("did:plc:fixture", latest.Commit.Repo.Value);
+        Assert.Equal(32, latest.Commit.Data.ToBytes().Length);
+        Assert.Equal(3, operations.Ops.Count);
+        Assert.Null(operations.Ops[0].Prev);
+        Assert.NotNull(operations.Ops[1].Prev);
+        Assert.All(operations.Ops, operation => Assert.NotNull(operation.Cid));
+    }
+
     /// <summary>Loads only sanitized response bodies; captured JWTs and MAC secrets are deliberately not retained.</summary>
     private static async Task<JsonElement> LoadAlphaCapture(string name)
     {
@@ -655,6 +1934,8 @@ public class SpaceCredentialTests
         private readonly ECDiffieHellman _recipient = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
         private readonly Dictionary<string, Did> _credentials = new(StringComparer.Ordinal);
         private readonly TestServer _server;
+        private int _spaceCredentialRequestCount;
+        private int _spaceCredentialRejectionCount;
 
         /// <summary>Creates a fixed-clock authority, user PDS and record-author PDS on one test transport.</summary>
         internal SpaceTestServer()
@@ -679,16 +1960,33 @@ public class SpaceCredentialTests
         internal string? ListingMutation { get; init; }
         internal JsonElement? ListingCapture { get; init; }
         internal string? WriterListing { get; init; }
+        internal string? BlobListing { get; init; }
+        internal byte[]? BlobBytes { get; init; }
+        internal string? SyncMutation { get; init; }
+        internal bool InvalidKemKey { get; init; }
         internal bool ExpireDuringResolution { get; init; }
         internal bool FailAuthorizationTransport { get; init; }
         internal bool UseDefaultDirectory { get; init; }
+        internal bool OwnAccountAuth { get; init; }
+        internal int CredentialLifetimeSeconds { get; init; } = 600;
+        internal int? OperationCount { get; init; }
+        internal int RejectSpaceCredentialRequests { get; init; }
         internal Func<CancellationToken, Task>? OnAuthorizationReceived { get; init; }
         internal bool DelegationProvided { get; private set; }
+        internal string? LastClientAttestation { get; private set; }
         internal int Authorizations { get; private set; }
+        internal int WriterListRequests { get; private set; }
+        internal int RejectedSpaceCredentialRequests => Volatile.Read(ref _spaceCredentialRejectionCount);
         internal int Requests { get; private set; }
         internal List<Did> KeyShares { get; } = [];
         internal string? LastCursor { get; private set; }
         internal string? LastWriterLimit { get; private set; }
+        internal string? LastBlobCursor { get; private set; }
+        internal string? LastBlobLimit { get; private set; }
+        internal string? LastSyncCursor { get; private set; }
+        internal string? LastSyncSince { get; private set; }
+        internal string? LastSyncLimit { get; private set; }
+        internal List<Did> SyncKeyShares { get; } = [];
 
         /// <summary>Creates an agent with optional account credentials but one fixed clock for the complete flow.</summary>
         internal AtProtoAgent CreateAgent(bool authenticated)
@@ -707,7 +2005,7 @@ public class SpaceCredentialTests
                 agent.Credentials = new AccessCredentials(
                     service: TestServerBuilder.DefaultUri,
                     authenticationType: AuthenticationType.UsernamePassword,
-                    accessJwt: JwtBuilder.CreateJwt(s_user, timeProvider: Clock),
+                    accessJwt: JwtBuilder.CreateJwt(OwnAccountAuth ? s_author : s_user, timeProvider: Clock),
                     refreshToken: "refresh");
             }
 
@@ -736,7 +2034,9 @@ public class SpaceCredentialTests
                 Did did = new(path[1..]);
                 ECParameters parameters = did == s_author ? _recipient.ExportParameters(false) : _issuer.ExportParameters(false);
                 string fragment = did == s_author ? "atproto_kem" : "atproto";
-                string multikey = SpaceCrypto.ToDidKey(parameters).Value["did:key:".Length..];
+                string multikey = did == s_author && InvalidKemKey
+                    ? "zInvalid"
+                    : SpaceCrypto.ToDidKey(parameters).Value["did:key:".Length..];
                 await context.Response.WriteAsync($$"""
                     {"id":"{{did}}","verificationMethod":[{"id":"{{did}}#{{fragment}}","type":"Multikey","controller":"{{did}}","publicKeyMultibase":"{{multikey}}"}],"service":[{"id":"#atproto_pds","type":"AtprotoPersonalDataServer","serviceEndpoint":"{{TestServerBuilder.DefaultUri}}"}]}
                     """);
@@ -764,13 +2064,16 @@ public class SpaceCredentialTests
                 DelegationProvided = request.RootElement.TryGetProperty("delegationToken", out JsonElement delegation) &&
                     delegation.ValueKind == JsonValueKind.String &&
                     !string.IsNullOrEmpty(delegation.GetString());
+                LastClientAttestation = request.RootElement.TryGetProperty("clientAttestation", out JsonElement attestation)
+                    ? attestation.GetString()
+                    : null;
                 Did key = new(request.RootElement.GetProperty("credentialKey").GetString()!);
                 using ECDiffieHellman parsed = SpaceCrypto.ParseDidKey(key);
                 if (request.RootElement.TryGetProperty("notify", out JsonElement notify))
                 {
                     Assert.Equal("https://app.example/notify", notify.GetProperty("endpoint").GetString());
                     Assert.Equal("notification-secret", notify.GetProperty("token").GetString());
-                    Assert.Equal("client-assertion", request.RootElement.GetProperty("clientAttestation").GetString());
+                    Assert.True(request.RootElement.TryGetProperty("clientAttestation", out _));
                 }
 
                 if (OnAuthorizationReceived is not null)
@@ -805,7 +2108,26 @@ public class SpaceCredentialTests
                 Assert.Equal(s_author.Value, context.Request.Query["repo"].ToString());
             }
 
-            VerifyProof(context, audience);
+            if (OwnAccountAuth && endpoint != "listWriters")
+            {
+                Assert.StartsWith("Bearer ", context.Request.Headers.Authorization.ToString());
+                Assert.False(context.Request.Headers.ContainsKey("Atproto-Space-Audience"));
+                Assert.False(context.Request.Headers.ContainsKey("Signature"));
+            }
+            else
+            {
+                VerifyProof(context, audience);
+            }
+            int requestNumber = Interlocked.Increment(ref _spaceCredentialRequestCount);
+            if (requestNumber <= RejectSpaceCredentialRequests)
+            {
+                Interlocked.Increment(ref _spaceCredentialRejectionCount);
+                context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+                await context.Response.WriteAsync(
+                    JsonSerializer.Serialize(new { error = "AuthenticationRequired", message = "credential rejected" }));
+                return;
+            }
+
             if (ErrorEndpoint == endpoint)
             {
                 await WriteError(context);
@@ -817,9 +2139,96 @@ public class SpaceCredentialTests
                 Assert.False(context.Request.Query.ContainsKey("repo"));
                 LastCursor = context.Request.Query["cursor"].ToString();
                 LastWriterLimit = context.Request.Query["limit"].ToString();
+                WriterListRequests++;
                 await context.Response.WriteAsync(WriterListing ?? """
                     {"repos":[{"$type":"com.atproto.space.defs#repoWrite","repo":"did:plc:writer","repoRev":"3k4duaz5vfs2b","data":{"$bytes":"AQID"},"spaceRev":"3k4duaz5vfs2b"},{"$type":"com.atproto.space.defs#repoRemoved","repo":"did:plc:user","spaceRev":"3k4duaz5vfs2c"}],"cursor":"next"}
                     """);
+                return;
+            }
+
+            if (endpoint == "getBlob")
+            {
+                Assert.Equal(s_blobCid.Value, context.Request.Query["cid"].ToString());
+                byte[] blob = BlobBytes ?? s_blobBytes;
+                context.Response.ContentType = "image/png";
+                context.Response.ContentLength = blob.Length;
+                await context.Response.Body.WriteAsync(blob, context.RequestAborted);
+                return;
+            }
+
+            if (endpoint == "listBlobs")
+            {
+                LastBlobCursor = context.Request.Query["cursor"].ToString();
+                LastBlobLimit = context.Request.Query["limit"].ToString();
+                await context.Response.WriteAsync(
+                    BlobListing ?? JsonSerializer.Serialize(new { cids = new[] { s_cid.Value }, cursor = "next &/blob" }));
+                return;
+            }
+
+            if (endpoint is "getLatestCommit" or "getRepo" or "listRepoOps")
+            {
+                if (endpoint == "listRepoOps")
+                {
+                    LastSyncCursor = context.Request.Query["cursor"].ToString();
+                    LastSyncSince = context.Request.Query["since"].ToString();
+                    LastSyncLimit = context.Request.Query["limit"].ToString();
+                }
+
+                SetCommitMac(context);
+                if (endpoint == "getLatestCommit")
+                {
+                    await context.Response.WriteAsync(new JsonObject
+                    {
+                        ["commit"] = CreateCommitJson(hasRecord: SyncMutation == "sync-record")
+                    }.ToJsonString());
+                    return;
+                }
+
+                if (endpoint == "getRepo")
+                {
+                    context.Response.ContentType = "application/vnd.dasl.star";
+                    await context.Response.Body.WriteAsync(CreateEmptyStarArchive(SyncMutation), context.RequestAborted);
+                    return;
+                }
+
+                JsonObject op = new()
+                {
+                    ["rev"] = SyncMutation == "operation-null-rev" ? null : "3k4duaz5vfs2b",
+                    ["collection"] = SyncMutation == "operation-null-collection" ? null : s_record.Collection!.ToString(),
+                    ["rkey"] = SyncMutation == "operation-null-rkey" ? null : s_record.RecordKey!.Value,
+                    ["cid"] = SyncMutation == "operation-cid" ? Cid.FromDagCbor([0xa0]).Value : s_cid.Value,
+                    ["prev"] = null
+                };
+                if (SyncMutation is not ("sync-record" or "sync-record-double"))
+                {
+                    op["value"] = new JsonObject { ["text"] = "plan" };
+                }
+
+                JsonArray operations = [op];
+                for (int i = 1; i < OperationCount; i++)
+                {
+                    operations.Add(op.DeepClone());
+                }
+
+                if (SyncMutation == "sync-record-double")
+                {
+                    operations.Add(new JsonObject
+                    {
+                        ["rev"] = "3k4duaz5vfs2b",
+                        ["collection"] = s_record.Collection!.ToString(),
+                        ["rkey"] = s_record.RecordKey!.Value,
+                        ["cid"] = s_cid.Value,
+                        ["prev"] = s_cid.Value,
+                        ["value"] = new JsonObject { ["text"] = "plan" }
+                    });
+                }
+
+                await context.Response.WriteAsync(new JsonObject
+                {
+                    ["ops"] = operations,
+                    ["commit"] = CreateCommitJson(hasRecord: SyncMutation is "sync-record" or "sync-record-double"),
+                    ["cursor"] = SyncMutation is "sync-record" or "sync-record-double" ? null : "next"
+                }.ToJsonString());
                 return;
             }
 
@@ -827,6 +2236,17 @@ public class SpaceCredentialTests
             {
                 Assert.Equal(s_record.Collection!.ToString(), context.Request.Query["collection"].ToString());
                 Assert.Equal(s_record.RecordKey!.Value, context.Request.Query["rkey"].ToString());
+                JsonObject recordValue = new() { ["text"] = RecordMutation == "body" ? "altered" : "plan" };
+                if (RecordMutation == "typed")
+                {
+                    recordValue["$type"] = s_record.Collection!.ToString();
+                }
+
+                Cid recordCid = RecordMutation == "typed"
+                    ? Cid.FromDagCbor(DagCbor.FromJsonElement(JsonSerializer.SerializeToElement(recordValue)))
+                    : s_cid;
+                if (!OwnAccountAuth)
+                {
                 const string prefix = "mac=(\"atproto-space-record\";sf);keyid=\"";
                 string accept = context.Request.Headers["Accept-Signature"].ToString();
                 Assert.StartsWith(prefix, accept);
@@ -837,7 +2257,7 @@ public class SpaceCredentialTests
                 byte[] secret = RecipientExport(sender);
                 try
                 {
-                    string metadata = $"uri=\"{s_record}\", cid=\"{s_cid}\"";
+                    string metadata = $"uri=\"{s_record}\", cid=\"{recordCid}\"";
                     string parameters = $"(\"atproto-space-record\";sf);keyid=\"{share}\";tag=\"atproto-space-record\";extra=42";
                     byte[] mac = HMACSHA256.HashData(secret, Encoding.ASCII.GetBytes($"\"atproto-space-record\";sf: {metadata}\n\"@signature-params\": {parameters}"));
                     if (RecordMutation == "mac")
@@ -847,7 +2267,7 @@ public class SpaceCredentialTests
 
                     if (RecordMutation != "missing-mac")
                     {
-                        context.Response.Headers["Atproto-Space-Record"] = $"uri=\"{s_record}\",  cid=\"{s_cid}\"";
+                        context.Response.Headers["Atproto-Space-Record"] = $"uri=\"{s_record}\",  cid=\"{recordCid}\"";
                         context.Response.Headers["Signature-Input"] = "relabel=" + parameters.Replace(";extra=42", ";extra=00042", StringComparison.Ordinal);
                         context.Response.Headers["Signature"] = "relabel=:" + Convert.ToBase64String(mac) + ":";
                     }
@@ -855,6 +2275,11 @@ public class SpaceCredentialTests
                 finally
                 {
                     CryptographicOperations.ZeroMemory(secret);
+                }
+                }
+                else
+                {
+                    Assert.False(context.Request.Headers.ContainsKey("Accept-Signature"));
                 }
 
                 if (RecordMutation == "invalid-json")
@@ -870,9 +2295,9 @@ public class SpaceCredentialTests
                     {
                         "null-cid" => null,
                         "cid" => Cid.FromDagCbor([0xa0]).Value,
-                        _ => s_cid.Value
+                        _ => recordCid.Value
                     },
-                    value = new { text = RecordMutation == "body" ? "altered" : "plan" }
+                    value = recordValue
                 }));
                 return;
             }
@@ -913,6 +2338,150 @@ public class SpaceCredentialTests
             await context.Response.WriteAsync(new JsonObject { ["records"] = records, ["cursor"] = "next &/record" }.ToJsonString());
         }
 
+        /// <summary>Builds a signed STAR archive, optionally including malformed framing or records.</summary>
+        private static byte[] CreateEmptyStarArchive(string? mutation)
+        {
+            if (mutation == "star-truncated")
+            {
+                return [0x2a, 0x6c, 0x01, 0x00];
+            }
+
+            JsonObject metadata = CreateCommitJson(
+                invalidDigest: mutation == "star-digest",
+                hasRecord: mutation == "star-valid-record");
+            if (mutation != "star-missing-type")
+            {
+                metadata["$type"] = mutation == "star-profile" ? "another-profile" : "atproto-space-repo";
+            }
+            using JsonDocument document = JsonDocument.Parse(metadata.ToJsonString());
+            byte[] metadataBytes = mutation == "star-metadata" ? [0xff] : DagCbor.FromJsonElement(document.RootElement);
+            using MemoryStream archive = new();
+            byte[] magic = mutation == "star-magic" ? [0x2b, 0x6c, 0x01, 0x00] : [0x2a, 0x6c, 0x01, 0x00];
+            archive.Write(magic);
+            WriteVarint(archive, metadataBytes.Length);
+            archive.Write(metadataBytes);
+            if (mutation == "star-control")
+            {
+                archive.WriteByte(2);
+            }
+            else if (mutation is "star-bad-collection" or "star-bad-rkey" or "star-bad-utf8" or
+                "star-bad-value" or "star-not-map" or "star-duplicate" or "star-valid-record")
+            {
+                byte[] path = mutation switch
+                {
+                    "star-bad-collection" => Encoding.UTF8.GetBytes("invalid/record"),
+                    "star-bad-rkey" => Encoding.UTF8.GetBytes("app.bsky.bookmark/.."),
+                    "star-bad-utf8" => [0xff],
+                    _ => Encoding.UTF8.GetBytes("app.bsky.bookmark/record")
+                };
+                byte[] value = mutation switch
+                {
+                    "star-bad-value" => [0xff],
+                    "star-not-map" => [0x00],
+                    "star-valid-record" => Convert.FromHexString("A1647465787464706C616E"),
+                    _ => [0xa0]
+                };
+                int count = mutation == "star-duplicate" ? 2 : 1;
+                for (int i = 0; i < count; i++)
+                {
+                    archive.WriteByte(1);
+                    WriteVarint(archive, path.Length);
+                    archive.Write(path);
+                    WriteVarint(archive, value.Length);
+                    archive.Write(value);
+                }
+
+                archive.WriteByte(0);
+            }
+            else
+            {
+                archive.WriteByte(0);
+                if (mutation == "star-trailing")
+                {
+                    archive.WriteByte(1);
+                }
+            }
+
+            return archive.ToArray();
+        }
+
+        /// <summary>Creates commit JSON whose data matches the LtHash of an empty record set.</summary>
+        private static JsonObject CreateCommitJson(bool invalidDigest = false, bool hasRecord = false) =>
+            new()
+            {
+                ["ver"] = 1,
+                ["repo"] = s_author.Value,
+                ["space"] = s_space.ToString(),
+                ["rev"] = "3k4duaz5vfs2b",
+                ["data"] = new JsonObject
+                {
+                    ["$bytes"] = Convert.ToBase64String(
+                        invalidDigest
+                            ? new byte[32]
+                            : hasRecord
+                                ? new SpaceLtHash().Add($"{s_record.Collection}/{s_record.RecordKey}/{s_cid}").GetDigest()
+                                : SHA256.HashData(new byte[2048]))
+                }
+            };
+
+        /// <summary>Verifies the requested MAC profile and independently signs its authenticated commit.</summary>
+        private void SetCommitMac(HttpContext context)
+        {
+            const string prefix = "mac=(\"atproto-space-commit\";sf);keyid=\"";
+            string accept = context.Request.Headers["Accept-Signature"].ToString();
+            Assert.StartsWith(prefix, accept);
+            int keyEnd = accept.IndexOf("\";tag=", prefix.Length, StringComparison.Ordinal);
+            Did share = new(accept[prefix.Length..keyEnd]);
+            Assert.Equal($"mac=(\"atproto-space-commit\";sf);keyid=\"{share}\";tag=\"atproto-space-commit\"", accept);
+            SyncKeyShares.Add(share);
+
+            if (SyncMutation == "missing-mac")
+            {
+                return;
+            }
+
+            JsonObject commit = CreateCommitJson(
+                invalidDigest: SyncMutation == "star-digest",
+                hasRecord: SyncMutation is "star-valid-record" or "sync-record" or "sync-record-double");
+            byte[] data = Convert.FromBase64String(commit["data"]!["$bytes"]!.GetValue<string>());
+            string metadata = $"ver=1, repo=\"{s_author}\", space=\"{s_space}\", rev=\"3k4duaz5vfs2b\", data=:{Convert.ToBase64String(data)}:";
+            string parameters = $"(\"atproto-space-commit\";sf);keyid=\"{share}\";tag=\"atproto-space-commit\";alg=\"hmac-sha256\"";
+            using ECDiffieHellman sender = SpaceCrypto.ParseDidKey(share);
+            byte[] secret = RecipientExport(sender);
+            try
+            {
+                byte[] signature = HMACSHA256.HashData(
+                    secret,
+                    Encoding.ASCII.GetBytes($"\"atproto-space-commit\";sf: {metadata}\n\"@signature-params\": {parameters}"));
+                if (SyncMutation == "mac")
+                {
+                    signature[0] ^= 1;
+                }
+
+                context.Response.Headers["Atproto-Space-Commit"] = metadata;
+                context.Response.Headers["Signature-Input"] = "sig1=" + parameters;
+                context.Response.Headers["Signature"] = "sig1=:" + Convert.ToBase64String(signature) + ":";
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(secret);
+            }
+
+        }
+
+        /// <summary>Writes an unsigned LEB128 length for a STAR archive frame.</summary>
+        private static void WriteVarint(Stream stream, int value)
+        {
+            uint remaining = (uint)value;
+            while (remaining >= 0x80)
+            {
+                stream.WriteByte((byte)(remaining | 0x80));
+                remaining >>= 7;
+            }
+
+            stream.WriteByte((byte)remaining);
+        }
+
         /// <summary>Verifies the request using an independently constructed RFC 9421 signature base.</summary>
         private void VerifyProof(HttpContext context, Did audience)
         {
@@ -934,7 +2503,7 @@ public class SpaceCredentialTests
         }
 
         /// <summary>Signs the test token, optionally mutating one untrusted claim or header.</summary>
-        private string SignToken(Did? key)
+        internal string SignToken(Did? key)
         {
             bool credential = key is not null;
             JsonObject header = new()
@@ -948,7 +2517,7 @@ public class SpaceCredentialTests
                 ["iss"] = credential ? s_space.SpaceDid.Value : s_user.Value,
                 ["sub"] = s_space.ToString(),
                 ["iat"] = Clock.GetUtcNow().ToUnixTimeSeconds(),
-                ["exp"] = Clock.GetUtcNow().AddMinutes(credential ? 10 : 1).ToUnixTimeSeconds(),
+                ["exp"] = Clock.GetUtcNow().AddSeconds(credential ? CredentialLifetimeSeconds : 60).ToUnixTimeSeconds(),
                 ["jti"] = Guid.NewGuid().ToString()
             };
             if (credential)
@@ -958,6 +2527,14 @@ public class SpaceCredentialTests
             else
             {
                 payload["aud"] = $"{s_space.SpaceDid}#atproto_pds";
+                if (TokenMutation == "delegation-audience")
+                {
+                    payload["aud"] = "unexpected";
+                }
+                else if (TokenMutation == "delegation-binding")
+                {
+                    payload["cnf"] = new JsonObject { ["kid"] = "did:key:unexpected" };
+                }
             }
 
             if (credential)
@@ -969,6 +2546,7 @@ public class SpaceCredentialTests
                     case "audience": payload["aud"] = "unexpected"; break;
                     case "binding": payload["cnf"]!["kid"] = "did:key:wrong"; break;
                     case "type": header["typ"] = "atproto-space-delegation+jwt"; break;
+                    case "type-and-missing-algorithm": header["typ"] = "atproto-space-delegation+jwt"; header.Remove("alg"); break;
                     case "algorithm": header["alg"] = "ES256K"; break;
                     case "kid": header["kid"] = "#wrong"; break;
                     case "expired": payload["exp"] = Clock.GetUtcNow().ToUnixTimeSeconds(); break;

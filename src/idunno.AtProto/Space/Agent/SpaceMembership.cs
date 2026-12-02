@@ -1,7 +1,6 @@
 // Copyright (c) Barry Dorrans. All rights reserved.
 // Licensed under the MIT License.
 
-using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 
 using idunno.AtProto.Space;
@@ -22,7 +21,6 @@ public partial class AtProtoAgent
     /// <exception cref="ArgumentException">The space addresses a record, or the batch contains an invalid entry or more than 100 entries.</exception>
     /// <exception cref="AuthenticationRequiredException">The agent is not authenticated.</exception>
     /// <remarks><para>The endpoint may return <c>SpaceNotFound</c>, <c>NotAuthorized</c> or <c>PolicyMismatch</c>.</para></remarks>
-    [Experimental("BSKYSpaces", UrlFormat = "https://bluesky.idunno.dev/docs/spaces.html")]
     public async Task<AtProtoHttpResult<EmptyResponse>> PutSpaceMembers(
         SpaceAtUri space,
         IReadOnlyList<SpaceMember> members,
@@ -62,7 +60,6 @@ public partial class AtProtoAgent
     /// <exception cref="ArgumentException">The space addresses a record, or the batch contains an invalid entry or more than 100 entries.</exception>
     /// <exception cref="AuthenticationRequiredException">The agent is not authenticated.</exception>
     /// <remarks><para>Absent members are ignored. The endpoint may return <c>SpaceNotFound</c>, <c>NotAuthorized</c> or <c>PolicyMismatch</c>.</para></remarks>
-    [Experimental("BSKYSpaces", UrlFormat = "https://bluesky.idunno.dev/docs/spaces.html")]
     public async Task<AtProtoHttpResult<EmptyResponse>> RemoveSpaceMembers(
         SpaceAtUri space,
         IReadOnlyList<Did> dids,
@@ -105,7 +102,6 @@ public partial class AtProtoAgent
     /// <exception cref="AuthenticationRequiredException">The agent is not authenticated.</exception>
     /// <exception cref="JsonException">The service returned an invalid member list.</exception>
     /// <remarks><para>The endpoint may return <c>SpaceNotFound</c>, <c>NotAuthorized</c>, <c>PolicyMismatch</c> or <c>InvalidCursor</c>.</para></remarks>
-    [Experimental("BSKYSpaces", UrlFormat = "https://bluesky.idunno.dev/docs/spaces.html")]
     public async Task<AtProtoHttpResult<PagedReadOnlyCollection<SpaceMember>>> ListSpaceMembers(
         SpaceAtUri space,
         int? limit = null,

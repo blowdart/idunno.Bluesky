@@ -1,0 +1,47 @@
+@page
+@using System.Globalization
+@model CalendarModel
+@{
+    ViewData["Title"] = "Shared calendar";
+}
+<h1>Shared calendar</h1>
+<p>@Model.Message</p>
+<div asp-validation-summary="All"></div>
+<p>Times include their recorded offset. Updates are last-writer-wins; this alpha API has no conditional update.</p>
+@foreach (CalendarEntry entry in Model.Events)
+{
+    <article>
+        <h2>@entry.Value.Name</h2>
+        <p>Start: @(entry.Value.StartsAt?.ToString("O", CultureInfo.InvariantCulture) ?? "Not scheduled")</p>
+        <p>Author: @entry.AuthorDisplay</p>
+        <p class="record-uri">AT URI: <code>@entry.Uri</code></p>
+        @if (Model.CanEdit && entry.Author.Value == Model.Author)
+        {
+            <form method="post" asp-page-handler="Update">
+                <input type="hidden" name="recordKey" value="@entry.Key" />
+                <label>Name <input name="Input.Name" value="@entry.Value.Name" maxlength="200" required /></label>
+                <label>Start with offset <input name="Input.StartsAt" value="@entry.Value.StartsAt?.ToString("yyyy-MM-dd'T'HH:mm:sszzz", CultureInfo.InvariantCulture)" required /></label>
+                <button type="submit">Update my event</button>
+            </form>
+            <form method="post" asp-page-handler="Delete">
+                <input type="hidden" name="recordKey" value="@entry.Key" />
+                <button type="submit">Delete my event</button>
+            </form>
+        }
+    </article>
+}
+@if (Model.Events.Count == 0)
+{
+    <p>No events were returned by the calendar's current writer set.</p>
+}
+@if (Model.CanEdit)
+{
+    <h2>Add an event</h2>
+    <form method="post" asp-page-handler="Create">
+        <label asp-for="Input.Name">Name</label>
+        <input asp-for="Input.Name" maxlength="200" required />
+        <label asp-for="Input.StartsAt">Start with offset (for example 2026-12-01T10:00:00-08:00)</label>
+        <input asp-for="Input.StartsAt" required />
+        <button type="submit">Create my event</button>
+    </form>
+}

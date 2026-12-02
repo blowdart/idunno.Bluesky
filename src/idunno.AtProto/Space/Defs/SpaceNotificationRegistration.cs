@@ -1,8 +1,6 @@
 // Copyright (c) Barry Dorrans. All rights reserved.
 // Licensed under the MIT License.
 
-using System.Diagnostics.CodeAnalysis;
-
 #pragma warning disable IDE0130 // Namespace does not match folder structure.
 namespace idunno.AtProto.Space;
 #pragma warning restore IDE0130 // Namespace does not match folder structure.
@@ -12,7 +10,6 @@ namespace idunno.AtProto.Space;
 /// <para>The endpoint must implement registration confirmation and space-update callbacks.
 /// Treat the token as a secret and retain the same endpoint and token when reauthorizing.</para>
 /// </remarks>
-[Experimental("BSKYSpaces", UrlFormat = "https://bluesky.idunno.dev/docs/spaces.html")]
 public sealed class SpaceNotificationRegistration
 {
     /// <summary>Initializes a new instance of the <see cref="SpaceNotificationRegistration"/> class.</summary>

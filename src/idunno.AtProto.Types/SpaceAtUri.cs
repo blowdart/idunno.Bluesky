@@ -24,7 +24,6 @@ namespace idunno.AtProto;
 /// </remarks>
 [JsonConverter(typeof(Json.SpaceAtUriConverter))]
 [DebuggerDisplay("{DebuggerDisplay,nq}")]
-[Experimental("BSKYSpaces", UrlFormat = "https://bluesky.idunno.dev/docs/spaces.html")]
 public sealed class SpaceAtUri : AtUri, IParsable<SpaceAtUri>
 {
     /// <summary>

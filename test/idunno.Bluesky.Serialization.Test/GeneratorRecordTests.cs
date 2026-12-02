@@ -15,7 +15,6 @@ namespace idunno.Bluesky.Serialization.Test;
 [ExcludeFromCodeCoverage]
 public class GeneratorRecordTests
 {
-#pragma warning disable BSKYSpaces
     [Fact]
     public void AlphaRecordValueCanBeReadWithoutChangingItsEnvelopeOrRawJson()
     {
@@ -60,8 +59,6 @@ public class GeneratorRecordTests
             json.Replace("at://did:plc:user1/app.bsky.feed.repost/test", legacy, StringComparison.Ordinal),
             BlueskyServer.BlueskyJsonSerializerOptions));
     }
-#pragma warning restore BSKYSpaces
-
     public static TheoryData<string> BlueskyRecordDiscriminatorDocuments =>
     [
         """{"$type":"app.bsky.feed.post","text":"Test post","createdAt":"2025-04-21T10:49:31.969Z"}""",

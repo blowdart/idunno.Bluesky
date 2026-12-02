@@ -2,6 +2,7 @@
 // Licensed under the MIT License.
 
 using System.Buffers;
+using System.Diagnostics.CodeAnalysis;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -296,6 +297,36 @@ public sealed class OAuthClientSigningKey
             writer.WriteNumber("exp", expiresAt);
         });
 
+        return SignJwt(header, payload);
+    }
+
+    /// <summary>Creates a Spaces client attestation with this published OAuth client key.</summary>
+    [SuppressMessage("Globalization", "CA1308:Normalize strings to uppercase", Justification = "The reference implementation emits lowercase hexadecimal JWT IDs.")]
+    internal string CreateSpaceClientAttestation(string clientId, string audience, DateTimeOffset now, long lifetimeSeconds)
+    {
+        long issuedAt = now.ToUnixTimeSeconds();
+        byte[] header = WriteJson(writer =>
+        {
+            writer.WriteString("alg", Algorithm);
+            writer.WriteString("typ", "atproto-client-attestation+jwt");
+            writer.WriteString("kid", KeyId);
+        });
+        byte[] payload = WriteJson(writer =>
+        {
+            writer.WriteString("iss", clientId);
+            writer.WriteString("sub", clientId);
+            writer.WriteString("aud", audience);
+            writer.WriteNumber("iat", issuedAt);
+            writer.WriteNumber("exp", issuedAt + lifetimeSeconds);
+            writer.WriteString("jti", Convert.ToHexString(RandomNumberGenerator.GetBytes(16)).ToLowerInvariant());
+        });
+
+        return SignJwt(header, payload);
+    }
+
+    /// <summary>Signs encoded JWT header and claims with the client's ES256 key.</summary>
+    private string SignJwt(byte[] header, byte[] payload)
+    {
         string signingInput = $"{Base64UrlEncode(header)}.{Base64UrlEncode(payload)}";
 
         byte[] signature;

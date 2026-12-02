@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>@ViewData["Title"] - Managed calendar</title>
+    <link rel="stylesheet" href="~/calendar.css" asp-append-version="true" />
+</head>
+<body>
+    <header>
+        <nav aria-label="Main navigation">
+            <a asp-page="/Index">Home</a> |
+            <a asp-page="/Calendar">Calendar</a> |
+            <a asp-page="/Members">Access</a> |
+            <a asp-page="/Setup">Setup</a> |
+            @if (User.Identity?.IsAuthenticated == true)
+            {
+                <a asp-area="Bluesky" asp-page="/Logout">Log out</a>
+            }
+            else
+            {
+                <a asp-area="Bluesky" asp-page="/Login">Log in</a>
+            }
+        </nav>
+    </header>
+    <main>
+        @RenderBody()
+    </main>
+    @await RenderSectionAsync("Scripts", required: false)
+</body>
+</html>

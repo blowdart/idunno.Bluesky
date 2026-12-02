@@ -28,13 +28,12 @@ public static partial class AtProtoServer
     /// <exception cref="ArgumentNullException">A required argument is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException">The URI addresses a record rather than a space.</exception>
     /// <exception cref="AccessTokenException">The account credentials do not match the service.</exception>
-    /// <exception cref="InvalidDataException">The returned token fails issuer, audience, subject, signature or lifetime verification.</exception>
+    /// <exception cref="SpaceTokenException">The returned token fails issuer, audience, subject, signature or lifetime verification.</exception>
     /// <remarks>
     /// <para>The client must protect DID resolution against SSRF and disable automatic redirects.
     /// Delegation does not grant membership; the space authority decides whether to issue a credential.
     /// Dispose a successful delegation token when no longer needed.</para>
     /// </remarks>
-    [Experimental("BSKYSpaces", UrlFormat = "https://bluesky.idunno.dev/docs/spaces.html")]
     public static Task<AtProtoHttpResult<SpaceDelegationToken>> GetSpaceDelegationToken(
         SpaceAtUri space,
         Uri service,
@@ -59,7 +58,6 @@ public static partial class AtProtoServer
             cancellationToken: cancellationToken);
 
     /// <summary>Obtains a delegation token using the agent's clock for verification and expiry.</summary>
-    [Experimental("BSKYSpaces", UrlFormat = "https://bluesky.idunno.dev/docs/spaces.html")]
     [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "The response is registered in SpaceSourceGenerationContext.")]
     [UnconditionalSuppressMessage("AOT", "IL3050", Justification = "The response is registered in SpaceSourceGenerationContext.")]
     [SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope", Justification = "The verified delegation token is returned to the caller in the HTTP result.")]
@@ -95,7 +93,7 @@ public static partial class AtProtoServer
         SpaceDelegationToken? result = null;
         if (response.Succeeded)
         {
-            string token = response.Result.Token ?? throw new InvalidDataException("The delegation response contains no token.");
+            string token = response.Result.Token ?? throw new SpaceTokenException("The delegation response contains no token.");
             (_, DateTimeOffset expires, _) = await SpaceToken.Verify(
                 token: token,
                 space: space,
@@ -136,7 +134,7 @@ public static partial class AtProtoServer
     /// <exception cref="ArgumentException">The URI addresses a record or the delegation belongs to another space.</exception>
     /// <exception cref="ObjectDisposedException">The delegation token has been disposed.</exception>
     /// <exception cref="InvalidOperationException">The delegation token is expired or has already been consumed.</exception>
-    /// <exception cref="InvalidDataException">The returned credential fails token or key-binding verification.</exception>
+    /// <exception cref="SpaceTokenException">The returned credential fails token or key-binding verification.</exception>
     /// <remarks>
     /// <para>The endpoint may return <c>SpaceNotFound</c>, <c>SpaceDeleted</c>, <c>AccountNotAuthorized</c>,
     /// <c>AppNotAuthorized</c>, <c>NotAuthorized</c>, <c>InvalidDelegationToken</c>, <c>InvalidClientAttestation</c>,
@@ -146,7 +144,6 @@ public static partial class AtProtoServer
     /// The client must protect DID resolution against SSRF and disable automatic redirects.
     /// No account-session credentials are sent to the authority.</para>
     /// </remarks>
-    [Experimental("BSKYSpaces", UrlFormat = "https://bluesky.idunno.dev/docs/spaces.html")]
     public static Task<AtProtoHttpResult<SpaceCredential>> AuthorizeSpaceSync(
         SpaceAtUri space,
         Uri service,
@@ -171,7 +168,6 @@ public static partial class AtProtoServer
             cancellationToken: cancellationToken);
 
     /// <summary>Authorizes with a fresh proof key and destroys it on every unsuccessful path.</summary>
-    [Experimental("BSKYSpaces", UrlFormat = "https://bluesky.idunno.dev/docs/spaces.html")]
     [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "The request and response are registered in SpaceSourceGenerationContext.")]
     [UnconditionalSuppressMessage("AOT", "IL3050", Justification = "The request and response are registered in SpaceSourceGenerationContext.")]
     [SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope", Justification = "The verified SpaceCredential owns the key and its timer and is returned to the caller in the HTTP result.")]
@@ -223,7 +219,7 @@ public static partial class AtProtoServer
             SpaceCredential? result = null;
             if (response.Succeeded)
             {
-                string token = response.Result.Credential ?? throw new InvalidDataException("The authorization response contains no credential.");
+                string token = response.Result.Credential ?? throw new SpaceTokenException("The authorization response contains no credential.");
                 (DateTimeOffset issued, DateTimeOffset expires, string tokenId) = await SpaceToken.Verify(
                     token: token,
                     space: space,

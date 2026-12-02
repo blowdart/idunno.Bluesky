@@ -1,7 +1,6 @@
 // Copyright (c) Barry Dorrans. All rights reserved.
 // Licensed under the MIT License.
 
-using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -16,7 +15,6 @@ namespace idunno.AtProto.Json;
 /// <para>Legacy space URIs are normalized to the current form. Reserializing a record containing one changes its
 /// content and therefore its CID; retain the original record value when its original CID matters.</para>
 /// </remarks>
-[Experimental("BSKYSpaces", UrlFormat = "https://bluesky.idunno.dev/docs/spaces.html")]
 public sealed class SpaceRecordValueUriConverter : JsonConverterFactory
 {
     /// <summary>

@@ -1,8 +1,6 @@
 // Copyright (c) Barry Dorrans. All rights reserved.
 // Licensed under the MIT License.
 
-using System.Diagnostics.CodeAnalysis;
-
 #pragma warning disable IDE0130 // Namespace does not match folder structure.
 namespace idunno.AtProto.Space;
 #pragma warning restore IDE0130 // Namespace does not match folder structure.
@@ -15,7 +13,6 @@ namespace idunno.AtProto.Space;
 /// <see cref="ManagedSpaceAccessHandler"/> has verified the caller's service token, confirmed that the token was issued by
 /// the space authority, and reserved the token against replay.</para>
 /// </remarks>
-[Experimental("BSKYSpaces", UrlFormat = "https://bluesky.idunno.dev/docs/spaces.html")]
 public interface IManagedSpaceAccessDecider
 {
     /// <summary>

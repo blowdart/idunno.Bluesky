@@ -12,7 +12,6 @@ namespace idunno.AtProto.Space;
 /// <summary>
 /// Describes the HTTP response to return for a <c>com.atproto.managedspace.checkAccess</c> request.
 /// </summary>
-[Experimental("BSKYSpaces", UrlFormat = "https://bluesky.idunno.dev/docs/spaces.html")]
 public sealed class ManagedSpaceAccessResponse
 {
     /// <summary>

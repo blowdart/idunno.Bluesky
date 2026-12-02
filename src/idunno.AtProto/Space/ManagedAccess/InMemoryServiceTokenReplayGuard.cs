@@ -1,8 +1,6 @@
 // Copyright (c) Barry Dorrans. All rights reserved.
 // Licensed under the MIT License.
 
-using System.Diagnostics.CodeAnalysis;
-
 #pragma warning disable IDE0130 // Namespace does not match folder structure.
 namespace idunno.AtProto.Space;
 #pragma warning restore IDE0130 // Namespace does not match folder structure.
@@ -16,7 +14,6 @@ namespace idunno.AtProto.Space;
 /// <para>This guard protects only a single process. Applications running more than one instance must use an
 /// <see cref="IServiceTokenReplayGuard"/> backed by shared storage.</para>
 /// </remarks>
-[Experimental("BSKYSpaces", UrlFormat = "https://bluesky.idunno.dev/docs/spaces.html")]
 public sealed class InMemoryServiceTokenReplayGuard : IServiceTokenReplayGuard
 {
     /// <summary>

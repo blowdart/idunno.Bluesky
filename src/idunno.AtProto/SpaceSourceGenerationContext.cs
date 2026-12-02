@@ -1,7 +1,6 @@
 // Copyright (c) Barry Dorrans. All rights reserved.
 // Licensed under the MIT License.
 
-using System.Diagnostics.CodeAnalysis;
 using System.Text.Json.Serialization;
 
 using idunno.AtProto.Repo;
@@ -11,7 +10,7 @@ using idunno.AtProto.Space.Models;
 namespace idunno.AtProto;
 
 /// <summary>
-/// Provides source-generated JSON metadata for experimental space API contracts.
+/// Provides source-generated JSON metadata for space API contracts.
 /// </summary>
 [JsonSourceGenerationOptions(
     AllowOutOfOrderMetadataProperties = true,
@@ -30,9 +29,14 @@ namespace idunno.AtProto;
 [JsonSerializable(typeof(ManagedSpacePolicy))]
 [JsonSerializable(typeof(UnknownSpacePolicy))]
 [JsonSerializable(typeof(SpaceCommit))]
+[JsonSerializable(typeof(SpaceRepoOp))]
+[JsonSerializable(typeof(SpaceRepoOpsPage))]
 [JsonSerializable(typeof(SpaceRepoWrite))]
 [JsonSerializable(typeof(SpaceRepoRemoved))]
 [JsonSerializable(typeof(SpaceWriterUpdate))]
+[JsonSerializable(typeof(SpaceUpdate))]
+[JsonSerializable(typeof(SpaceDeletedUpdate))]
+[JsonSerializable(typeof(SpaceRegistrationExpired))]
 [JsonSerializable(typeof(ListSpaceWritersResponse))]
 [JsonSerializable(typeof(SpaceWriterRequest))]
 [JsonSerializable(typeof(SpaceDescription))]
@@ -41,6 +45,8 @@ namespace idunno.AtProto;
 [JsonSerializable(typeof(AtProtoRepositoryRecord<SpacePolicyRecord>))]
 [JsonSerializable(typeof(SpaceMemberRecord))]
 [JsonSerializable(typeof(AtProtoRepositoryRecord<SpaceMemberRecord>))]
+[JsonSerializable(typeof(SpaceLabelRecord))]
+[JsonSerializable(typeof(AtProtoRepositoryRecord<SpaceLabelRecord>))]
 [JsonSerializable(typeof(SpaceMember))]
 [JsonSerializable(typeof(ManagedSpaceAccess))]
 [JsonSerializable(typeof(PutSpaceMembersRequest))]
@@ -54,13 +60,15 @@ namespace idunno.AtProto;
 [JsonSerializable(typeof(DeleteSpaceRequest))]
 [JsonSerializable(typeof(SpaceRecordRequest))]
 [JsonSerializable(typeof(DeleteSpaceRecordRequest))]
+[JsonSerializable(typeof(SpaceApplyWritesRequest))]
+[JsonSerializable(typeof(SpaceApplyWritesResponse))]
 [JsonSerializable(typeof(SpaceNotificationRegistration))]
 [JsonSerializable(typeof(SpaceDelegationResponse))]
 [JsonSerializable(typeof(AuthorizeSpaceSyncRequest))]
 [JsonSerializable(typeof(AuthorizeSpaceSyncResponse))]
 [JsonSerializable(typeof(SpaceRecordResponse))]
 [JsonSerializable(typeof(ListSpaceRecordsResponse))]
-[Experimental("BSKYSpaces", UrlFormat = "https://bluesky.idunno.dev/docs/spaces.html")]
+[JsonSerializable(typeof(SpaceLatestCommitResponse))]
 internal partial class SpaceSourceGenerationContext : JsonSerializerContext
 {
 }

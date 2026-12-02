@@ -65,6 +65,95 @@
       }]
     }
   },
+  "listBlobs": {
+    "statusCode": 200,
+    "body": {
+      "cids": ["bafkreia3ww67kqsgkxy6bfgu4dxxyp52b3e2ghqbpoj7qt4iuupfx6c45a"]
+    }
+  },
+  "getLatestCommit": {
+    "statusCode": 200,
+    "body": {
+      "commit": {
+        "ver": 1,
+        "repo": "did:plc:fixture",
+        "space": "at:space/did:plc:fixture/app.bsky.bookmark/fixture",
+        "rev": "3k4duaz5vfs2b",
+        "data": { "$bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" }
+      }
+    }
+  },
+  "listRepoOps": {
+    "statusCode": 200,
+    "body": {
+      "commit": {
+        "ver": 1,
+        "repo": "did:plc:fixture",
+        "space": "at:space/did:plc:fixture/app.bsky.bookmark/fixture",
+        "rev": "3k4duaz5vfs2b",
+        "data": { "$bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" }
+      },
+      "ops": [
+        {
+          "rev": "3k4duaz5vfs2b",
+          "collection": "com.example.fixture",
+          "rkey": "fixture",
+          "cid": "bafkreia3ww67kqsgkxy6bfgu4dxxyp52b3e2ghqbpoj7qt4iuupfx6c45a",
+          "prev": null
+        },
+        {
+          "rev": "3k4duaz5vfs2b",
+          "collection": "com.example.fixture",
+          "rkey": "fixture",
+          "cid": "bafkreia3ww67kqsgkxy6bfgu4dxxyp52b3e2ghqbpoj7qt4iuupfx6c45a",
+          "prev": "bafkreia3ww67kqsgkxy6bfgu4dxxyp52b3e2ghqbpoj7qt4iuupfx6c45a"
+        },
+        {
+          "rev": "3k4duaz5vfs2b",
+          "collection": "com.example.fixture",
+          "rkey": "fixture",
+          "cid": "bafkreia3ww67kqsgkxy6bfgu4dxxyp52b3e2ghqbpoj7qt4iuupfx6c45a",
+          "prev": null
+        }
+      ]
+    }
+  },
+  "applyWritesCreate": {
+    "statusCode": 200,
+    "body": {
+      "results": [
+        {
+          "$type": "com.atproto.space.applyWrites#createResult",
+          "uri": "at:space/did:plc:fixture/app.bsky.bookmark/fixture/did:plc:fixture/com.example.spaceprobe/batch-create",
+          "cid": "bafkreia3ww67kqsgkxy6bfgu4dxxyp52b3e2ghqbpoj7qt4iuupfx6c45a"
+        },
+        {
+          "$type": "com.atproto.space.applyWrites#createResult",
+          "uri": "at:space/did:plc:fixture/app.bsky.bookmark/fixture/did:plc:fixture/com.example.spaceprobe/batch-update",
+          "cid": "bafkreia3ww67kqsgkxy6bfgu4dxxyp52b3e2ghqbpoj7qt4iuupfx6c45a"
+        }
+      ]
+    }
+  },
+  "applyWritesUpdateDelete": {
+    "statusCode": 200,
+    "body": {
+      "results": [
+        {
+          "$type": "com.atproto.space.applyWrites#updateResult",
+          "uri": "at:space/did:plc:fixture/app.bsky.bookmark/fixture/did:plc:fixture/com.example.spaceprobe/batch-update",
+          "cid": "bafkreia3ww67kqsgkxy6bfgu4dxxyp52b3e2ghqbpoj7qt4iuupfx6c45a"
+        },
+        {
+          "$type": "com.atproto.space.applyWrites#deleteResult"
+        }
+      ]
+    }
+  },
+  "applyWritesEmpty": {
+    "statusCode": 200,
+    "body": { "results": [] }
+  },
   "createSpace": {
     "statusCode": 200,
     "body": {

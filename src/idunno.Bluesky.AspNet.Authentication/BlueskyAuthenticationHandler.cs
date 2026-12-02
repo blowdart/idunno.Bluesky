@@ -227,6 +227,34 @@ public class BlueskyAuthenticationHandler : SignInAuthenticationHandler<BlueskyA
     }
 
     /// <summary>
+    /// Handles a forbidden request by invoking the configured access-denied redirect event.
+    /// </summary>
+    /// <param name="properties">The authentication properties containing an optional return URL.</param>
+    /// <returns>A task that represents the completion of the forbidden request handling.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="properties"/> is <see langword="null"/>.</exception>
+    protected override async Task HandleForbiddenAsync(AuthenticationProperties properties)
+    {
+        ArgumentNullException.ThrowIfNull(properties);
+
+        string? returnUrl = properties.RedirectUri;
+        if (string.IsNullOrEmpty(returnUrl))
+        {
+            returnUrl = OriginalPathBase + OriginalPath + Request.QueryString;
+        }
+
+        string accessDeniedUri = Options.AccessDeniedPath + QueryString.Create(Options.ReturnUrlParameter, returnUrl);
+        RedirectContext<BlueskyAuthenticationOptions> redirectContext = new(
+            context: Context,
+            scheme: Scheme,
+            options: Options,
+            properties: properties,
+            redirectUri: BuildRedirectUri(accessDeniedUri));
+
+        Logger.AuthenticationSchemeForbidden(Scheme.Name, Request.Path.Value);
+        await Events.RedirectToAccessDenied(redirectContext).ConfigureAwait(false);
+    }
+
+    /// <summary>
     /// Handles the sign in for the request.
     /// </summary>
     /// <param name="user">The user to sign in.</param>

@@ -1,8 +1,6 @@
 // Copyright (c) Barry Dorrans. All rights reserved.
 // Licensed under the MIT License.
 
-using System.Diagnostics.CodeAnalysis;
-
 #pragma warning disable IDE0130 // Namespace does not match folder structure.
 namespace idunno.AtProto.Space;
 #pragma warning restore IDE0130 // Namespace does not match folder structure.
@@ -15,7 +13,6 @@ namespace idunno.AtProto.Space;
 /// consumes it. Disposal releases the token reference but does not guarantee erasure of managed strings, revoke the
 /// token, or cancel an authorization already in progress. After disposal, <see cref="IsDisposed"/> is the only readable property.</para>
 /// </remarks>
-[Experimental("BSKYSpaces", UrlFormat = "https://bluesky.idunno.dev/docs/spaces.html")]
 public sealed class SpaceDelegationToken : IDisposable
 {
 #if NET9_0_OR_GREATER
@@ -103,6 +100,17 @@ public sealed class SpaceDelegationToken : IDisposable
             }
         }
     }
+
+    /// <summary>Consumes the token for a single handoff to another trusted process.</summary>
+    /// <returns>The delegation JWT, which must be protected as a secret.</returns>
+    /// <exception cref="ObjectDisposedException">The token has been disposed.</exception>
+    /// <exception cref="InvalidOperationException">The token has expired or has already been consumed.</exception>
+    /// <remarks>
+    /// <para>The returned string cannot be erased by disposing this instance. Never log or persist it, send it to a
+    /// browser, or retry an uncertain delivery. The receiver must verify it before use. This consumes only this
+    /// instance; applications must prevent replay across imports, processes and deliveries.</para>
+    /// </remarks>
+    public string Export() => Consume(_space);
 
     /// <summary>Releases the token reference and prevents further use.</summary>
     public void Dispose()

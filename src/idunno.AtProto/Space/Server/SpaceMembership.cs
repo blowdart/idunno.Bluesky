@@ -34,7 +34,6 @@ public static partial class AtProtoServer
     /// <exception cref="ArgumentException">The space addresses a record, or the batch contains an invalid entry or more than 100 entries.</exception>
     /// <exception cref="AccessTokenException">The credentials do not match the service.</exception>
     /// <remarks><para>The endpoint may return <c>SpaceNotFound</c>, <c>NotAuthorized</c> or <c>PolicyMismatch</c>.</para></remarks>
-    [Experimental("BSKYSpaces", UrlFormat = "https://bluesky.idunno.dev/docs/spaces.html")]
     [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "The request type is registered in SpaceSourceGenerationContext.")]
     [UnconditionalSuppressMessage("AOT", "IL3050", Justification = "The request type is registered in SpaceSourceGenerationContext.")]
     public static async Task<AtProtoHttpResult<EmptyResponse>> PutSpaceMembers(
@@ -91,7 +90,6 @@ public static partial class AtProtoServer
     /// <exception cref="ArgumentException">The space addresses a record, or the batch contains an invalid entry or more than 100 entries.</exception>
     /// <exception cref="AccessTokenException">The credentials do not match the service.</exception>
     /// <remarks><para>Absent members are ignored. The endpoint may return <c>SpaceNotFound</c>, <c>NotAuthorized</c> or <c>PolicyMismatch</c>.</para></remarks>
-    [Experimental("BSKYSpaces", UrlFormat = "https://bluesky.idunno.dev/docs/spaces.html")]
     [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "The request type is registered in SpaceSourceGenerationContext.")]
     [UnconditionalSuppressMessage("AOT", "IL3050", Justification = "The request type is registered in SpaceSourceGenerationContext.")]
     public static async Task<AtProtoHttpResult<EmptyResponse>> RemoveSpaceMembers(
@@ -151,7 +149,6 @@ public static partial class AtProtoServer
     /// <exception cref="AccessTokenException">The credentials do not match the service.</exception>
     /// <exception cref="JsonException">The service returned an invalid member list.</exception>
     /// <remarks><para>The endpoint may return <c>SpaceNotFound</c>, <c>NotAuthorized</c>, <c>PolicyMismatch</c> or <c>InvalidCursor</c>.</para></remarks>
-    [Experimental("BSKYSpaces", UrlFormat = "https://bluesky.idunno.dev/docs/spaces.html")]
     [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "The response types are registered in SpaceSourceGenerationContext.")]
     [UnconditionalSuppressMessage("AOT", "IL3050", Justification = "The response types are registered in SpaceSourceGenerationContext.")]
     public static async Task<AtProtoHttpResult<PagedReadOnlyCollection<SpaceMember>>> ListSpaceMembers(
@@ -226,7 +223,6 @@ public static partial class AtProtoServer
     /// <exception cref="ArgumentNullException">A required argument is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException">The space addresses a record, or the client ID is not an absolute URI.</exception>
     /// <remarks><para>This service-to-service endpoint is called by the space host, not by an account session. The caller must obtain a service credential for the managing application.</para></remarks>
-    [Experimental("BSKYSpaces", UrlFormat = "https://bluesky.idunno.dev/docs/spaces.html")]
     [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "The response type is registered in SpaceSourceGenerationContext.")]
     [UnconditionalSuppressMessage("AOT", "IL3050", Justification = "The response type is registered in SpaceSourceGenerationContext.")]
     public static async Task<AtProtoHttpResult<ManagedSpaceAccess>> CheckManagedSpaceAccess(

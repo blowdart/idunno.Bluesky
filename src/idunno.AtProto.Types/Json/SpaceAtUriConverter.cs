@@ -1,7 +1,6 @@
 // Copyright (c) Barry Dorrans. All rights reserved.
 // Licensed under the MIT License.
 
-using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -10,7 +9,6 @@ namespace idunno.AtProto.Json;
 /// <summary>
 /// Converts a space URI to or from JSON.
 /// </summary>
-[Experimental("BSKYSpaces", UrlFormat = "https://bluesky.idunno.dev/docs/spaces.html")]
 public sealed class SpaceAtUriConverter : JsonConverter<SpaceAtUri>
 {
     /// <summary>

@@ -28,11 +28,8 @@ public static class AtProtoJsonSerializerOptions
         TypeInfoResolver = SourceGenerationTypeInfoResolver,
     };
 
-#pragma warning disable BSKYSpaces
     internal static IJsonTypeInfoResolver SourceGenerationTypeInfoResolver { get; } =
         JsonTypeInfoResolver.Combine(SourceGenerationContext.Default, SpaceSourceGenerationContext.Default);
-#pragma warning restore BSKYSpaces
-
     /// <summary>
     /// Creates read-only JSON options for AtProto types after applying caller configuration.
     /// </summary>

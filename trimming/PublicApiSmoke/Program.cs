@@ -22,7 +22,6 @@ using idunno.Bluesky.RichText;
 
 using Microsoft.Extensions.DependencyInjection;
 
-#pragma warning disable BSKYSpaces
 using (OfflineHttpMessageHandler spaceHandler = new())
 using (HttpClient spaceClient = new(spaceHandler))
 {
@@ -36,8 +35,6 @@ using (HttpClient spaceClient = new(spaceHandler))
         throw new InvalidOperationException("The trimmed space authorization did not preserve its request or endpoint error.");
     }
 }
-#pragma warning restore BSKYSpaces
-
 string labelDatabase = Path.Combine(Path.GetTempPath(), $"labeler-smoke-{Guid.NewGuid():N}.db");
 try
 {

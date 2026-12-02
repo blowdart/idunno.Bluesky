@@ -4,4 +4,5 @@ idunno.Bluesky.AspNet.Authentication.BlueskyOAuthClientApplicationType.Native = 
 idunno.Bluesky.AspNet.Authentication.BlueskyOAuthClientApplicationType.Web = 0 -> idunno.Bluesky.AspNet.Authentication.BlueskyOAuthClientApplicationType
 idunno.Bluesky.AspNet.Authentication.BlueskyOAuthClientMetadataOptions.ApplicationType.get -> idunno.Bluesky.AspNet.Authentication.BlueskyOAuthClientApplicationType
 idunno.Bluesky.AspNet.Authentication.BlueskyOAuthClientMetadataOptions.ApplicationType.set -> void
+override idunno.Bluesky.AspNet.Authentication.BlueskyAuthenticationHandler.HandleForbiddenAsync(Microsoft.AspNetCore.Authentication.AuthenticationProperties! properties) -> System.Threading.Tasks.Task!
 static Microsoft.AspNetCore.Builder.BlueskyOAuthClientMetadataExtensions.UseBlueskyOAuthClientMetadata(this Microsoft.AspNetCore.Builder.IApplicationBuilder! app, idunno.AtProto.Authentication.OAuthOptions! oAuthOptions, idunno.Bluesky.AspNet.Authentication.BlueskyOAuthClientMetadataOptions! metadataOptions) -> Microsoft.AspNetCore.Builder.IApplicationBuilder!

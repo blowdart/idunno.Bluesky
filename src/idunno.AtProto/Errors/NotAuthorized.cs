@@ -1,8 +1,6 @@
 // Copyright (c) Barry Dorrans. All rights reserved.
 // Licensed under the MIT License.
 
-using System.Diagnostics.CodeAnalysis;
-
 #pragma warning disable IDE0130
 namespace idunno.AtProto;
 #pragma warning restore IDE0130
@@ -12,9 +10,8 @@ namespace idunno.AtProto;
 /// </summary>
 /// <remarks>
 /// <para>This is a generic refusal, and may be returned in place of <see cref="AccountNotAuthorized"/> or <see cref="AppNotAuthorized"/>.</para>
-/// <para>This error is defined by the experimental <c>com.atproto.space</c> and <c>com.atproto.memberspace</c> lexicons.</para>
+/// <para>This error is defined by the <c>com.atproto.space</c> and <c>com.atproto.memberspace</c> lexicons.</para>
 /// </remarks>
-[Experimental("BSKYSpaces", UrlFormat = "https://bluesky.idunno.dev/docs/spaces.html")]
 public sealed class NotAuthorized : AtProtoError
 {
     /// <summary>

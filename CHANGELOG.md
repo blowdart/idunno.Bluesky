@@ -84,20 +84,27 @@
 #### idunno.AtProto.Types
 
 * Added `IParsable<T>` support to `AtUri`, `Cid`, `Did`, `Handle`, `Nsid` and `RecordKey`, including `Parse` and `TryParse` overloads accepting an `IFormatProvider`.
-* Added `SpaceAtUri` for permissioned space and space-record URIs. `AtUri` parsing, string factories and JSON deserialization recognize both URI forms, while preserving value-based equality across `AtUri` and `SpaceAtUri`. An experimental, record-value-only compatibility path accepts legacy alpha space URIs and normalizes them to the current form.
+* Added `SpaceAtUri` for permissioned space and space-record URIs. `AtUri` parsing, string factories and JSON deserialization recognize both URI forms, while preserving value-based equality across `AtUri` and `SpaceAtUri`. A record-value-only compatibility path accepts legacy alpha space URIs and normalizes them to the current form.
 
 #### idunno.AtProto
 
 * Added an `AtProtoAgent` constructor that defaults to the Bluesky API when no service URI is supplied.
-* Added `SpaceScopeBuilder` for requesting specific OAuth permissions for spaces.
+* Added `SpaceScopeBuilder` for requesting specific OAuth permissions for spaces and `SpaceScope` for parsing grants and checking record and management permissions.
 * Log a warning when a granted space scope contains an authority that may be decoded incorrectly.
-* Added experimental AT Protocol Spaces support for creating, inspecting, listing, updating and deleting spaces; typed space policies, published policy and membership records, member and writer management, managed-space access checks and synchronization definitions; creating, replacing, deleting, reading and listing records in a space; and typed `AtProtoError` mappings for the Spaces lexicon errors, such as `SpaceNotFound` and `SpaceDeleted`. Archive synchronization and subscriptions remain unsupported.
-* Added verified, disposable single-use space delegation and disposable, expiring proof-key credentials with disposal-state checks, explicit renewal, signed credential reads and export-only HPKE response-MAC verification for individual records using platform cryptography. Record listings check supplied values against CIDs but have no response-MAC profile and do not authenticate authorship or completeness.
-* Added agent-managed, disposable `SpaceSession` instances that lazily acquire, cache and renew credentials for space reads, with explicit `EndSpaceSession` and `IAsyncDisposable` shutdown.
+* Added AT Protocol Spaces public beta support without experimental opt-in for creating, inspecting, listing, updating and deleting spaces; typed space policies, published policy and membership records, member and writer management with unknown update types skipped for forward compatibility, managed-space access checks, migration archive import and export, STAR archive reading and writing, and authenticated repository synchronization through commit-MAC verification, streamed STAR snapshots with calculated record CIDs and final LtHash checks, and authenticated commit pages and replay helpers for repository operations; creating, replacing, deleting, batch-writing, reading and listing records and blobs in a space, with streamed CID verification of downloaded space blobs; client attestations and credential-proof signing and verification; typed local verification exceptions with protocol codes; and typed `AtProtoError` mappings for the Spaces lexicon errors, such as `SpaceNotFound` and `SpaceDeleted`. Operation histories are not authenticated or guaranteed complete, and subscriptions remain unsupported.
+* Added verified, disposable single-use space delegation with explicit one-use cross-process export and verified import, and disposable, expiring proof-key credentials with disposal-state checks, explicit renewal, signed credential reads and export-only HPKE response-MAC verification for individual records using platform cryptography. Record listings check supplied values against CIDs but have no response-MAC profile and do not authenticate authorship or completeness.
+* Added agent-managed, disposable `SpaceSession` instances that lazily acquire and cache credentials with adaptive pre-expiry renewal or one retry after HTTP 401, support public-read sessions with optional client-attestation and notification-registration providers or paired external authorization proofs for a separate synchronization process, read the account's own repository with account authentication and `read_self` permissions, and explicitly shut down with `EndSpaceSession` or `IAsyncDisposable`.
+* Added source-generation-safe `SpaceLabelRecord` models for beta permissioned moderation, separate from public signed labels, and documented the SDK/application boundaries for building a .NET equivalent of Jetstream Spaces.
+* Added safe writer-page enumeration with repeated-cursor protection, plus incremental `SyncRepo`, verified `GetRepoSnapshot` and snapshot-fallback `PullRepo` helpers.
+* Added `SpaceSession.AllRecordsAsync` to enumerate records from verified snapshots of the latest listed writers with bounded concurrency, plus source-generation-safe typed collection schemas, explicit validators, typed record reads and validity classification that preserves invalid and unknown records.
+* Added a fresh-policy read/merge/update helper that prevents accidental policy-type changes.
 * Added a framework-neutral managed-space `checkAccess` handler that verifies authority service tokens, prevents replay, rejects malformed client ID URIs and delegates access decisions to the managing application.
+* Added a framework-neutral `SpaceNotificationHandler` for receiving `confirmRegistration` and `notifySpaceUpdate` callbacks, with constant-time token checks and typed `SpaceUpdate` variants passed to an application `ISpaceNotificationReceiver`.
+* Added optional `AddAtProtoSpacesMetrics()` OpenTelemetry registration for managed-access decisions, credential lookups and verification failures, with bounded tags and structured logs.
 * Streaming synchronization and Jetstream archive responses preserve typed protocol errors, including the archive's `SegmentNotFound` error.
 * Rejects permissioned space URIs in repository record reads and deletes rather than treating the space authority as a repository.
 * Added validated ES256 private-JWK import, public-only JWK export and in-memory P-256 OAuth client signing-key generation.
+* Exposed the optional validation status on batch-write update results, and map unrecognized validation statuses to `Unknown`.
 * New OAuth sessions negotiate DPoP proof signing (ES256, PS256 or RS256) and require compatible ES256 confidential-client authentication metadata; restored sessions retain their proof key and signing-key ID.
 * OAuth nonces are tracked and persisted by origin across login, refresh and authenticated resource requests, while retaining older single-nonce credentials.
 * Added optional-CID support for `com.atproto.repo.getRecord` results, with `HasCid` and `TryGetStrongReference()` for safely handling records without a CID.
@@ -108,7 +115,7 @@
 
 #### idunno.AtProto.AspNet.Spaces
 
-* ASP.NET Core dependency-injection and endpoint helpers for hosting the managed-space `checkAccess` handler over HTTPS.
+* ASP.NET Core dependency-injection and endpoint helpers for hosting the managed-space `checkAccess` handler and the space notification callbacks over HTTPS.
 
 * Added exact `DID#service` token-acquisition overloads and strict AT Protocol service JWT verification. Production native loopback callbacks no longer implicitly permit insecure remote OAuth endpoints.
 * Service-authentication tokens request a 14-minute-55-second lifetime by default, leaving five seconds of client/PDS clock-skew headroom below the default 15-minute verifier maximum; callers can choose another lifetime, and verifiers can configure their maximum accepted lifetime.
@@ -190,6 +197,7 @@
 #### idunno.Bluesky.AspNet.Authentication
 
 * An authorization server response rejected by OAuth validation during the callback now fails sign-in with a logged warning and HTTP 400 instead of an unhandled exception and HTTP 500.
+* Forbidden requests now honor `AccessDeniedPath` and invoke the access-denied redirect event instead of returning an empty HTTP 403 response. Denials emit a warning, making them visible when informational authentication logs are filtered out.
 
 #### idunno.AtProto.OAuthCallback
 
@@ -476,6 +484,7 @@
 
 #### Samples
 
+* Added `Samples.AspNetCalendar`, an OAuth-authenticated ASP.NET Core shared calendar with application-managed owner/editor/viewer grants, persistent role storage, per-author event editing, authenticated Space snapshots, event AT URIs and a complete setup walkthrough.
 * Added `Samples.Bulletin`, which lists existing posts from the board's writers, creates a timestamped post on the user's Bulletin board and deletes it on request.
 * Added `Samples.BotSdk`, a reply-only durable bot sample with developer-mode simulation, in-memory storage, and health and metrics endpoints.
 * Added `Samples.LabelerAgent` commands to issue and negate labels for accounts or records with readable change/no-op outcomes, list labels supported by a remote labeler, and publicly query published labels by account or AT URI with automatic pagination, verified handles, friendly local dates and explicit negation and expiry status.

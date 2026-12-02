@@ -1,7 +1,6 @@
 // Copyright (c) Barry Dorrans. All rights reserved.
 // Licensed under the MIT License.
 
-using System.Diagnostics.CodeAnalysis;
 using System.Text.Json.Serialization;
 
 using idunno.AtProto.Repo;
@@ -16,7 +15,6 @@ namespace idunno.AtProto.Space;
 /// <remarks>
 /// <para>The record key identifies the member DID. The record is authoritative only in the space authority's repository.</para>
 /// </remarks>
-[Experimental("BSKYSpaces", UrlFormat = "https://bluesky.idunno.dev/docs/spaces.html")]
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "$type")]
 [JsonDerivedType(typeof(SpaceMemberRecord), "com.atproto.memberspace.member")]
 public record SpaceMemberRecord : AtProtoRecord

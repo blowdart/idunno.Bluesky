@@ -207,6 +207,15 @@
     <File Path="docs/docs/oauth/progressiveAuthorization.md" />
     <File Path="docs/docs/oauth/progressiveAuthorizationAspNet.md" />
   </Folder>
+  <Folder Name="/docs/docs/spaces/">
+    <File Path="docs/docs/spaces/access.md" />
+    <File Path="docs/docs/spaces/calendar.md" />
+    <File Path="docs/docs/spaces/data.md" />
+    <File Path="docs/docs/spaces/getting-started.md" />
+    <File Path="docs/docs/spaces/index.md" />
+    <File Path="docs/docs/spaces/migration.md" />
+    <File Path="docs/docs/spaces/sync.md" />
+  </Folder>
   <Folder Name="/docs/docs/tutorials/">
     <File Path="docs/docs/tutorials/blockingUsers.md" />
     <File Path="docs/docs/tutorials/creatingAPost.md" />
@@ -445,6 +454,10 @@
     </Project>
   </Folder>
   <Folder Name="/samples/Spaces/">
+    <Project Path="samples/Samples.AspNetCalendar/Samples.AspNetCalendar.csproj">
+      <Build Solution="CodeQL|*" Project="false" />
+      <Build Solution="Release|*" Project="false" />
+    </Project>
     <Project Path="samples/Samples.Bulletin/Samples.Bulletin.csproj">
       <Build Solution="CodeQL|*" Project="false" />
       <Build Solution="Release|*" Project="false" />
@@ -485,6 +498,10 @@
   <Folder Name="/test/">
     <File Path="test/.editorconfig" />
     <File Path="test/Directory.Build.props" />
+    <Project Path="test/Samples.AspNetCalendar.Test/Samples.AspNetCalendar.Test.csproj">
+      <Build Solution="CodeQL|*" Project="false" />
+      <Build Solution="Release|*" Project="false" />
+    </Project>
     <Project Path="test/Samples.AspNetProgressiveAuthentication.Test/Samples.AspNetProgressiveAuthentication.Test.csproj">
       <Build Solution="CodeQL|*" Project="false" />
       <Build Solution="Release|*" Project="false" />

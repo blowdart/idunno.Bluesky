@@ -1,8 +1,6 @@
 // Copyright (c) Barry Dorrans. All rights reserved.
 // Licensed under the MIT License.
 
-#pragma warning disable BSKYSpaces
-
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
@@ -17,6 +15,148 @@ namespace idunno.AtProto.Integration.Test;
 
 public class SpaceApiTests
 {
+    [Theory]
+    [InlineData(1, 2)]
+    [InlineData(null, 51)]
+    public async Task SpacePagesCannotExceedRequestedOrDefaultLimits(int? limit, int count)
+    {
+        TestServer server = TestServerBuilder.CreateServer(TestServerBuilder.DefaultUri, async context =>
+        {
+            context.Response.ContentType = "application/json";
+            await context.Response.WriteAsJsonAsync(new
+            {
+                spaces = Enumerable.Repeat(new { space = "at:space/did:plc:owner/app.bsky.bookmark/self" }, count)
+            });
+        });
+        using AtProtoAgent agent = new(TestServerBuilder.DefaultUri, new TestHttpClientFactory(server));
+        agent.Credentials = new AccessCredentials(
+            service: TestServerBuilder.DefaultUri,
+            authenticationType: AuthenticationType.UsernamePassword,
+            accessJwt: JwtBuilder.CreateJwt(new Did("did:plc:owner")),
+            refreshToken: "refresh");
+
+        await Assert.ThrowsAsync<JsonException>(() => agent.ListSpaces(
+            limit: limit,
+            cancellationToken: TestContext.Current.CancellationToken));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PolicyUpdatesReadTheLatestPolicyAndPreserveUnchangedFields(bool readFails)
+    {
+        int reads = 0;
+        int updates = 0;
+        bool callbackCalled = false;
+        TestServer server = TestServerBuilder.CreateServer(TestServerBuilder.DefaultUri, async context =>
+        {
+            context.Response.ContentType = "application/json";
+            if (context.Request.Method == HttpMethods.Get)
+            {
+                reads++;
+                if (readFails)
+                {
+                    context.Response.StatusCode = StatusCodes.Status403Forbidden;
+                    await context.Response.WriteAsync("""{"error":"NotAuthorized","message":"denied"}""");
+                }
+                else
+                {
+                    await context.Response.WriteAsync("""
+                        {"space":"at:space/did:plc:owner/app.bsky.bookmark/self","policy":{"$type":"com.atproto.memberspace.policy","publicRead":true,"publishMembers":true}}
+                        """);
+                }
+            }
+            else
+            {
+                Assert.Equal("/xrpc/com.atproto.space.updateSpace", context.Request.Path);
+                using JsonDocument body = await JsonDocument.ParseAsync(context.Request.Body);
+                JsonElement policy = body.RootElement.GetProperty("policy");
+                Assert.True(policy.GetProperty("publicRead").GetBoolean());
+                Assert.True(policy.GetProperty("publishMembers").GetBoolean());
+                Assert.True(policy.GetProperty("publicWrite").GetBoolean());
+                updates++;
+                await context.Response.WriteAsync("{}");
+            }
+        });
+        using AtProtoAgent agent = new(TestServerBuilder.DefaultUri, new TestHttpClientFactory(server));
+        agent.Credentials = new AccessCredentials(
+            service: TestServerBuilder.DefaultUri,
+            authenticationType: AuthenticationType.UsernamePassword,
+            accessJwt: JwtBuilder.CreateJwt(new Did("did:plc:owner")),
+            refreshToken: "refresh");
+        AtProtoHttpResult<EmptyResponse> result = await agent.UpdateSpacePolicy<MemberSpacePolicy>(
+            space: new SpaceAtUri("at:space/did:plc:owner/app.bsky.bookmark/self"),
+            update: current =>
+            {
+                callbackCalled = true;
+                return new MemberSpacePolicy
+                {
+                    PublicRead = current.PublicRead,
+                    PublishMembers = current.PublishMembers,
+                    PublicWrite = true,
+                    PublishPolicy = current.PublishPolicy,
+                    AllowedApps = current.AllowedApps
+                };
+            },
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.Equal(!readFails, result.Succeeded);
+        Assert.Equal(!readFails, callbackCalled);
+        Assert.Equal(1, reads);
+        Assert.Equal(readFails ? 0 : 1, updates);
+        if (readFails)
+        {
+            Assert.Equal("NotAuthorized", result.AtErrorDetail?.Error);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PolicyUpdatesRejectTypeChangesIncludingDifferentUnknownPolicyDiscriminators(bool unknown)
+    {
+        int updates = 0;
+        TestServer server = TestServerBuilder.CreateServer(TestServerBuilder.DefaultUri, async context =>
+        {
+            context.Response.ContentType = "application/json";
+            if (context.Request.Method == HttpMethods.Post)
+            {
+                updates++;
+                await context.Response.WriteAsync("{}");
+                return;
+            }
+
+            string type = unknown ? "org.example.custom.policy" : "com.atproto.personalspace.policy";
+            await context.Response.WriteAsync($$$"""
+                {"space":"at:space/did:plc:owner/app.bsky.bookmark/self","policy":{"$type":"{{{type}}}"}}
+                """);
+        });
+        using AtProtoAgent agent = new(TestServerBuilder.DefaultUri, new TestHttpClientFactory(server));
+        agent.Credentials = new AccessCredentials(
+            service: TestServerBuilder.DefaultUri,
+            authenticationType: AuthenticationType.UsernamePassword,
+            accessJwt: JwtBuilder.CreateJwt(new Did("did:plc:owner")),
+            refreshToken: "refresh");
+        SpaceAtUri space = new("at:space/did:plc:owner/app.bsky.bookmark/self");
+        if (unknown)
+        {
+            using JsonDocument replacement = JsonDocument.Parse("""{"$type":"org.example.other.policy"}""");
+            await Assert.ThrowsAsync<InvalidOperationException>(() => agent.UpdateSpacePolicy<UnknownSpacePolicy>(
+                space: space,
+                update: _ => new UnknownSpacePolicy(replacement.RootElement),
+                cancellationToken: TestContext.Current.CancellationToken));
+        }
+        else
+        {
+            await Assert.ThrowsAsync<InvalidOperationException>(() => agent.UpdateSpacePolicy<MemberSpacePolicy>(
+                space: space,
+                update: _ => new MemberSpacePolicy(),
+                cancellationToken: TestContext.Current.CancellationToken));
+        }
+
+        Assert.Equal(0, updates);
+    }
+
     /// <summary>
     /// Replays sanitized response bodies captured from the Spaces alpha PDS through the implemented write APIs.
     /// </summary>
@@ -362,6 +502,421 @@ public class SpaceApiTests
         Assert.IsType<UnsupportedPolicy>(unsupportedSpacePolicy.AtErrorDetail);
         Assert.IsType<SpaceNotFound>(missingSpaceOnDeleteSpace.AtErrorDetail);
         Assert.IsType<NotAuthorized>(unauthorizedSpaceOnDelete.AtErrorDetail);
+    }
+
+    [Fact]
+    public async Task AgentCanApplySpaceWrites()
+    {
+        const string repository = "did:plc:test";
+        const string collection = "app.bsky.feed.post";
+        const string spaceUri = "at:space/did:plc:owner/app.bsky.bookmark/space-key";
+        const string createdUri = spaceUri + "/" + repository + "/" + collection + "/created";
+        const string updatedUri = spaceUri + "/" + repository + "/" + collection + "/updated";
+        Cid createdCid = "bafyreievgu2ty7qbiaaom5zhmkznsnajuzideek3lo7e65dwqlrvrxnmo4";
+        Cid updatedCid = "bafyreihdcj4pqoq37d3z6h6k7ed5iki5csu22ykeciks2dcbwfpdkrn7fe";
+        Uri service = TestServerBuilder.DefaultUri;
+
+        JsonElement? requestBody = null;
+        TestServer testServer = TestServerBuilder.CreateServer(service, async context =>
+        {
+            Assert.Equal(HttpMethods.Post, context.Request.Method);
+            Assert.Equal("/xrpc/com.atproto.space.applyWrites", context.Request.Path);
+            using JsonDocument body = await JsonDocument.ParseAsync(context.Request.Body);
+            requestBody = body.RootElement.Clone();
+            context.Response.ContentType = "application/json";
+            await context.Response.WriteAsync(
+                $$"""
+                {"results":[
+                  {"$type":"com.atproto.space.applyWrites#createResult","uri":"{{createdUri}}","cid":"{{createdCid}}","validationStatus":"valid"},
+                  {"$type":"com.atproto.space.applyWrites#updateResult","uri":"{{updatedUri}}","cid":"{{updatedCid}}","validationStatus":"valid"},
+                  {"$type":"com.atproto.space.applyWrites#deleteResult"}
+                ]}
+                """);
+        });
+
+        using AtProtoAgent agent = new(service, new TestHttpClientFactory(testServer));
+        agent.Credentials = new AccessCredentials(
+            service: service,
+            authenticationType: AuthenticationType.UsernamePassword,
+            accessJwt: JwtBuilder.CreateJwt(new Did(repository), service.ToString()),
+            refreshToken: "refreshToken");
+
+        JsonSerializerOptions jsonSerializerOptions = AtProtoJsonSerializerOptions.Create(
+            options => options.TypeInfoResolverChain.Add(SourceGenerationContext.Default));
+        AtProtoHttpResult<ApplyWritesResults> result = await agent.ApplySpaceWrites(
+            space: new SpaceAtUri(spaceUri),
+            operations:
+            [
+                new CreateOperation(collection, new TestRecord { TestValue = "created" }),
+                new UpdateOperation(collection, "updated", new TestRecord { TestValue = "updated" }),
+                new DeleteOperation(collection, "deleted")
+            ],
+            jsonSerializerOptions: jsonSerializerOptions,
+            validate: false,
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.True(result.Succeeded);
+        Assert.Null(result.Result.Commit);
+        Assert.Collection(
+            result.Result.Results,
+            first =>
+            {
+                ApplyWritesCreateResult create = Assert.IsType<ApplyWritesCreateResult>(first);
+                Assert.Equal(createdUri, create.Uri.ToString());
+                Assert.IsType<SpaceAtUri>(create.Uri);
+                Assert.Equal(createdCid, create.Cid);
+                Assert.Equal(ValidationStatus.Valid, create.ValidationStatus);
+            },
+            second =>
+            {
+                ApplyWritesUpdateResult update = Assert.IsType<ApplyWritesUpdateResult>(second);
+                Assert.Equal(updatedUri, update.Uri.ToString());
+                Assert.Equal(updatedCid, update.Cid);
+                Assert.Equal(ValidationStatus.Valid, update.ValidationStatus);
+            },
+            third => Assert.IsType<ApplyWritesDeleteResult>(third));
+
+        JsonElement request = Assert.NotNull(requestBody);
+        Assert.Equal(spaceUri, request.GetProperty("space").GetString());
+        Assert.Equal(repository, request.GetProperty("repo").GetString());
+        Assert.False(request.GetProperty("validate").GetBoolean());
+        JsonElement[] writes = [.. request.GetProperty("writes").EnumerateArray()];
+        Assert.Equal(3, writes.Length);
+        Assert.Equal("com.atproto.space.applyWrites#create", writes[0].GetProperty("$type").GetString());
+        Assert.Equal(collection, writes[0].GetProperty("collection").GetString());
+        Assert.False(writes[0].TryGetProperty("rkey", out _));
+        Assert.Equal("created", writes[0].GetProperty("value").GetProperty("testValue").GetString());
+        Assert.Equal("com.atproto.space.applyWrites#update", writes[1].GetProperty("$type").GetString());
+        Assert.Equal("updated", writes[1].GetProperty("rkey").GetString());
+        Assert.Equal("updated", writes[1].GetProperty("value").GetProperty("testValue").GetString());
+        Assert.Equal("com.atproto.space.applyWrites#delete", writes[2].GetProperty("$type").GetString());
+        Assert.Equal("deleted", writes[2].GetProperty("rkey").GetString());
+        Assert.False(writes[2].TryGetProperty("value", out _));
+    }
+
+    /// <summary>Replays sanitized batch-write responses captured from the Spaces alpha PDS.</summary>
+    [Fact]
+    public async Task SpaceApplyWritesAcceptsCapturedAlphaResponses()
+    {
+        const string repository = "did:plc:fixture";
+        const string collection = "com.example.spaceprobe";
+        const string spaceUri = "at:space/did:plc:fixture/app.bsky.bookmark/fixture";
+        const string recordUri = spaceUri + "/" + repository + "/" + collection + "/";
+        Cid fixtureCid = "bafkreia3ww67kqsgkxy6bfgu4dxxyp52b3e2ghqbpoj7qt4iuupfx6c45a";
+
+        using Stream fixtureStream = typeof(SpaceApiTests).Assembly.GetManifestResourceStream(
+            "idunno.AtProto.Integration.Test.TestData.SpaceAlphaResponses.json") ??
+            throw new InvalidOperationException("The Spaces alpha response fixture is missing.");
+        using JsonDocument fixture = await JsonDocument.ParseAsync(
+            fixtureStream,
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        string[] responses = ["applyWritesCreate", "applyWritesUpdateDelete", "applyWritesEmpty"];
+        List<JsonElement> requests = [];
+        TestServer testServer = TestServerBuilder.CreateServer(TestServerBuilder.DefaultUri, async context =>
+        {
+            Assert.Equal(HttpMethods.Post, context.Request.Method);
+            Assert.Equal("/xrpc/com.atproto.space.applyWrites", context.Request.Path);
+            using JsonDocument request = await JsonDocument.ParseAsync(context.Request.Body);
+            JsonElement response = fixture.RootElement.GetProperty(responses[requests.Count]);
+            requests.Add(request.RootElement.Clone());
+            context.Response.StatusCode = response.GetProperty("statusCode").GetInt32();
+            context.Response.ContentType = "application/json";
+            await context.Response.WriteAsync(response.GetProperty("body").GetRawText());
+        });
+
+        using AtProtoAgent agent = new(TestServerBuilder.DefaultUri, new TestHttpClientFactory(testServer));
+        agent.Credentials = new AccessCredentials(
+            service: TestServerBuilder.DefaultUri,
+            authenticationType: AuthenticationType.UsernamePassword,
+            accessJwt: JwtBuilder.CreateJwt(new Did(repository), TestServerBuilder.DefaultUri.ToString()),
+            refreshToken: "refreshToken");
+        JsonSerializerOptions options = AtProtoJsonSerializerOptions.Create(
+            options => options.TypeInfoResolverChain.Add(SourceGenerationContext.Default));
+        SpaceAtUri space = new(spaceUri);
+
+        AtProtoHttpResult<ApplyWritesResults> created = await agent.ApplySpaceWrites(
+            space: space,
+            operations:
+            [
+                new CreateOperation(collection, "batch-create", new TestRecord { TestValue = "created" }),
+                new CreateOperation(collection, "batch-update", new TestRecord { TestValue = "created" })
+            ],
+            jsonSerializerOptions: options,
+            validate: false,
+            cancellationToken: TestContext.Current.CancellationToken);
+        AtProtoHttpResult<ApplyWritesResults> updated = await agent.ApplySpaceWrites(
+            space: space,
+            operations:
+            [
+                new UpdateOperation(collection, "batch-update", new TestRecord { TestValue = "updated" }),
+                new DeleteOperation(collection, "batch-create")
+            ],
+            jsonSerializerOptions: options,
+            validate: false,
+            cancellationToken: TestContext.Current.CancellationToken);
+        AtProtoHttpResult<ApplyWritesResults> empty = await agent.ApplySpaceWrites(
+            space: space,
+            operations: [],
+            validate: false,
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.True(created.Succeeded);
+        Assert.Null(created.Result.Commit);
+        Assert.Collection(
+            created.Result.Results,
+            item =>
+            {
+                ApplyWritesCreateResult result = Assert.IsType<ApplyWritesCreateResult>(item);
+                Assert.Equal(recordUri + "batch-create", result.Uri.ToString());
+                Assert.Equal(fixtureCid, result.Cid);
+                Assert.Null(result.ValidationStatus);
+            },
+            item =>
+            {
+                ApplyWritesCreateResult result = Assert.IsType<ApplyWritesCreateResult>(item);
+                Assert.Equal(recordUri + "batch-update", result.Uri.ToString());
+                Assert.Equal(fixtureCid, result.Cid);
+                Assert.Null(result.ValidationStatus);
+            });
+        Assert.True(updated.Succeeded);
+        Assert.Collection(
+            updated.Result.Results,
+            item =>
+            {
+                ApplyWritesUpdateResult result = Assert.IsType<ApplyWritesUpdateResult>(item);
+                Assert.Equal(recordUri + "batch-update", result.Uri.ToString());
+                Assert.Equal(fixtureCid, result.Cid);
+                Assert.Null(result.ValidationStatus);
+            },
+            item => Assert.IsType<ApplyWritesDeleteResult>(item));
+        Assert.True(empty.Succeeded);
+        Assert.Empty(empty.Result.Results);
+
+        Assert.Equal(3, requests.Count);
+        foreach (JsonElement request in requests)
+        {
+            Assert.Equal(spaceUri, request.GetProperty("space").GetString());
+            Assert.Equal(repository, request.GetProperty("repo").GetString());
+            Assert.False(request.GetProperty("validate").GetBoolean());
+        }
+
+        Assert.Equal("com.atproto.space.applyWrites#create", requests[0].GetProperty("writes")[0].GetProperty("$type").GetString());
+        Assert.Equal("batch-create", requests[0].GetProperty("writes")[0].GetProperty("rkey").GetString());
+        Assert.Equal("com.atproto.space.applyWrites#update", requests[1].GetProperty("writes")[0].GetProperty("$type").GetString());
+        Assert.Equal("batch-update", requests[1].GetProperty("writes")[0].GetProperty("rkey").GetString());
+        Assert.Equal("com.atproto.space.applyWrites#delete", requests[1].GetProperty("writes")[1].GetProperty("$type").GetString());
+        Assert.Equal("batch-create", requests[1].GetProperty("writes")[1].GetProperty("rkey").GetString());
+        Assert.Empty(requests[2].GetProperty("writes").EnumerateArray());
+    }
+
+    [Theory]
+    [InlineData("SpaceNotFound", typeof(SpaceNotFound))]
+    [InlineData("RecordNotFound", typeof(RecordNotFound))]
+    [InlineData("RecordAlreadyExists", typeof(RecordAlreadyExists))]
+    public async Task ApplySpaceWritesErrorsAreTyped(string error, Type expectedType)
+    {
+        TestServer testServer = TestServerBuilder.CreateServer(TestServerBuilder.DefaultUri, async context =>
+        {
+            context.Response.StatusCode = StatusCodes.Status400BadRequest;
+            await context.Response.WriteAsJsonAsync(new { error, message = "Mock endpoint error." });
+        });
+
+        using AtProtoAgent agent = new(TestServerBuilder.DefaultUri, new TestHttpClientFactory(testServer));
+        agent.Credentials = new AccessCredentials(
+            service: TestServerBuilder.DefaultUri,
+            authenticationType: AuthenticationType.UsernamePassword,
+            accessJwt: JwtBuilder.CreateJwt(new Did("did:plc:test"), TestServerBuilder.DefaultUri.ToString()),
+            refreshToken: "refreshToken");
+
+        AtProtoHttpResult<ApplyWritesResults> result = await agent.ApplySpaceWrites(
+            space: new SpaceAtUri("at:space/did:plc:owner/app.bsky.bookmark/space-key"),
+            operations: [new DeleteOperation("app.bsky.feed.post", "record-key")],
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.False(result.Succeeded);
+        Assert.IsType(expectedType, result.AtErrorDetail);
+    }
+
+    [Fact]
+    public async Task ApplySpaceWritesRejectsInvalidArguments()
+    {
+        using AtProtoAgent agent = new(TestServerBuilder.DefaultUri);
+        agent.Credentials = new AccessCredentials(
+            service: TestServerBuilder.DefaultUri,
+            authenticationType: AuthenticationType.UsernamePassword,
+            accessJwt: JwtBuilder.CreateJwt(new Did("did:plc:test"), TestServerBuilder.DefaultUri.ToString()),
+            refreshToken: "refreshToken");
+        SpaceAtUri recordUri = new("at:space/did:plc:owner/app.bsky.bookmark/space-key/did:plc:test/app.bsky.feed.post/record-key");
+
+        await Assert.ThrowsAsync<ArgumentException>(() => agent.ApplySpaceWrites(
+            space: recordUri,
+            operations: [new DeleteOperation("app.bsky.feed.post", "record-key")],
+            cancellationToken: TestContext.Current.CancellationToken));
+    }
+
+    [Theory]
+    [InlineData("[]", false)]
+    [InlineData("[null]", true)]
+    public async Task ApplySpaceWritesSupportsEmptyBatchesAndRejectsMalformedResults(string results, bool malformed)
+    {
+        TestServer testServer = TestServerBuilder.CreateServer(TestServerBuilder.DefaultUri, async context =>
+        {
+            using JsonDocument body = await JsonDocument.ParseAsync(context.Request.Body);
+            Assert.Empty(body.RootElement.GetProperty("writes").EnumerateArray());
+            context.Response.ContentType = "application/json";
+            await context.Response.WriteAsync($$"""{"results":{{results}}}""");
+        });
+        using AtProtoAgent agent = new(TestServerBuilder.DefaultUri, new TestHttpClientFactory(testServer));
+        agent.Credentials = new AccessCredentials(
+            service: TestServerBuilder.DefaultUri,
+            authenticationType: AuthenticationType.UsernamePassword,
+            accessJwt: JwtBuilder.CreateJwt(new Did("did:plc:test"), TestServerBuilder.DefaultUri.ToString()),
+            refreshToken: "refreshToken");
+
+        Task<AtProtoHttpResult<ApplyWritesResults>> operation = agent.ApplySpaceWrites(
+            space: new SpaceAtUri("at:space/did:plc:owner/app.bsky.bookmark/space-key"),
+            operations: [],
+            cancellationToken: TestContext.Current.CancellationToken);
+        if (malformed)
+        {
+            await Assert.ThrowsAsync<InvalidDataException>(() => operation);
+        }
+        else
+        {
+            AtProtoHttpResult<ApplyWritesResults> result = await operation;
+            Assert.True(result.Succeeded);
+            Assert.Empty(result.Result.Results);
+        }
+    }
+
+    [Fact]
+    public async Task AgentCanExportSpaceMeta()
+    {
+        const string spaceUri = "at:space/did:plc:owner/app.bsky.bookmark/space-key";
+        byte[] archive = [0x2a, 0x6c, 0x01, 0x00, 0x01, 0xa0, 0x00];
+
+        TestServer testServer = TestServerBuilder.CreateServer(TestServerBuilder.DefaultUri, async context =>
+        {
+            Assert.Equal(HttpMethods.Get, context.Request.Method);
+            Assert.Equal("/xrpc/com.atproto.space.exportSpaceMeta", context.Request.Path);
+            Assert.Equal(spaceUri, context.Request.Query["space"]);
+            Assert.Equal("application/vnd.dasl.star", context.Request.Headers.Accept);
+            context.Response.ContentType = "application/vnd.dasl.star";
+            await context.Response.Body.WriteAsync(archive);
+        });
+
+        using AtProtoAgent agent = CreateAuthenticatedAgent(testServer);
+
+        AtProtoHttpResult<Stream> result = await agent.ExportSpaceMeta(
+            new SpaceAtUri(spaceUri),
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.True(result.Succeeded);
+        await using Stream stream = result.Result;
+        using MemoryStream received = new();
+        await stream.CopyToAsync(received, TestContext.Current.CancellationToken);
+        Assert.Equal(archive, received.ToArray());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AgentCanImportSpaceStarArchives(bool importMeta)
+    {
+        byte[] archive = [0x2a, 0x6c, 0x01, 0x00, 0x01, 0xa0, 0x00];
+        string expectedPath = importMeta ? "/xrpc/com.atproto.space.importSpaceMeta" : "/xrpc/com.atproto.space.importRepo";
+        byte[]? receivedBody = null;
+
+        TestServer testServer = TestServerBuilder.CreateServer(TestServerBuilder.DefaultUri, async context =>
+        {
+            Assert.Equal(HttpMethods.Post, context.Request.Method);
+            Assert.Equal(expectedPath, context.Request.Path);
+            Assert.False(context.Request.QueryString.HasValue);
+            Assert.Equal("application/vnd.dasl.star", context.Request.ContentType);
+            using MemoryStream body = new();
+            await context.Request.Body.CopyToAsync(body);
+            receivedBody = body.ToArray();
+            context.Response.StatusCode = StatusCodes.Status200OK;
+        });
+
+        using AtProtoAgent agent = CreateAuthenticatedAgent(testServer);
+
+        AtProtoHttpResult<EmptyResponse> result = importMeta
+            ? await agent.ImportSpaceMeta(archive, cancellationToken: TestContext.Current.CancellationToken)
+            : await agent.ImportSpaceRepo(archive, cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.True(result.Succeeded);
+        Assert.Equal(archive, receivedBody);
+    }
+
+    [Theory]
+    [InlineData("export", "SpaceNotFound", typeof(SpaceNotFound))]
+    [InlineData("export", "NotAuthorized", typeof(NotAuthorized))]
+    [InlineData("importMeta", "NotAuthorized", typeof(NotAuthorized))]
+    [InlineData("importMeta", "UnsupportedPolicy", typeof(UnsupportedPolicy))]
+    [InlineData("importMeta", "InvalidSpaceMeta", typeof(InvalidSpaceMeta))]
+    [InlineData("importRepo", "SpaceNotFound", typeof(SpaceNotFound))]
+    [InlineData("importRepo", "InvalidRepoFile", typeof(InvalidRepoFile))]
+    [InlineData("importRepo", "RepoMismatch", typeof(RepoMismatch))]
+    public async Task SpaceMigrationErrorsAreTyped(string operation, string error, Type expectedType)
+    {
+        TestServer testServer = TestServerBuilder.CreateServer(TestServerBuilder.DefaultUri, async context =>
+        {
+            context.Response.StatusCode = StatusCodes.Status400BadRequest;
+            await context.Response.WriteAsJsonAsync(new { error, message = "Mock endpoint error." });
+        });
+
+        using AtProtoAgent agent = CreateAuthenticatedAgent(testServer);
+        byte[] archive = [0x2a, 0x6c, 0x01, 0x00];
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+
+        AtErrorDetail? errorDetail = operation switch
+        {
+            "export" => (await agent.ExportSpaceMeta(
+                new SpaceAtUri("at:space/did:plc:owner/app.bsky.bookmark/space-key"),
+                cancellationToken: cancellationToken)).AtErrorDetail,
+            "importMeta" => (await agent.ImportSpaceMeta(archive, cancellationToken: cancellationToken)).AtErrorDetail,
+            _ => (await agent.ImportSpaceRepo(archive, cancellationToken: cancellationToken)).AtErrorDetail
+        };
+
+        Assert.IsType(expectedType, errorDetail);
+    }
+
+    [Fact]
+    public async Task SpaceMigrationRejectsInvalidArguments()
+    {
+        using AtProtoAgent agent = new(TestServerBuilder.DefaultUri);
+        agent.Credentials = new AccessCredentials(
+            service: TestServerBuilder.DefaultUri,
+            authenticationType: AuthenticationType.UsernamePassword,
+            accessJwt: JwtBuilder.CreateJwt(new Did("did:plc:test"), TestServerBuilder.DefaultUri.ToString()),
+            refreshToken: "refreshToken");
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+
+        await Assert.ThrowsAsync<ArgumentException>(() => agent.ExportSpaceMeta(
+            new SpaceAtUri("at:space/did:plc:owner/app.bsky.bookmark/space-key/did:plc:test/app.bsky.feed.post/record-key"),
+            cancellationToken: cancellationToken));
+        await Assert.ThrowsAsync<ArgumentException>(() => agent.ImportSpaceMeta(ReadOnlyMemory<byte>.Empty, cancellationToken: cancellationToken));
+        await Assert.ThrowsAsync<ArgumentException>(() => agent.ImportSpaceRepo(ReadOnlyMemory<byte>.Empty, cancellationToken: cancellationToken));
+    }
+
+    /// <summary>
+    /// Creates an agent authenticated to <see cref="TestServerBuilder.DefaultUri"/> whose requests are served by <paramref name="testServer"/>.
+    /// </summary>
+    /// <param name="testServer">The test server that handles the agent's requests.</param>
+    /// <returns>An authenticated agent the caller must dispose.</returns>
+    private static AtProtoAgent CreateAuthenticatedAgent(TestServer testServer)
+    {
+        AtProtoAgent agent = new(TestServerBuilder.DefaultUri, new TestHttpClientFactory(testServer))
+        {
+            Credentials = new AccessCredentials(
+                service: TestServerBuilder.DefaultUri,
+                authenticationType: AuthenticationType.UsernamePassword,
+                accessJwt: JwtBuilder.CreateJwt(new Did("did:plc:test"), TestServerBuilder.DefaultUri.ToString()),
+                refreshToken: "refreshToken")
+        };
+        return agent;
     }
 
     [Theory]

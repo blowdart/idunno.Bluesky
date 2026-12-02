@@ -5,8 +5,6 @@
 // Its source code is at https://github.com/bluesky-social/bulletin
 // To get an alpha account, follow https://atproto.com/blog/atproto-spaces-alpha#a-hosted-pds-for-experimenting
 
-#pragma warning disable BSKYSpaces // Spaces are experimental.
-
 using System.CommandLine;
 using System.Text.Json;
 
@@ -55,8 +53,6 @@ internal static class Program
     private static async Task<int> Run(string? handle, Uri? proxyUri, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrEmpty(handle);
-
-        handle = "blowdart.spaces-alpha.bsky.network";
 
         Nsid boardType = new("my.bulletin.board");
         Nsid postCollection = new("my.bulletin.post");

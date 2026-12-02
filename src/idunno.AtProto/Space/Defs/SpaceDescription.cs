@@ -1,7 +1,6 @@
 // Copyright (c) Barry Dorrans. All rights reserved.
 // Licensed under the MIT License.
 
-using System.Diagnostics.CodeAnalysis;
 using System.Text.Json.Serialization;
 
 using idunno.AtProto.Repo;
@@ -13,7 +12,6 @@ namespace idunno.AtProto.Space;
 /// <summary>
 /// Describes a space and its policy.
 /// </summary>
-[Experimental("BSKYSpaces", UrlFormat = "https://bluesky.idunno.dev/docs/spaces.html")]
 public sealed record SpaceDescription : AtProtoObject
 {
     /// <summary>

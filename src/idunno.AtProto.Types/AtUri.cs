@@ -192,7 +192,6 @@ public partial class AtUri : IEquatable<AtUri>, IParsable<AtUri>
     /// <remarks>
     /// <para>If this instance is already a <see cref="SpaceAtUri"/> it is returned, otherwise a new <see cref="SpaceAtUri"/> is created.</para>
     /// </remarks>
-    [Experimental("BSKYSpaces", UrlFormat = "https://bluesky.idunno.dev/docs/spaces.html")]
     public bool TryGetSpaceUri([NotNullWhen(true)] out SpaceAtUri? spaceUri)
     {
         spaceUri = this as SpaceAtUri;
@@ -463,11 +462,8 @@ public partial class AtUri : IEquatable<AtUri>, IParsable<AtUri>
     /// </summary>
     /// <param name="components">The validated components.</param>
     /// <returns>An <see cref="AtUri"/> whose runtime type matches the form of the URI.</returns>
-#pragma warning disable BSKYSpaces
     private static AtUri Create(in AtUriComponents components) =>
         components.IsSpace ? new SpaceAtUri(components) : new AtUri(components);
-#pragma warning restore BSKYSpaces
-
     // Validation comes from https://github.com/bluesky-social/atproto/blob/290a7e67b8e6417b00352cc1d54bac006c2f6f93/packages/syntax/src/aturi_validation.ts#L99
     //
     // This used to check s against two regular expressions,

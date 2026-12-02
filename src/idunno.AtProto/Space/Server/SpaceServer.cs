@@ -41,7 +41,6 @@ public static partial class AtProtoServer
     /// <remarks>
     /// <para>The endpoint may return <c>SpaceAlreadyExists</c> or <c>UnsupportedPolicy</c>.</para>
     /// </remarks>
-    [Experimental("BSKYSpaces", UrlFormat = "https://bluesky.idunno.dev/docs/spaces.html")]
     [UnconditionalSuppressMessage(
         "Trimming",
         "IL2026:Members annotated with 'RequiresUnreferencedCodeAttribute' require dynamic access otherwise can break functionality when trimming application code",
@@ -118,7 +117,6 @@ public static partial class AtProtoServer
     /// <remarks>
     /// <para>The endpoint may return <c>SpaceNotFound</c> or <c>NotAuthorized</c>.</para>
     /// </remarks>
-    [Experimental("BSKYSpaces", UrlFormat = "https://bluesky.idunno.dev/docs/spaces.html")]
     [UnconditionalSuppressMessage(
         "Trimming",
         "IL2026:Members annotated with 'RequiresUnreferencedCodeAttribute' require dynamic access otherwise can break functionality when trimming application code",
@@ -192,7 +190,6 @@ public static partial class AtProtoServer
     /// <remarks>
     /// <para>The endpoint may return <c>InvalidCursor</c>.</para>
     /// </remarks>
-    [Experimental("BSKYSpaces", UrlFormat = "https://bluesky.idunno.dev/docs/spaces.html")]
     [UnconditionalSuppressMessage(
         "Trimming",
         "IL2026:Members annotated with 'RequiresUnreferencedCodeAttribute' require dynamic access otherwise can break functionality when trimming application code",
@@ -264,9 +261,10 @@ public static partial class AtProtoServer
 
         if (response.Succeeded &&
             (response.Result.Spaces is null ||
+             response.Result.Spaces.Count > (limit ?? 50) ||
              response.Result.Spaces.Any(item => item is null || item.Space is null || item.Space.IsRecord)))
         {
-            throw new JsonException("The list-spaces response contained an invalid space reference.");
+            throw new JsonException("The list-spaces response contained an invalid reference or exceeded the requested page size.");
         }
 
         return new AtProtoHttpResult<PagedReadOnlyCollection<SpaceView>>(
@@ -298,7 +296,6 @@ public static partial class AtProtoServer
     /// <para>Changing the policy type discards the previous policy's state. The endpoint may return
     /// <c>SpaceNotFound</c>, <c>NotAuthorized</c> or <c>UnsupportedPolicy</c>.</para>
     /// </remarks>
-    [Experimental("BSKYSpaces", UrlFormat = "https://bluesky.idunno.dev/docs/spaces.html")]
     [UnconditionalSuppressMessage(
         "Trimming",
         "IL2026:Members annotated with 'RequiresUnreferencedCodeAttribute' require dynamic access otherwise can break functionality when trimming application code",
@@ -362,7 +359,6 @@ public static partial class AtProtoServer
     /// <remarks>
     /// <para>The endpoint may return <c>SpaceNotFound</c> or <c>NotAuthorized</c>.</para>
     /// </remarks>
-    [Experimental("BSKYSpaces", UrlFormat = "https://bluesky.idunno.dev/docs/spaces.html")]
     [UnconditionalSuppressMessage(
         "Trimming",
         "IL2026:Members annotated with 'RequiresUnreferencedCodeAttribute' require dynamic access otherwise can break functionality when trimming application code",
@@ -442,7 +438,6 @@ public static partial class AtProtoServer
     /// <remarks>
     /// <para>The endpoint may return <c>SpaceNotFound</c> or <c>RecordAlreadyExists</c>.</para>
     /// </remarks>
-    [Experimental("BSKYSpaces", UrlFormat = "https://bluesky.idunno.dev/docs/spaces.html")]
     [RequiresDynamicCode("Make sure all required types are preserved in the jsonSerializerOptions parameter.")]
     [RequiresUnreferencedCode("Make sure all required types are preserved in the jsonSerializerOptions parameter.")]
     public static async Task<AtProtoHttpResult<CreateRecordResult>> CreateSpaceRecord<TRecord>(
@@ -521,7 +516,6 @@ public static partial class AtProtoServer
     /// <remarks>
     /// <para>The endpoint may return <c>SpaceNotFound</c>.</para>
     /// </remarks>
-    [Experimental("BSKYSpaces", UrlFormat = "https://bluesky.idunno.dev/docs/spaces.html")]
     [RequiresDynamicCode("Make sure all required types are preserved in the jsonSerializerOptions parameter.")]
     [RequiresUnreferencedCode("Make sure all required types are preserved in the jsonSerializerOptions parameter.")]
     public static async Task<AtProtoHttpResult<PutRecordResult>> PutSpaceRecord<TRecord>(
@@ -597,7 +591,6 @@ public static partial class AtProtoServer
     /// <remarks>
     /// <para>The endpoint may return <c>SpaceNotFound</c>.</para>
     /// </remarks>
-    [Experimental("BSKYSpaces", UrlFormat = "https://bluesky.idunno.dev/docs/spaces.html")]
     [UnconditionalSuppressMessage(
         "Trimming",
         "IL2026:Members annotated with 'RequiresUnreferencedCodeAttribute' require dynamic access otherwise can break functionality when trimming application code",
@@ -676,7 +669,6 @@ public static partial class AtProtoServer
         }
     }
 
-    [Experimental("BSKYSpaces", UrlFormat = "https://bluesky.idunno.dev/docs/spaces.html")]
     private static void ValidateSpaceReference(SpaceAtUri space)
     {
         if (space.IsRecord)

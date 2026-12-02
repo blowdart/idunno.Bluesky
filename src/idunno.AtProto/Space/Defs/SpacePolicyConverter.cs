@@ -1,7 +1,6 @@
 // Copyright (c) Barry Dorrans. All rights reserved.
 // Licensed under the MIT License.
 
-using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
@@ -13,7 +12,6 @@ namespace idunno.AtProto.Space;
 /// <summary>
 /// Converts known space policies and preserves unrecognized policy objects.
 /// </summary>
-[Experimental("BSKYSpaces", UrlFormat = "https://bluesky.idunno.dev/docs/spaces.html")]
 internal sealed class SpacePolicyConverter : JsonConverter<SpacePolicy>
 {
     /// <inheritdoc/>
@@ -64,7 +62,6 @@ internal sealed class SpacePolicyConverter : JsonConverter<SpacePolicy>
 /// <summary>
 /// Converts an unrecognized policy directly without losing its discriminator or fields.
 /// </summary>
-[Experimental("BSKYSpaces", UrlFormat = "https://bluesky.idunno.dev/docs/spaces.html")]
 internal sealed class UnknownSpacePolicyConverter : JsonConverter<UnknownSpacePolicy>
 {
     /// <inheritdoc/>

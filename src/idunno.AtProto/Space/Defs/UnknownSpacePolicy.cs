@@ -1,7 +1,6 @@
 // Copyright (c) Barry Dorrans. All rights reserved.
 // Licensed under the MIT License.
 
-using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -12,7 +11,6 @@ namespace idunno.AtProto.Space;
 /// <summary>
 /// Preserves a space policy whose Lexicon type is not modeled by the SDK.
 /// </summary>
-[Experimental("BSKYSpaces", UrlFormat = "https://bluesky.idunno.dev/docs/spaces.html")]
 [JsonConverter(typeof(UnknownSpacePolicyConverter))]
 public sealed class UnknownSpacePolicy : SpacePolicy
 {

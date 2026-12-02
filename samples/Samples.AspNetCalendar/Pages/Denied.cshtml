@@ -1,0 +1,7 @@
+@page
+@{
+    ViewData["Title"] = "Access denied";
+    Response.StatusCode = StatusCodes.Status403Forbidden;
+}
+<h1>Access denied</h1>
+<p>Your signed-in account does not have the required calendar role. Ask the owner to grant access to your DID.</p>

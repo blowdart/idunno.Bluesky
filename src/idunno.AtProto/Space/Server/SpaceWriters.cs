@@ -35,9 +35,9 @@ public static partial class AtProtoServer
     /// <remarks>
     /// <para>The endpoint may return <c>SpaceNotFound</c>, <c>RepoTakendown</c> or <c>RepoDeactivated</c>.</para>
     /// <para>Removed writers can be forgotten after 72 hours; restart without a cursor if the last revision is older.
-    /// The listing is not response-MAC authenticated and does not prove completeness or freshness. Disable automatic redirects in the client.</para>
+    /// Unknown update types are skipped. The listing is not response-MAC authenticated and does not prove completeness or freshness.
+    /// Disable automatic redirects in the client.</para>
     /// </remarks>
-    [Experimental("BSKYSpaces", UrlFormat = "https://bluesky.idunno.dev/docs/spaces.html")]
     [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "The response is registered in SpaceSourceGenerationContext.")]
     [UnconditionalSuppressMessage("AOT", "IL3050", Justification = "The response is registered in SpaceSourceGenerationContext.")]
     public static async Task<AtProtoHttpResult<PagedReadOnlyCollection<SpaceWriterUpdate>>> ListSpaceWriters(
@@ -86,16 +86,28 @@ public static partial class AtProtoServer
             httpClient: httpClient,
             jsonSerializerOptions: AtProtoJsonSerializerOptions,
             cancellationToken: cancellationToken).ConfigureAwait(false);
-        if (response.Succeeded && (response.Result.Repos is null ||
-            response.Result.Repos.Count > (limit ?? 100) ||
-            response.Result.Repos.Any(update => update is null || update.Repo is null || update.SpaceRev is null ||
-                update is SpaceRepoWrite write && (write.RepoRev is null || write.Data is null))))
+        List<SpaceWriterUpdate> updates = [];
+        if (response.Succeeded)
         {
-            throw new InvalidDataException("The writer listing contains missing or invalid updates.");
+            if (response.Result.Repos is null || response.Result.Repos.Count > (limit ?? 100))
+            {
+                throw new InvalidDataException("The writer listing contains missing or invalid updates.");
+            }
+
+            foreach (SpaceWriterUpdate? update in response.Result.Repos)
+            {
+                if (update is null || update.Repo is null || update.SpaceRev is null ||
+                    update is SpaceRepoWrite write && (write.RepoRev is null || write.Data is null))
+                {
+                    throw new InvalidDataException("The writer listing contains missing or invalid updates.");
+                }
+
+                updates.Add(update);
+            }
         }
 
         return new AtProtoHttpResult<PagedReadOnlyCollection<SpaceWriterUpdate>>(
-            result: response.Succeeded ? new PagedReadOnlyCollection<SpaceWriterUpdate>(response.Result.Repos, response.Result.Cursor) : null,
+            result: response.Succeeded ? new PagedReadOnlyCollection<SpaceWriterUpdate>(updates, response.Result.Cursor) : null,
             statusCode: response.StatusCode,
             httpResponseHeaders: response.HttpResponseHeaders,
             atErrorDetail: response.AtErrorDetail,
@@ -118,7 +130,6 @@ public static partial class AtProtoServer
     /// <exception cref="ArgumentException">The space addresses a record.</exception>
     /// <exception cref="AccessTokenException">The credentials do not match the service.</exception>
     /// <remarks><para>The endpoint may return <c>SpaceNotFound</c> or <c>NotAuthorized</c>. A subsequent authorized write adds the repository back. Removing a writer does not delete its records.</para></remarks>
-    [Experimental("BSKYSpaces", UrlFormat = "https://bluesky.idunno.dev/docs/spaces.html")]
     public static async Task<AtProtoHttpResult<EmptyResponse>> RemoveSpaceWriter(
         SpaceAtUri space,
         Did repo,
@@ -161,7 +172,6 @@ public static partial class AtProtoServer
     /// <exception cref="ArgumentException">The space addresses a record.</exception>
     /// <exception cref="AccessTokenException">The credentials do not match the service.</exception>
     /// <remarks><para>In the authority's repository, published space configuration records are retained. This operation does not remove other writers' records.</para></remarks>
-    [Experimental("BSKYSpaces", UrlFormat = "https://bluesky.idunno.dev/docs/spaces.html")]
     public static async Task<AtProtoHttpResult<EmptyResponse>> ClearSpaceRecords(
         SpaceAtUri space,
         Uri service,
@@ -189,7 +199,6 @@ public static partial class AtProtoServer
     }
 
     /// <summary>Sends an authenticated writer-management procedure to the account's PDS.</summary>
-    [Experimental("BSKYSpaces", UrlFormat = "https://bluesky.idunno.dev/docs/spaces.html")]
     [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "The request is registered in SpaceSourceGenerationContext.")]
     [UnconditionalSuppressMessage("AOT", "IL3050", Justification = "The request is registered in SpaceSourceGenerationContext.")]
     private static async Task<AtProtoHttpResult<EmptyResponse>> SendSpaceWriterRequest(

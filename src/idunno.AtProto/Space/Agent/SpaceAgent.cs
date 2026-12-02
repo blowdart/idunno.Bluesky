@@ -26,7 +26,6 @@ public partial class AtProtoAgent
     /// <remarks>
     /// <para>The endpoint may return <c>SpaceAlreadyExists</c> or <c>UnsupportedPolicy</c>.</para>
     /// </remarks>
-    [Experimental("BSKYSpaces", UrlFormat = "https://bluesky.idunno.dev/docs/spaces.html")]
     public async Task<AtProtoHttpResult<SpaceAtUri>> CreateSpace(
         Nsid spaceType,
         SpacePolicy policy,
@@ -70,7 +69,6 @@ public partial class AtProtoAgent
     /// <remarks>
     /// <para>The endpoint may return <c>SpaceNotFound</c> or <c>NotAuthorized</c>.</para>
     /// </remarks>
-    [Experimental("BSKYSpaces", UrlFormat = "https://bluesky.idunno.dev/docs/spaces.html")]
     public async Task<AtProtoHttpResult<SpaceDescription>> GetSpace(
         SpaceAtUri space,
         string? serviceProxy = null,
@@ -111,7 +109,6 @@ public partial class AtProtoAgent
     /// <remarks>
     /// <para>The endpoint may return <c>InvalidCursor</c>.</para>
     /// </remarks>
-    [Experimental("BSKYSpaces", UrlFormat = "https://bluesky.idunno.dev/docs/spaces.html")]
     public async Task<AtProtoHttpResult<PagedReadOnlyCollection<SpaceView>>> ListSpaces(
         Did? spaceDid = null,
         Nsid? spaceType = null,
@@ -160,7 +157,6 @@ public partial class AtProtoAgent
     /// <para>Changing the policy type discards the previous policy's state. The endpoint may return
     /// <c>SpaceNotFound</c>, <c>NotAuthorized</c> or <c>UnsupportedPolicy</c>.</para>
     /// </remarks>
-    [Experimental("BSKYSpaces", UrlFormat = "https://bluesky.idunno.dev/docs/spaces.html")]
     public async Task<AtProtoHttpResult<EmptyResponse>> UpdateSpace(
         SpaceAtUri space,
         SpacePolicy policy,
@@ -201,7 +197,6 @@ public partial class AtProtoAgent
     /// <remarks>
     /// <para>The endpoint may return <c>SpaceNotFound</c> or <c>NotAuthorized</c>.</para>
     /// </remarks>
-    [Experimental("BSKYSpaces", UrlFormat = "https://bluesky.idunno.dev/docs/spaces.html")]
     public async Task<AtProtoHttpResult<DeleteResult>> DeleteSpace(
         SpaceAtUri space,
         string? serviceProxy = null,
@@ -244,7 +239,6 @@ public partial class AtProtoAgent
     /// <remarks>
     /// <para>The endpoint may return <c>SpaceNotFound</c> or <c>RecordAlreadyExists</c>.</para>
     /// </remarks>
-    [Experimental("BSKYSpaces", UrlFormat = "https://bluesky.idunno.dev/docs/spaces.html")]
     [RequiresDynamicCode("Use a CreateSpaceRecord overload which takes JsonSerializerOptions instead.")]
     [RequiresUnreferencedCode("Use a CreateSpaceRecord overload which takes JsonSerializerOptions instead.")]
     [SuppressMessage("ApiDesign", "RS0026:Do not add multiple public overloads with optional parameters", Justification = "The convenience overload and the explicit serializer-options overload provide equivalent AOT and reflection-based use.")]
@@ -289,7 +283,6 @@ public partial class AtProtoAgent
     /// <remarks>
     /// <para>The endpoint may return <c>SpaceNotFound</c> or <c>RecordAlreadyExists</c>.</para>
     /// </remarks>
-    [Experimental("BSKYSpaces", UrlFormat = "https://bluesky.idunno.dev/docs/spaces.html")]
     [RequiresDynamicCode("Make sure all required types are preserved in the jsonSerializerOptions parameter.")]
     [RequiresUnreferencedCode("Make sure all required types are preserved in the jsonSerializerOptions parameter.")]
     [SuppressMessage("ApiDesign", "RS0026:Do not add multiple public overloads with optional parameters", Justification = "The convenience overload and the explicit serializer-options overload provide equivalent AOT and reflection-based use.")]
@@ -349,7 +342,6 @@ public partial class AtProtoAgent
     /// <remarks>
     /// <para>The endpoint may return <c>SpaceNotFound</c>.</para>
     /// </remarks>
-    [Experimental("BSKYSpaces", UrlFormat = "https://bluesky.idunno.dev/docs/spaces.html")]
     [RequiresDynamicCode("Use a PutSpaceRecord overload which takes JsonSerializerOptions instead.")]
     [RequiresUnreferencedCode("Use a PutSpaceRecord overload which takes JsonSerializerOptions instead.")]
     [SuppressMessage("ApiDesign", "RS0026:Do not add multiple public overloads with optional parameters", Justification = "The convenience overload and the explicit serializer-options overload provide equivalent AOT and reflection-based use.")]
@@ -394,7 +386,6 @@ public partial class AtProtoAgent
     /// <remarks>
     /// <para>The endpoint may return <c>SpaceNotFound</c>.</para>
     /// </remarks>
-    [Experimental("BSKYSpaces", UrlFormat = "https://bluesky.idunno.dev/docs/spaces.html")]
     [RequiresDynamicCode("Make sure all required types are preserved in the jsonSerializerOptions parameter.")]
     [RequiresUnreferencedCode("Make sure all required types are preserved in the jsonSerializerOptions parameter.")]
     [SuppressMessage("ApiDesign", "RS0026:Do not add multiple public overloads with optional parameters", Justification = "The convenience overload and the explicit serializer-options overload provide equivalent AOT and reflection-based use.")]
@@ -452,7 +443,6 @@ public partial class AtProtoAgent
     /// <remarks>
     /// <para>The endpoint may return <c>SpaceNotFound</c>.</para>
     /// </remarks>
-    [Experimental("BSKYSpaces", UrlFormat = "https://bluesky.idunno.dev/docs/spaces.html")]
     public async Task<AtProtoHttpResult<DeleteResult>> DeleteSpaceRecord(
         SpaceAtUri space,
         Nsid collection,

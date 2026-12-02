@@ -42,10 +42,36 @@ internal static class SpaceCrypto
         const string prefix = "did:key:";
         if (!did.Value.StartsWith(prefix, StringComparison.Ordinal))
         {
-            throw new InvalidDataException("A P-256 did:key is required.");
+            throw new SpaceKemException("A P-256 did:key is required.");
         }
 
-        return SigningKeyVerifier.ParseKey(did.Value[prefix.Length..]).CreateKeyAgreement();
+        try
+        {
+            return SigningKeyVerifier.ParseKey(did.Value[prefix.Length..]).CreateKeyAgreement();
+        }
+        catch (InvalidDataException exception)
+        {
+            throw new SpaceKemException("The P-256 KEM key is invalid.", exception);
+        }
+    }
+
+    /// <summary>Creates a P-256 KEM key from the repository's verified DID document.</summary>
+    internal static ECDiffieHellman CreateKemKey(DidDocument? document, Did repo)
+    {
+        try
+        {
+            SigningKey key = SigningKeyVerifier.GetKey(document, repo, "atproto_kem");
+            if (document?.VerificationMethods?.Single(method => method.Id == $"{repo}#atproto_kem").Type != "Multikey")
+            {
+                throw new InvalidDataException("The repository's KEM verification method must be a Multikey.");
+            }
+
+            return key.CreateKeyAgreement();
+        }
+        catch (InvalidDataException exception)
+        {
+            throw new SpaceKemException("The repository's P-256 KEM key is invalid.", exception);
+        }
     }
 
     /// <summary>Encodes a P-256 public point in HPKE's uncompressed form.</summary>

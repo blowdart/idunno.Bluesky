@@ -32,7 +32,9 @@ public static partial class AtProtoServer
     /// <exception cref="ArgumentOutOfRangeException">The maximum buffered response size is not positive.</exception>
     /// <exception cref="InvalidOperationException">The credential is expired.</exception>
     /// <exception cref="ObjectDisposedException">The credential has been disposed.</exception>
-    /// <exception cref="InvalidDataException">The author's KEM key, response MAC, record identity or CID cannot be verified.</exception>
+    /// <exception cref="SpaceKemException">The author's KEM key is invalid.</exception>
+    /// <exception cref="SpaceMacException">The response MAC cannot be verified.</exception>
+    /// <exception cref="SpaceRepoVerificationException">The record identity, value or CID is invalid.</exception>
     /// <remarks>
     /// <para>The endpoint may return <c>InvalidSpaceMac</c>, <c>RecordNotFound</c>, <c>SpaceNotFound</c>,
     /// <c>RepoNotFound</c>, <c>RepoTakendown</c>, <c>RepoSuspended</c> or <c>RepoDeactivated</c>.</para>
@@ -40,7 +42,6 @@ public static partial class AtProtoServer
     /// and disable automatic redirects. Invalid authentication throws rather than returning unverified content.
     /// A MAC is not transferable proof of authorship and does not encrypt the record.</para>
     /// </remarks>
-    [Experimental("BSKYSpaces", UrlFormat = "https://bluesky.idunno.dev/docs/spaces.html")]
     public static Task<AtProtoHttpResult<AtProtoRepositoryRecord>> GetSpaceRecord(
         SpaceAtUri uri,
         SpaceCredential credential,
@@ -60,21 +61,20 @@ public static partial class AtProtoServer
             cancellationToken: cancellationToken);
 
     /// <summary>Verifies a record using the agent's configured PLC directory for the author's KEM key.</summary>
-    [Experimental("BSKYSpaces", UrlFormat = "https://bluesky.idunno.dev/docs/spaces.html")]
     [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "The response is registered in SpaceSourceGenerationContext.")]
     [UnconditionalSuppressMessage("AOT", "IL3050", Justification = "The response is registered in SpaceSourceGenerationContext.")]
     internal static async Task<AtProtoHttpResult<AtProtoRepositoryRecord>> GetSpaceRecordCore(
         SpaceAtUri uri,
-        SpaceCredential credential,
+        SpaceCredential? credential,
         Uri service,
         HttpClient httpClient,
         ILoggerFactory? loggerFactory,
         int maximumResponseSize,
         Uri? plcDirectory,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        SpaceAccountRead? account = null)
     {
         ArgumentNullException.ThrowIfNull(uri);
-        ArgumentNullException.ThrowIfNull(credential);
         ArgumentNullException.ThrowIfNull(service);
         ArgumentNullException.ThrowIfNull(httpClient);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maximumResponseSize);
@@ -84,19 +84,37 @@ public static partial class AtProtoServer
         }
 
         SpaceAtUri space = new(uri.SpaceDid, uri.SpaceType, uri.SpaceKey);
-        credential.EnsureUsable(space);
+        ValidateSpaceReadAuthorization(space, uri.AuthorDid, credential, service, account);
+        if (account is not null)
+        {
+            AtProtoHttpClient<SpaceRecordResponse> accountClient = CreateClient<SpaceRecordResponse>(null, loggerFactory, maximumResponseSize);
+            AtProtoHttpResult<SpaceRecordResponse> own = await accountClient.Get(
+                service: service,
+                endpoint: $"/xrpc/com.atproto.space.getRecord?space={Uri.EscapeDataString(space.ToString())}&repo={Uri.EscapeDataString(uri.AuthorDid.Value)}&collection={Uri.EscapeDataString(uri.Collection!.ToString())}&rkey={Uri.EscapeDataString(uri.RecordKey!.Value)}",
+                credentials: account.Credentials,
+                httpClient: httpClient,
+                onCredentialsUpdated: account.OnCredentialsUpdated,
+                jsonSerializerOptions: AtProtoJsonSerializerOptions,
+                cancellationToken: cancellationToken).ConfigureAwait(false);
+            if (own.Succeeded)
+            {
+                ValidateSpaceRecord(own.Result, uri);
+            }
+
+            return new AtProtoHttpResult<AtProtoRepositoryRecord>(
+                result: own.Succeeded ? new AtProtoRepositoryRecord(uri, own.Result.Cid, JsonObject.Create(own.Result.Value)) : null,
+                statusCode: own.StatusCode,
+                httpResponseHeaders: own.HttpResponseHeaders,
+                atErrorDetail: own.AtErrorDetail,
+                rateLimit: own.RateLimit);
+        }
+
         DidDocument? document = await IdentityResolution.ResolveDidDocumentAsync(
             did: uri.AuthorDid,
             plcDirectory: plcDirectory,
             httpClient: httpClient,
             cancellationToken: cancellationToken).ConfigureAwait(false);
-        SigningKey key = SigningKeyVerifier.GetKey(document, uri.AuthorDid, "atproto_kem");
-        if (document?.VerificationMethods?.Single(method => method.Id == $"{uri.AuthorDid}#atproto_kem").Type != "Multikey")
-        {
-            throw new InvalidDataException("The author's KEM verification method must be a Multikey.");
-        }
-
-        using ECDiffieHellman recipient = key.CreateKeyAgreement();
+        using ECDiffieHellman recipient = SpaceCrypto.CreateKemKey(document, uri.AuthorDid);
         using ECDiffieHellman ephemeral = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
         Did keyShare = SpaceCrypto.ToDidKey(ephemeral.ExportParameters(false));
         byte[] secret = SpaceCrypto.Export(
@@ -110,7 +128,7 @@ public static partial class AtProtoServer
             AtProtoHttpClient<SpaceRecordResponse> client = CreateClient<SpaceRecordResponse>(null, loggerFactory, maximumResponseSize);
             client.OnSendingRequest = (request, _) =>
             {
-                credential.SignRequest(request, space, uri.AuthorDid);
+                credential!.SignRequest(request, space, uri.AuthorDid);
                 request.Headers.Add("Accept-Signature", SpaceResponseMac.Request(keyShare));
                 return Task.CompletedTask;
             };
@@ -123,16 +141,16 @@ public static partial class AtProtoServer
                     try
                     {
                         record = JsonSerializer.Deserialize(bytes, SpaceSourceGenerationContext.Default.SpaceRecordResponse) ??
-                            throw new InvalidDataException("The response contains no record.");
+                            throw new SpaceRepoVerificationException("The response contains no record.");
                     }
                     catch (JsonException exception)
                     {
-                        throw new InvalidDataException("The response contains an invalid space record.", exception);
+                        throw new SpaceRepoVerificationException("The response contains an invalid space record.", exception);
                     }
 
                     if (record.Cid is null)
                     {
-                        throw new InvalidDataException("The response contains no record CID.");
+                        throw new SpaceRepoVerificationException("The response contains no record CID.");
                     }
 
                     SpaceResponseMac.Verify(
@@ -183,7 +201,7 @@ public static partial class AtProtoServer
     /// <exception cref="ArgumentOutOfRangeException">The requested limit is outside 1 through 1000.</exception>
     /// <exception cref="InvalidOperationException">The credential is expired.</exception>
     /// <exception cref="ObjectDisposedException">The credential has been disposed.</exception>
-    /// <exception cref="InvalidDataException">A returned record identity, value or CID is invalid.</exception>
+    /// <exception cref="SpaceRepoVerificationException">A returned record identity, value or CID is invalid.</exception>
     /// <remarks>
     /// <para>The endpoint may return <c>SpaceNotFound</c>, <c>RepoNotFound</c>, <c>RepoTakendown</c>,
     /// <c>RepoSuspended</c>, <c>RepoDeactivated</c> or <c>InvalidCursor</c>.</para>
@@ -191,10 +209,9 @@ public static partial class AtProtoServer
     /// CIDs, but neither those CIDs, the listing's completeness nor record authorship is authenticated.
     /// Use <see cref="GetSpaceRecord"/> to authenticate individual records. Disable automatic redirects in the client.</para>
     /// </remarks>
-    [Experimental("BSKYSpaces", UrlFormat = "https://bluesky.idunno.dev/docs/spaces.html")]
     [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "The response is registered in SpaceSourceGenerationContext.")]
     [UnconditionalSuppressMessage("AOT", "IL3050", Justification = "The response is registered in SpaceSourceGenerationContext.")]
-    public static async Task<AtProtoHttpResult<PagedReadOnlyCollection<AtProtoRepositoryRecord>>> ListSpaceRecords(
+    public static Task<AtProtoHttpResult<PagedReadOnlyCollection<AtProtoRepositoryRecord>>> ListSpaceRecords(
         SpaceAtUri space,
         Did repo,
         SpaceCredential credential,
@@ -208,13 +225,45 @@ public static partial class AtProtoServer
         int maximumResponseSize = AtProtoHttpClient.DefaultMaximumResponseSize,
         CancellationToken cancellationToken = default)
     {
+        return ListSpaceRecordsCore(
+            space: space,
+            repo: repo,
+            credential: credential,
+            service: service,
+            httpClient: httpClient,
+            collection: collection,
+            limit: limit,
+            cursor: cursor,
+            excludeValues: excludeValues,
+            loggerFactory: loggerFactory,
+            maximumResponseSize: maximumResponseSize,
+            cancellationToken: cancellationToken);
+    }
+
+    /// <summary>Lists records using a space proof or account authentication restricted to the account's own repository.</summary>
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "The response is registered in SpaceSourceGenerationContext.")]
+    [UnconditionalSuppressMessage("AOT", "IL3050", Justification = "The response is registered in SpaceSourceGenerationContext.")]
+    internal static async Task<AtProtoHttpResult<PagedReadOnlyCollection<AtProtoRepositoryRecord>>> ListSpaceRecordsCore(
+        SpaceAtUri space,
+        Did repo,
+        SpaceCredential? credential,
+        Uri service,
+        HttpClient httpClient,
+        Nsid? collection,
+        int? limit,
+        string? cursor,
+        bool excludeValues,
+        ILoggerFactory? loggerFactory,
+        int maximumResponseSize,
+        CancellationToken cancellationToken,
+        SpaceAccountRead? account = null)
+    {
         ArgumentNullException.ThrowIfNull(space);
         ArgumentNullException.ThrowIfNull(repo);
-        ArgumentNullException.ThrowIfNull(credential);
         ArgumentNullException.ThrowIfNull(service);
         ArgumentNullException.ThrowIfNull(httpClient);
         ValidateSpaceReference(space);
-        credential.EnsureUsable(space);
+        ValidateSpaceReadAuthorization(space, repo, credential, service, account);
         if (limit is < 1 or > 1000)
         {
             throw new ArgumentOutOfRangeException(nameof(limit), limit, "limit must be between 1 and 1000.");
@@ -240,14 +289,15 @@ public static partial class AtProtoServer
         AtProtoHttpClient<ListSpaceRecordsResponse> client = CreateClient<ListSpaceRecordsResponse>(null, loggerFactory, maximumResponseSize);
         client.OnSendingRequest = (request, _) =>
         {
-            credential.SignRequest(request, space, repo);
+            credential?.SignRequest(request, space, repo);
             return Task.CompletedTask;
         };
         AtProtoHttpResult<ListSpaceRecordsResponse> response = await client.Get(
             service: service,
             endpoint: endpoint.ToString(),
-            credentials: null,
+            credentials: account?.Credentials,
             httpClient: httpClient,
+            onCredentialsUpdated: account?.OnCredentialsUpdated,
             jsonSerializerOptions: AtProtoJsonSerializerOptions,
             cancellationToken: cancellationToken).ConfigureAwait(false);
         List<AtProtoRepositoryRecord>? records = null;
@@ -255,7 +305,7 @@ public static partial class AtProtoServer
         {
             if (response.Result.Records is null || response.Result.Records.Count > (limit ?? 50))
             {
-                throw new InvalidDataException("The record listing is missing or exceeds the requested page size.");
+                throw new SpaceRepoVerificationException("The record listing is missing or exceeds the requested page size.");
             }
 
             records = [];
@@ -265,7 +315,7 @@ public static partial class AtProtoServer
                 if (entry is null || entry.Collection is null || entry.Rkey is null || entry.Cid is null ||
                     collection is not null && entry.Collection != collection || !paths.Add($"{entry.Collection}/{entry.Rkey}"))
                 {
-                    throw new InvalidDataException("The record listing contains a missing, duplicate or unexpected identity.");
+                    throw new SpaceRepoVerificationException("The record listing contains a missing, duplicate or unexpected identity.");
                 }
 
                 SpaceAtUri uri = new(
@@ -283,7 +333,7 @@ public static partial class AtProtoServer
                 }
                 else if (!excludeValues)
                 {
-                    throw new InvalidDataException("The record listing omitted a requested value.");
+                    throw new SpaceRepoVerificationException("The record listing omitted a requested value.");
                 }
 
                 records.Add(new AtProtoRepositoryRecord(uri, entry.Cid, value));
@@ -299,13 +349,49 @@ public static partial class AtProtoServer
     }
 
     /// <summary>Checks a record's original identity and canonical value before it can leave the read path.</summary>
-    [Experimental("BSKYSpaces", UrlFormat = "https://bluesky.idunno.dev/docs/spaces.html")]
     private static void ValidateSpaceRecord(SpaceRecordResponse record, SpaceAtUri expectedUri)
     {
         if (record.Uri != expectedUri || record.Cid is null || record.Value.ValueKind != JsonValueKind.Object ||
-            Cid.FromDagCbor(DagCbor.FromJsonElement(record.Value)) != record.Cid)
+            GetSpaceRecordCid(record.Value) != record.Cid)
         {
-            throw new InvalidDataException("The record identity or original value does not match its CID.");
+            throw new SpaceRepoVerificationException("The record identity or original value does not match its CID.");
+        }
+    }
+
+    /// <summary>Calculates a record CID while preserving malformed-value details.</summary>
+    private static Cid GetSpaceRecordCid(JsonElement value)
+    {
+        try
+        {
+            return Cid.FromDagCbor(DagCbor.FromJsonElement(value));
+        }
+        catch (InvalidDataException exception)
+        {
+            throw new SpaceRepoVerificationException("The record value is not valid AT Protocol data.", exception);
+        }
+
+    }
+
+    /// <summary>Prevents an account credential from being forwarded to another repository or another PDS.</summary>
+    private static void ValidateSpaceReadAuthorization(
+        SpaceAtUri space,
+        Did repo,
+        SpaceCredential? credential,
+        Uri service,
+        SpaceAccountRead? account)
+    {
+        if (account is null)
+        {
+            ArgumentNullException.ThrowIfNull(credential);
+            credential.EnsureUsable(space);
+        }
+        else
+        {
+            EnsureCredentialsMatchService(service, account.Credentials);
+            if (credential is not null || account.Credentials.Did != repo)
+            {
+                throw new ArgumentException("Account reads must target only the authenticated repository.", nameof(repo));
+            }
         }
     }
 }

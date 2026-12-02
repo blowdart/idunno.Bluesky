@@ -18,7 +18,6 @@ namespace idunno.AtProto.Space;
 /// A credential is usable across the repository hosts of its one space, independently of the account session.</para>
 /// <para>After disposal, <see cref="IsDisposed"/> is the only readable property. Expiration does not dispose the credential.</para>
 /// </remarks>
-[Experimental("BSKYSpaces", UrlFormat = "https://bluesky.idunno.dev/docs/spaces.html")]
 public sealed class SpaceCredential : IDisposable
 {
 #if NET9_0_OR_GREATER
@@ -134,12 +133,31 @@ public sealed class SpaceCredential : IDisposable
         }
     }
 
-    /// <summary>Checks scope and lifetime before signing the exact credential and repository audience.</summary>
-    internal void SignRequest(HttpRequestMessage request, SpaceAtUri space, Did audience)
+    /// <summary>Signs a request with this credential and its exact repository audience.</summary>
+    /// <param name="request">The request to receive the credential and signature headers.</param>
+    /// <param name="space">The space to which the request applies.</param>
+    /// <param name="audience">The DID of the repository or authority receiving the request.</param>
+    /// <exception cref="ArgumentNullException">A required argument is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException"><paramref name="space"/> is not the credential's space.</exception>
+    /// <exception cref="InvalidOperationException">The credential has expired or a signature header is already present.</exception>
+    /// <exception cref="ObjectDisposedException">The credential has been disposed.</exception>
+    /// <remarks>
+    /// <para>The proof covers the authorization and audience, not the method, URL or body. It can be replayed until the
+    /// credential expires. The caller must protect the destination against SSRF and disable automatic redirects.</para>
+    /// </remarks>
+    public void SignRequest(HttpRequestMessage request, SpaceAtUri space, Did audience)
     {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(space);
+        ArgumentNullException.ThrowIfNull(audience);
         lock (_gate)
         {
             ValidateUse(space);
+            if (request.Headers.Contains("Authorization") || request.Headers.Contains("Atproto-Space-Audience") ||
+                request.Headers.Contains("Signature-Input") || request.Headers.Contains("Signature"))
+            {
+                throw new InvalidOperationException("The request already contains a credential or signature header.");
+            }
 
             string authorization = "Atproto-Space-Credential " + _token;
             const string parameters = "(\"authorization\" \"atproto-space-audience\");tag=\"atproto-space-credential\"";

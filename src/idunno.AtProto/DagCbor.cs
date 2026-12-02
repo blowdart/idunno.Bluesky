@@ -72,7 +72,7 @@ public static class DagCbor
                 }
                 else if (properties.Length == 1 && properties[0].Name == "$bytes" && properties[0].Value.ValueKind == JsonValueKind.String)
                 {
-                    writer.WriteByteString(properties[0].Value.GetBytesFromBase64());
+                    writer.WriteByteString(new Bytes(properties[0].Value.GetString()!).ToBytes());
                 }
                 else
                 {

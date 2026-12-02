@@ -6,7 +6,8 @@ ASP.NET Core helpers for hosting AT Protocol Spaces endpoints.
 
 ## Key Features
 
-* Provides a framework-neutral managed-space access handler with an ASP.NET Core endpoint helper.
+* Provides ASP.NET Core endpoint helpers for the framework-neutral managed-space access handler.
+* Hosts the `confirmRegistration` and `notifySpaceUpdate` callbacks a space authority sends to a registered syncing service.
 * Trimming is supported for applications targeting .NET 9.0 or later.
 
 ## Documentation

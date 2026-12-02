@@ -1,8 +1,6 @@
 // Copyright (c) Barry Dorrans. All rights reserved.
 // Licensed under the MIT License.
 
-#pragma warning disable BSKYSpaces
-
 using System.Text.Json;
 
 using idunno.AtProto.Authentication;
@@ -353,6 +351,56 @@ public class SpaceMembershipTests
         Assert.Equal("org.example.policy", policyDocument.RootElement.GetProperty("policy").GetProperty("$type").GetString());
         Assert.True(policyDocument.RootElement.GetProperty("policy").GetProperty("enabled").GetBoolean());
         Assert.Equal("com.atproto.memberspace.member", memberDocument.RootElement.GetProperty("$type").GetString());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PermissionedLabelsRoundTripThroughTypedRepositoryEnvelopes(bool includeOptionalFields)
+    {
+        const string target = "at:space/did:plc:owner/app.example.space/main/did:plc:author/app.example.post/test";
+        const string labelJson = """{"uri":"at:space/did:plc:owner/app.example.space/main/did:plc:labeler/com.atproto.label.record/3k4duaz5vfs2b","value":{"$type":"com.atproto.label.record","uri":"at:space/did:plc:owner/app.example.space/main/did:plc:author/app.example.post/test","val":"spoiler","cts":"2026-12-01T12:00:00Z"}}""";
+        AtProtoRepositoryRecord<SpaceLabelRecord>? envelope = JsonSerializer.Deserialize<AtProtoRepositoryRecord<SpaceLabelRecord>>(
+            labelJson,
+            AtProtoJsonSerializerOptions.Default);
+        Assert.NotNull(envelope);
+        SpaceLabelRecord label = envelope.Value;
+        Assert.Equal(target, label.Uri.OriginalString);
+        Assert.Equal("spoiler", label.Value);
+        Assert.Null(label.Cid);
+        Assert.Null(label.ExpiresAt);
+        if (includeOptionalFields)
+        {
+            label = label with
+            {
+                Cid = Cid.FromDagCbor([0xa0]),
+                ExpiresAt = label.CreationTimestamp.AddDays(1)
+            };
+        }
+
+        string json = JsonSerializer.Serialize(label, AtProtoJsonSerializerOptions.Default);
+        using JsonDocument document = JsonDocument.Parse(json);
+        Assert.Equal("com.atproto.label.record", document.RootElement.GetProperty("$type").GetString());
+        Assert.Equal(includeOptionalFields, document.RootElement.TryGetProperty("cid", out _));
+        Assert.Equal(includeOptionalFields, document.RootElement.TryGetProperty("exp", out _));
+        Assert.False(document.RootElement.TryGetProperty("src", out _));
+        Assert.False(document.RootElement.TryGetProperty("sig", out _));
+        Assert.False(document.RootElement.TryGetProperty("neg", out _));
+        Assert.Equal(label, JsonSerializer.Deserialize<SpaceLabelRecord>(json, AtProtoJsonSerializerOptions.Default));
+    }
+
+    [Fact]
+    public void PermissionedLabelValuesEnforceTheUtf8ByteLimit()
+    {
+        SpaceLabelRecord label = new()
+        {
+            Uri = new Uri("at:space/did:plc:owner/app.example.space/main/did:plc:author/app.example.post/test"),
+            Value = new string('\u00a3', 64),
+            CreationTimestamp = DateTimeOffset.UnixEpoch
+        };
+
+        Assert.Equal(128, System.Text.Encoding.UTF8.GetByteCount(label.Value));
+        Assert.Throws<ArgumentOutOfRangeException>(() => label with { Value = new string('\u00a3', 65) });
     }
 
     [Theory]
