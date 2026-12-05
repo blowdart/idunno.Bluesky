@@ -77,14 +77,7 @@ public record ListViewBasic : View
         PurposeValue = purposeValue ?? ListPurposeConverter.ToWireValue(purpose);
         Avatar = avatar;
 
-        if (listItemCount is not null)
-        {
-            ListItemCount = listItemCount;
-        }
-        else
-        {
-            ListItemCount = 0;
-        }
+        ListItemCount = listItemCount;
 
         if (labels is null)
         {
@@ -160,9 +153,12 @@ public record ListViewBasic : View
     public Uri? Avatar { get; init; }
 
     /// <summary>
-    /// The number of items in the list.
+    /// The number of items in the list, or <see langword="null"/> when the service did not report it.
     /// </summary>
-    [NotNull]
+    /// <remarks>
+    /// <para>The Lexicon makes <c>listItemCount</c> optional. An omitted count is kept as <see langword="null"/> rather than
+    /// being replaced with zero, so re-serializing a view does not invent a count the service never sent.</para>
+    /// </remarks>
     public int? ListItemCount { get; init; }
 
     /// <summary>

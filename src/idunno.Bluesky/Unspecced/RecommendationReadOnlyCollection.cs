@@ -2,7 +2,6 @@
 // Licensed under the MIT License.
 
 using System.Collections.ObjectModel;
-using System.Diagnostics.CodeAnalysis;
 
 namespace idunno.Bluesky.Unspecced;
 
@@ -12,7 +11,12 @@ namespace idunno.Bluesky.Unspecced;
 /// <typeparam name="T">The type of items the list contains.</typeparam>
 /// <param name="list">The list to create this instance of <see cref="RecommendationReadOnlyCollection{T}"/> from.</param>
 /// <param name="recommendationId">An optional identifier for the recommendation which produced <paramref name="list"/>.</param>
-[Experimental("BSKYUnspecced", UrlFormat = "https://bluesky.idunno.dev/docs/unspecced.html")]
+/// <remarks>
+/// <para>The unspecced endpoints that return this type remain experimental, but this type itself is not. It is used by
+/// <see cref="AtmosphereExploreTab"/>, which is serialized through the source-generated <c>SourceGenerationContext</c>. The
+/// generated code names this type and cannot suppress an experimental diagnostic, so marking it <c>[Experimental]</c> would
+/// break the build.</para>
+/// </remarks>
 public class RecommendationReadOnlyCollection<T>(IList<T> list, string? recommendationId) : ReadOnlyCollection<T>([.. list])
 {
     /// <summary>

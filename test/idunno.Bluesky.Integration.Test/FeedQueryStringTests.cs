@@ -160,7 +160,7 @@ public class FeedQueryStringTests
         BlueskyAgent agent = new(new TestHttpClientFactory(testServer)) { Credentials = CreateCredentials(), Service = TestServerBuilder.DefaultUri };
 
         await agent.SearchPostsV2(
-            sort: SortOrder.Recent,
+            sort: "recent",
             cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.DoesNotContain("?&", queryString, StringComparison.Ordinal);
@@ -177,10 +177,15 @@ public class FeedQueryStringTests
 
         await agent.SearchPostsV2(
             query: "hello",
-            sort: SortOrder.Recent,
+            sort: "future_sort",
+            since: "2025-01-01",
+            until: "2025-02-01",
             cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Contains("query=hello", queryString, StringComparison.Ordinal);
+        Assert.Contains("sort=future_sort", queryString, StringComparison.Ordinal);
+        Assert.Contains("since=2025-01-01", queryString, StringComparison.Ordinal);
+        Assert.Contains("until=2025-02-01", queryString, StringComparison.Ordinal);
         Assert.DoesNotContain("?&", queryString, StringComparison.Ordinal);
     }
 
@@ -194,7 +199,7 @@ public class FeedQueryStringTests
 
         await BlueskyServer.SearchPosts(
             query: "test",
-            searchOrder: SearchOrder.Latest,
+            searchOrder: "future_sort",
             since: null,
             until: null,
             mentions: null,
@@ -211,6 +216,7 @@ public class FeedQueryStringTests
             cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Contains("author=test.invalid", queryString, StringComparison.Ordinal);
+        Assert.Contains("sort=future_sort", queryString, StringComparison.Ordinal);
         Assert.DoesNotContain("mentions=", queryString, StringComparison.Ordinal);
     }
 
@@ -224,7 +230,7 @@ public class FeedQueryStringTests
 
         await BlueskyServer.SearchPosts(
             query: "test",
-            searchOrder: SearchOrder.Latest,
+            searchOrder: "latest",
             since: null,
             until: null,
             mentions: new Handle("mentioned.invalid"),
@@ -277,7 +283,7 @@ public class FeedQueryStringTests
 
         AtProtoHttpResult<SearchResults> result = await BlueskyServer.SearchPosts(
             query: "test",
-            searchOrder: SearchOrder.Latest,
+            searchOrder: "latest",
             since: null,
             until: null,
             mentions: null,
@@ -330,7 +336,7 @@ public class FeedQueryStringTests
 
         await agent.GetAuthorFeed(
             s_did,
-            filter: FeedFilter.PostsWithVideo,
+            filter: "posts_with_video",
             cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Contains("filter=posts_with_video", queryString, StringComparison.Ordinal);
@@ -338,9 +344,10 @@ public class FeedQueryStringTests
     }
 
     [Theory]
-    [InlineData(FeedFilter.PostsAndRepliesOnly, true, "filter=posts_and_replies_only", "includePins=true")]
-    [InlineData(FeedFilter.PostsNoReplies, false, "filter=posts_no_replies", "includePins=false")]
-    public async Task GetAuthorFeedSendsLexiconFilterAndLowercaseIncludePins(FeedFilter filter, bool includePins, string expectedFilter, string expectedPins)
+    [InlineData("posts_and_replies_only", true, "filter=posts_and_replies_only", "includePins=true")]
+    [InlineData("posts_no_replies", false, "filter=posts_no_replies", "includePins=false")]
+    [InlineData("future_filter", false, "filter=future_filter", "includePins=false")]
+    public async Task GetAuthorFeedSendsLexiconFilterAndLowercaseIncludePins(string filter, bool includePins, string expectedFilter, string expectedPins)
     {
         string queryString = string.Empty;
 
@@ -430,11 +437,11 @@ public class FeedQueryStringTests
 
         using TestServer testServer = CreateSearchServer(
             "/xrpc/app.bsky.feed.getSuggestedFeeds",
-            """{"feeds":[]}""",
+            """{"feeds":[],"recIdStr":"feed-recommendation"}""",
             value => queryString = value);
         using HttpClient httpClient = testServer.CreateClient();
 
-        await BlueskyServer.GetSuggestedFeeds(
+        AtProtoHttpResult<SuggestedFeeds> result = await BlueskyServer.GetSuggestedFeeds(
             limit: 10,
             cursor: "next page",
             service: TestServerBuilder.DefaultUri,
@@ -448,6 +455,8 @@ public class FeedQueryStringTests
 
         Assert.Contains("limit=10", queryString, StringComparison.Ordinal);
         Assert.Contains("cursor=next%20page", queryString, StringComparison.Ordinal);
+        Assert.True(result.Succeeded);
+        Assert.Equal("feed-recommendation", result.Result.RecommendationId);
     }
 
     [Fact]

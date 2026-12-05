@@ -35,7 +35,8 @@ public static partial class AtProtoServer
     /// <remarks>
     /// <para>The endpoint may return <c>SpaceNotFound</c>, <c>RepoTakendown</c> or <c>RepoDeactivated</c>.</para>
     /// <para>Removed writers can be forgotten after 72 hours; restart without a cursor if the last revision is older.
-    /// Unknown update types are skipped. The listing is not response-MAC authenticated and does not prove completeness or freshness.
+    /// Unknown update types are omitted from the typed collection but retained in <see cref="SpaceWriterPage.RawUpdates"/>.
+    /// The listing is not response-MAC authenticated and does not prove completeness or freshness.
     /// Disable automatic redirects in the client.</para>
     /// </remarks>
     [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "The response is registered in SpaceSourceGenerationContext.")]
@@ -89,7 +90,7 @@ public static partial class AtProtoServer
         List<SpaceWriterUpdate> updates = [];
         if (response.Succeeded)
         {
-            if (response.Result.Repos is null || response.Result.Repos.Count > (limit ?? 100))
+            if (response.Result.Repos is null || response.Result.RawRepos.Count > (limit ?? 100))
             {
                 throw new InvalidDataException("The writer listing contains missing or invalid updates.");
             }
@@ -107,7 +108,7 @@ public static partial class AtProtoServer
         }
 
         return new AtProtoHttpResult<PagedReadOnlyCollection<SpaceWriterUpdate>>(
-            result: response.Succeeded ? new PagedReadOnlyCollection<SpaceWriterUpdate>(updates, response.Result.Cursor) : null,
+            result: response.Succeeded ? new SpaceWriterPage(updates, response.Result.RawRepos, response.Result.Cursor) : null,
             statusCode: response.StatusCode,
             httpResponseHeaders: response.HttpResponseHeaders,
             atErrorDetail: response.AtErrorDetail,

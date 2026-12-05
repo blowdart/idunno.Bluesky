@@ -338,6 +338,31 @@ public static class Maximum
     public static readonly int AtmosphereExploreArticleRecommendations = 100;
 
     /// <summary>
+    /// The maximum number of Atmosphere Explore gallery recommendations that can be requested.
+    /// </summary>
+    public static readonly int AtmosphereExploreGalleryRecommendations = 100;
+
+    /// <summary>
+    /// The maximum number of Atmosphere activity recommendations that can be requested.
+    /// </summary>
+    public static readonly int AtmosphereActivityRecommendations = 100;
+
+    /// <summary>
+    /// The maximum number of hydrated Atmosphere activity recommendations that can be requested.
+    /// </summary>
+    public static readonly int AtmosphereRecommendedActivity = 100;
+
+    /// <summary>
+    /// The maximum number of Atmosphere record views that can be requested in a single call.
+    /// </summary>
+    public static readonly int AtmosphereRecordViews = 25;
+
+    /// <summary>
+    /// The maximum length, in UTF-8 bytes, of the category used to filter Atmosphere applications.
+    /// </summary>
+    public static readonly int AtmosphereAppCategoryLengthInBytes = 100;
+
+    /// <summary>
     /// The maximum number of suggested start packs that can be requested.
     /// </summary>
     public static readonly int SuggestedStarterPacks = 25;
@@ -954,6 +979,11 @@ public static class EmbeddedViewTypeDiscriminators
     /// The json type discriminator for a view over a feed generator
     /// </summary>
     public const string GeneratorView = "app.bsky.feed.defs#generatorView";
+
+    /// <summary>
+    /// The json type discriminator for a view over a list
+    /// </summary>
+    public const string ListViewBasic = "app.bsky.graph.defs#listViewBasic";
 
     /// <summary>
     /// The json type discriminator for a view over a list

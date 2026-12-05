@@ -14,10 +14,30 @@ namespace idunno.Bluesky.Chat;
 /// </summary>
 public sealed record AddReaction : MessageRelatedProfilesLogBase
 {
+    /// <summary>
+    /// Initializes a new instance of the <see cref="AddReaction"/> class.
+    /// </summary>
+    /// <param name="conversationId">The conversation identifier.</param>
+    /// <param name="revision">The conversation revision.</param>
+    /// <param name="message">The message associated with the log entry.</param>
+    /// <param name="reaction">The reaction associated with the message.</param>
+    /// <param name="relatedProfiles">The optional profiles referenced by the message.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="conversationId"/>, <paramref name="revision"/>, <paramref name="message"/> or <paramref name="reaction"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException"><paramref name="relatedProfiles"/> contains a <see langword="null"/> entry.</exception>
     [JsonConstructor]
-    internal AddReaction(string conversationId, string revision, MessageViewBase message, ReactionView reaction, IReadOnlyCollection<ProfileViewBasic> relatedProfiles)
-        : base(conversationId, revision, message, relatedProfiles)
+    public AddReaction(
+        string conversationId,
+        string revision,
+        MessageViewBase message,
+        ReactionView reaction,
+        IReadOnlyCollection<ProfileViewBasic>? relatedProfiles = null)
+        : base(
+            conversationId: conversationId,
+            revision: revision,
+            message: message,
+            relatedProfiles: relatedProfiles)
     {
+        ArgumentNullException.ThrowIfNull(reaction);
         Reaction = reaction;
     }
 

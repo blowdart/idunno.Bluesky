@@ -69,8 +69,15 @@ public class SessionTests
             CreateJwt(),
             "refreshJwt");
 
-        Assert.Equal(expected, new Session(createSessionResponse).Status);
-        Assert.Equal(expected, new Session(getSessionResponse, accessCredentials).Status);
+        Session created = new(createSessionResponse);
+        Session retrieved = new(getSessionResponse, accessCredentials);
+        Assert.Equal(expected, created.Status);
+        Assert.Equal(expected, retrieved.Status);
+        Assert.Equal(status, created.StatusValue);
+        Assert.Equal(status, retrieved.StatusValue);
+        Assert.Equal("suspended", (created with { Status = AccountStatus.Suspended }).StatusValue);
+        Assert.Equal(status, created.StatusValue);
+        Assert.Throws<JsonException>(() => created with { Status = AccountStatus.Unknown });
     }
 
     [Fact]

@@ -119,6 +119,31 @@ public class NotificationMappingTests
     }
 
     [Fact]
+    public void UnknownNotificationRecordsPreserveTheirDiscriminatorWhenSerialized()
+    {
+        string json = BuildNotificationJson("like")
+            .Replace(
+                "\"$type\": \"app.bsky.feed.post\"",
+                "\"$type\": \"com.example.future\"",
+                StringComparison.Ordinal)
+            .Replace(
+                "\"text\": \"Have a new notification\"",
+                "\"answer\": 42",
+                StringComparison.Ordinal);
+
+        NotificationResponse response = JsonSerializer.Deserialize<NotificationResponse>(
+            json,
+            BlueskyServer.BlueskyJsonSerializerOptions)!;
+
+        using JsonDocument serialized = JsonDocument.Parse(JsonSerializer.Serialize(
+            response,
+            BlueskyServer.BlueskyJsonSerializerOptions));
+        JsonElement record = serialized.RootElement.GetProperty("record");
+        Assert.Equal("com.example.future", record.GetProperty("$type").GetString());
+        Assert.Equal(42, record.GetProperty("answer").GetInt32());
+    }
+
+    [Fact]
     public void LabelsAreEmptyRatherThanNullWhenTheResponseOmitsThem()
     {
         NotificationResponse response = JsonSerializer.Deserialize<NotificationResponse>(

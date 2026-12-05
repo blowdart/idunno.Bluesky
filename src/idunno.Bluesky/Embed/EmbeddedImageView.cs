@@ -19,7 +19,7 @@ public sealed record EmbeddedImageView
     /// <param name="aspectRatio">An optional aspect ratio for the image.</param>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="thumbnailUri"/>, <paramref name="fullSizeUri"/> or <paramref name="altText"/> is <see langword="null" />.</exception>
     [JsonConstructor]
-    internal EmbeddedImageView(Uri thumbnailUri, Uri fullSizeUri, string altText, AspectRatio? aspectRatio)
+    public EmbeddedImageView(Uri thumbnailUri, Uri fullSizeUri, string altText, AspectRatio? aspectRatio)
     {
         ArgumentNullException.ThrowIfNull(thumbnailUri);
         ArgumentNullException.ThrowIfNull(fullSizeUri);

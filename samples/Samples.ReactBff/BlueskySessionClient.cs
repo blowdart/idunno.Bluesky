@@ -47,7 +47,8 @@ internal sealed class BlueskySessionClient(BlueskyAgent agent) : ISessionClient
             throw UpstreamFailure("Post creation (check your account before retrying)", (int)result.StatusCode);
         }
 
-        return result.Result.StrongReference;
+        return result.Result.StrongReference
+            ?? throw new InvalidOperationException("The server omitted the optional write result, so the created post cannot be referenced.");
     }
 
     public async Task DeletePostAsync(StrongReference post, CancellationToken cancellationToken)

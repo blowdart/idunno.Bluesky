@@ -4,7 +4,7 @@
 namespace idunno.Bluesky.Feed;
 
 /// <summary>
-/// A collection of <see cref="PostView"/>s returned from <see cref="BlueskyAgent.SearchPosts(string, DateOnly, DateOnly, SearchOrder?, AtProto.AtIdentifier?, AtProto.AtIdentifier?, string?, string?, Uri?, ICollection{string}?, int?, string?, IEnumerable{AtProto.Did}?, CancellationToken)"/>
+/// A collection of <see cref="PostView"/>s returned from <see cref="BlueskyAgent.SearchPosts(string, DateOnly, DateOnly, string?, AtProto.AtIdentifier?, AtProto.AtIdentifier?, string?, string?, Uri?, ICollection{string}?, int?, string?, IEnumerable{AtProto.Did}?, CancellationToken)"/>
 /// </summary>
 public sealed class SearchResults : PagedViewReadOnlyCollection<PostView>
 {

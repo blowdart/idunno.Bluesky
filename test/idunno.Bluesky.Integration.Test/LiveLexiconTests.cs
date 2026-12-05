@@ -11,6 +11,7 @@ using idunno.Bluesky.Embed;
 using idunno.Bluesky.Embed.External;
 using idunno.Bluesky.Feed;
 using idunno.Bluesky.Graph;
+using idunno.Bluesky.Notifications;
 using idunno.Bluesky.Unspecced;
 
 namespace idunno.Bluesky.Integration.Test;
@@ -72,6 +73,56 @@ public class LiveLexiconTests
 
         Assert.True(result.Succeeded, $"Starter packs returned {result.StatusCode}: {result.AtErrorDetail}");
         Assert.NotEmpty(result.Result);
+    }
+
+    [Theory(Explicit = true)]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task UnspeccedSuggestedFeedsPreserveLiveRecommendation(bool authenticate)
+    {
+        using SuggestedFeedsResponseCapture capture = new();
+        using BlueskyAgent agent = new(capture);
+        if (authenticate)
+        {
+            string? handle = Environment.GetEnvironmentVariable("_BlueskyHandle");
+            string? password = Environment.GetEnvironmentVariable("_BlueskyPassword");
+            Assert.False(string.IsNullOrWhiteSpace(handle), "Set _BlueskyHandle to run this explicit test.");
+            Assert.False(string.IsNullOrWhiteSpace(password), "Set _BlueskyPassword to run this explicit test.");
+
+            AtProtoHttpResult<bool> login = await agent.Login(handle, password, cancellationToken: TestContext.Current.CancellationToken);
+            Assert.True(login.Succeeded, $"Login returned HTTP {(int)login.StatusCode}.");
+        }
+
+#pragma warning disable BSKYUnspecced
+        AtProtoHttpResult<RecommendationReadOnlyCollection<GeneratorView>> result =
+            await agent.GetSuggestedFeedsWithRecommendation(limit: 5, cancellationToken: TestContext.Current.CancellationToken);
+#pragma warning restore BSKYUnspecced
+
+        Assert.True(result.Succeeded, $"Suggested feeds returned HTTP {(int)result.StatusCode}.");
+        Assert.True(capture.Captured);
+        Assert.Equal(authenticate, capture.AuthenticatedRequest);
+        Assert.Equal(capture.FeedCount, result.Result.Count);
+        Assert.Equal(capture.RecommendationId, result.Result.RecommendationId);
+    }
+
+    [Fact(Explicit = true)]
+    public async Task AuthenticatedNotificationsAcceptAnUnrecognizedReason()
+    {
+        string? handle = Environment.GetEnvironmentVariable("_BlueskyHandle");
+        string? password = Environment.GetEnvironmentVariable("_BlueskyPassword");
+        Assert.False(string.IsNullOrWhiteSpace(handle), "Set _BlueskyHandle to run this explicit test.");
+        Assert.False(string.IsNullOrWhiteSpace(password), "Set _BlueskyPassword to run this explicit test.");
+
+        using BlueskyAgent agent = new();
+        AtProtoHttpResult<bool> login = await agent.Login(handle, password, cancellationToken: TestContext.Current.CancellationToken);
+        Assert.True(login.Succeeded, $"Login returned HTTP {(int)login.StatusCode}.");
+
+        AtProtoHttpResult<NotificationCollection> result = await agent.ListNotifications(
+            reasonValues: ["lexicon-audit-future-reason"],
+            limit: 1,
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.True(result.Succeeded, $"List notifications returned HTTP {(int)result.StatusCode}.");
     }
 
     [Fact(Explicit = true)]
@@ -140,6 +191,35 @@ public class LiveLexiconTests
                 StartCursor = root.TryGetProperty("startCursor", out JsonElement startCursor) ? startCursor.GetString() : null;
                 Cursor = root.TryGetProperty("cursor", out JsonElement cursor) ? cursor.GetString() : null;
                 FeedCount = root.GetProperty("feed").GetArrayLength();
+            }
+
+            return response;
+        }
+    }
+
+    private sealed class SuggestedFeedsResponseCapture() : DelegatingHandler(new HttpClientHandler()), IHttpClientFactory
+    {
+        internal bool Captured { get; private set; }
+
+        internal bool AuthenticatedRequest { get; private set; }
+
+        internal int FeedCount { get; private set; }
+
+        internal string? RecommendationId { get; private set; }
+
+        public HttpClient CreateClient(string name) => new(this, disposeHandler: false);
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            HttpResponseMessage response = await base.SendAsync(request, cancellationToken);
+            if (request.RequestUri?.AbsolutePath is "/xrpc/app.bsky.unspecced.getSuggestedFeeds" && response.IsSuccessStatusCode)
+            {
+                using JsonDocument document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken));
+                JsonElement root = document.RootElement;
+                FeedCount = root.GetProperty("feeds").EnumerateArray().Count(feed => feed.ValueKind is not JsonValueKind.Null);
+                RecommendationId = root.TryGetProperty("recIdStr", out JsonElement id) ? id.GetString() : null;
+                AuthenticatedRequest = request.Headers.Authorization is not null;
+                Captured = true;
             }
 
             return response;

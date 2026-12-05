@@ -63,4 +63,14 @@ public sealed record FeedViewPost : View
     /// </summary>
     [JsonInclude]
     public string? FeedContext { get; init; }
+
+    /// <summary>
+    /// Gets the unique identifier, per request, that may be passed back alongside interactions as <see cref="Interaction.RequestId"/>.
+    /// </summary>
+    /// <remarks>
+    /// <para>The lexicon limits this value to 100 UTF-8 bytes. It is server supplied, so it is not validated when a response is read.</para>
+    /// </remarks>
+    [JsonInclude]
+    [JsonPropertyName("reqId")]
+    public string? RequestId { get; init; }
 }

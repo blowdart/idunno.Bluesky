@@ -233,7 +233,7 @@ public class SpaceApiTests
 
         Assert.True(createRecord.Succeeded);
         Assert.Equal(recordUri, createRecord.Result.Uri.ToString());
-        Assert.Equal(createdCid, createRecord.Result.Cid.ToString());
+        Assert.Equal(createdCid, createRecord.Result.Cid?.ToString());
         Assert.Equal(ValidationStatus.Valid, createRecord.Result.ValidationStatus);
         SpaceAtUri createdRecordUri = Assert.IsType<SpaceAtUri>(createRecord.Result.Uri);
         RecordKey generatedRecordKey = Assert.IsType<RecordKey>(createdRecordUri.RecordKey);

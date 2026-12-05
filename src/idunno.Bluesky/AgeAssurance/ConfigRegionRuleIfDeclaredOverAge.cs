@@ -10,6 +10,55 @@ namespace idunno.Bluesky.AgeAssurance;
 /// </summary>
 /// <param name="Age">The <paramref name="Age"/> threshold.</param>
 /// <param name="Access">The access level granted when this rule applies.</param>
+/// <remarks>
+/// <para>The Lexicon defines <c>access</c> as an open string set. The original wire value is kept in <see cref="AccessValue"/>
+/// so an unrecognized value round-trips; <see cref="Access"/> projects it onto <see cref="AgeAssuranceAccess"/>.</para>
+/// </remarks>
 public sealed record ConfigRegionRuleIfDeclaredOverAge(
     [property: JsonRequired] int Age,
-    [property: JsonRequired] AgeAssuranceAccess Access) : ConfigRegionRule;
+    AgeAssuranceAccess Access) : ConfigRegionRule
+{
+    /// <summary>
+    /// Creates an instance for JSON deserialization.
+    /// </summary>
+    /// <remarks>
+    /// <para>The placeholder values are always replaced, because the wire properties they back are required.</para>
+    /// </remarks>
+    [JsonConstructor]
+    internal ConfigRegionRuleIfDeclaredOverAge() : this(Age: 0, Access: AgeAssuranceAccess.Unknown)
+    {
+    }
+
+    /// <summary>
+    /// Gets the access level granted when this rule applies.
+    /// </summary>
+    /// <exception cref="System.Text.Json.JsonException">The value being set is not a defined member.</exception>
+    /// <remarks>
+    /// <para>This is a projection of <see cref="AccessValue"/>. Values this library does not recognize are returned as
+    /// <see cref="AgeAssuranceAccess.Unknown"/>, while the original string is kept in <see cref="AccessValue"/> and written back unchanged.</para>
+    /// </remarks>
+    [JsonIgnore]
+    // .NET 8/9 source generation still binds ignored init-only members as constructor parameters.
+    [JsonPropertyName("accessProjection")]
+    public AgeAssuranceAccess Access
+    {
+        get => AgeAssuranceAccessConverter.FromWireValue(AccessValue);
+        init => AccessValue = AgeAssuranceAccessConverter.ToWireValue(value);
+    }
+
+    /// <summary>
+    /// Gets the service-defined wire value for <see cref="Access"/>, retaining values this library does not recognize.
+    /// </summary>
+    /// <exception cref="ArgumentNullException">The value being set is <see langword="null"/>.</exception>
+    [JsonRequired]
+    [JsonPropertyName("access")]
+    public string AccessValue
+    {
+        get;
+        init
+        {
+            ArgumentNullException.ThrowIfNull(value);
+            field = value;
+        }
+    } = AgeAssuranceAccessConverter.ToWireValue(Access);
+}

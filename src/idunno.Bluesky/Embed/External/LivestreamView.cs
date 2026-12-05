@@ -51,6 +51,14 @@ public record LivestreamView : Bluesky.View
     } = null!;
 
     /// <summary>
+    /// Gets the identifier of the provider that supplied this view, if any.
+    /// </summary>
+    /// <remarks>
+    /// <para>The lexicon limits this value to 128 characters. The value is reported by the server and is not validated on read.</para>
+    /// </remarks>
+    public string? ProviderId { get; init; }
+
+    /// <summary>
     /// Gets the date and time when the livestream was created, if available.
     /// </summary>
     public DateTimeOffset? CreatedAt { get; init; }
@@ -110,4 +118,9 @@ public record LivestreamView : Bluesky.View
     /// Gets the date and time when the livestream ended, if available.
     /// </summary>
     public DateTimeOffset? EndedAt { get; init; }
+
+    /// <summary>
+    /// Gets the date and time when the livestream was last observed, if available.
+    /// </summary>
+    public DateTimeOffset? LastSeenAt { get; init; }
 }

@@ -13,7 +13,7 @@ internal sealed record ApplyWritesRequest
     /// <summary>
     /// Creates a new instance of <see cref="ApplyWritesRequest"/>.
     /// </summary>
-    /// <param name="repo"><para>The DID of the repo to write against.</para></param>
+    /// <param name="repo"><para>The DID or handle of the repo to write against.</para></param>
     /// <param name="validate">
     ///   <para>Flag indicating what validation will be performed, if any.</para>
     ///   <para>A value of <keyword>true</keyword> requires lexicon schema validation of record data.</para>
@@ -24,15 +24,10 @@ internal sealed record ApplyWritesRequest
     /// <param name="writes"><para>The collection of transactions to batch.</para></param>
     /// <param name="swapCommit"><para>If provided, the entire operation will fail if the current repo commit CID does not match this value. Used to prevent conflicting repo mutations.</para></param>
     /// <exception cref="ArgumentOutOfRangeException">Thrown when <paramref name="repo"/> or <paramref name="writes"/> is null.</exception>
-    public ApplyWritesRequest(Did repo, bool? validate, ICollection<ApplyWritesRequestValueBase> writes, Cid? swapCommit)
+    public ApplyWritesRequest(AtIdentifier repo, bool? validate, ICollection<ApplyWritesRequestValueBase> writes, Cid? swapCommit)
     {
         ArgumentNullException.ThrowIfNull(repo);
         ArgumentNullException.ThrowIfNull(writes);
-
-        if (writes.Count == 0)
-        {
-            throw new ArgumentOutOfRangeException(nameof(writes), "cannot be empty.");
-        }
 
         Repo = repo;
         Validate = validate;
@@ -41,11 +36,11 @@ internal sealed record ApplyWritesRequest
     }
 
     /// <summary>
-    /// Gets the DID of the repo to write against
+    /// Gets the DID or handle of the repo to write against
     /// </summary>
     [JsonInclude]
     [JsonRequired]
-    public Did Repo { get; init; }
+    public AtIdentifier Repo { get; init; }
 
     /// <summary>
     /// Gets a flag indicating what validation will be performed, if any

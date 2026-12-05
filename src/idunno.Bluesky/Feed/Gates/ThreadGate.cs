@@ -112,6 +112,6 @@ public partial record ThreadGate : BlueskyRecord
     {
         ArgumentNullException.ThrowIfNull(post);
 
-        return new ThreadGate(post);
+        return new ThreadGate(post, rules: []);
     }
 }

@@ -1,7 +1,6 @@
 // Copyright (c) Barry Dorrans. All rights reserved.
 // Licensed under the MIT License.
 
-using System.Diagnostics.CodeAnalysis;
 using System.Text.Json.Serialization;
 
 using idunno.AtProto;
@@ -21,7 +20,7 @@ public sealed record ViewBlocked : View
     /// <param name="blockedAuthor">Information on the blocked author.</param>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="uri"/> or <paramref name="blockedAuthor"/> is <see langword="null" />.</exception>
     [JsonConstructor]
-    internal ViewBlocked(AtUri uri, BlockedAuthor blockedAuthor)
+    public ViewBlocked(AtUri uri, BlockedAuthor blockedAuthor)
     {
         ArgumentNullException.ThrowIfNull(uri);
         ArgumentNullException.ThrowIfNull(blockedAuthor);
@@ -40,9 +39,21 @@ public sealed record ViewBlocked : View
     /// <summary>
     /// Flag indicating the view is blocked.
     /// </summary>
-    [JsonIgnore]
-    [SuppressMessage("Performance", "CA1822:Mark members as static", Justification = "Instance property so it is reachable from a record instance and from pattern matching.")]
-    public bool Blocked => true;
+    /// <exception cref="ArgumentException">The value is <see langword="false"/>.</exception>
+    [JsonRequired]
+    public bool Blocked
+    {
+        get;
+        init
+        {
+            if (!value)
+            {
+                throw new ArgumentException("A blocked view must have its blocked flag set.", nameof(value));
+            }
+
+            field = value;
+        }
+    } = true;
 
     /// <summary>
     /// Information on the <see cref="BlockedAuthor"/>

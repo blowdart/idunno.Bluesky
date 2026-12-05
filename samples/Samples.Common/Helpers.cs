@@ -5,6 +5,8 @@ using System.CommandLine;
 using System.CommandLine.Help;
 using System.CommandLine.Invocation;
 
+using idunno.AtProto.Repo;
+
 using Microsoft.Extensions.Logging;
 
 namespace Samples.Common;
@@ -14,6 +16,21 @@ namespace Samples.Common;
 /// </summary>
 public class Helpers
 {
+    /// <summary>
+    /// Gets the strong reference from a record creation result.
+    /// </summary>
+    /// <param name="result">The record creation result.</param>
+    /// <returns>A strong reference to the created record.</returns>
+    /// <exception cref="ArgumentNullException">The <paramref name="result"/> is <see langword="null"/>.</exception>
+    /// <exception cref="InvalidOperationException">The server omitted the optional write result.</exception>
+    public static StrongReference GetRequiredStrongReference(CreateRecordResult result)
+    {
+        ArgumentNullException.ThrowIfNull(result);
+
+        return result.StrongReference
+            ?? throw new InvalidOperationException("The server omitted the optional write result, so the created record cannot be referenced.");
+    }
+
     static readonly Option<string?> s_handleOption = new("--handle", "-u", "/u")
     {
         Description = "The handle to use when authenticating to the PDS.",

@@ -37,6 +37,10 @@ namespace idunno.AtProto;
 
 [JsonSerializable(typeof(EmptyResponse))]
 
+[JsonSerializable(typeof(Identity.Model.SignPlcOperationRequest))]
+[JsonSerializable(typeof(Identity.Model.SignPlcOperationResponse))]
+[JsonSerializable(typeof(Identity.Model.SubmitPlcOperationRequest))]
+
 [JsonSerializable(typeof(AtIdentifier))]
 [JsonSerializable(typeof(AtUri))]
 [JsonSerializable(typeof(Blob))]
@@ -48,6 +52,8 @@ namespace idunno.AtProto;
 [JsonSerializable(typeof(Nsid))]
 [JsonSerializable(typeof(RecordKey))]
 [JsonSerializable(typeof(TimestampIdentifier))]
+[JsonSerializable(typeof(AccountStatus))]
+[JsonSerializable(typeof(AccountStatus?))]
 
 [JsonSerializable(typeof(SubjectType))]
 [JsonSerializable(typeof(StrongReference))]
@@ -68,8 +74,10 @@ namespace idunno.AtProto;
 
 [JsonSerializable(typeof(Sync.HostDescription))]
 [JsonSerializable(typeof(Sync.HostStatus))]
+[JsonSerializable(typeof(Sync.HostStatus?))]
 [JsonSerializable(typeof(Sync.RepoHostingStatus))]
 [JsonSerializable(typeof(Sync.RepoStatus))]
+[JsonSerializable(typeof(Sync.RepoStatus?))]
 [JsonSerializable(typeof(Sync.Model.ListBlobsResponse))]
 [JsonSerializable(typeof(Sync.Model.ListHostsResponse))]
 [JsonSerializable(typeof(Sync.HostedRepository))]
@@ -106,6 +114,7 @@ namespace idunno.AtProto;
 [JsonSerializable(typeof(Repo.Models.ListMissingBlobsResponse))]
 
 [JsonSerializable(typeof(CreateReportRequest))]
+[JsonSerializable(typeof(ModerationTool))]
 [JsonSerializable(typeof(ModerationReport))]
 
 [JsonSerializable(typeof(ServiceToken))]

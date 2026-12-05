@@ -10,9 +10,16 @@ namespace idunno.Bluesky.Chat.Group;
 /// </summary>
 public sealed record DisabledJoinLinkPreviewView : JoinLinkPreviewViewBase
 {
+    /// <summary>
+    /// Initializes a new instance of the <see cref="DisabledJoinLinkPreviewView"/> class.
+    /// </summary>
+    /// <param name="code">The join link code.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="code"/> is <see langword="null"/>.</exception>
     [JsonConstructor]
-    internal DisabledJoinLinkPreviewView(string code)
+    public DisabledJoinLinkPreviewView(string code)
     {
+        ArgumentNullException.ThrowIfNull(code);
+
         Code = code;
     }
 

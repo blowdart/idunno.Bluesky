@@ -35,8 +35,8 @@ public static partial class BlueskyServer
     /// <param name="excludeUrls">If provided, exclude posts with links pointing to any of these <see cref="Uri"/>.</param>
     /// <param name="excludeEmbeddedAtUris">If provided, exclude posts with embed any of the provided <see cref="AtUri"/>.</param>
     /// <param name="excludeHashTags">If provided, exclude posts with tagged with any of these hashtags. Do not include the hash (#) prefix.</param>
-    /// <param name="since">If provided, include posts indexed at or after this timestamp. </param>
-    /// <param name="until">If provided, include posts indexed before this timestamp.</param>
+    /// <param name="since">Optional date or datetime string; include posts indexed at or after this value.</param>
+    /// <param name="until">Optional date or datetime string; include posts indexed before this value.</param>
     /// <param name="allTime">Optional flag indicating whether to search the full index instead of the recent-post window.</param>
     /// <param name="languages">If provided, include posts whose language matches any of these language codes.</param>
     /// <param name="excludeLanguages">If provided, exclude posts whose language matches any of these language codes.</param>
@@ -72,7 +72,7 @@ public static partial class BlueskyServer
         string? cursor,
         int? limit,
         string? query,
-        SortOrder? sort,
+        string? sort,
         ICollection<AtIdentifier>? authors,
         ICollection<AtIdentifier>? mentions,
         ICollection<string>? domains,
@@ -85,8 +85,8 @@ public static partial class BlueskyServer
         ICollection<Uri>? excludeUrls,
         ICollection<AtUri>? excludeEmbeddedAtUris,
         ICollection<string>? excludeHashTags,
-        DateTimeOffset? since,
-        DateTimeOffset? until,
+        string? since,
+        string? until,
         bool? allTime,
         ICollection<string>? languages,
         ICollection<string>? excludeLanguages,
@@ -130,7 +130,7 @@ public static partial class BlueskyServer
 
         if (sort is not null)
         {
-            queryStringBuilder.Append(CultureInfo.InvariantCulture, $"&sort={sort.ToString()!.ToLowerInvariant()}");
+            queryStringBuilder.Append(CultureInfo.InvariantCulture, $"&sort={Uri.EscapeDataString(sort)}");
         }
 
         if (authors is not null && authors.Count > 0)
@@ -237,12 +237,12 @@ public static partial class BlueskyServer
 
         if (since is not null)
         {
-            queryStringBuilder.Append(CultureInfo.InvariantCulture, $"&since={Uri.EscapeDataString(since.Value.ToString("o", CultureInfo.InvariantCulture))}");
+            queryStringBuilder.Append(CultureInfo.InvariantCulture, $"&since={Uri.EscapeDataString(since)}");
         }
 
         if (until is not null)
         {
-            queryStringBuilder.Append(CultureInfo.InvariantCulture, $"&until={Uri.EscapeDataString(until.Value.ToString("o", CultureInfo.InvariantCulture))}");
+            queryStringBuilder.Append(CultureInfo.InvariantCulture, $"&until={Uri.EscapeDataString(until)}");
         }
 
         if (allTime is not null)

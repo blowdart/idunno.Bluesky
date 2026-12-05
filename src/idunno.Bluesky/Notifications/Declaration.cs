@@ -54,6 +54,7 @@ public record Declaration : BlueskyRecord
     /// <summary>
     /// Gets or sets the service-defined wire value for notification subscriptions.
     /// </summary>
+    [JsonRequired]
     [JsonPropertyName("allowSubscriptions")]
     public string? AllowSubscriptionsValue { get; set; }
 

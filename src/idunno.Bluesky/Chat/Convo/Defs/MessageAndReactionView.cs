@@ -10,7 +10,12 @@ namespace idunno.Bluesky.Chat;
 /// <summary>
 /// Gets a view of the message and a reaction to it.
 /// </summary>
-public record MessageAndReactionView
+/// <remarks>
+/// <para>This type self-registers its discriminator so it can also be read where the lexicon references it directly, without a <c>$type</c>.</para>
+/// </remarks>
+[JsonPolymorphic(UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FallBackToBaseType)]
+[JsonDerivedType(typeof(MessageAndReactionView), typeDiscriminator: "chat.bsky.convo.defs#messageAndReactionView")]
+public record MessageAndReactionView : MessageAndReactionViewBase
 {
     /// <summary>
     /// Creates a new instance of <see cref="MessageAndReactionView"/>

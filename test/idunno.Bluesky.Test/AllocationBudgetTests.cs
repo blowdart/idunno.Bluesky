@@ -44,14 +44,14 @@ public class AllocationBudgetTests
     private static readonly JsonTypeInfo<GetAuthorFeedResponse> s_authorFeedTypeInfo =
         (JsonTypeInfo<GetAuthorFeedResponse>)BlueskyJsonSerializerOptions.Options.GetTypeInfo(typeof(GetAuthorFeedResponse));
 
-    // Bytes allocated per call, for a captured page of 50 feed entries. Baselines measured on .NET 10, then .NET 8, are in the
-    // comments. ViewRecord.Value reads embedded records through a converter that preserves unrecognized record types, and each
-    // record it reads starts a nested deserialization of about 4 KB, so pages with many quoted records cost more.
+    // Bytes allocated per call, for a captured page of 50 feed entries. Baselines measured on .NET 10, .NET 9 and .NET 8 are in
+    // the comments. PostView.RecordValue and ViewRecord.Value preserve unrecognized record types through nested deserialization,
+    // so pages with many posts and quoted records cost more.
     public static TheoryData<string, long> XrpcBudgets => new()
     {
-        { "Xrpc.GetTimeline", 2_060_000 },             // 1,799,726 / 1,864,686
-        { "Xrpc.GetAuthorFeed", 3_510_000 },           // 3,066,476 / 3,185,726
-        { "Xrpc.TimelineDecode", 2_040_000 },          // 1,788,584 / 1,854,176
+        { "Xrpc.GetTimeline", 2_420_000 },             // 2,126,808 / 2,157,006 / 2,190,550
+        { "Xrpc.GetAuthorFeed", 4_050_000 },           // 3,559,774 / 3,624,238 / 3,674,552
+        { "Xrpc.TimelineDecode", 2_400_000 },          // 2,116,360 / 2,146,488 / 2,180,032
     };
 
     [Theory]

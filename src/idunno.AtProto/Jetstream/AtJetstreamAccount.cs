@@ -52,7 +52,21 @@ public record AtJetstreamAccount
     /// <summary>
     /// Gets the status for the account, if any.
     /// </summary>
-    public AccountStatus? Status { get; init; }
+    /// <exception cref="System.Text.Json.JsonException">The value being set has no known wire representation.</exception>
+    /// <remarks>
+    /// <para>Unrecognized statuses are represented by <see cref="AccountStatus.Unknown"/> and retained in <see cref="StatusValue"/>.</para>
+    /// </remarks>
+    [JsonIgnore]
+    [JsonPropertyName("statusProjection")]
+    public AccountStatus? Status
+    {
+        get => StatusValue is null ? null : AccountStatusConverter.Parse(StatusValue);
+        init => StatusValue = value is null ? null : AccountStatusConverter.ToWireValue(value.Value);
+    }
+
+    /// <summary>Gets the service's original account status, including unrecognized values.</summary>
+    [JsonPropertyName("status")]
+    public string? StatusValue { get; init; }
 
     /// <summary>
     /// Gets the timestamp for the change.

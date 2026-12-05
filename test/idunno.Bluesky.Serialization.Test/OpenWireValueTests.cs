@@ -74,7 +74,7 @@ public class OpenWireValueTests
         string json = """
             {"uri":"at://did:plc:ewvi7nxzyoun6zhxrhs64oiz/app.bsky.graph.list/test",
              "cid":"bafyreihszwqbe7nxh2mv4o2wk365yanh3p3zimbunfrjdtq7gcmmzohx6i",
-             "name":"List","purpose":"future",
+             "name":"List","purpose":"future","indexedAt":"2024-01-01T00:00:00.000Z",
              "creator":{"did":"did:plc:ewvi7nxzyoun6zhxrhs64oiz","handle":"example.com"}}
             """;
         ListViewBasic list = detailed
@@ -101,9 +101,8 @@ public class OpenWireValueTests
     {
         Assert.Equal(NotificationAllowedFrom.Followers, new Declaration().AllowSubscriptions);
         Assert.Null(new Declaration(null).AllowSubscriptions);
-        Declaration missing = JsonSerializer.Deserialize<Declaration>("{}", BlueskyServer.BlueskyJsonSerializerOptions)!;
         Declaration explicitNull = JsonSerializer.Deserialize<Declaration>("""{"allowSubscriptions":null}""", BlueskyServer.BlueskyJsonSerializerOptions)!;
-        Assert.Equal(NotificationAllowedFrom.Followers, missing.AllowSubscriptions);
+        Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<Declaration>("{}", BlueskyServer.BlueskyJsonSerializerOptions));
         Assert.Null(explicitNull.AllowSubscriptions);
         Assert.Throws<ArgumentOutOfRangeException>(() => new Declaration(NotificationAllowedFrom.Unknown));
     }

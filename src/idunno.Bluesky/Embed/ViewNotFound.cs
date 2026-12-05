@@ -1,7 +1,6 @@
 // Copyright (c) Barry Dorrans. All rights reserved.
 // Licensed under the MIT License.
 
-using System.Diagnostics.CodeAnalysis;
 using System.Text.Json.Serialization;
 
 using idunno.AtProto;
@@ -19,7 +18,7 @@ public sealed record ViewNotFound : View
     /// <param name="uri">The <see cref="AtUri"/> of the view that was not found.</param>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="uri"/> is <see langword="null" />.</exception>
     [JsonConstructor]
-    internal ViewNotFound(AtUri uri)
+    public ViewNotFound(AtUri uri)
     {
         ArgumentNullException.ThrowIfNull(uri);
 
@@ -36,7 +35,19 @@ public sealed record ViewNotFound : View
     /// <summary>
     /// Flag indicating the view was not found.
     /// </summary>
-    [JsonIgnore]
-    [SuppressMessage("Performance", "CA1822:Mark members as static", Justification = "Instance property so it is reachable from a record instance and from pattern matching.")]
-    public bool NotFound => true;
+    /// <exception cref="ArgumentException">The value is <see langword="false"/>.</exception>
+    [JsonRequired]
+    public bool NotFound
+    {
+        get;
+        init
+        {
+            if (!value)
+            {
+                throw new ArgumentException("A not-found view must have its notFound flag set.", nameof(value));
+            }
+
+            field = value;
+        }
+    } = true;
 }

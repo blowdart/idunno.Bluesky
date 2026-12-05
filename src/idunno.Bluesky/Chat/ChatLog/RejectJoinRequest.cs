@@ -15,14 +15,16 @@ namespace idunno.Bluesky.Chat;
 public sealed record RejectJoinRequest : LogBase
 {
     /// <summary>
-    /// Constructs a new instance of <see cref="RejectJoinRequest "/>.
+    /// Initializes a new instance of the <see cref="RejectJoinRequest"/> class.
     /// </summary>
     /// <param name="conversationId">The conversation identifier.</param>
     /// <param name="revision">The conversation revision.</param>
-    /// <param name="member"></param>
+    /// <param name="member">The prospective member.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="conversationId"/>, <paramref name="revision"/> or <paramref name="member"/> is <see langword="null"/>.</exception>
     [JsonConstructor]
-    internal RejectJoinRequest(string conversationId, string revision, ProfileViewBasic member) : base(conversationId, revision)
+    public RejectJoinRequest(string conversationId, string revision, ProfileViewBasic member) : base(conversationId, revision)
     {
+        ArgumentNullException.ThrowIfNull(member);
         Member = member;
     }
 

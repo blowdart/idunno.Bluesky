@@ -13,6 +13,18 @@ public class LabelValueDefinitionTests
     private readonly JsonSerializerOptions _jsonSerializerOptions = new(JsonSerializerDefaults.Web);
 
     [Fact]
+    public void MissingDefaultSettingUsesTheLexiconDefaultWithSourceGeneratedMetadata()
+    {
+        const string json = """{"identifier":"spam","severity":"inform","blurs":"content","locales":[]}""";
+
+        LabelValueDefinition? definition = JsonSerializer.Deserialize<LabelValueDefinition>(json, AtProtoServer.AtProtoJsonSerializerOptions);
+
+        Assert.NotNull(definition);
+        Assert.Equal("warn", definition.DefaultSetting);
+        Assert.Null(definition.AdultOnly);
+    }
+
+    [Fact]
     public void LabelValueDefinitionDeserializesPropertyWithSourceGeneratedJsonContext()
     {
         string json = """

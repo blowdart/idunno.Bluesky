@@ -21,7 +21,7 @@ namespace idunno.Bluesky.Actor;
 public record ViewerState
 {
     /// <summary>
-    /// Creates a new instance of <see cref="ViewerState"/>
+    /// Initializes a new instance of the <see cref="ViewerState"/> class.
     /// </summary>
     /// <param name="muted">Flag indicating whether the actor is muted by the current user.</param>
     /// <param name="mutedOnlyReposts">Flag indicating whether the actor's reposts are muted by the current user.</param>
@@ -35,7 +35,7 @@ public record ViewerState
     /// <param name="knownFollowers">A <see cref="KnownFollowers"/> record of mutual followers shared between the actor and the current user, if any.</param>
     /// <param name="activitySubscription">Any <see cref="ActivitySubscription" /> the current user has to the subject's activity.</param>
     [JsonConstructor]
-    internal ViewerState(
+    public ViewerState(
         bool? muted,
         bool? mutedOnlyReposts,
         bool? mutedOnlyQuotePosts,

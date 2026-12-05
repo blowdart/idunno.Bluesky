@@ -118,7 +118,7 @@ public sealed class Program
                 Debugger.Break();
 
                 // Delete the post we just made
-                AtProtoHttpResult<DeleteResult> delete = await agent.DeletePost(createPostResult.Result.StrongReference, cancellationToken: cancellationToken);
+                AtProtoHttpResult<DeleteResult> delete = await agent.DeletePost(Helpers.GetRequiredStrongReference(createPostResult.Result), cancellationToken: cancellationToken);
                 if (!delete.Succeeded)
                 {
                     Console.ForegroundColor = ConsoleColor.Red;
@@ -149,7 +149,7 @@ public sealed class Program
                 Debugger.Break();
 
                 // Delete the post we just made
-                AtProtoHttpResult<DeleteResult> delete = await agent.DeletePost(createPostResult.Result.StrongReference, cancellationToken: cancellationToken);
+                AtProtoHttpResult<DeleteResult> delete = await agent.DeletePost(Helpers.GetRequiredStrongReference(createPostResult.Result), cancellationToken: cancellationToken);
                 if (!delete.Succeeded)
                 {
                     Console.ForegroundColor = ConsoleColor.Red;
@@ -178,7 +178,7 @@ public sealed class Program
                 Debugger.Break();
 
                 // Delete the post we just made
-                AtProtoHttpResult<DeleteResult> delete = await agent.DeletePost(createPostResult.Result.StrongReference, cancellationToken: cancellationToken);
+                AtProtoHttpResult<DeleteResult> delete = await agent.DeletePost(Helpers.GetRequiredStrongReference(createPostResult.Result), cancellationToken: cancellationToken);
                 if (!delete.Succeeded)
                 {
                     Console.ForegroundColor = ConsoleColor.Red;
@@ -198,7 +198,7 @@ public sealed class Program
                 if (createPostResult.Succeeded)
                 {
                     // Let's pretend we didn't just create the post, and we just have the strong reference of the post we want to reply to.
-                    StrongReference postToReplyTo = createPostResult.Result.StrongReference;
+                    StrongReference postToReplyTo = Helpers.GetRequiredStrongReference(createPostResult.Result);
 
                     AtProtoHttpResult<CreateRecordResult> replyToHttpResult = await agent.ReplyTo(postToReplyTo, "This is a reply.", cancellationToken: cancellationToken);
                     if (!replyToHttpResult.Succeeded)
@@ -208,7 +208,7 @@ public sealed class Program
                         return;
                     }
 
-                    AtProtoHttpResult<CreateRecordResult> replyToReplyHttpResult = await agent.ReplyTo(replyToHttpResult.Result!.StrongReference, "This is a reply to the reply.", cancellationToken: cancellationToken);
+                    AtProtoHttpResult<CreateRecordResult> replyToReplyHttpResult = await agent.ReplyTo(Helpers.GetRequiredStrongReference(replyToHttpResult.Result!), "This is a reply to the reply.", cancellationToken: cancellationToken);
                     Debugger.Break();
 
                     if (!replyToReplyHttpResult.Succeeded)
@@ -219,9 +219,9 @@ public sealed class Program
                     }
 
                     // Clean up again
-                    _ = await agent.DeletePost(replyToReplyHttpResult.Result.StrongReference, cancellationToken: cancellationToken);
-                    _ = await agent.DeletePost(replyToHttpResult.Result.StrongReference, cancellationToken: cancellationToken);
-                    _ = await agent.DeletePost(createPostResult.Result.StrongReference, cancellationToken: cancellationToken);
+                    _ = await agent.DeletePost(Helpers.GetRequiredStrongReference(replyToReplyHttpResult.Result), cancellationToken: cancellationToken);
+                    _ = await agent.DeletePost(Helpers.GetRequiredStrongReference(replyToHttpResult.Result), cancellationToken: cancellationToken);
+                    _ = await agent.DeletePost(Helpers.GetRequiredStrongReference(createPostResult.Result), cancellationToken: cancellationToken);
                 }
                 else
                 {
@@ -292,7 +292,7 @@ public sealed class Program
                     new AspectRatio(1000, 1000),
                     cancellationToken: cancellationToken);
 
-                var replyWithImageResult = await agent.ReplyTo(createPostResult.Result.StrongReference, "Reply with an image.", imageUploadResult.Result!, cancellationToken: cancellationToken);
+                var replyWithImageResult = await agent.ReplyTo(Helpers.GetRequiredStrongReference(createPostResult.Result), "Reply with an image.", imageUploadResult.Result!, cancellationToken: cancellationToken);
 
                 if (!replyWithImageResult.Succeeded)
                 {
@@ -377,9 +377,9 @@ public sealed class Program
                 Debugger.Break();
 
                 // Delete the post we just made, the images will eventually get cleaned up by the backend.
-                await agent.DeletePost(createPostResult.Result.StrongReference, cancellationToken: cancellationToken);
-                await agent.DeletePost(replyWithImageResult.Result.StrongReference, cancellationToken: cancellationToken);
-                await agent.DeletePost(multipleImagePostResult.Result.StrongReference, cancellationToken: cancellationToken);
+                await agent.DeletePost(Helpers.GetRequiredStrongReference(createPostResult.Result), cancellationToken: cancellationToken);
+                await agent.DeletePost(Helpers.GetRequiredStrongReference(replyWithImageResult.Result), cancellationToken: cancellationToken);
+                await agent.DeletePost(Helpers.GetRequiredStrongReference(multipleImagePostResult.Result), cancellationToken: cancellationToken);
 
             }
 
@@ -394,7 +394,7 @@ public sealed class Program
                 if (createPostResult.Succeeded)
                 {
                     // Test repost, and directly deleting the repost record.
-                    AtProtoHttpResult<CreateRecordResult> repostResult = await agent.Repost(createPostResult.Result.StrongReference, cancellationToken: cancellationToken);
+                    AtProtoHttpResult<CreateRecordResult> repostResult = await agent.Repost(Helpers.GetRequiredStrongReference(createPostResult.Result), cancellationToken: cancellationToken);
                     Debugger.Break();
 
                     if (!repostResult.Succeeded)
@@ -405,10 +405,10 @@ public sealed class Program
                     }
 
                     // Clean up again
-                    _ = await agent.DeleteRepost(repostResult.Result.StrongReference, cancellationToken: cancellationToken);
+                    _ = await agent.DeleteRepost(Helpers.GetRequiredStrongReference(repostResult.Result), cancellationToken: cancellationToken);
 
                     // Test repost via the original post AT-URI
-                    repostResult = await agent.Repost(createPostResult.Result.StrongReference, cancellationToken: cancellationToken);
+                    repostResult = await agent.Repost(Helpers.GetRequiredStrongReference(createPostResult.Result), cancellationToken: cancellationToken);
                     Debugger.Break();
 
                     if (!repostResult.Succeeded)
@@ -419,9 +419,9 @@ public sealed class Program
                     }
 
                     // Clean up again
-                    _ = await agent.DeleteRepost(createPostResult.Result.StrongReference, cancellationToken: cancellationToken);
+                    _ = await agent.DeleteRepost(Helpers.GetRequiredStrongReference(createPostResult.Result), cancellationToken: cancellationToken);
 
-                    _ = await agent.DeletePost(createPostResult.Result.StrongReference, cancellationToken: cancellationToken);
+                    _ = await agent.DeletePost(Helpers.GetRequiredStrongReference(createPostResult.Result), cancellationToken: cancellationToken);
                 }
                 else
                 {
@@ -445,7 +445,7 @@ public sealed class Program
                 AtProtoHttpResult<CreateRecordResult> createPostResult = await agent.Post("Another test post, for liking.", cancellationToken: cancellationToken);
                 if (createPostResult.Succeeded)
                 {
-                    AtProtoHttpResult<CreateRecordResult> likeResult = await agent.Like(createPostResult.Result.StrongReference, cancellationToken: cancellationToken);
+                    AtProtoHttpResult<CreateRecordResult> likeResult = await agent.Like(Helpers.GetRequiredStrongReference(createPostResult.Result), cancellationToken: cancellationToken);
                     Debugger.Break();
 
                     if (!likeResult.Succeeded)
@@ -456,8 +456,8 @@ public sealed class Program
                     }
 
                     // Clean up again
-                    _ = await agent.DeleteLike(likeResult.Result.StrongReference, cancellationToken: cancellationToken);
-                    _ = await agent.DeletePost(createPostResult.Result.StrongReference, cancellationToken: cancellationToken);
+                    _ = await agent.DeleteLike(Helpers.GetRequiredStrongReference(likeResult.Result), cancellationToken: cancellationToken);
+                    _ = await agent.DeletePost(Helpers.GetRequiredStrongReference(createPostResult.Result), cancellationToken: cancellationToken);
                 }
                 else
                 {
@@ -481,8 +481,8 @@ public sealed class Program
                 AtProtoHttpResult<CreateRecordResult> createPostResult = await agent.Post("Another test post, for quoting.", cancellationToken: cancellationToken);
                 if (createPostResult.Succeeded)
                 {
-                    var quoteResponse = await agent.Quote(createPostResult.Result.StrongReference, "Quote Dunk!", cancellationToken: cancellationToken);
-                    var silentQuoteResponse = await agent.Quote(createPostResult.Result.StrongReference, cancellationToken: cancellationToken);
+                    var quoteResponse = await agent.Quote(Helpers.GetRequiredStrongReference(createPostResult.Result), "Quote Dunk!", cancellationToken: cancellationToken);
+                    var silentQuoteResponse = await agent.Quote(Helpers.GetRequiredStrongReference(createPostResult.Result), cancellationToken: cancellationToken);
 
                     byte[] imageAsBytes;
 
@@ -501,7 +501,7 @@ public sealed class Program
                                                 cancellationToken: cancellationToken);
 
                     AtProtoHttpResult<CreateRecordResult> imageDunkQuoteResponse = await agent.Quote(
-                        createPostResult.Result.StrongReference,
+                        Helpers.GetRequiredStrongReference(createPostResult.Result),
                         "Dunk with an image",
                         imageUploadResult.Result!,
                         cancellationToken: cancellationToken);
@@ -509,10 +509,10 @@ public sealed class Program
                     Debugger.Break();
 
                     // Clean up again
-                    _ = await agent.DeleteQuote(imageDunkQuoteResponse.Result!.StrongReference, cancellationToken: cancellationToken);
-                    _ = await agent.DeleteQuote(silentQuoteResponse.Result!.StrongReference, cancellationToken: cancellationToken);
-                    _ = await agent.DeleteQuote(quoteResponse.Result!.StrongReference, cancellationToken: cancellationToken);
-                    _ = await agent.DeletePost(createPostResult.Result.StrongReference, cancellationToken: cancellationToken);
+                    _ = await agent.DeleteQuote(Helpers.GetRequiredStrongReference(imageDunkQuoteResponse.Result!), cancellationToken: cancellationToken);
+                    _ = await agent.DeleteQuote(Helpers.GetRequiredStrongReference(silentQuoteResponse.Result!), cancellationToken: cancellationToken);
+                    _ = await agent.DeleteQuote(Helpers.GetRequiredStrongReference(quoteResponse.Result!), cancellationToken: cancellationToken);
+                    _ = await agent.DeletePost(Helpers.GetRequiredStrongReference(createPostResult.Result), cancellationToken: cancellationToken);
                 }
                 else
                 {

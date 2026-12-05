@@ -3,6 +3,7 @@
 
 using System.Text.Json.Serialization;
 
+using idunno.Bluesky.Actor;
 using idunno.Bluesky.Feed;
 using idunno.Bluesky.Graph;
 
@@ -25,6 +26,7 @@ namespace idunno.Bluesky.Record;
 [JsonDerivedType(typeof(ListItem), RecordType.ListItem)]
 [JsonDerivedType(typeof(ReferenceListOptOut), RecordType.ReferenceListOptOut)]
 [JsonDerivedType(typeof(ListBlock), RecordType.ListBlock)]
+[JsonDerivedType(typeof(Status), RecordType.Status)]
 public record BlueskyTimestampedRecord : BlueskyRecord
 {
     /// <summary>
@@ -39,7 +41,6 @@ public record BlueskyTimestampedRecord : BlueskyRecord
     /// Creates a new instance of <see cref="BlueskyTimestampedRecord"/>
     /// </summary>
     /// <param name="createdAt">The date and time the record was created at.</param>
-    [JsonConstructor]
     public BlueskyTimestampedRecord(DateTimeOffset createdAt) : base()
     {
         CreatedAt = createdAt.ToUniversalTime();
@@ -49,6 +50,7 @@ public record BlueskyTimestampedRecord : BlueskyRecord
     /// Creates a new instance of <see cref="BlueskyTimestampedRecord"/>
     /// </summary>
     /// <param name="createdAt">The date and time the record was created at.</param>
+    [JsonConstructor]
     public BlueskyTimestampedRecord(DateTimeOffset? createdAt) : base()
     {
         if (createdAt is null)

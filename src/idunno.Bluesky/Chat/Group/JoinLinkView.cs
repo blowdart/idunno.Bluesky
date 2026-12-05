@@ -12,8 +12,17 @@ namespace idunno.Bluesky.Chat.Group;
 [JsonDerivedType(typeof(JoinLinkView), typeDiscriminator: "chat.bsky.group.defs#joinLinkView")]
 public record JoinLinkView : View
 {
+    /// <summary>
+    /// Initializes a new instance of the <see cref="JoinLinkView"/> class.
+    /// </summary>
+    /// <param name="code">The join link code.</param>
+    /// <param name="enabledStatus">The enabled status.</param>
+    /// <param name="requireApproval"><see langword="true"/> to require approval to join; otherwise, <see langword="false"/>.</param>
+    /// <param name="joinRule">The join rule.</param>
+    /// <param name="createdAt">The creation time.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="code"/>, <paramref name="enabledStatus"/> or <paramref name="joinRule"/> is <see langword="null"/>.</exception>
     [JsonConstructor]
-    internal JoinLinkView(string code, string enabledStatus, bool requireApproval, string joinRule, DateTimeOffset createdAt)
+    public JoinLinkView(string code, string enabledStatus, bool requireApproval, string joinRule, DateTimeOffset createdAt)
     {
         ArgumentNullException.ThrowIfNull(code);
         ArgumentNullException.ThrowIfNull(enabledStatus);

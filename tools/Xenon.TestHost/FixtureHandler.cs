@@ -76,10 +76,10 @@ internal sealed class FixtureHandler(string publicKey, HttpClient network, TimeP
                      "cid":"{{{Cid}}}","creator":{"did":"{{{WellKnownDistributedIdentifiers.BlueskyModerationLabeler}}}","handle":"moderation.bsky.app"},
                      "indexedAt":"2026-01-01T00:00:00Z","policies":{"labelValues":["spam","impersonation","fixture-media","fixture-adult"],
                      "labelValueDefinitions":[
-                     {"identifier":"spam","severity":"inform","blurs":"content","adultOnly":false},
-                     {"identifier":"impersonation","severity":"inform","blurs":"none","adultOnly":false},
-                     {"identifier":"fixture-media","severity":"alert","blurs":"media","adultOnly":false},
-                     {"identifier":"fixture-adult","severity":"alert","blurs":"content","adultOnly":true}]}}]}
+                     {"identifier":"spam","severity":"inform","blurs":"content","adultOnly":false,"locales":[{"lang":"en","name":"Spam","description":"Spam."}]},
+                     {"identifier":"impersonation","severity":"inform","blurs":"none","adultOnly":false,"locales":[{"lang":"en","name":"Impersonation","description":"Impersonation."}]},
+                     {"identifier":"fixture-media","severity":"alert","blurs":"media","adultOnly":false,"locales":[{"lang":"en","name":"Fixture media","description":"Fixture media."}]},
+                     {"identifier":"fixture-adult","severity":"alert","blurs":"content","adultOnly":true,"locales":[{"lang":"en","name":"Fixture adult","description":"Fixture adult."}]}]}}]}
                     """);
             }
             Dictionary<string, Microsoft.Extensions.Primitives.StringValues> query = QueryHelpers.ParseQuery(uri.Query);

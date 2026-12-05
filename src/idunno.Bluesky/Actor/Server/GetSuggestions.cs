@@ -83,7 +83,12 @@ public static partial class BlueskyServer
                 new SuggestedProfiles(
                     WithoutNullEntries(response.Result.Actors, service, nameof(response.Result.Actors), loggerFactory).AsReadOnly(),
                     response.Result.Cursor,
-                    response.Result.RecIdStr),
+                    response.Result.RecIdStr)
+                {
+#pragma warning disable CS0618 // Type or member is obsolete - the deprecated lexicon field is still surfaced.
+                    RecId = response.Result.RecId
+#pragma warning restore CS0618 // Type or member is obsolete
+                },
                 response.StatusCode,
                 response.HttpResponseHeaders,
                 response.AtErrorDetail,

@@ -73,6 +73,7 @@ public sealed record ChatPreference
     /// <summary>
     /// Gets or sets a flag indicating whether chat notifications should be pushed.
     /// </summary>
+    [JsonRequired]
     public bool Push { get; set; }
 
 }

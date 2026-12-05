@@ -36,7 +36,7 @@ public record EmbeddedImages : EmbeddedMediaBase, IValidatableObject, IRecordVal
     /// The stricter validation in the public constructor applies only to images being embedded in a post by this library.</para>
     /// </remarks>
     [JsonConstructor]
-    internal EmbeddedImages()
+    public EmbeddedImages()
     {
         Images = [];
     }

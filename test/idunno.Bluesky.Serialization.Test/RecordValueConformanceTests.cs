@@ -2,6 +2,7 @@
 // Licensed under the MIT License.
 
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 using idunno.Bluesky.Embed;
 using idunno.Bluesky.Feed;
@@ -73,6 +74,21 @@ public class RecordValueConformanceTests
     }
 
     [Fact]
+    public void ViewRecordWithAnIncompleteKnownRecordPreservesTheOriginalRecord()
+    {
+        const string incompletePost = """
+            { "$type": "app.bsky.feed.post", "createdAt": "2024-10-10T16:43:37.262Z" }
+            """;
+
+        ViewRecord? viewRecord = JsonSerializer.Deserialize<ViewRecord>(ViewRecordJson(incompletePost), BlueskyJsonSerializerOptions.Options);
+
+        Assert.NotNull(viewRecord);
+        UnknownBlueskyRecord unknown = Assert.IsType<UnknownBlueskyRecord>(viewRecord.Value);
+        Assert.Equal("app.bsky.feed.post", unknown.RecordType);
+        Assert.Equal("2024-10-10T16:43:37.262Z", unknown.ExtensionData!["createdAt"].GetString());
+    }
+
+    [Fact]
     public void ViewRecordWithoutARecordTypeDeserializesAsABaseRecord()
     {
         ViewRecord? viewRecord = JsonSerializer.Deserialize<ViewRecord>(
@@ -95,19 +111,35 @@ public class RecordValueConformanceTests
         Assert.Empty(viewRecord.Embeds!);
     }
 
-    [Theory]
-    [InlineData(UnknownRecord)]
-    [InlineData("""{ "createdAt": "2024-10-10T16:43:37.262Z", "answer": 42 }""")]
-    public void PostViewWithARecordThatIsNotAPostDoesNotThrow(string record)
+    [Fact]
+    public void PostViewWithAnUnknownRecordPreservesItsTypeAndProperties()
     {
-        PostView? postView = JsonSerializer.Deserialize<PostView>(PostViewJson(record), BlueskyJsonSerializerOptions.Options);
+        PostView? postView = JsonSerializer.Deserialize<PostView>(PostViewJson(UnknownRecord), BlueskyJsonSerializerOptions.Options);
 
         Assert.NotNull(postView);
-        Assert.IsType<BlueskyRecord>(postView.RecordValue);
+        UnknownBlueskyRecord unknown = Assert.IsType<UnknownBlueskyRecord>(postView.RecordValue);
+        Assert.Equal("com.example.unknown", unknown.RecordType);
+
         Assert.Equal(42, postView.RecordValue.ExtensionData!["answer"].GetInt32());
         Assert.False(postView.TryGetPost(out Post? post));
         Assert.Null(post);
         Assert.Throws<InvalidOperationException>(() => postView.Record);
+
+        using JsonDocument serialized = JsonDocument.Parse(JsonSerializer.Serialize(postView, BlueskyJsonSerializerOptions.Options));
+        JsonElement serializedRecord = serialized.RootElement.GetProperty("record");
+        Assert.Equal("com.example.unknown", serializedRecord.GetProperty("$type").GetString());
+        Assert.Equal(42, serializedRecord.GetProperty("answer").GetInt32());
+    }
+
+    [Fact]
+    public void PostViewWithoutARecordTypeUsesTheBaseRecord()
+    {
+        PostView? postView = JsonSerializer.Deserialize<PostView>(
+            PostViewJson("""{ "createdAt": "2024-10-10T16:43:37.262Z", "answer": 42 }"""),
+            BlueskyJsonSerializerOptions.Options);
+
+        Assert.NotNull(postView);
+        Assert.IsType<BlueskyRecord>(postView.RecordValue);
     }
 
     [Fact]
@@ -122,6 +154,40 @@ public class RecordValueConformanceTests
     }
 
     [Fact]
+    public void RecordValueConverterSupportsConsumerOwnedSourceGeneration()
+    {
+        JsonSerializerOptions options = idunno.Bluesky.BlueskyJsonSerializerOptions.Create(
+            options => options.TypeInfoResolverChain.Insert(0, ConsumerRecordValueContext.Default));
+        const string json = """{"record":{"$type":"com.example.unknown","answer":42}}""";
+
+        ConsumerRecordEnvelope? envelope = JsonSerializer.Deserialize<ConsumerRecordEnvelope>(json, options);
+
+        Assert.NotNull(envelope);
+        UnknownBlueskyRecord unknown = Assert.IsType<UnknownBlueskyRecord>(envelope.Record);
+        Assert.Equal("com.example.unknown", unknown.RecordType);
+
+        using JsonDocument document = JsonDocument.Parse(JsonSerializer.Serialize(envelope, options));
+        Assert.Equal("com.example.unknown", document.RootElement.GetProperty("record").GetProperty("$type").GetString());
+    }
+
+    [Fact]
+    public void PostViewSupportsConsumerOwnedSourceGeneration()
+    {
+        JsonSerializerOptions options = idunno.Bluesky.BlueskyJsonSerializerOptions.Create(
+            options => options.TypeInfoResolverChain.Insert(0, ConsumerRecordValueContext.Default));
+        const string incompletePost = """
+            {"$type":"app.bsky.feed.post","createdAt":"2024-10-10T16:43:37.262Z"}
+            """;
+
+        PostView? postView = JsonSerializer.Deserialize<PostView>(PostViewJson(incompletePost), options);
+
+        Assert.NotNull(postView);
+        Assert.Equal("app.bsky.feed.post", Assert.IsType<UnknownBlueskyRecord>(postView.RecordValue).RecordType);
+        using JsonDocument document = JsonDocument.Parse(JsonSerializer.Serialize(postView, options));
+        Assert.Equal("app.bsky.feed.post", document.RootElement.GetProperty("record").GetProperty("$type").GetString());
+    }
+
+    [Fact]
     public void PostViewReadsViewCountAndDiscardsNullLabels()
     {
         PostView? postView = JsonSerializer.Deserialize<PostView>(
@@ -132,4 +198,42 @@ public class RecordValueConformanceTests
         Assert.Equal(1234, postView.ViewCount);
         Assert.Empty(postView.Labels);
     }
+
+    [Fact]
+    public void PostViewReadsAndWritesEditedAt()
+    {
+        const string editedAt = "2026-11-23T19:28:58Z";
+        PostView? postView = JsonSerializer.Deserialize<PostView>(
+            PostViewJson(PostRecord, ", \"editedAt\": \"2026-11-23T19:28:58Z\""),
+            BlueskyJsonSerializerOptions.Options);
+
+        Assert.NotNull(postView);
+        Assert.Equal(DateTimeOffset.Parse(editedAt), postView.EditedAt);
+
+        using JsonDocument serialized = JsonDocument.Parse(JsonSerializer.Serialize(postView, BlueskyJsonSerializerOptions.Options));
+        Assert.Equal(DateTimeOffset.Parse(editedAt), serialized.RootElement.GetProperty("editedAt").GetDateTimeOffset());
+    }
+
 }
+
+[JsonSerializable(typeof(ConsumerRecordEnvelope))]
+[JsonSerializable(typeof(PostView))]
+[JsonSerializable(typeof(idunno.Bluesky.Actor.ProfileViewBasic), TypeInfoPropertyName = "ActorProfileViewBasic")]
+[JsonSerializable(typeof(idunno.Bluesky.Chat.Actor.ProfileViewBasic), TypeInfoPropertyName = "ChatActorProfileViewBasic")]
+[JsonSerializable(typeof(IReadOnlyCollection<idunno.Bluesky.Actor.ProfileViewBasic>), TypeInfoPropertyName = "ActorProfileViewBasicCollection")]
+[JsonSerializable(typeof(IReadOnlyCollection<idunno.Bluesky.Chat.Actor.ProfileViewBasic>), TypeInfoPropertyName = "ChatActorProfileViewBasicCollection")]
+[JsonSerializable(typeof(idunno.Bluesky.Actor.ViewerState), TypeInfoPropertyName = "ActorViewerState")]
+[JsonSerializable(typeof(idunno.Bluesky.Feed.ViewerState), TypeInfoPropertyName = "FeedViewerState")]
+[JsonSerializable(typeof(idunno.Bluesky.View), TypeInfoPropertyName = "BlueskyBaseView")]
+[JsonSerializable(typeof(idunno.Bluesky.Embed.View), TypeInfoPropertyName = "BlueskyEmbedView")]
+[JsonSerializable(typeof(idunno.Bluesky.Embed.Gallery.View), TypeInfoPropertyName = "EmbedGalleryView")]
+[JsonSerializable(typeof(idunno.Bluesky.Embed.External.View), TypeInfoPropertyName = "ExternalView")]
+[JsonSerializable(typeof(idunno.Bluesky.Embed.External.Source.View), TypeInfoPropertyName = "ExternalSourceView")]
+[JsonSerializable(typeof(idunno.Bluesky.Chat.Embed.JoinLinkView), TypeInfoPropertyName = "ChatEmbedJoinLinkView")]
+[JsonSerializable(typeof(idunno.Bluesky.Chat.Group.JoinLinkView), TypeInfoPropertyName = "ChatGroupJoinLinkView")]
+[JsonSerializable(typeof(idunno.Bluesky.Chat.Actor.Declaration), TypeInfoPropertyName = "ChatActorDeclaration")]
+[JsonSerializable(typeof(idunno.Bluesky.Notifications.Declaration), TypeInfoPropertyName = "NotificationDeclaration")]
+internal sealed partial class ConsumerRecordValueContext : JsonSerializerContext;
+
+internal sealed record ConsumerRecordEnvelope(
+    [property: JsonConverter(typeof(idunno.Bluesky.Json.BlueskyRecordValueConverter))] BlueskyRecord Record);

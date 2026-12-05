@@ -1,6 +1,7 @@
 // Copyright (c) Barry Dorrans. All rights reserved.
 // Licensed under the MIT License.
 
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 using idunno.AtProto;
@@ -21,53 +22,44 @@ public record ThreadGateView
     /// <summary>
     /// Creates a new instance of <see cref="ThreadGateView"/> with the specified parameters.
     /// </summary>
-    /// <param name="uri">The <see cref="AtUri"/> of the thread gate.</param>
-    /// <param name="cid">The <see cref="AtProto.Cid">content identifier</see> of the thread gate.</param>
-    /// <param name="record">The record for the <see cref="ThreadGate"/>.</param>
-    /// <param name="lists">A collection of rules for the thread gate.</param>
-    /// <exception cref="ArgumentNullException">Thrown when <paramref name="uri"/> or <paramref name="cid"/> are <see langword="null"/>.</exception>
+    /// <param name="uri">The optional <see cref="AtUri"/> of the thread gate.</param>
+    /// <param name="cid">The optional <see cref="AtProto.Cid">content identifier</see> of the thread gate.</param>
+    /// <param name="record">The optional raw record for the thread gate.</param>
+    /// <param name="lists">The optional collection of rules for the thread gate.</param>
     [JsonConstructor]
     public ThreadGateView(
-        AtUri uri,
-        Cid cid,
-        ThreadGate? record,
+        AtUri? uri,
+        Cid? cid,
+        JsonElement? record,
         IReadOnlyCollection<ListViewBasic>? lists)
     {
-        ArgumentNullException.ThrowIfNull(uri);
-        ArgumentNullException.ThrowIfNull(cid);
-
         Uri = uri;
         Cid = cid;
-
-        if (lists is not null)
-        {
-            Lists = lists;
-        }
-        else
-        {
-            Lists = new List<ListViewBasic>().AsReadOnly<ListViewBasic>();
-        }
-
         Record = record;
+        Lists = lists;
     }
 
     /// <summary>
     /// Gets the <see cref="AtUri"/> of the thread gate.
     /// </summary>
-    public AtUri Uri { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public AtUri? Uri { get; init; }
 
     /// <summary>
     /// Gets the The <see cref="AtProto.Cid">content identifier</see> of the thread gate.
     /// </summary>
-    public Cid Cid { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Cid? Cid { get; init; }
 
     /// <summary>
     /// Gets the record for the <see cref="ThreadGate"/>.
     /// </summary>
-    public ThreadGate? Record { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public JsonElement? Record { get; init; }
 
     /// <summary>
     /// Gets the collection of rules for the thread gate.
     /// </summary>
-    public IReadOnlyCollection<ListViewBasic> Lists { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyCollection<ListViewBasic>? Lists { get; init; }
 }

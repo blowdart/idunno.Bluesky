@@ -1,7 +1,6 @@
 // Copyright (c) Barry Dorrans. All rights reserved.
 // Licensed under the MIT License.
 
-using System.Diagnostics.CodeAnalysis;
 using System.Text.Json.Serialization;
 
 using idunno.AtProto;
@@ -19,7 +18,7 @@ public record ViewDetached : View
     /// <param name="uri">The <see cref="AtUri"/> of the view that is detached.</param>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="uri"/> is <see langword="null" />.</exception>
     [JsonConstructor]
-    internal ViewDetached(AtUri uri)
+    public ViewDetached(AtUri uri)
     {
         ArgumentNullException.ThrowIfNull(uri);
 
@@ -36,7 +35,19 @@ public record ViewDetached : View
     /// <summary>
     /// Flag indicating the view is detached.
     /// </summary>
-    [JsonIgnore]
-    [SuppressMessage("Performance", "CA1822:Mark members as static", Justification = "Instance property so it is reachable from a record instance and from pattern matching.")]
-    public bool Detached => true;
+    /// <exception cref="ArgumentException">The value is <see langword="false"/>.</exception>
+    [JsonRequired]
+    public bool Detached
+    {
+        get;
+        init
+        {
+            if (!value)
+            {
+                throw new ArgumentException("A detached view must have its detached flag set.", nameof(value));
+            }
+
+            field = value;
+        }
+    } = true;
 }

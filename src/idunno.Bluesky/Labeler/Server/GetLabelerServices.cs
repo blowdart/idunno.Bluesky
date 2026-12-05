@@ -30,6 +30,8 @@ public static partial class BlueskyServer
     /// <exception cref="ArgumentNullException">Thrown when any of <paramref name="dids"/>, <paramref name="service"/> or <paramref name="httpClient"/> are <see langword="null"/>.</exception>
     /// <exception cref="ArgumentOutOfRangeException">Thrown when <paramref name="dids"/> is empty.</exception>
     /// <remarks>
+    /// <para>The result is a <see cref="LabelerViewCollection"/>. Views whose type this SDK does not recognise are not
+    /// included in the collection itself but are retained in <see cref="LabelerViewCollection.UnknownViews"/>.</para>
     /// <para>The underlying endpoint does not require authentication. Calls to an appview, such as
     /// <see cref="DefaultServiceUris.PublicAppViewUri"/>, succeed when <paramref name="accessCredentials"/> is
     /// <see langword="null"/>, whereas a personal data server requires credentials before it will proxy the request.</para>
@@ -85,8 +87,22 @@ public static partial class BlueskyServer
 
         if (response.Succeeded)
         {
+            List<LabelerView> labelerViews = [];
+            List<View> unknownViews = [];
+            foreach (View view in WithoutNullEntries(response.Result.Views, service, nameof(response.Result.Views), loggerFactory))
+            {
+                if (view is LabelerView labelerView)
+                {
+                    labelerViews.Add(labelerView);
+                }
+                else
+                {
+                    unknownViews.Add(view);
+                }
+            }
+
             return new AtProtoHttpResult<ICollection<LabelerView>>(
-                result: WithoutNullEntries(response.Result.Views, service, nameof(response.Result.Views), loggerFactory),
+                result: new LabelerViewCollection(labelerViews, unknownViews),
                 statusCode: response.StatusCode,
                 httpResponseHeaders: response.HttpResponseHeaders,
                 atErrorDetail: response.AtErrorDetail,

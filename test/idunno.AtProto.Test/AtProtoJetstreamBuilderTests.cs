@@ -3,7 +3,6 @@
 
 using System.Diagnostics.CodeAnalysis;
 using System.Diagnostics.Metrics;
-using System.Net;
 
 using idunno.AtProto.Jetstream;
 
@@ -141,11 +140,17 @@ public class AtProtoJetstreamBuilderTests
     [Fact]
     public void BuildPassesTheConfiguredHttpClientOptionsToTheJetstream()
     {
+        Uri proxyUri = new("http://localhost:8866");
         using AtProtoJetstream jetstream = AtProtoJetstreamBuilder.Create()
-            .ConfigureHttpClientOptions(options => options.HttpUserAgent = "test/3.0")
+            .ConfigureHttpClientOptions(options =>
+            {
+                options.HttpUserAgent = "test/3.0";
+                options.ProxyUri = proxyUri;
+            })
             .Build();
 
         Assert.Equal("test/3.0", jetstream._httpClientOptions?.HttpUserAgent);
+        Assert.Equal(proxyUri, jetstream._httpClientOptions?.ProxyUri);
     }
 
     [Fact]
@@ -215,23 +220,6 @@ public class AtProtoJetstreamBuilderTests
 
         Assert.Same(webSocketOptions, jetstream.WebSocketOptions);
         Assert.Equal(TimeSpan.FromSeconds(42), jetstream.WebSocketOptions.KeepAliveInterval);
-    }
-
-    [Fact]
-    public void WebSocketProxiesAreRejected()
-    {
-#pragma warning disable CS0618 // Proxy is obsolete because it is rejected.
-        WebSocketOptions webSocketOptions = new() { Proxy = new WebProxy("http://localhost:8866") };
-#pragma warning restore CS0618
-
-        Assert.Throws<ArgumentException>("webSocketOptions", () => AtProtoJetstreamBuilder.Create().WithWebSocketOptions(webSocketOptions));
-        Assert.Throws<ArgumentException>("webSocketOptions", () => new AtProtoJetstream(webSocketOptions: webSocketOptions));
-        Assert.Throws<ArgumentException>("webSocketOptions", () => new AtProtoJetstream(new RecordingHttpClientFactory(), webSocketOptions: webSocketOptions));
-
-        // The builder's property can be set directly, bypassing WithWebSocketOptions, so Build is rejected by the constructor instead.
-        AtProtoJetstreamBuilder builder = AtProtoJetstreamBuilder.Create();
-        builder.WebSocketOptions = webSocketOptions;
-        Assert.Throws<ArgumentException>("webSocketOptions", () => builder.Build());
     }
 
     [Fact]

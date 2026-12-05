@@ -10,10 +10,11 @@ namespace idunno.Bluesky.Actor.Model;
 internal sealed record GetSuggestionsResponse
 {
     [JsonConstructor]
-    public GetSuggestionsResponse(string? cursor, IReadOnlyCollection<ProfileView> actors, string? recIdStr)
+    public GetSuggestionsResponse(string? cursor, IReadOnlyCollection<ProfileView> actors, long? recId, string? recIdStr)
     {
         Cursor = cursor;
         Actors = actors;
+        RecId = recId;
         RecIdStr = recIdStr;
     }
 
@@ -23,6 +24,16 @@ internal sealed record GetSuggestionsResponse
     [JsonInclude]
     [JsonRequired]
     public IReadOnlyCollection<ProfileView> Actors { get; init; }
+
+    /// <summary>
+    /// Gets the deprecated integer recommendation identifier, if the service supplied it.
+    /// </summary>
+    /// <remarks>
+    /// <para>The lexicon marks <c>recId</c> as deprecated in favour of <c>recIdStr</c>, but services may still send it,
+    /// so it is read rather than discarded.</para>
+    /// </remarks>
+    [JsonInclude]
+    public long? RecId { get; init; }
 
     [JsonInclude]
     public string? RecIdStr { get; init; }

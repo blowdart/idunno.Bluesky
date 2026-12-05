@@ -23,7 +23,8 @@ public partial class AtProtoAgent
     /// <remarks>
     /// <para>The endpoint may return <c>SpaceNotFound</c>, <c>RepoTakendown</c> or <c>RepoDeactivated</c>.</para>
     /// <para>Updates are ordered by space revision. Removed writers can be forgotten after 72 hours; restart without a cursor if the last revision is older.
-    /// Unknown update types are skipped. The listing is not response-MAC authenticated and does not prove completeness or freshness.
+    /// Unknown update types are omitted from the typed collection but retained in <see cref="SpaceWriterPage.RawUpdates"/>.
+    /// The listing is not response-MAC authenticated and does not prove completeness or freshness.
     /// No account session is forwarded.</para>
     /// </remarks>
     public async Task<AtProtoHttpResult<PagedReadOnlyCollection<SpaceWriterUpdate>>> ListSpaceWriters(

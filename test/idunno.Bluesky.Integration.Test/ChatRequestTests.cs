@@ -324,6 +324,8 @@ public class ChatRequestTests
         Assert.NotNull(actualRequestBody);
 
         using JsonDocument document = JsonDocument.Parse(actualRequestBody);
+        Assert.Equal("convoId", document.RootElement.GetProperty("convoId").GetString());
+        Assert.False(document.RootElement.TryGetProperty("id", out _));
         JsonElement members = document.RootElement.GetProperty("members");
         Assert.Equal(2, members.GetArrayLength());
     }

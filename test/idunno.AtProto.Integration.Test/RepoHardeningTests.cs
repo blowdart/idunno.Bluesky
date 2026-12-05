@@ -104,7 +104,7 @@ public class RepoHardeningTests
         });
     }
 
-    // A page containing a null entry, a record missing its required uri, a record whose value does not match TRecord,
+    // A page containing a null entry, records missing required uri or cid, a record whose value does not match TRecord,
     // and a record whose uri is not a valid AT URI, interleaved with two records which deserialize correctly.
     private const string MalformedPageJson = """
         {
@@ -119,6 +119,15 @@ public class RepoHardeningTests
             {
               "cid": "bafyreievgu2ty7qbiaaom5zhmkznsnajuzideek3lo7e65dwqlrvrxnmo4",
               "value": { "testValue": "2" }
+            },
+            {
+              "uri": "at://did:plc:test/blue.idunno.test/no-cid",
+              "value": { "testValue": "missing cid" }
+            },
+            {
+              "uri": "at://did:plc:test/blue.idunno.test/null-cid",
+              "cid": null,
+              "value": { "testValue": "null cid" }
             },
             {
               "uri": "at://did:plc:test/blue.idunno.test/rkey3",
@@ -186,25 +195,53 @@ public class RepoHardeningTests
     }
 
     [Theory]
-    [InlineData("""{ "cursor": "cursor", "records": null }""")]
-    [InlineData("""{ "cursor": "cursor" }""")]
-    public async Task ServerCallToListRecordsWithNoRecordsReturnsAnEmptyCollection(string jsonReturnValue)
+    [InlineData("""{ "cursor": "cursor", "records": null }""", false, false)]
+    [InlineData("""{ "cursor": "cursor" }""", false, false)]
+    [InlineData("""{ "records": [] }""", false, true)]
+    [InlineData("""{ "cursor": "cursor", "records": null }""", true, false)]
+    [InlineData("""{ "cursor": "cursor" }""", true, false)]
+    [InlineData("""{ "records": [] }""", true, true)]
+    public async Task ServerCallToListRecordsDistinguishesAnEmptyPageFromAnInvalidResponse(
+        string jsonReturnValue,
+        bool useJsonSerializerOptions,
+        bool expectedSuccess)
     {
         HttpClient httpClient = new TestHttpClientFactory(CreateListRecordsServer(jsonReturnValue)).CreateClient();
 
-        AtProtoHttpResult<PagedReadOnlyCollection<AtProtoRepositoryRecord<TestRecord>>> response = await AtProtoServer.ListRecords<TestRecord>(
-            repo: s_testDid,
-            collection: s_testCollection,
-            limit: 10,
-            cursor: null,
-            reverse: false,
-            service: TestServerBuilder.DefaultUri,
-            accessCredentials: CreateCredentials(),
-            httpClient: httpClient,
-            cancellationToken: TestContext.Current.CancellationToken);
+        AtProtoHttpResult<PagedReadOnlyCollection<AtProtoRepositoryRecord<TestRecord>>> response = useJsonSerializerOptions
+            ? await AtProtoServer.ListRecords<TestRecord>(
+                repo: s_testDid,
+                collection: s_testCollection,
+                limit: 10,
+                cursor: null,
+                reverse: false,
+                service: TestServerBuilder.DefaultUri,
+                accessCredentials: CreateCredentials(),
+                httpClient: httpClient,
+                jsonSerializerOptions: _jsonSerializerOptions,
+                cancellationToken: TestContext.Current.CancellationToken)
+            : await AtProtoServer.ListRecords<TestRecord>(
+                repo: s_testDid,
+                collection: s_testCollection,
+                limit: 10,
+                cursor: null,
+                reverse: false,
+                service: TestServerBuilder.DefaultUri,
+                accessCredentials: CreateCredentials(),
+                httpClient: httpClient,
+                cancellationToken: TestContext.Current.CancellationToken);
 
-        Assert.True(response.Succeeded);
-        Assert.Empty(response.Result);
+        Assert.Equal(expectedSuccess, response.Succeeded);
+        if (expectedSuccess)
+        {
+            Assert.NotNull(response.Result);
+            Assert.Empty(response.Result);
+        }
+        else
+        {
+            Assert.Null(response.Result);
+            Assert.Equal("InvalidResponse", response.AtErrorDetail?.Error);
+        }
     }
 
     [Theory]

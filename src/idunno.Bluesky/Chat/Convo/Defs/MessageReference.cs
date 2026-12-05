@@ -46,6 +46,7 @@ public sealed record MessageReference
     /// </summary>
     [JsonInclude]
     [JsonRequired]
+    [JsonPropertyName("convoId")]
     public string ConversationId { get; init; }
 
     /// <summary>

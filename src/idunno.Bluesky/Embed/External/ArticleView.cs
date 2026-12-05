@@ -51,6 +51,14 @@ public record ArticleView : Bluesky.View
     } = null!;
 
     /// <summary>
+    /// Gets the identifier of the provider that supplied this view, if any.
+    /// </summary>
+    /// <remarks>
+    /// <para>The lexicon limits this value to 128 characters. The value is reported by the server and is not validated on read.</para>
+    /// </remarks>
+    public string? ProviderId { get; init; }
+
+    /// <summary>
     /// Gets the date and time when the article was created, if available.
     /// </summary>
     public DateTimeOffset? CreatedAt { get; init; }
@@ -104,6 +112,11 @@ public record ArticleView : Bluesky.View
     /// Gets the estimated reading time in minutes, if available.
     /// </summary>
     public int? ReadingTime { get; init; }
+
+    /// <summary>
+    /// Gets the state of the article as it relates to the requesting account, if available.
+    /// </summary>
+    public ArticleViewerState? Viewer { get; init; }
 
     /// <summary>
     /// Gets the number of likes, if available.

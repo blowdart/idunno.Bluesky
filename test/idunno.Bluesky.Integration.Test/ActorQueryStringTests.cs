@@ -6,6 +6,7 @@ using System.Net;
 
 using idunno.AtProto;
 using idunno.AtProto.Authentication;
+using idunno.Bluesky.Actor;
 
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.TestHost;
@@ -105,6 +106,32 @@ public class ActorQueryStringTests
 
         Assert.Contains("limit=50", queryString, StringComparison.Ordinal);
         Assert.DoesNotContain("cursor=", queryString, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task GetSuggestionsPreservesDeprecatedRecommendationIdentifier()
+    {
+        using TestServer testServer = TestServerBuilder.CreateServer(
+            TestServerBuilder.DefaultUri,
+            async context =>
+            {
+                Assert.Equal("/xrpc/app.bsky.actor.getSuggestions", context.Request.Path);
+                context.Response.StatusCode = (int)HttpStatusCode.OK;
+                context.Response.ContentType = "application/json";
+                await context.Response.WriteAsync("""{"actors":[],"recId":151653027839741950}""", TestContext.Current.CancellationToken);
+            });
+        using BlueskyAgent agent = new(new TestHttpClientFactory(testServer))
+        {
+            Credentials = CreateCredentials(),
+            Service = TestServerBuilder.DefaultUri
+        };
+
+        AtProtoHttpResult<SuggestedProfiles> result = await agent.GetSuggestions(cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.True(result.Succeeded);
+#pragma warning disable CS0618 // The deprecated lexicon field is deliberately asserted.
+        Assert.Equal(151653027839741950, result.Result.RecId);
+#pragma warning restore CS0618
     }
 
     [Fact]

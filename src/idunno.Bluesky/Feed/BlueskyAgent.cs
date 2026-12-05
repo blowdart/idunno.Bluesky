@@ -1,6 +1,7 @@
 // Copyright (c) Barry Dorrans. All rights reserved.
 // Licensed under the MIT License.
 
+using System.Globalization;
 using System.Net.Http.Headers;
 using System.Text.Json;
 
@@ -107,7 +108,7 @@ public partial class BlueskyAgent
     /// <param name="actor">The <see cref="AtIdentifier"/> (handle or <see cref="Did"/>) of the actor whose feed should be retrieved.</param>
     /// <param name="limit">The maximum number of feeds to return from the api.</param>
     /// <param name="cursor">An optional cursor for pagination.</param>
-    /// <param name="filter">Combinations of post/repost types to include in the results. Defaults to <see cref="FeedFilter.PostsWithReplies"/>, the lexicon default.</param>
+    /// <param name="filter">Open filter value to include in the results. Defaults to <c>posts_with_replies</c>, the lexicon default.</param>
     /// <param name="includePins">Flag indicating whether to include pinned posts in the results.</param>
     /// <param name="subscribedLabelers">An optional list of <see cref="Did"/>s of labelers to retrieve labels applied to the post view.</param>
     /// <param name="cancellationToken">A cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
@@ -117,7 +118,7 @@ public partial class BlueskyAgent
         AtIdentifier actor,
         int? limit = null,
         string? cursor = null,
-        FeedFilter? filter = FeedFilter.PostsWithReplies,
+        string? filter = "posts_with_replies",
         bool? includePins = null,
         IEnumerable<Did>? subscribedLabelers = null,
         CancellationToken cancellationToken = default)
@@ -894,7 +895,7 @@ public partial class BlueskyAgent
     /// <exception cref="ArgumentException">Thrown when <paramref name="query" /> is <see langword="null"/> or whitespace</exception>
     public async Task<AtProtoHttpResult<SearchResults>> SearchPosts(
         string query,
-        SearchOrder? searchOrder = null,
+        string? searchOrder = null,
         string? since = null,
         string? until = null,
         AtIdentifier? mentions = null,
@@ -957,7 +958,7 @@ public partial class BlueskyAgent
         string query,
         DateTimeOffset since,
         DateTimeOffset until,
-        SearchOrder? searchOrder = null,
+        string? searchOrder = null,
         AtIdentifier? mentions = null,
         AtIdentifier? author = null,
         string? lang = null,
@@ -971,8 +972,8 @@ public partial class BlueskyAgent
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(query);
 
-        string? sinceSerialized = JsonSerializer.Serialize(since, SourceGenerationContext.Default.DateTimeOffset).Replace("\"", string.Empty, StringComparison.InvariantCultureIgnoreCase);
-        string? untilSerialized = JsonSerializer.Serialize(until, SourceGenerationContext.Default.DateTimeOffset).Replace("\"", string.Empty, StringComparison.InvariantCultureIgnoreCase);
+        string sinceSerialized = since.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        string untilSerialized = until.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
         return await BlueskyServer.SearchPosts(
             query,
@@ -1021,7 +1022,7 @@ public partial class BlueskyAgent
         string query,
         DateOnly since,
         DateOnly until,
-        SearchOrder? searchOrder = null,
+        string? searchOrder = null,
         AtIdentifier? mentions = null,
         AtIdentifier? author = null,
         string? lang = null,

@@ -468,8 +468,7 @@ limits and timeouts, and `WebSocketOptions` to configure the WebSocket's keep-al
 follow redirects.
 
 To connect through a proxy, pass `HttpClientOptions` with a `ProxyUri`, which keeps those protections, or configure the
-proxy on the handler of an `HttpClient` you supply. `WebSocketOptions.Proxy` cannot be used, because the firehose connects
-through an HTTP client, and the constructor throws an `ArgumentException` if it is set.
+proxy on the handler of an `HttpClient` you supply.
 
 ### Supplying your own HTTP client
 
