@@ -337,6 +337,27 @@ public class FeedQueryStringTests
         Assert.DoesNotContain("feedFilter=", queryString, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(true, "includePins=true")]
+    [InlineData(false, "includePins=false")]
+    public async Task GetAuthorFeedSendsIncludePinsAsALowercaseBoolean(bool includePins, string expected)
+    {
+        string queryString = string.Empty;
+
+        using TestServer testServer = CreateSearchServer(
+            "/xrpc/app.bsky.feed.getAuthorFeed",
+            """{"feed":[]}""",
+            value => queryString = value);
+        BlueskyAgent agent = new(new TestHttpClientFactory(testServer)) { Service = TestServerBuilder.DefaultUri };
+
+        await agent.GetAuthorFeed(
+            s_did,
+            includePins: includePins,
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.Contains(expected, queryString, StringComparison.Ordinal);
+    }
+
 #pragma warning disable BSKYUnspecced // The unspecced endpoint is called to verify its lexicon query parameter.
     [Fact]
     public async Task GetPopularFeedGeneratorsUsesTheLexiconQueryName()
