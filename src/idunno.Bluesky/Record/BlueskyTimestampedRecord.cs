@@ -41,6 +41,7 @@ public record BlueskyTimestampedRecord : BlueskyRecord
     /// Creates a new instance of <see cref="BlueskyTimestampedRecord"/>
     /// </summary>
     /// <param name="createdAt">The date and time the record was created at.</param>
+    [JsonConstructor]
     public BlueskyTimestampedRecord(DateTimeOffset createdAt) : base()
     {
         CreatedAt = createdAt.ToUniversalTime();
@@ -50,7 +51,6 @@ public record BlueskyTimestampedRecord : BlueskyRecord
     /// Creates a new instance of <see cref="BlueskyTimestampedRecord"/>
     /// </summary>
     /// <param name="createdAt">The date and time the record was created at.</param>
-    [JsonConstructor]
     public BlueskyTimestampedRecord(DateTimeOffset? createdAt) : base()
     {
         if (createdAt is null)

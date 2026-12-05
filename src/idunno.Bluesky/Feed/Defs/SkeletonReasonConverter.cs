@@ -81,17 +81,23 @@ internal sealed class SkeletonReasonConverter : JsonConverter<SkeletonReason>
         ArgumentNullException.ThrowIfNull(value);
         ArgumentNullException.ThrowIfNull(options);
 
-        if (value is SkeletonReasonRepost repost)
+        string? discriminator = value switch
         {
-            JsonTypeInfo<SkeletonReasonRepost> typeInfo = (JsonTypeInfo<SkeletonReasonRepost>)options.GetTypeInfo(typeof(SkeletonReasonRepost));
-            JsonSerializer.Serialize(writer, repost, typeInfo);
-            return;
-        }
+            SkeletonReasonRepost => RepostDiscriminator,
+            SkeletonReasonPin => PinDiscriminator,
+            _ => null
+        };
 
-        if (value is SkeletonReasonPin pin)
+        if (discriminator is not null)
         {
-            JsonTypeInfo<SkeletonReasonPin> typeInfo = (JsonTypeInfo<SkeletonReasonPin>)options.GetTypeInfo(typeof(SkeletonReasonPin));
-            JsonSerializer.Serialize(writer, pin, typeInfo);
+            JsonElement element = JsonSerializer.SerializeToElement(value, options.GetTypeInfo(value.GetType()));
+            writer.WriteStartObject();
+            writer.WriteString("$type", discriminator);
+            foreach (JsonProperty property in element.EnumerateObject().Where(property => !property.NameEquals("$type")))
+            {
+                property.WriteTo(writer);
+            }
+            writer.WriteEndObject();
             return;
         }
 

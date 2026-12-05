@@ -332,7 +332,33 @@ jobs:
 
     # Native AOT needs a platform linker, which the .NET SDK does not carry.
     - name: 'Install native AOT prerequisites'
-      run: sudo apt-get update && sudo apt-get install --yes clang zlib1g-dev
+      shell: bash
+      run: |
+        . /etc/os-release
+        if [[ "$ID" != "ubuntu" || -z "${VERSION_CODENAME:-}" ]]; then
+          echo "::error::Native AOT prerequisites require an Ubuntu runner with a known release codename."
+          exit 1
+        fi
+
+        # Use the signed Ubuntu archives even if the runner's default sources are unavailable.
+        sources="$RUNNER_TEMP/native-aot-ubuntu.sources"
+        cat > "$sources" <<EOF
+        Types: deb
+        URIs: https://archive.ubuntu.com/ubuntu
+        Suites: ${VERSION_CODENAME} ${VERSION_CODENAME}-updates
+        Components: main universe
+        Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
+
+        Types: deb
+        URIs: https://security.ubuntu.com/ubuntu
+        Suites: ${VERSION_CODENAME}-security
+        Components: main universe
+        Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
+        EOF
+
+        apt_options=(-o "Dir::Etc::sourcelist=$sources" -o "Dir::Etc::sourceparts=-")
+        sudo apt-get "${apt_options[@]}" -o APT::Update::Error-Mode=any update
+        sudo apt-get "${apt_options[@]}" install --yes clang zlib1g-dev
 
     # Whole-assembly analysis covers every package which claims trimming and AOT compatibility. Offline smoke
     # binaries are then run from project references and locally packed NuGet packages, without credentials or
