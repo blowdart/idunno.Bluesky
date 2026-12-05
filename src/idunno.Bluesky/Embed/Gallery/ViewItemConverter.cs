@@ -6,6 +6,8 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
 
+using idunno.AtProto.Json;
+
 namespace idunno.Bluesky.Embed.Gallery;
 
 /// <summary>
@@ -56,7 +58,7 @@ public sealed class ViewItemConverter : JsonConverter<IGalleryViewItem>
         ArgumentNullException.ThrowIfNull(options);
 
         using JsonDocument document = JsonDocument.ParseValue(ref reader);
-        JsonElement element = document.RootElement;
+        JsonElement element = InlineUnionConverterSupport.ApplyDuplicatePropertyPolicy(document.RootElement, options);
 
         if (element.ValueKind != JsonValueKind.Object)
         {

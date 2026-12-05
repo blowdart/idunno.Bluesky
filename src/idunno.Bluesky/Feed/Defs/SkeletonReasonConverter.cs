@@ -5,6 +5,8 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
 
+using idunno.AtProto.Json;
+
 #pragma warning disable IDE0130 // Namespace follows the existing feed definition types.
 namespace idunno.Bluesky.Feed;
 #pragma warning restore IDE0130 // Namespace follows the existing feed definition types.
@@ -38,7 +40,7 @@ public sealed class SkeletonReasonConverter : JsonConverter<SkeletonReason>
         ArgumentNullException.ThrowIfNull(options);
 
         using JsonDocument document = JsonDocument.ParseValue(ref reader);
-        JsonElement element = document.RootElement;
+        JsonElement element = InlineUnionConverterSupport.ApplyDuplicatePropertyPolicy(document.RootElement, options);
 
         if (element.ValueKind != JsonValueKind.Object ||
             !element.TryGetProperty("$type", out JsonElement discriminator) ||
@@ -67,7 +69,7 @@ public sealed class SkeletonReasonConverter : JsonConverter<SkeletonReason>
         {
             if (property.Name != "$type")
             {
-                properties.TryAdd(property.Name, property.Value.Clone());
+                properties[property.Name] = property.Value.Clone();
             }
         }
 

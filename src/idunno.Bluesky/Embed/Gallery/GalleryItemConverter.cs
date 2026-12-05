@@ -55,7 +55,7 @@ public sealed class GalleryItemConverter : JsonConverter<IGalleryItem>
         ArgumentNullException.ThrowIfNull(options);
 
         using JsonDocument document = JsonDocument.ParseValue(ref reader);
-        JsonElement element = document.RootElement;
+        JsonElement element = InlineUnionConverterSupport.ApplyDuplicatePropertyPolicy(document.RootElement, options);
 
         if (element.ValueKind != JsonValueKind.Object)
         {

@@ -79,7 +79,7 @@ public sealed class SubjectTypeConverter : JsonConverter<SubjectType>
         ArgumentNullException.ThrowIfNull(options);
 
         using JsonDocument document = JsonDocument.ParseValue(ref reader);
-        JsonElement element = document.RootElement;
+        JsonElement element = InlineUnionConverterSupport.ApplyDuplicatePropertyPolicy(document.RootElement, options);
 
         if (element.ValueKind != JsonValueKind.Object ||
             !element.TryGetProperty("$type", out JsonElement discriminator) ||
@@ -95,7 +95,7 @@ public sealed class SubjectTypeConverter : JsonConverter<SubjectType>
         {
             StrongReferenceDiscriminator => DeserializeKnown<StrongReference>(element, options),
             RepoReferenceDiscriminator => DeserializeKnown<RepoReference>(element, options),
-            _ => new UnknownSubject(element.Clone(), typeDiscriminator)
+            _ => new UnknownSubject(element, typeDiscriminator)
         };
     }
 

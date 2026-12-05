@@ -1,6 +1,7 @@
 // Copyright (c) Barry Dorrans. All rights reserved.
 // Licensed under the MIT License.
 
+using System.Buffers;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
@@ -30,6 +31,53 @@ internal static class InlineUnionConverterSupport
     /// <para>Keys are held weakly, so a copy is collected with the options it was derived from.</para>
     /// </remarks>
     private static readonly ConditionalWeakTable<JsonSerializerOptions, JsonSerializerOptions> s_inlineOptions = [];
+
+    /// <summary>
+    /// Applies the configured duplicate-property policy to a parsed JSON value.
+    /// </summary>
+    /// <param name="element">The JSON value to validate.</param>
+    /// <param name="options">The serializer options in use.</param>
+    /// <returns>A standalone JSON value with duplicate properties resolved to their last values.</returns>
+    internal static JsonElement ApplyDuplicatePropertyPolicy(JsonElement element, JsonSerializerOptions options)
+    {
+        ValidateDuplicatePropertyPolicy(element, options);
+
+#if NET10_0_OR_GREATER
+        if (!options.AllowDuplicateProperties)
+        {
+            return element.Clone();
+        }
+#endif
+
+        if (!ContainsDuplicateProperties(element))
+        {
+            return element.Clone();
+        }
+
+        ArrayBufferWriter<byte> buffer = new();
+        using (Utf8JsonWriter writer = new(buffer, new JsonWriterOptions { MaxDepth = options.MaxDepth }))
+        {
+            WriteLastDuplicatePropertyValues(writer, element);
+        }
+
+        using JsonDocument document = JsonDocument.Parse(buffer.WrittenMemory, new JsonDocumentOptions { MaxDepth = options.MaxDepth });
+        return document.RootElement.Clone();
+    }
+
+    /// <summary>
+    /// Rejects duplicate properties when the serializer options disallow them.
+    /// </summary>
+    /// <param name="element">The JSON value to validate.</param>
+    /// <param name="options">The serializer options in use.</param>
+    internal static void ValidateDuplicatePropertyPolicy(JsonElement element, JsonSerializerOptions options)
+    {
+#if NET10_0_OR_GREATER
+        if (!options.AllowDuplicateProperties)
+        {
+            TolerantPolymorphicConverter.ValidateNoDuplicateProperties(element);
+        }
+#endif
+    }
 
     /// <summary>
     /// Gets the contract to use for a nested, inline serializer call.
@@ -69,5 +117,62 @@ internal static class InlineUnionConverterSupport
         {
             throw new JsonException($"{description} are serialized inline and cannot contain reference metadata ($id, $ref or $values).");
         }
+    }
+
+    private static void WriteLastDuplicatePropertyValues(Utf8JsonWriter writer, JsonElement element)
+    {
+        switch (element.ValueKind)
+        {
+            case JsonValueKind.Object:
+                Dictionary<string, int> lastPositions = [with(StringComparer.Ordinal)];
+                int position = 0;
+                foreach (JsonProperty property in element.EnumerateObject())
+                {
+                    lastPositions[property.Name] = position++;
+                }
+
+                writer.WriteStartObject();
+                position = 0;
+                foreach (JsonProperty property in element.EnumerateObject())
+                {
+                    if (lastPositions[property.Name] == position)
+                    {
+                        writer.WritePropertyName(property.Name);
+                        WriteLastDuplicatePropertyValues(writer, property.Value);
+                    }
+                    position++;
+                }
+                writer.WriteEndObject();
+                break;
+
+            case JsonValueKind.Array:
+                writer.WriteStartArray();
+                foreach (JsonElement item in element.EnumerateArray())
+                {
+                    WriteLastDuplicatePropertyValues(writer, item);
+                }
+                writer.WriteEndArray();
+                break;
+
+            default:
+                element.WriteTo(writer);
+                break;
+        }
+    }
+
+    private static bool ContainsDuplicateProperties(JsonElement element)
+    {
+        if (element.ValueKind == JsonValueKind.Object)
+        {
+            HashSet<string> names = [with(StringComparer.Ordinal)];
+            return element.EnumerateObject().Any(property =>
+                !names.Add(property.Name) || ContainsDuplicateProperties(property.Value));
+        }
+        else if (element.ValueKind == JsonValueKind.Array)
+        {
+            return element.EnumerateArray().Any(ContainsDuplicateProperties);
+        }
+
+        return false;
     }
 }

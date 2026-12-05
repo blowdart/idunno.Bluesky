@@ -4,6 +4,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
+using idunno.AtProto.Json;
 using idunno.Bluesky.Chat;
 
 namespace idunno.Bluesky.Json;
@@ -39,7 +40,7 @@ internal sealed class SystemMessageViewReferenceConverter : JsonConverter<Messag
         ArgumentNullException.ThrowIfNull(options);
 
         using JsonDocument document = JsonDocument.ParseValue(ref reader);
-        JsonElement element = document.RootElement;
+        JsonElement element = InlineUnionConverterSupport.ApplyDuplicatePropertyPolicy(document.RootElement, options);
 
         if (element.ValueKind == JsonValueKind.Object && !element.TryGetProperty("$type", out _))
         {

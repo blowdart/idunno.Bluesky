@@ -69,7 +69,7 @@ public sealed class SelfLabelsConverter : JsonConverter<SelfLabels>
         ArgumentNullException.ThrowIfNull(options);
 
         using JsonDocument document = JsonDocument.ParseValue(ref reader);
-        JsonElement element = document.RootElement;
+        JsonElement element = InlineUnionConverterSupport.ApplyDuplicatePropertyPolicy(document.RootElement, options);
 
         if (element.ValueKind != JsonValueKind.Object)
         {
@@ -87,7 +87,7 @@ public sealed class SelfLabelsConverter : JsonConverter<SelfLabels>
 
             if (!string.Equals(typeDiscriminator, SelfLabels.SelfLabelsDiscriminator, StringComparison.Ordinal))
             {
-                return new SelfLabels(element.Clone(), typeDiscriminator);
+                return new SelfLabels(element, typeDiscriminator);
             }
         }
 

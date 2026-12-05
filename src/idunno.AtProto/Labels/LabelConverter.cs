@@ -5,6 +5,8 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
+using idunno.AtProto.Json;
+
 namespace idunno.AtProto.Labels;
 
 /// <summary>
@@ -36,6 +38,7 @@ public sealed class LabelConverter : JsonConverter<Label>
         ArgumentNullException.ThrowIfNull(options);
 
         using JsonDocument document = JsonDocument.ParseValue(ref reader);
+        InlineUnionConverterSupport.ValidateDuplicatePropertyPolicy(document.RootElement, options);
         if (document.RootElement.ValueKind != JsonValueKind.Object)
         {
             throw new JsonException("A label must be an object.");

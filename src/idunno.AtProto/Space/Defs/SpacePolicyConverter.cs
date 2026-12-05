@@ -78,7 +78,7 @@ public sealed class SpacePolicyConverter : JsonConverter<SpacePolicy>
         ArgumentNullException.ThrowIfNull(options);
 
         using JsonDocument document = JsonDocument.ParseValue(ref reader);
-        JsonElement value = document.RootElement;
+        JsonElement value = InlineUnionConverterSupport.ApplyDuplicatePropertyPolicy(document.RootElement, options);
         string discriminator = GetDiscriminator(value);
         InlineUnionConverterSupport.RejectReferenceMetadata(value, options, PoliciesDescription);
 
@@ -194,9 +194,10 @@ public sealed class UnknownSpacePolicyConverter : JsonConverter<UnknownSpacePoli
         ArgumentNullException.ThrowIfNull(options);
 
         using JsonDocument document = JsonDocument.ParseValue(ref reader);
-        SpacePolicyConverter.GetDiscriminator(document.RootElement);
-        InlineUnionConverterSupport.RejectReferenceMetadata(document.RootElement, options, SpacePolicyConverter.PoliciesDescription);
-        return new UnknownSpacePolicy(document.RootElement);
+        JsonElement value = InlineUnionConverterSupport.ApplyDuplicatePropertyPolicy(document.RootElement, options);
+        SpacePolicyConverter.GetDiscriminator(value);
+        InlineUnionConverterSupport.RejectReferenceMetadata(value, options, SpacePolicyConverter.PoliciesDescription);
+        return new UnknownSpacePolicy(value);
     }
 
     /// <summary>

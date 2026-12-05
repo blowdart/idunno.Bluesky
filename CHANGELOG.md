@@ -91,6 +91,7 @@
 #### idunno.AtProto
 
 * Preserve required null CIDs when serializing Spaces repository operations.
+* Honor `AllowDuplicateProperties` in custom converters, and consistently retain the last duplicate property in unknown protocol-union values when duplicates are allowed.
 * Added general PLC authorization-code requests, operation signing and submission on `AtProtoAgent` and `AtProtoServer`. The existing `BlueskyAgent.RequestPlcOperationSignature` remains binary-compatible, and the labeler identity workflow uses the general signing and submission APIs.
 * Preserve unrecognized account, repository and host status strings in `StatusValue`, including sessions, Jetstream and firehose events. Assigning `Unknown` to a status projection now throws because it has no wire value; set `StatusValue` to the actual status string instead.
 * Added an `AtProtoAgent` constructor that defaults to the Bluesky API when no service URI is supplied.
@@ -140,6 +141,7 @@
 #### idunno.Bluesky
 
 * Added typed `BlueskyError` mappings for contact-discovery endpoint errors.
+* Honor `AllowDuplicateProperties` in custom converters, and consistently retain the last duplicate property in unknown Bluesky-union and record values when duplicates are allowed.
 * Added optional-authentication `getFeedSkeleton` and `sendInteractions` feed-generator APIs, including typed skeleton reasons, preserved discriminators for unknown future reasons, feed contexts and interaction events.
 * Preserved unknown variants and their discriminators for open feed, embed, graph and chat unions, including thread and post gate rules, in reads and write round trips.
 * Added the experimental `getAtmosphereExploreArticleRecommendations` API for the Atmosphere Explore article skeleton.

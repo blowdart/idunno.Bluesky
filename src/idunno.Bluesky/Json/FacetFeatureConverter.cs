@@ -4,6 +4,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
+using idunno.AtProto.Json;
 using idunno.Bluesky.RichText;
 
 namespace idunno.Bluesky.Json;
@@ -39,7 +40,7 @@ public sealed class FacetFeatureConverter : JsonConverter<FacetFeature>
         ArgumentNullException.ThrowIfNull(options);
 
         using JsonDocument document = JsonDocument.ParseValue(ref reader);
-        JsonElement element = document.RootElement;
+        JsonElement element = InlineUnionConverterSupport.ApplyDuplicatePropertyPolicy(document.RootElement, options);
 
         if (element.ValueKind != JsonValueKind.Object ||
             !element.TryGetProperty("$type", out JsonElement discriminator) ||
@@ -60,7 +61,7 @@ public sealed class FacetFeatureConverter : JsonConverter<FacetFeature>
         {
             return new FacetFeature
             {
-                ExtensionData = element.EnumerateObject().ToDictionary(property => property.Name, property => property.Value.Clone())
+                ExtensionData = element.EnumerateObject().ToDictionary(property => property.Name, property => property.Value.Clone(), StringComparer.Ordinal)
             };
         }
 

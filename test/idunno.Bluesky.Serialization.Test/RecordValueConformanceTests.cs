@@ -64,6 +64,32 @@ public class RecordValueConformanceTests
     }
 
     [Fact]
+    public void UnknownRecordValuesKeepLastDuplicateProperties()
+    {
+        const string record = """{"$type":"com.example.unknown","answer":1,"answer":2,"nested":{"value":1,"value":2}}""";
+        PostView? postView = JsonSerializer.Deserialize<PostView>(PostViewJson(record), BlueskyJsonSerializerOptions.Options);
+
+        Assert.NotNull(postView);
+        using JsonDocument document = JsonDocument.Parse(JsonSerializer.Serialize(postView, BlueskyJsonSerializerOptions.Options));
+        JsonElement serialized = document.RootElement.GetProperty("record");
+        Assert.Equal(2, serialized.GetProperty("answer").GetInt32());
+        Assert.Equal(2, serialized.GetProperty("nested").GetProperty("value").GetInt32());
+        Assert.Equal(1, serialized.EnumerateObject().Count(property => property.NameEquals("answer")));
+        Assert.Equal("com.example.unknown", serialized.GetProperty("$type").GetString());
+    }
+
+#if NET10_0_OR_GREATER
+    [Fact]
+    public void UnknownRecordValuesRejectDuplicatesWhenDisabled()
+    {
+        const string json = """{"$type":"com.example.unknown","answer":1,"answer":2}""";
+        JsonSerializerOptions options = BlueskyJsonSerializerOptions.Create(configured => configured.AllowDuplicateProperties = false);
+
+        Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<PostView>(PostViewJson(json), options));
+    }
+#endif
+
+    [Fact]
     public void ViewRecordWithAKnownRecordTypeDispatchesToTheTypedRecord()
     {
         ViewRecord? viewRecord = JsonSerializer.Deserialize<ViewRecord>(ViewRecordJson(PostRecord), BlueskyJsonSerializerOptions.Options);

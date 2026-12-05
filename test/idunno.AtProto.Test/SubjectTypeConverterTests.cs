@@ -7,8 +7,10 @@ using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
 
 using idunno.AtProto.Admin;
+using idunno.AtProto.Labels;
 using idunno.AtProto.Moderation;
 using idunno.AtProto.Repo;
+using idunno.AtProto.Space;
 
 namespace idunno.AtProto.Test;
 
@@ -24,6 +26,63 @@ public class SubjectTypeConverterTests
         """{"$type":"com.example.moderation#futureSubject","id":"abc","nested":{"values":[1,2,{"deep":true}]}}""";
 
     public static TheoryData<string> OptionsNames => ["Options", "SourceGenerationOnly"];
+
+    public static TheoryData<Type, string> UnknownUnionValues => new()
+    {
+        { typeof(SubjectType), """{"$type":"com.example.future","value":1,"value":2,"nested":{"x":1,"x":2}}""" },
+        { typeof(SelfLabels), """{"$type":"com.example.future","value":1,"value":2,"nested":{"x":1,"x":2}}""" },
+        { typeof(SpacePolicy), """{"$type":"com.example.future","value":1,"value":2,"nested":{"x":1,"x":2}}""" },
+        { typeof(UnknownSpacePolicy), """{"$type":"com.example.future","value":1,"value":2,"nested":{"x":1,"x":2}}""" }
+    };
+
+    [Theory]
+    [MemberData(nameof(UnknownUnionValues))]
+    public void UnknownUnionValuesKeepLastDuplicateProperties(Type type, string json)
+    {
+        JsonSerializerOptions options = AtProtoJsonSerializerOptions.Options;
+        object value = JsonSerializer.Deserialize(json, type, options)!;
+
+        using JsonDocument document = JsonDocument.Parse(JsonSerializer.Serialize(value, type, options));
+        JsonElement serialized = document.RootElement;
+        Assert.Equal(2, serialized.GetProperty("value").GetInt32());
+        Assert.Equal(2, serialized.GetProperty("nested").GetProperty("x").GetInt32());
+        Assert.Equal(1, serialized.EnumerateObject().Count(property => property.NameEquals("value")));
+    }
+
+    [Fact]
+    public void KnownSubjectDuplicatesPreserveLastValueWithCaseInsensitiveProperties()
+    {
+        JsonSerializerOptions options = AtProtoJsonSerializerOptions.Create(configured => configured.PropertyNameCaseInsensitive = true);
+        const string json = """{"$type":"com.atproto.admin.defs#repoRef","did":"did:plc:aaaaaaaaaaaaaaaaaaaaaaaa","DID":"did:plc:bbbbbbbbbbbbbbbbbbbbbbbb","did":"did:plc:cccccccccccccccccccccccc"}""";
+
+        RepoReference subject = Assert.IsType<RepoReference>(JsonSerializer.Deserialize<SubjectType>(json, options));
+
+        Assert.Equal("did:plc:cccccccccccccccccccccccc", subject.Did.ToString());
+    }
+
+    [Fact]
+    public void UnknownSubjectDuplicatesRespectConfiguredMaximumDepth()
+    {
+        JsonSerializerOptions options = AtProtoJsonSerializerOptions.Create(configured => configured.MaxDepth = 128);
+        string nested = string.Concat(Enumerable.Repeat("[", 70)) + "0" + string.Concat(Enumerable.Repeat("]", 70));
+        string json = $$"""{"$type":"com.example.future","value":1,"value":2,"nested":{{nested}}}""";
+
+        UnknownSubject subject = Assert.IsType<UnknownSubject>(JsonSerializer.Deserialize<SubjectType>(json, options));
+
+        Assert.Equal(2, subject.Value.GetProperty("value").GetInt32());
+        Assert.Equal(nested, subject.Value.GetProperty("nested").GetRawText());
+    }
+
+#if NET10_0_OR_GREATER
+    [Theory]
+    [MemberData(nameof(UnknownUnionValues))]
+    public void UnknownUnionValuesRejectDuplicatesWhenDisabled(Type type, string json)
+    {
+        JsonSerializerOptions options = AtProtoJsonSerializerOptions.Create(configured => configured.AllowDuplicateProperties = false);
+
+        Assert.Throws<JsonException>(() => JsonSerializer.Deserialize(json, type, options));
+    }
+#endif
 
     [Theory]
     [MemberData(nameof(OptionsNames))]

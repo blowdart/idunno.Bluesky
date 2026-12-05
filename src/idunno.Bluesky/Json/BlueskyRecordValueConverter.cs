@@ -4,6 +4,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
+using idunno.AtProto.Json;
 using idunno.Bluesky.Record;
 
 namespace idunno.Bluesky.Json;
@@ -64,14 +65,18 @@ public sealed class BlueskyRecordValueConverter : JsonConverter<BlueskyRecord>
         {
             using JsonDocument document = JsonDocument.ParseValue(ref originalReader);
             reader = originalReader;
-            return CreateUnknownRecord(document.RootElement, discriminatorReader.GetString()!);
+            JsonElement element = InlineUnionConverterSupport.ApplyDuplicatePropertyPolicy(document.RootElement, options);
+            return CreateUnknownRecord(element);
         }
 
         // Every recognized discriminator maps to a derived type, so an exact BlueskyRecord means the
         // polymorphic contract fell back to the base type and the record type would otherwise be lost.
         if (hasDiscriminator && record is not null && record.GetType() == typeof(BlueskyRecord) && discriminatorReader.TokenType == JsonTokenType.String)
         {
-            return new UnknownBlueskyRecord(discriminatorReader.GetString()!, record.ExtensionData);
+            using JsonDocument document = JsonDocument.ParseValue(ref originalReader);
+            reader = originalReader;
+            JsonElement element = InlineUnionConverterSupport.ApplyDuplicatePropertyPolicy(document.RootElement, options);
+            return CreateUnknownRecord(element);
         }
 
         return record;
@@ -81,17 +86,23 @@ public sealed class BlueskyRecordValueConverter : JsonConverter<BlueskyRecord>
     /// Creates an unknown record from a JSON object whose discriminator could not be deserialized as a known record.
     /// </summary>
     /// <param name="value">The original record JSON.</param>
-    /// <param name="recordType">The record's string discriminator.</param>
     /// <returns>An unknown record preserving all properties.</returns>
-    private static UnknownBlueskyRecord CreateUnknownRecord(JsonElement value, string recordType)
+    private static UnknownBlueskyRecord CreateUnknownRecord(JsonElement value)
     {
+        if (!value.TryGetProperty("$type", out JsonElement discriminator) ||
+            discriminator.ValueKind != JsonValueKind.String ||
+            discriminator.GetString() is not string recordType)
+        {
+            throw new JsonException("An unknown record must have a string $type discriminator.");
+        }
+
         Dictionary<string, JsonElement> properties = [];
 
         foreach (JsonProperty property in value.EnumerateObject())
         {
             if (property.Name != "$type")
             {
-                properties.TryAdd(property.Name, property.Value.Clone());
+                properties[property.Name] = property.Value.Clone();
             }
         }
 

@@ -6,6 +6,7 @@ using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
 
 using idunno.AtProto;
+using idunno.AtProto.Json;
 using idunno.AtProto.Repo;
 using idunno.Bluesky.Embed;
 
@@ -41,7 +42,9 @@ internal static class TolerantMediaJson
         public override AspectRatio Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
         {
             using JsonDocument document = JsonDocument.ParseValue(ref reader);
-            AspectRatioJsonValue value = RecordJson.Read(document.RootElement, SourceGenerationContext.Default.AspectRatioJsonValue)
+            InlineUnionConverterSupport.ValidateDuplicatePropertyPolicy(document.RootElement, options);
+            JsonElement element = document.RootElement;
+            AspectRatioJsonValue value = RecordJson.Read(element, SourceGenerationContext.Default.AspectRatioJsonValue)
                 ?? throw new JsonException("An aspect ratio must be an object.");
 
             return new AspectRatio(value.Width, value.Height, validate: false);
@@ -58,7 +61,9 @@ internal static class TolerantMediaJson
         public override Caption Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
         {
             using JsonDocument document = JsonDocument.ParseValue(ref reader);
-            CaptionJsonValue value = RecordJson.Read(document.RootElement, SourceGenerationContext.Default.CaptionJsonValue)
+            InlineUnionConverterSupport.ValidateDuplicatePropertyPolicy(document.RootElement, options);
+            JsonElement element = document.RootElement;
+            CaptionJsonValue value = RecordJson.Read(element, SourceGenerationContext.Default.CaptionJsonValue)
                 ?? throw new JsonException("A caption must be an object.");
 
             if (value.Lang is null || value.File is null)
@@ -80,7 +85,9 @@ internal static class TolerantMediaJson
         public override Embed.External.Properties Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
         {
             using JsonDocument document = JsonDocument.ParseValue(ref reader);
-            ExternalPropertiesJsonValue value = RecordJson.Read(document.RootElement, SourceGenerationContext.Default.ExternalPropertiesJsonValue)
+            InlineUnionConverterSupport.ValidateDuplicatePropertyPolicy(document.RootElement, options);
+            JsonElement element = document.RootElement;
+            ExternalPropertiesJsonValue value = RecordJson.Read(element, SourceGenerationContext.Default.ExternalPropertiesJsonValue)
                 ?? throw new JsonException("External card properties must be an object.");
 
             if (value.Uri is null || value.Title is null || value.Description is null)

@@ -4,6 +4,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
+using idunno.AtProto.Json;
 using idunno.Bluesky.Chat;
 
 namespace idunno.Bluesky.Json;
@@ -55,6 +56,8 @@ public sealed class MessageViewBaseConverter : JsonConverter<MessageViewBase>
     /// </remarks>
     internal static MessageViewBase? ReadElement(JsonElement element, JsonSerializerOptions options)
     {
+        element = InlineUnionConverterSupport.ApplyDuplicatePropertyPolicy(element, options);
+
         if (element.ValueKind != JsonValueKind.Object ||
             !element.TryGetProperty("$type", out JsonElement discriminator) ||
             discriminator.ValueKind != JsonValueKind.String)
@@ -75,7 +78,7 @@ public sealed class MessageViewBaseConverter : JsonConverter<MessageViewBase>
         {
             return new MessageViewBase
             {
-                ExtensionData = element.EnumerateObject().ToDictionary(property => property.Name, property => property.Value.Clone())
+                ExtensionData = element.EnumerateObject().ToDictionary(property => property.Name, property => property.Value.Clone(), StringComparer.Ordinal)
             };
         }
 
