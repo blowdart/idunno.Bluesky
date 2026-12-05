@@ -1,6 +1,7 @@
 // Copyright (c) Barry Dorrans. All rights reserved.
 // Licensed under the MIT License.
 
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 using idunno.AtProto;
@@ -39,7 +40,7 @@ public sealed record ViewBlocked : View
     /// <summary>
     /// Flag indicating the view is blocked.
     /// </summary>
-    /// <exception cref="ArgumentException">The value is <see langword="false"/>.</exception>
+    /// <exception cref="JsonException">The value is <see langword="false"/>.</exception>
     [JsonRequired]
     public bool Blocked
     {
@@ -48,7 +49,7 @@ public sealed record ViewBlocked : View
         {
             if (!value)
             {
-                throw new ArgumentException("A blocked view must have its blocked flag set.", nameof(value));
+                throw new JsonException("A blocked view must have its blocked flag set.");
             }
 
             field = value;

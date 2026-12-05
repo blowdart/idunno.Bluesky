@@ -260,6 +260,22 @@ public class PagedReaderNullEntryTests
         Assert.Empty(result.Result);
     }
 
+    [Fact]
+    public async Task GetPostsReturnsInvalidResponseForANotFoundPostWithAFalseFlag()
+    {
+        AtProtoHttpResult<IReadOnlyCollection<PostView>> result = await BlueskyServer.GetPosts(
+            uris: [s_starterPack],
+            service: TestServerBuilder.DefaultUri,
+            accessCredentials: CreateCredentials(),
+            httpClient: CreateClient(
+                """{"posts":[{"$type":"app.bsky.feed.defs#notFoundPost","uri":"at://did:plc:test/app.bsky.feed.post/1","notFound":false}]}"""),
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.False(result.Succeeded);
+        Assert.Null(result.Result);
+        Assert.Equal("InvalidResponse", result.AtErrorDetail?.Error);
+    }
+
 #pragma warning disable BSKYUnspecced // Unspecced endpoints are called deliberately here to cover their null entry handling.
 
     [Fact]

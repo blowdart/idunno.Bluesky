@@ -257,6 +257,7 @@
 #### idunno.Bluesky
 
 * Known feed skeleton reasons now serialize with their required discriminator, notification declarations reject null wire values while defaulting null API choices to followers, and timestamped base records deserialize with their declared timestamp.
+* Label declaration validation rejects null required `severity` and `blurs` values while continuing to accept unknown strings. Feed not-found, detached and blocked view flags now report malformed server JSON as `InvalidResponse`, and consumer source-generation contexts can construct the skeleton reason converter.
 * Unknown conversation-log entries retain absent and non-string `convoId` and `rev` values when serialized instead of inventing or duplicating fields.
 * Record-with-media views now deserialize their nested record with or without a discriminator and retain unknown inner view variants.
 * Fixed source-generated JSON deserialization of `MessageInput` by supplying a JSON constructor compatible with its property types. Text and facet setters retain their existing validation.

@@ -38,6 +38,7 @@ idunno.Bluesky.Unspecced.AtmosphereExploreGallery.Equals(idunno.Bluesky.Unspecce
 idunno.Bluesky.Unspecced.AtmosphereExploreGallery.<Clone>$() -> idunno.Bluesky.Unspecced.AtmosphereExploreGallery!
 idunno.Bluesky.Actor.AllowIncomingChatConverter
 idunno.Bluesky.Feed.GeneratorContentModeConverter
+idunno.Bluesky.Feed.SkeletonReasonConverter
 idunno.Bluesky.Unspecced.AtmosphereRecommendedActivityItem
 override idunno.Bluesky.Unspecced.AtmosphereRecommendedActivityItem.ToString() -> string!
 static idunno.Bluesky.Unspecced.AtmosphereRecommendedActivityItem.operator !=(idunno.Bluesky.Unspecced.AtmosphereRecommendedActivityItem? left, idunno.Bluesky.Unspecced.AtmosphereRecommendedActivityItem? right) -> bool
@@ -735,6 +736,9 @@ idunno.Bluesky.Feed.GeneratorContentModeConverter.GeneratorContentModeConverter(
 idunno.Bluesky.Feed.GeneratorView.ContentModeValue.init -> void
 override idunno.Bluesky.Feed.GeneratorContentModeConverter.Read(ref System.Text.Json.Utf8JsonReader reader, System.Type! typeToConvert, System.Text.Json.JsonSerializerOptions! options) -> idunno.Bluesky.Feed.GeneratorContentMode
 override idunno.Bluesky.Feed.GeneratorContentModeConverter.Write(System.Text.Json.Utf8JsonWriter! writer, idunno.Bluesky.Feed.GeneratorContentMode value, System.Text.Json.JsonSerializerOptions! options) -> void
+idunno.Bluesky.Feed.SkeletonReasonConverter.SkeletonReasonConverter() -> void
+override idunno.Bluesky.Feed.SkeletonReasonConverter.Read(ref System.Text.Json.Utf8JsonReader reader, System.Type! typeToConvert, System.Text.Json.JsonSerializerOptions! options) -> idunno.Bluesky.Feed.SkeletonReason?
+override idunno.Bluesky.Feed.SkeletonReasonConverter.Write(System.Text.Json.Utf8JsonWriter! writer, idunno.Bluesky.Feed.SkeletonReason! value, System.Text.Json.JsonSerializerOptions! options) -> void
 idunno.Bluesky.Feed.Generator.ContentModeValue.get -> string?
 idunno.Bluesky.Feed.Generator.ContentModeValue.init -> void
 idunno.Bluesky.Feed.Gates.ThreadGateRule.ExtensionData.set -> void

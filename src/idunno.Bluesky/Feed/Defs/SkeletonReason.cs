@@ -17,6 +17,9 @@ namespace idunno.Bluesky.Feed;
 /// A reason whose <c>$type</c> this library does not recognize is returned as an instance of this base type;
 /// its discriminator is available in <see cref="RecordType"/> and its other properties are available in <see cref="ExtensionData"/>.
 /// </para>
+/// <para>This converter is public so consumer-owned source-generation contexts can construct it. Configure those contexts
+/// with <see cref="BlueskyJsonSerializerOptions.Create(Action{JsonSerializerOptions})"/> so the SDK's generated contracts
+/// remain available for the known reason variants.</para>
 /// </remarks>
 [JsonConverter(typeof(SkeletonReasonConverter))]
 public record SkeletonReason

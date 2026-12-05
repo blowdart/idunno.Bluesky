@@ -1,6 +1,7 @@
 // Copyright (c) Barry Dorrans. All rights reserved.
 // Licensed under the MIT License.
 
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 using idunno.AtProto;
@@ -35,7 +36,7 @@ public record ViewDetached : View
     /// <summary>
     /// Flag indicating the view is detached.
     /// </summary>
-    /// <exception cref="ArgumentException">The value is <see langword="false"/>.</exception>
+    /// <exception cref="JsonException">The value is <see langword="false"/>.</exception>
     [JsonRequired]
     public bool Detached
     {
@@ -44,7 +45,7 @@ public record ViewDetached : View
         {
             if (!value)
             {
-                throw new ArgumentException("A detached view must have its detached flag set.", nameof(value));
+                throw new JsonException("A detached view must have its detached flag set.");
             }
 
             field = value;

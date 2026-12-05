@@ -625,6 +625,19 @@ if (sharedUnionRoundTrip?.First?.ExtensionData?["$type"].GetString() != "app.exa
 
 JsonSerializerOptions consumerLogOptions = BlueskyJsonSerializerOptions.Create(options =>
     options.TypeInfoResolverChain.Insert(0, SmokeUnionContext.Default));
+JsonTypeInfo<SkeletonReason> consumerSkeletonReasonInfo =
+    (JsonTypeInfo<SkeletonReason>)consumerLogOptions.GetTypeInfo(typeof(SkeletonReason));
+SkeletonReason consumerPin = JsonSerializer.Deserialize(
+    """{"$type":"app.bsky.feed.defs#skeletonReasonPin"}""",
+    consumerSkeletonReasonInfo) ?? throw new InvalidOperationException("The generated consumer context lost a feed skeleton reason.");
+using (JsonDocument consumerPinDocument = JsonDocument.Parse(JsonSerializer.Serialize(consumerPin, consumerSkeletonReasonInfo)))
+{
+    if (consumerPin is not SkeletonReasonPin ||
+        consumerPinDocument.RootElement.GetProperty("$type").GetString() != "app.bsky.feed.defs#skeletonReasonPin")
+    {
+        throw new InvalidOperationException("The generated consumer context did not round-trip a known feed skeleton reason.");
+    }
+}
 const string consumerFutureUnionJson = """{"$type":"app.example.future#variant","nested":{"items":[1,false,null]}}""";
 AssertOpenUnionRoundTrip<EmbeddedBase>(consumerFutureUnionJson, typeof(EmbeddedBase), true, options: consumerLogOptions);
 AssertOpenUnionRoundTrip<EmbeddedMediaBase>(consumerFutureUnionJson, typeof(EmbeddedMediaBase), true, options: consumerLogOptions);
@@ -1540,6 +1553,7 @@ internal sealed partial class SmokeCustomLexiconContext : JsonSerializerContext;
 [JsonSerializable(typeof(SmokeSpacePolicyEnvelope))]
 [JsonSerializable(typeof(SpacePolicy))]
 [JsonSerializable(typeof(SmokeSelfLabelsEnvelope))]
+[JsonSerializable(typeof(SkeletonReason))]
 internal sealed partial class SmokeUnionContext : JsonSerializerContext;
 
 /// <summary>

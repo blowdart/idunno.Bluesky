@@ -12,10 +12,17 @@ namespace idunno.Bluesky.Feed;
 /// <summary>
 /// Converts feed skeleton reasons while retaining unrecognized union variants.
 /// </summary>
-internal sealed class SkeletonReasonConverter : JsonConverter<SkeletonReason>
+public sealed class SkeletonReasonConverter : JsonConverter<SkeletonReason>
 {
     private const string RepostDiscriminator = "app.bsky.feed.defs#skeletonReasonRepost";
     private const string PinDiscriminator = "app.bsky.feed.defs#skeletonReasonPin";
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="SkeletonReasonConverter"/> class.
+    /// </summary>
+    public SkeletonReasonConverter()
+    {
+    }
 
     /// <summary>
     /// Reads a known or unrecognized skeleton reason.
@@ -24,9 +31,12 @@ internal sealed class SkeletonReasonConverter : JsonConverter<SkeletonReason>
     /// <param name="typeToConvert">The type to convert.</param>
     /// <param name="options">The serializer options in use.</param>
     /// <returns>The reason that was read.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="options"/> is <see langword="null"/>.</exception>
     /// <exception cref="JsonException">The reason is not an object with a string <c>$type</c> discriminator.</exception>
     public override SkeletonReason? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
     {
+        ArgumentNullException.ThrowIfNull(options);
+
         using JsonDocument document = JsonDocument.ParseValue(ref reader);
         JsonElement element = document.RootElement;
 
@@ -74,6 +84,7 @@ internal sealed class SkeletonReasonConverter : JsonConverter<SkeletonReason>
     /// <param name="writer">The writer to write to.</param>
     /// <param name="value">The reason to write.</param>
     /// <param name="options">The serializer options in use.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="writer"/>, <paramref name="value"/> or <paramref name="options"/> is <see langword="null"/>.</exception>
     /// <exception cref="JsonException">The reason subtype is not supported.</exception>
     public override void Write(Utf8JsonWriter writer, SkeletonReason value, JsonSerializerOptions options)
     {

@@ -48,6 +48,8 @@ public class LabelerDeclarationValidationTests
 
     [Theory]
     [InlineData("locales")]
+    [InlineData("severityNull")]
+    [InlineData("blursNull")]
     [InlineData("duplicateLocale")]
     [InlineData("language")]
     [InlineData("nameBytes")]
@@ -62,6 +64,8 @@ public class LabelerDeclarationValidationTests
         definition = invalidField switch
         {
             "locales" => definition with { Locales = [] },
+            "severityNull" => definition with { Severity = null! },
+            "blursNull" => definition with { Blurs = null! },
             "duplicateLocale" => definition with { Locales = [locale, locale with { Lang = "EN" }] },
             "language" => definition with { Locales = [locale with { Lang = " " }] },
             "nameBytes" => definition with { Locales = [locale with { Name = string.Concat(Enumerable.Repeat("a" + new string('\u0301', 320), 2)) }] },

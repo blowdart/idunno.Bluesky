@@ -1,6 +1,7 @@
 // Copyright (c) Barry Dorrans. All rights reserved.
 // Licensed under the MIT License.
 
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 using idunno.AtProto;
@@ -28,7 +29,7 @@ public record NotFoundPost : PostViewBase
     /// <summary>
     /// Flag indicating the post was not found.
     /// </summary>
-    /// <exception cref="ArgumentException">The value is <see langword="false"/>.</exception>
+    /// <exception cref="JsonException">The value is <see langword="false"/>.</exception>
     [JsonRequired]
     public bool NotFound
     {
@@ -37,7 +38,7 @@ public record NotFoundPost : PostViewBase
         {
             if (!value)
             {
-                throw new ArgumentException("A not-found post must have its notFound flag set.", nameof(value));
+                throw new JsonException("A not-found post must have its notFound flag set.");
             }
 
             field = value;

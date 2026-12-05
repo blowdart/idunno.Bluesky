@@ -43,6 +43,8 @@ public static class LabelPolicyValidator
                     nameof(definitions));
             }
 
+            ArgumentNullException.ThrowIfNull(definition.Severity);
+            ArgumentNullException.ThrowIfNull(definition.Blurs);
             ArgumentNullException.ThrowIfNull(definition.Locales);
             if (definition.Locales.Count == 0)
             {
