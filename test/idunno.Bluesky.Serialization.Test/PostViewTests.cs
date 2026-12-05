@@ -134,14 +134,14 @@ public class PostViewTests
         Assert.NotNull(postView.ThreadGate);
         Assert.Equal(new AtUri("at://did:plc:hfgp6pj3akhqxntgqwramlbg/app.bsky.feed.threadgate/3l66cdbste424"), postView.ThreadGate.Uri);
         Assert.Equal(new Cid("bafyreidhzawv3ddhrrnyssjaofz7tadqnlp6txbsybxrrcxsmg4m46sose"), postView.ThreadGate.Cid);
-        Assert.IsType<Feed.Gates.ThreadGate>(postView.ThreadGate.Record);
-        Assert.Equal(DateTimeOffset.Parse("2025-09-09T14:17:39.972Z"), postView.ThreadGate.Record.CreatedAt);
-        Assert.NotNull(postView.ThreadGate.Record.HiddenReplies);
-        Assert.Equal(2, postView.ThreadGate.Record.HiddenReplies.Count);
-        Assert.Equal(new AtUri("at://did:plc:ya6t4yar5gqysdesbhf6s5hy/app.bsky.feed.post/3lyfvpujsk22h"), postView.ThreadGate.Record.HiddenReplies.ElementAt(0));
-        Assert.Equal(new AtUri("at://did:plc:2im2mnjlctr3c5qnp4d5rkek/app.bsky.feed.post/3ldapa4rtqs2w"), postView.ThreadGate.Record.HiddenReplies.ElementAt(1));
-        Assert.Equal(new AtUri("at://did:plc:hfgp6pj3akhqxntgqwramlbg/app.bsky.feed.post/3l66cdbste424"), postView.ThreadGate.Record.Post);
-        Assert.Empty(postView.ThreadGate.Lists);
+        Assert.Equal("app.bsky.feed.threadgate", postView.ThreadGate.Record!.Value.GetProperty("$type").GetString());
+        Assert.Equal(DateTimeOffset.Parse("2025-09-09T14:17:39.972Z"), postView.ThreadGate.Record.Value.GetProperty("createdAt").GetDateTimeOffset());
+        JsonElement hiddenReplies = postView.ThreadGate.Record.Value.GetProperty("hiddenReplies");
+        Assert.Equal(2, hiddenReplies.GetArrayLength());
+        Assert.Equal("at://did:plc:ya6t4yar5gqysdesbhf6s5hy/app.bsky.feed.post/3lyfvpujsk22h", hiddenReplies[0].GetString());
+        Assert.Equal("at://did:plc:2im2mnjlctr3c5qnp4d5rkek/app.bsky.feed.post/3ldapa4rtqs2w", hiddenReplies[1].GetString());
+        Assert.Equal("at://did:plc:hfgp6pj3akhqxntgqwramlbg/app.bsky.feed.post/3l66cdbste424", postView.ThreadGate.Record.Value.GetProperty("post").GetString());
+        Assert.Empty(postView.ThreadGate.Lists ?? []);
     }
 
     [Fact]
@@ -265,14 +265,14 @@ public class PostViewTests
         Assert.NotNull(postView.ThreadGate);
         Assert.Equal(new AtUri("at://did:plc:hfgp6pj3akhqxntgqwramlbg/app.bsky.feed.threadgate/3l66cdbste424"), postView.ThreadGate.Uri);
         Assert.Equal(new Cid("bafyreidhzawv3ddhrrnyssjaofz7tadqnlp6txbsybxrrcxsmg4m46sose"), postView.ThreadGate.Cid);
-        Assert.IsType<Feed.Gates.ThreadGate>(postView.ThreadGate.Record);
-        Assert.Equal(DateTimeOffset.Parse("2025-09-09T14:17:39.972Z"), postView.ThreadGate.Record.CreatedAt);
-        Assert.NotNull(postView.ThreadGate.Record.HiddenReplies);
-        Assert.Equal(2, postView.ThreadGate.Record.HiddenReplies.Count);
-        Assert.Equal(new AtUri("at://did:plc:ya6t4yar5gqysdesbhf6s5hy/app.bsky.feed.post/3lyfvpujsk22h"), postView.ThreadGate.Record.HiddenReplies.ElementAt(0));
-        Assert.Equal(new AtUri("at://did:plc:2im2mnjlctr3c5qnp4d5rkek/app.bsky.feed.post/3ldapa4rtqs2w"), postView.ThreadGate.Record.HiddenReplies.ElementAt(1));
-        Assert.Equal(new AtUri("at://did:plc:hfgp6pj3akhqxntgqwramlbg/app.bsky.feed.post/3l66cdbste424"), postView.ThreadGate.Record.Post);
-        Assert.Empty(postView.ThreadGate.Lists);
+        Assert.Equal("app.bsky.feed.threadgate", postView.ThreadGate.Record!.Value.GetProperty("$type").GetString());
+        Assert.Equal(DateTimeOffset.Parse("2025-09-09T14:17:39.972Z"), postView.ThreadGate.Record.Value.GetProperty("createdAt").GetDateTimeOffset());
+        JsonElement hiddenReplies = postView.ThreadGate.Record.Value.GetProperty("hiddenReplies");
+        Assert.Equal(2, hiddenReplies.GetArrayLength());
+        Assert.Equal("at://did:plc:ya6t4yar5gqysdesbhf6s5hy/app.bsky.feed.post/3lyfvpujsk22h", hiddenReplies[0].GetString());
+        Assert.Equal("at://did:plc:2im2mnjlctr3c5qnp4d5rkek/app.bsky.feed.post/3ldapa4rtqs2w", hiddenReplies[1].GetString());
+        Assert.Equal("at://did:plc:hfgp6pj3akhqxntgqwramlbg/app.bsky.feed.post/3l66cdbste424", postView.ThreadGate.Record.Value.GetProperty("post").GetString());
+        Assert.Empty(postView.ThreadGate.Lists ?? []);
     }
 
     [Fact]

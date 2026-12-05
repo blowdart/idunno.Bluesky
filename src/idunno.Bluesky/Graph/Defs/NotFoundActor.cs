@@ -39,6 +39,7 @@ public record NotFoundActor : RelationshipType
     /// Gets a flag indicating that the actor was not found.
     /// </summary>
     [JsonInclude]
+    [JsonRequired]
     public bool NotFound { get; init; }
 
     [DebuggerBrowsable(DebuggerBrowsableState.Never)]

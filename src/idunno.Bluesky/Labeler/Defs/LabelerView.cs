@@ -35,9 +35,9 @@ public record LabelerView : View
 
 
     /// <summary>
-    /// Gets the number of times the labeller has been liked.
+    /// Gets the number of times the labeller has been liked, if supplied by the service.
     /// </summary>
-    public uint LikeCount { get; init; }
+    public uint? LikeCount { get; init; }
 
     /// <summary>
     /// Gets a view over the relationship between the actor who requested the view and the labeller.

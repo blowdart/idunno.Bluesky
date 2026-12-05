@@ -158,6 +158,26 @@ public class NotificationRequestTests
     }
 
     [Fact]
+    public async Task ListNotificationsSendsAnUnrecognizedReasonValue()
+    {
+        string queryString = string.Empty;
+
+        using TestServer testServer = CreateCapturingServer(
+            "/xrpc/app.bsky.notification.listNotifications",
+            EmptyNotificationsResponse,
+            q => queryString = q);
+
+        BlueskyAgent agent = CreateAgent(testServer);
+
+        AtProtoHttpResult<NotificationCollection> result = await agent.ListNotifications(
+            reasonValues: ["future reason"],
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.True(result.Succeeded);
+        Assert.Contains("reasons=future%20reason", queryString, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task ListNotificationsThrowsWhenAReasonIsUnknown()
     {
         using TestServer testServer = CreateCapturingServer(

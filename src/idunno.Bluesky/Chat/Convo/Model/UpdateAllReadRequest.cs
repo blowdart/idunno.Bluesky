@@ -7,12 +7,12 @@ namespace idunno.Bluesky.Chat.Convo.Model;
 
 internal record UpdateAllReadRequest
 {
-    public UpdateAllReadRequest(string status)
+    public UpdateAllReadRequest(string? status = null)
     {
         Status = status;
     }
 
     [JsonInclude]
-    [JsonRequired]
-    public string Status { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Status { get; init; }
 }

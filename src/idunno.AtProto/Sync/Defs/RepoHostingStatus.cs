@@ -38,11 +38,23 @@ public sealed record RepoHostingStatus
     /// <summary>
     /// Gets a possible reason why the repository is not active, if any.
     /// </summary>
+    /// <exception cref="System.Text.Json.JsonException">The value being set has no known wire representation.</exception>
     /// <remarks>
     /// <para>This is only expected when <see cref="Active"/> is <see langword="false"/>. If the repository is not active and no status
     /// is supplied, the host makes no claim about why the repository is no longer being hosted.</para>
+    /// <para>Unrecognized values are represented by <see cref="RepoStatus.Unknown"/>; their original strings are available in <see cref="StatusValue"/>.</para>
     /// </remarks>
-    public RepoStatus? Status { get; init; }
+    [JsonIgnore]
+    [JsonPropertyName("statusProjection")]
+    public RepoStatus? Status
+    {
+        get => StatusValue is null ? null : RepoStatusConverter.Parse(StatusValue);
+        init => StatusValue = value is null ? null : RepoStatusConverter.ToWireValue(value.Value);
+    }
+
+    /// <summary>Gets the service's original repository status, including unrecognized values.</summary>
+    [JsonPropertyName("status")]
+    public string? StatusValue { get; init; }
 
     /// <summary>
     /// Gets the current revision of the repository, if any.

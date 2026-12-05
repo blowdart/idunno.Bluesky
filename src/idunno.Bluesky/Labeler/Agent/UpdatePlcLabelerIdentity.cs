@@ -8,6 +8,7 @@ using System.Text.Json.Nodes;
 
 using idunno.AtProto;
 using idunno.AtProto.Authentication;
+using idunno.AtProto.Identity.Model;
 using idunno.AtProto.Labels;
 
 namespace idunno.Bluesky;
@@ -80,29 +81,9 @@ public partial class BlueskyAgent
     /// <param name="cancellationToken">A cancellation token for the operation.</param>
     /// <returns>The result of requesting the authorization code.</returns>
     /// <exception cref="AuthenticationRequiredException">The current session is not authenticated.</exception>
-    [UnconditionalSuppressMessage("Trimming", "IL2026:RequiresUnreferencedCode",
-        Justification = "The request has no body and EmptyResponse metadata is provided by the AT Protocol source-generation context.")]
-    [UnconditionalSuppressMessage("AOT", "IL3050:RequiresDynamicCode",
-        Justification = "The request has no body and EmptyResponse metadata is provided by the AT Protocol source-generation context.")]
-    public async Task<AtProtoHttpResult<EmptyResponse>> RequestPlcOperationSignature(
-        CancellationToken cancellationToken = default)
-    {
-        AccessCredentials credentials = Credentials ?? throw new AuthenticationRequiredException();
-
-        AtProtoHttpClient<EmptyResponse> client = new(LoggerFactory)
-        {
-            MaximumResponseSize = MaximumResponseSize
-        };
-
-        return await client.Post(
-            service: Service,
-            endpoint: "/xrpc/com.atproto.identity.requestPlcOperationSignature",
-            credentials: credentials,
-            httpClient: HttpClient,
-            jsonSerializerOptions: AtProtoJsonSerializerOptions.Default,
-            onCredentialsUpdated: InternalOnCredentialsUpdatedCallBack,
-            cancellationToken: cancellationToken).ConfigureAwait(false);
-    }
+    /// <remarks><para>This forwarding member preserves binary compatibility. The implementation is provided by <see cref="AtProtoAgent.RequestPlcOperationSignature"/>.</para></remarks>
+    public new Task<AtProtoHttpResult<EmptyResponse>> RequestPlcOperationSignature(
+        CancellationToken cancellationToken = default) => base.RequestPlcOperationSignature(cancellationToken);
 
     /// <summary>
     /// Submits a signed PLC operation through the authenticated account's PDS.
@@ -116,10 +97,6 @@ public partial class BlueskyAgent
     /// <para>Use this to resume submission after <see cref="UpdatePlcLabelerIdentity(string,System.Uri,string,System.Threading.CancellationToken)"/> returns <see cref="PlcLabelerIdentityUpdateStage.SubmissionFailed"/>. Resolve the DID before retrying to avoid submitting an operation that already succeeded.</para>
     /// <para>The PLC operation is accepted as a <see cref="JsonElement"/> rather than an SDK DTO so unknown fields from the PDS-signed operation are preserved when forwarding it unchanged.</para>
     /// </remarks>
-    [UnconditionalSuppressMessage("Trimming", "IL2026:RequiresUnreferencedCode",
-        Justification = "The request has a JsonObject body and EmptyResponse metadata from the AT Protocol source-generation context.")]
-    [UnconditionalSuppressMessage("AOT", "IL3050:RequiresDynamicCode",
-        Justification = "The request has a JsonObject body and EmptyResponse metadata from the AT Protocol source-generation context.")]
     public async Task<AtProtoHttpResult<EmptyResponse>> SubmitPlcLabelerIdentityOperation(
         JsonElement signedOperation,
         CancellationToken cancellationToken = default)
@@ -160,23 +137,8 @@ public partial class BlueskyAgent
             throw new ArgumentException("A signed PLC labeler identity operation is required.", nameof(signedOperation));
         }
 
-        AccessCredentials credentials = Credentials ?? throw new AuthenticationRequiredException();
-        JsonObject submitRequest = new()
-        {
-            ["operation"] = JsonNode.Parse(signedOperation.GetRawText())
-        };
-        AtProtoHttpClient<EmptyResponse> submitClient = new(LoggerFactory)
-        {
-            MaximumResponseSize = MaximumResponseSize
-        };
-        return await submitClient.Post<JsonObject>(
-            service: Service,
-            endpoint: "/xrpc/com.atproto.identity.submitPlcOperation",
-            record: submitRequest,
-            credentials: credentials,
-            httpClient: HttpClient,
-            jsonSerializerOptions: AtProtoJsonSerializerOptions.Default,
-            onCredentialsUpdated: InternalOnCredentialsUpdatedCallBack,
+        return await SubmitPlcOperation(
+            signedOperation: signedOperation,
             cancellationToken: cancellationToken).ConfigureAwait(false);
     }
 
@@ -191,8 +153,8 @@ public partial class BlueskyAgent
     /// <exception cref="ArgumentNullException"><paramref name="publicKeyMultibase"/> or <paramref name="labelerEndpoint"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException">The public key is invalid or the labeler endpoint is not a valid HTTPS origin.</exception>
     /// <exception cref="AuthenticationRequiredException">The current session is not authenticated.</exception>
-    /// <exception cref="InvalidOperationException">The authenticated account does not use a PLC DID.</exception>
-    /// <exception cref="InvalidDataException">The current DID document or PLC audit log does not describe a valid active identity.</exception>
+    /// <exception cref="InvalidOperationException">The authenticated account does not use a PLC DID, or the signed operation is not an object.</exception>
+    /// <exception cref="InvalidDataException">The current DID document or PLC audit log does not describe a valid active identity, or the PDS omitted the signed operation.</exception>
     /// <remarks>
     /// <para>The PDS signs the PLC operation using the account's authorized rotation key. The repository signing key and label signing key do not authorize DID changes; this method accepts and publishes only the public label key.</para>
     /// <para>Existing verification methods and services are retained from a versioned PLC audit-log snapshot. If the PDS signs against a different version, the update returns <c>PlcStateChanged</c> without submitting or exposing the unsafe operation. Retry from fresh state, obtaining another authorization code if required.</para>
@@ -200,10 +162,6 @@ public partial class BlueskyAgent
     /// </remarks>
     [SuppressMessage("ApiDesign", "RS0026:Do not add multiple public overloads with optional parameters",
         Justification = "The overloads differ between a local private-key object and public multibase data; both forms are needed to support keyless publication without removing the existing API.")]
-    [UnconditionalSuppressMessage("Trimming", "IL2026:RequiresUnreferencedCode",
-        Justification = "The request and response use JsonObject metadata from the AT Protocol source-generation context.")]
-    [UnconditionalSuppressMessage("AOT", "IL3050:RequiresDynamicCode",
-        Justification = "The request and response use JsonObject metadata from the AT Protocol source-generation context.")]
     public async Task<PlcLabelerIdentityUpdateResult> UpdatePlcLabelerIdentity(
         string publicKeyMultibase,
         Uri labelerEndpoint,
@@ -282,32 +240,24 @@ public partial class BlueskyAgent
             ["endpoint"] = labelerEndpoint.GetLeftPart(UriPartial.Authority)
         };
 
-        JsonObject signRequest = new()
-        {
-            ["verificationMethods"] = verificationMethods,
-            ["services"] = services
-        };
-        if (!string.IsNullOrWhiteSpace(authorizationToken))
-        {
-            signRequest["token"] = authorizationToken;
-        }
-
-        AtProtoHttpClient<JsonObject> signingClient = new(LoggerFactory)
-        {
-            MaximumResponseSize = MaximumResponseSize
-        };
-        AtProtoHttpResult<JsonObject> signResult = await signingClient.Post<JsonObject>(
-            service: Service,
-            endpoint: "/xrpc/com.atproto.identity.signPlcOperation",
-            record: signRequest,
-            credentials: credentials,
-            httpClient: HttpClient,
-            jsonSerializerOptions: AtProtoJsonSerializerOptions.Default,
-            onCredentialsUpdated: InternalOnCredentialsUpdatedCallBack,
+        AtProtoHttpResult<JsonElement?> signResult = await SignPlcOperation(
+            token: string.IsNullOrWhiteSpace(authorizationToken) ? null : authorizationToken,
+            verificationMethods: verificationMethods,
+            services: services,
             cancellationToken: cancellationToken).ConfigureAwait(false);
 
         if (!signResult.Succeeded)
         {
+            if (signResult.AtErrorDetail is InvalidPlcOperationResponseError invalidOperation)
+            {
+                if (invalidOperation.OperationKind is JsonValueKind.Undefined or JsonValueKind.Null)
+                {
+                    throw new InvalidDataException("The PDS returned no signed PLC operation.");
+                }
+
+                throw new InvalidOperationException("The signed PLC operation is not a JSON object.");
+            }
+
             return new(
                 PlcLabelerIdentityUpdateStage.SigningFailed,
                 did,
@@ -318,11 +268,7 @@ public partial class BlueskyAgent
                 recoveryAction: "Resolve the PDS authorization or recovery-token requirement, then sign the operation again.");
         }
 
-        JsonNode operationNode = signResult.Result["operation"]
-            ?? throw new InvalidDataException("The PDS returned no signed PLC operation.");
-
-        using JsonDocument operationDocument = JsonDocument.Parse(operationNode.ToJsonString());
-        JsonElement signedOperation = operationDocument.RootElement.Clone();
+        JsonElement signedOperation = signResult.Result.Value;
 
         if (!signedOperation.TryGetProperty("prev", out JsonElement previous) ||
             previous.ValueKind != JsonValueKind.String ||

@@ -8,7 +8,7 @@ namespace idunno.Bluesky;
 #pragma warning restore IDE0130
 
 /// <summary>
-/// Represents an error indicating that the requested thread could not be found.
+/// Represents an error indicating that the requested resource could not be found.
 /// </summary>
 public sealed class NotFound : BlueskyError
 {

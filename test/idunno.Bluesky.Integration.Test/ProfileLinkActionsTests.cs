@@ -112,8 +112,9 @@ public class ProfileLinkActionsTests
 
         Assert.Equal(3, requestNumber);
         Assert.True(result.Succeeded);
-        Assert.Equal(LinkRecordUri, result.Result.Uri.ToString());
-        Assert.Equal(CreatedLinkCid, result.Result.Cid.ToString());
+        CreateRecordResult createdRecord = Assert.IsType<CreateRecordResult>(result.Result);
+        Assert.Equal(LinkRecordUri, createdRecord.Uri.ToString());
+        Assert.Equal(CreatedLinkCid, createdRecord.Cid?.ToString());
     }
 
     [Fact]

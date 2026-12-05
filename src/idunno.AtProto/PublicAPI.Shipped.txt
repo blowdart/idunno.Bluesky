@@ -5,12 +5,18 @@ abstract idunno.AtProto.Firehose.FirehoseEvent.<Clone>$() -> idunno.AtProto.Fire
 abstract idunno.AtProto.Moderation.SubjectType.<Clone>$() -> idunno.AtProto.Moderation.SubjectType!
 abstract idunno.AtProto.Repo.AtProtoObject.<Clone>$() -> idunno.AtProto.Repo.AtProtoObject!
 abstract idunno.AtProto.Repo.WriteOperation.<Clone>$() -> idunno.AtProto.Repo.WriteOperation!
+abstract idunno.AtProto.Space.SpaceException.Code.get -> string!
+abstract idunno.AtProto.Space.SpaceWriterUpdate.Repo.get -> idunno.AtProto.Did!
+abstract idunno.AtProto.Space.SpaceWriterUpdate.Repo.init -> void
+abstract idunno.AtProto.Space.SpaceWriterUpdate.SpaceRev.get -> idunno.AtProto.TimestampIdentifier!
+abstract idunno.AtProto.Space.SpaceWriterUpdate.SpaceRev.init -> void
 const idunno.AtProto.AtProtoAgentOptions.AtProtoAgent = "AtProtoAgent" -> string!
 const idunno.AtProto.AtProtoHttpClient.DefaultMaximumResponseSize = 33554432 -> int
 const idunno.AtProto.AtProtoServer.DefaultMaximumWellKnownResponseSize = 4096 -> int
 const idunno.AtProto.Authentication.AtProtoClaims.AccessToken = "urn:atproto:token:access" -> string!
 const idunno.AtProto.Authentication.AtProtoClaims.Did = "urn:atproto:did" -> string!
 const idunno.AtProto.Authentication.AtProtoClaims.DPoPNonce = "urn:atproto:dpop:nonce" -> string!
+const idunno.AtProto.Authentication.AtProtoClaims.DPoPOriginNonce = "urn:atproto:dpop:origin-nonce" -> string!
 const idunno.AtProto.Authentication.AtProtoClaims.DPoPProof = "urn:atproto:dpop:proof" -> string!
 const idunno.AtProto.Authentication.AtProtoClaims.OAuthClientId = "urn:atproto:oauth:client" -> string!
 const idunno.AtProto.Authentication.AtProtoClaims.OAuthClientSigningKeyId = "urn:atproto:oauth:signingkey" -> string!
@@ -25,10 +31,23 @@ const idunno.AtProto.Firehose.FirehoseInfoEvent.OutdatedCursor = "OutdatedCursor
 const idunno.AtProto.HttpClientOptions.AtProtoHttpClient = "AtProtoHttpClient" -> string!
 const idunno.AtProto.Labels.SelfLabels.MaximumLabels = 10 -> int
 const idunno.AtProto.Repo.CarHeader.Version = 1 -> ulong
+const idunno.AtProto.Space.InMemoryServiceTokenReplayGuard.DefaultCapacity = 10000 -> int
+const idunno.AtProto.Space.ManagedSpaceAccessHandler.MethodName = "com.atproto.managedspace.checkAccess" -> string!
+const idunno.AtProto.Space.ManagedSpaceAccessHandler.Path = "/xrpc/com.atproto.managedspace.checkAccess" -> string!
+const idunno.AtProto.Space.ManagedSpaceAccessResponse.ContentType = "application/json" -> string!
+const idunno.AtProto.Space.SpaceLtHash.StateLength = 2048 -> int
+const idunno.AtProto.Space.SpaceNotificationHandler.ConfirmRegistrationMethodName = "com.atproto.space.confirmRegistration" -> string!
+const idunno.AtProto.Space.SpaceNotificationHandler.ConfirmRegistrationPath = "/xrpc/com.atproto.space.confirmRegistration" -> string!
+const idunno.AtProto.Space.SpaceNotificationHandler.MaximumRequestBodySize = 32768 -> int
+const idunno.AtProto.Space.SpaceNotificationHandler.NotifySpaceUpdateMethodName = "com.atproto.space.notifySpaceUpdate" -> string!
+const idunno.AtProto.Space.SpaceNotificationHandler.NotifySpaceUpdatePath = "/xrpc/com.atproto.space.notifySpaceUpdate" -> string!
+const idunno.AtProto.Space.SpaceNotificationResponse.ContentType = "application/json" -> string!
 idunno.AtProto.AccessTokenException
 idunno.AtProto.AccessTokenException.AccessTokenException() -> void
 idunno.AtProto.AccessTokenException.AccessTokenException(string! message) -> void
 idunno.AtProto.AccessTokenException.AccessTokenException(string! message, System.Exception! inner) -> void
+idunno.AtProto.AccountNotAuthorized
+idunno.AtProto.AccountNotAuthorized.AccountNotAuthorized(idunno.AtProto.AtErrorDetail! atErrorDetail) -> void
 idunno.AtProto.AccountNotFound
 idunno.AtProto.AccountNotFound.AccountNotFound(idunno.AtProto.AtErrorDetail! atErrorDetail) -> void
 idunno.AtProto.AccountStatus
@@ -56,6 +75,8 @@ idunno.AtProto.Agent.HttpClientFactory.get -> System.Net.Http.IHttpClientFactory
 idunno.AtProto.Agent.HttpClientFactory.init -> void
 idunno.AtProto.Agent.JsonOptions.get -> idunno.AtProto.JsonOptions!
 idunno.AtProto.Agent.ProxyHttpMessageHandlerBuilder() -> System.Net.Http.HttpMessageHandler!
+idunno.AtProto.AppNotAuthorized
+idunno.AtProto.AppNotAuthorized.AppNotAuthorized(idunno.AtProto.AtErrorDetail! atErrorDetail) -> void
 idunno.AtProto.AtErrorDetail
 idunno.AtProto.AtErrorDetail.AtErrorDetail() -> void
 idunno.AtProto.AtErrorDetail.AtErrorDetail(idunno.AtProto.AtErrorDetail! other) -> void
@@ -67,7 +88,11 @@ idunno.AtProto.AtErrorDetail.HttpMethod.get -> System.Net.Http.HttpMethod?
 idunno.AtProto.AtErrorDetail.Instance.get -> System.Uri?
 idunno.AtProto.AtErrorDetail.Message.get -> string?
 idunno.AtProto.AtProtoAgent
+idunno.AtProto.AtProtoAgent.ApplySpaceWrites(idunno.AtProto.SpaceAtUri! space, System.Collections.Generic.ICollection<idunno.AtProto.Repo.WriteOperation!>! operations, bool? validate = true, string? serviceProxy = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Repo.ApplyWritesResults!>!>!
+idunno.AtProto.AtProtoAgent.ApplySpaceWrites(idunno.AtProto.SpaceAtUri! space, System.Collections.Generic.ICollection<idunno.AtProto.Repo.WriteOperation!>! operations, System.Text.Json.JsonSerializerOptions! jsonSerializerOptions, bool? validate = true, string? serviceProxy = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Repo.ApplyWritesResults!>!>!
 idunno.AtProto.AtProtoAgent.ApplyWrites(System.Collections.Generic.ICollection<idunno.AtProto.Repo.WriteOperation!>! operations, System.Text.Json.JsonSerializerOptions! jsonSerializerOptions, idunno.AtProto.Did! repo, bool? validate, idunno.AtProto.Cid? cid = null, string? serviceProxy = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Repo.ApplyWritesResults!>!>!
+idunno.AtProto.AtProtoAgent.AtProtoAgent() -> void
+idunno.AtProto.AtProtoAgent.AtProtoAgent(idunno.AtProto.AtProtoAgentOptions? options) -> void
 idunno.AtProto.AtProtoAgent.AtProtoAgent(System.Security.Claims.ClaimsIdentity? identity, System.Uri! service, idunno.AtProto.AtProtoAgentOptions? options = null) -> void
 idunno.AtProto.AtProtoAgent.AtProtoAgent(System.Security.Claims.ClaimsIdentity? identity, System.Uri! service, System.Net.Http.IHttpClientFactory! httpClientFactory, idunno.AtProto.AtProtoAgentOptions? options = null) -> void
 idunno.AtProto.AtProtoAgent.AtProtoAgent(System.Security.Claims.ClaimsPrincipal? principal, System.Uri! service, idunno.AtProto.AtProtoAgentOptions? options = null) -> void
@@ -75,11 +100,17 @@ idunno.AtProto.AtProtoAgent.AtProtoAgent(System.Security.Claims.ClaimsPrincipal?
 idunno.AtProto.AtProtoAgent.AtProtoAgent(System.Uri! service, idunno.AtProto.AtProtoAgentOptions? options = null) -> void
 idunno.AtProto.AtProtoAgent.AtProtoAgent(System.Uri! service, System.Net.Http.IHttpClientFactory! httpClientFactory, idunno.AtProto.AtProtoAgentOptions? options = null) -> void
 idunno.AtProto.AtProtoAgent.Authenticated -> System.EventHandler<idunno.AtProto.Events.AuthenticatedEventArgs!>?
+idunno.AtProto.AtProtoAgent.AuthorizeSpaceSync(idunno.AtProto.SpaceAtUri! space, idunno.AtProto.Space.SpaceDelegationToken? delegationToken = null, string? clientAttestation = null, idunno.AtProto.Space.SpaceNotificationRegistration? notify = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Space.SpaceCredential!>!>!
+idunno.AtProto.AtProtoAgent.BeginSpaceSession(idunno.AtProto.SpaceAtUri! space, idunno.AtProto.Space.SpaceSessionOptions? options = null) -> idunno.AtProto.Space.SpaceSession!
 idunno.AtProto.AtProtoAgent.BuildOAuth2LoginUri(idunno.AtProto.Authentication.OAuthClient! oAuthClient, idunno.AtProto.Handle! handle, System.Collections.Generic.IEnumerable<string!>? scopes = null, System.Uri? returnUri = null, System.Collections.Generic.IEnumerable<System.Collections.Generic.KeyValuePair<string!, string!>>? uriExtraParameters = null, System.Collections.Generic.Dictionary<string!, string!>? stateExtraProperties = null, bool validateDiscoveredEndpoints = true, System.Func<System.Uri!, bool, bool, Microsoft.Extensions.Logging.ILoggerFactory?, System.Threading.CancellationToken, System.Threading.Tasks.Task<bool>!>? validatePds = null, System.Func<System.Uri!, bool, bool, Microsoft.Extensions.Logging.ILoggerFactory?, System.Threading.CancellationToken, System.Threading.Tasks.Task<bool>!>? validateAuthorizationServer = null, bool allowInsecureProtocols = false, bool allowLoopback = false, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Uri!>!
+idunno.AtProto.AtProtoAgent.ClearSpaceRecords(idunno.AtProto.SpaceAtUri! space, string? serviceProxy = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.EmptyResponse!>!>!
 idunno.AtProto.AtProtoAgent.CreateModerationReport(idunno.AtProto.Did! labelerDid, idunno.AtProto.Moderation.SubjectType! reportSubject, string! reasonType, string? reason, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Moderation.ModerationReport!>!>!
 idunno.AtProto.AtProtoAgent.CreateOAuthClient(idunno.AtProto.Authentication.OAuthLoginState! state) -> idunno.AtProto.Authentication.OAuthClient!
 idunno.AtProto.AtProtoAgent.CreateRecord<TRecord>(TRecord! record, idunno.AtProto.Nsid! collection, idunno.AtProto.RecordKey? rKey = null, bool? validate = true, idunno.AtProto.Cid? swapCommit = null, string? serviceProxy = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Repo.CreateRecordResult!>!>!
 idunno.AtProto.AtProtoAgent.CreateRecord<TRecord>(TRecord! record, System.Text.Json.JsonSerializerOptions! jsonSerializerOptions, idunno.AtProto.Nsid! collection, idunno.AtProto.RecordKey? rKey = null, bool? validate = true, idunno.AtProto.Cid? swapCommit = null, string? serviceProxy = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Repo.CreateRecordResult!>!>!
+idunno.AtProto.AtProtoAgent.CreateSpace(idunno.AtProto.Nsid! spaceType, idunno.AtProto.Space.SpacePolicy! policy, idunno.AtProto.RecordKey? skey = null, string? serviceProxy = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.SpaceAtUri!>!>!
+idunno.AtProto.AtProtoAgent.CreateSpaceRecord<TRecord>(idunno.AtProto.SpaceAtUri! space, TRecord! record, idunno.AtProto.Nsid! collection, idunno.AtProto.RecordKey? rkey = null, bool? validate = true, string? serviceProxy = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Repo.CreateRecordResult!>!>!
+idunno.AtProto.AtProtoAgent.CreateSpaceRecord<TRecord>(idunno.AtProto.SpaceAtUri! space, TRecord! record, System.Text.Json.JsonSerializerOptions! jsonSerializerOptions, idunno.AtProto.Nsid! collection, idunno.AtProto.RecordKey? rkey = null, bool? validate = true, string? serviceProxy = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Repo.CreateRecordResult!>!>!
 idunno.AtProto.AtProtoAgent.Credentials.get -> idunno.AtProto.Authentication.AccessCredentials?
 idunno.AtProto.AtProtoAgent.Credentials.set -> void
 idunno.AtProto.AtProtoAgent.CredentialsUpdated -> System.EventHandler<idunno.AtProto.Events.CredentialsUpdatedEventArgs!>?
@@ -89,9 +120,13 @@ idunno.AtProto.AtProtoAgent.DeleteRecord(idunno.AtProto.AtIdentifier! repo, idun
 idunno.AtProto.AtProtoAgent.DeleteRecord(idunno.AtProto.AtUri! uri, string? serviceProxy = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Repo.DeleteResult!>!>!
 idunno.AtProto.AtProtoAgent.DeleteRecord(idunno.AtProto.Nsid! collection, idunno.AtProto.RecordKey! rKey, idunno.AtProto.Cid? swapRecord = null, idunno.AtProto.Cid? swapCommit = null, string? serviceProxy = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Repo.DeleteResult!>!>!
 idunno.AtProto.AtProtoAgent.DeleteRecord(idunno.AtProto.Repo.StrongReference! strongReference, idunno.AtProto.Cid? swapRecord = null, idunno.AtProto.Cid? swapCommit = null, string? serviceProxy = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Repo.DeleteResult!>!>!
+idunno.AtProto.AtProtoAgent.DeleteSpace(idunno.AtProto.SpaceAtUri! space, string? serviceProxy = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Repo.DeleteResult!>!>!
+idunno.AtProto.AtProtoAgent.DeleteSpaceRecord(idunno.AtProto.SpaceAtUri! space, idunno.AtProto.Nsid! collection, idunno.AtProto.RecordKey! rkey, string? serviceProxy = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Repo.DeleteResult!>!>!
 idunno.AtProto.AtProtoAgent.DescribeRepo(idunno.AtProto.AtIdentifier! repo, System.Uri? service = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Repo.RepoDescription!>!>!
 idunno.AtProto.AtProtoAgent.DescribeServer(System.Uri? server, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Server.ServerDescription!>!>!
 idunno.AtProto.AtProtoAgent.Did.get -> idunno.AtProto.Did?
+idunno.AtProto.AtProtoAgent.EndSpaceSession(idunno.AtProto.Space.SpaceSession! session) -> System.Threading.Tasks.Task!
+idunno.AtProto.AtProtoAgent.ExportSpaceMeta(idunno.AtProto.SpaceAtUri! space, string? serviceProxy = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<System.IO.Stream!>!>!
 idunno.AtProto.AtProtoAgent.GetBlob(idunno.AtProto.AtIdentifier! repo, idunno.AtProto.Cid! cid, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Sync.BlobContent!>!>!
 idunno.AtProto.AtProtoAgent.GetBlocks(idunno.AtProto.AtIdentifier! repo, System.Collections.Generic.IEnumerable<idunno.AtProto.Cid!>! cids, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<System.IO.Stream!>!>!
 idunno.AtProto.AtProtoAgent.GetHostStatus(string! hostname, System.Uri? service = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Sync.HostDescription!>!>!
@@ -111,14 +146,24 @@ idunno.AtProto.AtProtoAgent.GetRepo(idunno.AtProto.AtIdentifier! repo, idunno.At
 idunno.AtProto.AtProtoAgent.GetRepo(idunno.AtProto.AtIdentifier! repo, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<System.IO.Stream!>!>!
 idunno.AtProto.AtProtoAgent.GetRepoStatus(idunno.AtProto.AtIdentifier! repo, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Sync.RepoHostingStatus!>!>!
 idunno.AtProto.AtProtoAgent.GetRevocationEndpoint(System.Uri! authorizationServer, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Uri?>!
+idunno.AtProto.AtProtoAgent.GetServiceAuth(System.Uri! service, idunno.AtProto.AtProtoServiceReference! audience, idunno.AtProto.Nsid! lxm, System.TimeSpan? expiry = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Authentication.ServiceCredential!>!>!
 idunno.AtProto.AtProtoAgent.GetServiceAuth(System.Uri! service, idunno.AtProto.Did! audience, idunno.AtProto.Nsid! lxm, System.TimeSpan? expiry = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Authentication.ServiceCredential!>!>!
 idunno.AtProto.AtProtoAgent.GetServiceAuth(System.Uri! service, idunno.AtProto.Nsid! lxm, System.TimeSpan? expiry = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Authentication.ServiceCredential!>!>!
 idunno.AtProto.AtProtoAgent.GetSession(idunno.AtProto.Authentication.AccessCredentials! accessCredentials, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Authentication.Session!>!>!
 idunno.AtProto.AtProtoAgent.GetSession(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Authentication.Session!>!>!
+idunno.AtProto.AtProtoAgent.GetSpace(idunno.AtProto.SpaceAtUri! space, string? serviceProxy = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Space.SpaceDescription!>!>!
+idunno.AtProto.AtProtoAgent.GetSpaceBlob(idunno.AtProto.SpaceAtUri! space, idunno.AtProto.AtIdentifier! repo, idunno.AtProto.Cid! cid, idunno.AtProto.Space.SpaceCredential! credential, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Sync.BlobContent!>!>!
+idunno.AtProto.AtProtoAgent.GetSpaceDelegationToken(idunno.AtProto.SpaceAtUri! space, string? serviceProxy = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Space.SpaceDelegationToken!>!>!
+idunno.AtProto.AtProtoAgent.GetSpaceLatestCommit(idunno.AtProto.SpaceAtUri! space, idunno.AtProto.AtIdentifier! repo, idunno.AtProto.Space.SpaceCredential! credential, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Space.SpaceCommit!>!>!
+idunno.AtProto.AtProtoAgent.GetSpaceRecord(idunno.AtProto.SpaceAtUri! uri, idunno.AtProto.Space.SpaceCredential! credential, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Repo.AtProtoRepositoryRecord!>!>!
+idunno.AtProto.AtProtoAgent.GetSpaceRepo(idunno.AtProto.SpaceAtUri! space, idunno.AtProto.AtIdentifier! repo, idunno.AtProto.Space.SpaceCredential! credential, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Space.SpaceRepoReader!>!>!
 idunno.AtProto.AtProtoAgent.GetSyncRecord(idunno.AtProto.AtIdentifier! repo, idunno.AtProto.Nsid! collection, idunno.AtProto.RecordKey! rKey, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<System.IO.Stream!>!>!
 idunno.AtProto.AtProtoAgent.GetTokenEndpoint(System.Uri! authorizationServer, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Uri?>!
 idunno.AtProto.AtProtoAgent.HasCredentials.get -> bool
 idunno.AtProto.AtProtoAgent.ImportRepo(byte[]! car, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.EmptyResponse!>!>!
+idunno.AtProto.AtProtoAgent.ImportSpaceDelegationToken(idunno.AtProto.SpaceAtUri! space, string! token, idunno.AtProto.Did? issuer = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.Space.SpaceDelegationToken!>!
+idunno.AtProto.AtProtoAgent.ImportSpaceMeta(System.ReadOnlyMemory<byte> archive, string? serviceProxy = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.EmptyResponse!>!>!
+idunno.AtProto.AtProtoAgent.ImportSpaceRepo(System.ReadOnlyMemory<byte> archive, string? serviceProxy = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.EmptyResponse!>!>!
 idunno.AtProto.AtProtoAgent.ListBlobs(idunno.AtProto.AtIdentifier! repo, idunno.AtProto.TimestampIdentifier? since = null, int? limit = null, string? cursor = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Sync.PagedCidCollection!>!>!
 idunno.AtProto.AtProtoAgent.ListHosts(int? limit = null, string? cursor = null, System.Uri? service = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.PagedReadOnlyCollection<idunno.AtProto.Sync.HostDescription!>!>!>!
 idunno.AtProto.AtProtoAgent.ListMissingBlobs(int? limit = null, string? cursor = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.PagedReadOnlyCollection<idunno.AtProto.Repo.MissingBlob!>!>!>!
@@ -128,6 +173,12 @@ idunno.AtProto.AtProtoAgent.ListRecords<TRecord>(idunno.AtProto.Nsid! collection
 idunno.AtProto.AtProtoAgent.ListRecords<TRecord>(idunno.AtProto.Nsid! collection, System.Text.Json.JsonSerializerOptions! jsonSerializerOptions, int? limit = 50, string? cursor = null, bool reverse = false, System.Uri? service = null, string? serviceProxy = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.PagedReadOnlyCollection<idunno.AtProto.Repo.AtProtoRepositoryRecord<TRecord!>!>!>!>!
 idunno.AtProto.AtProtoAgent.ListRepos(int? limit = null, string? cursor = null, System.Uri? service = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.PagedReadOnlyCollection<idunno.AtProto.Sync.HostedRepository!>!>!>!
 idunno.AtProto.AtProtoAgent.ListReposByCollection(idunno.AtProto.Nsid! collection, int? limit = null, string? cursor = null, System.Uri? service = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Sync.PagedDidCollection!>!>!
+idunno.AtProto.AtProtoAgent.ListSpaceBlobs(idunno.AtProto.SpaceAtUri! space, idunno.AtProto.AtIdentifier! repo, idunno.AtProto.Space.SpaceCredential! credential, int? limit = null, string? cursor = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Sync.PagedCidCollection!>!>!
+idunno.AtProto.AtProtoAgent.ListSpaceMembers(idunno.AtProto.SpaceAtUri! space, int? limit = null, string? cursor = null, string? serviceProxy = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.PagedReadOnlyCollection<idunno.AtProto.Space.SpaceMember!>!>!>!
+idunno.AtProto.AtProtoAgent.ListSpaceRecords(idunno.AtProto.SpaceAtUri! space, idunno.AtProto.AtIdentifier! repo, idunno.AtProto.Space.SpaceCredential! credential, idunno.AtProto.Nsid? collection = null, int? limit = null, string? cursor = null, bool excludeValues = false, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.PagedReadOnlyCollection<idunno.AtProto.Repo.AtProtoRepositoryRecord!>!>!>!
+idunno.AtProto.AtProtoAgent.ListSpaceRepoOps(idunno.AtProto.SpaceAtUri! space, idunno.AtProto.AtIdentifier! repo, idunno.AtProto.Space.SpaceCredential! credential, idunno.AtProto.TimestampIdentifier? since = null, int? limit = null, string? cursor = null, bool excludeValues = false, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Space.SpaceRepoOpsPage!>!>!
+idunno.AtProto.AtProtoAgent.ListSpaces(idunno.AtProto.Did? spaceDid = null, idunno.AtProto.Nsid? spaceType = null, int? limit = null, string? cursor = null, string? serviceProxy = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.PagedReadOnlyCollection<idunno.AtProto.Space.SpaceView!>!>!>!
+idunno.AtProto.AtProtoAgent.ListSpaceWriters(idunno.AtProto.SpaceAtUri! space, idunno.AtProto.Space.SpaceCredential! credential, int? limit = null, string? cursor = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.PagedReadOnlyCollection<idunno.AtProto.Space.SpaceWriterUpdate!>!>!>!
 idunno.AtProto.AtProtoAgent.LoggerFactory.get -> Microsoft.Extensions.Logging.ILoggerFactory!
 idunno.AtProto.AtProtoAgent.LoggerFactory.init -> void
 idunno.AtProto.AtProtoAgent.Login(idunno.AtProto.Authentication.AccessCredentials! accessCredentials, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
@@ -147,9 +198,14 @@ idunno.AtProto.AtProtoAgent.PutRecord<TRecord>(idunno.AtProto.Repo.AtProtoReposi
 idunno.AtProto.AtProtoAgent.PutRecord<TRecord>(idunno.AtProto.Repo.AtProtoRepositoryRecord<TRecord!>! repositoryRecord, System.Text.Json.JsonSerializerOptions! jsonSerializerOptions, bool? validate = true, string? serviceProxy = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Repo.PutRecordResult!>!>!
 idunno.AtProto.AtProtoAgent.PutRecord<TRecord>(TRecord! record, idunno.AtProto.Nsid! collection, idunno.AtProto.RecordKey! rKey, bool? validate = true, idunno.AtProto.Cid? swapCommit = null, idunno.AtProto.Cid? swapRecord = null, string? serviceProxy = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Repo.PutRecordResult!>!>!
 idunno.AtProto.AtProtoAgent.PutRecord<TRecord>(TRecord! record, System.Text.Json.JsonSerializerOptions! jsonSerializerOptions, idunno.AtProto.Nsid! collection, idunno.AtProto.RecordKey! rKey, bool? validate = true, idunno.AtProto.Cid? swapCommit = null, idunno.AtProto.Cid? swapRecord = null, string? serviceProxy = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Repo.PutRecordResult!>!>!
+idunno.AtProto.AtProtoAgent.PutSpaceMembers(idunno.AtProto.SpaceAtUri! space, System.Collections.Generic.IReadOnlyList<idunno.AtProto.Space.SpaceMember!>! members, string? serviceProxy = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.EmptyResponse!>!>!
+idunno.AtProto.AtProtoAgent.PutSpaceRecord<TRecord>(idunno.AtProto.SpaceAtUri! space, TRecord! record, idunno.AtProto.Nsid! collection, idunno.AtProto.RecordKey! rkey, bool? validate = true, string? serviceProxy = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Repo.PutRecordResult!>!>!
+idunno.AtProto.AtProtoAgent.PutSpaceRecord<TRecord>(idunno.AtProto.SpaceAtUri! space, TRecord! record, System.Text.Json.JsonSerializerOptions! jsonSerializerOptions, idunno.AtProto.Nsid! collection, idunno.AtProto.RecordKey! rkey, bool? validate = true, string? serviceProxy = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Repo.PutRecordResult!>!>!
 idunno.AtProto.AtProtoAgent.QueryLabels(System.Collections.Generic.IEnumerable<string!>! uriPatterns, System.Collections.Generic.IEnumerable<idunno.AtProto.Did!>? sources, int? limit, string? cursor, System.Uri? service, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.PagedReadOnlyCollection<idunno.AtProto.Labels.Label!>!>!>!
 idunno.AtProto.AtProtoAgent.RefreshCredentials(idunno.AtProto.Authentication.AtProtoCredential! credential, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
 idunno.AtProto.AtProtoAgent.RefreshCredentials(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
+idunno.AtProto.AtProtoAgent.RemoveSpaceMembers(idunno.AtProto.SpaceAtUri! space, System.Collections.Generic.IReadOnlyList<idunno.AtProto.Did!>! dids, string? serviceProxy = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.EmptyResponse!>!>!
+idunno.AtProto.AtProtoAgent.RemoveSpaceWriter(idunno.AtProto.SpaceAtUri! space, idunno.AtProto.Did! repo, string? serviceProxy = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.EmptyResponse!>!>!
 idunno.AtProto.AtProtoAgent.RequestCrawl(string! hostname, System.Uri? service = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.EmptyResponse!>!>!
 idunno.AtProto.AtProtoAgent.ResolveAuthorizationServer(string! handle, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Uri?>!
 idunno.AtProto.AtProtoAgent.ResolveAuthorizationServer(System.Uri! pds, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Uri?>!
@@ -162,6 +218,8 @@ idunno.AtProto.AtProtoAgent.Service.get -> System.Uri!
 idunno.AtProto.AtProtoAgent.Service.set -> void
 idunno.AtProto.AtProtoAgent.TokenRefreshFailed -> System.EventHandler<idunno.AtProto.Events.TokenRefreshFailedEventArgs!>?
 idunno.AtProto.AtProtoAgent.Unauthenticated -> System.EventHandler<idunno.AtProto.Events.UnauthenticatedEventArgs!>?
+idunno.AtProto.AtProtoAgent.UpdateSpace(idunno.AtProto.SpaceAtUri! space, idunno.AtProto.Space.SpacePolicy! policy, string? serviceProxy = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.EmptyResponse!>!>!
+idunno.AtProto.AtProtoAgent.UpdateSpacePolicy<TPolicy>(idunno.AtProto.SpaceAtUri! space, System.Func<TPolicy!, TPolicy!>! update, string? serviceProxy = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.EmptyResponse!>!>!
 idunno.AtProto.AtProtoAgent.UploadBlob(byte[]! blob, string! mimeType, System.Uri? service = null, string? serviceProxy = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Blob!>!>!
 idunno.AtProto.AtProtoAgent.UploadBlob(string! fileName, string! mimeType, System.Uri? service = null, string? serviceProxy = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Blob!>!>!
 idunno.AtProto.AtProtoAgentBuilder
@@ -289,6 +347,10 @@ idunno.AtProto.AtProtoHttpResult<TResult>.StatusCode.get -> System.Net.HttpStatu
 idunno.AtProto.AtProtoHttpResult<TResult>.Succeeded.get -> bool
 idunno.AtProto.AtProtoJsonSerializerOptions
 idunno.AtProto.AtProtoServer
+idunno.AtProto.AtProtoServiceReference
+idunno.AtProto.AtProtoServiceReference.AtProtoServiceReference(idunno.AtProto.Did! did, string! fragment) -> void
+idunno.AtProto.AtProtoServiceReference.Did.get -> idunno.AtProto.Did!
+idunno.AtProto.AtProtoServiceReference.Fragment.get -> string!
 idunno.AtProto.Authentication.AccessCredentials
 idunno.AtProto.Authentication.AccessCredentials.AccessCredentials(System.Uri! service, idunno.AtProto.Authentication.AuthenticationType authenticationType, string! accessJwt, string! refreshToken) -> void
 idunno.AtProto.Authentication.AccessCredentials.AccessJwt.get -> string!
@@ -333,6 +395,8 @@ idunno.AtProto.Authentication.DPoPAccessCredentials.ClientSigningKeyId.init -> v
 idunno.AtProto.Authentication.DPoPAccessCredentials.DPoPAccessCredentials(System.Uri! service, string! accessJwt, string! refreshToken, string! dPoPProofKey, string! dPoPNonce) -> void
 idunno.AtProto.Authentication.DPoPAccessCredentials.DPoPNonce.get -> string!
 idunno.AtProto.Authentication.DPoPAccessCredentials.DPoPNonce.set -> void
+idunno.AtProto.Authentication.DPoPAccessCredentials.DPoPNonces.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>!
+idunno.AtProto.Authentication.DPoPAccessCredentials.DPoPNonces.init -> void
 idunno.AtProto.Authentication.DPoPAccessCredentials.DPoPProofKey.get -> string!
 idunno.AtProto.Authentication.DPoPAccessCredentials.DPoPProofKey.set -> void
 idunno.AtProto.Authentication.DPoPAccessCredentials.OAuthClientId.get -> string?
@@ -344,6 +408,8 @@ idunno.AtProto.Authentication.DPoPRefreshCredential.ClientSigningKeyId.get -> st
 idunno.AtProto.Authentication.DPoPRefreshCredential.ClientSigningKeyId.init -> void
 idunno.AtProto.Authentication.DPoPRefreshCredential.DPoPNonce.get -> string!
 idunno.AtProto.Authentication.DPoPRefreshCredential.DPoPNonce.set -> void
+idunno.AtProto.Authentication.DPoPRefreshCredential.DPoPNonces.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>!
+idunno.AtProto.Authentication.DPoPRefreshCredential.DPoPNonces.init -> void
 idunno.AtProto.Authentication.DPoPRefreshCredential.DPoPProofKey.get -> string!
 idunno.AtProto.Authentication.DPoPRefreshCredential.DPoPProofKey.set -> void
 idunno.AtProto.Authentication.DPoPRefreshCredential.DPoPRefreshCredential(idunno.AtProto.Authentication.DPoPAccessCredentials! dPoPAccessCredentials) -> void
@@ -385,6 +451,7 @@ idunno.AtProto.Authentication.OAuthClient.RefreshCredentials(idunno.AtProto.Auth
 idunno.AtProto.Authentication.OAuthClient.State.get -> idunno.AtProto.Authentication.OAuthLoginState?
 idunno.AtProto.Authentication.OAuthClientSigningKey
 idunno.AtProto.Authentication.OAuthClientSigningKey.KeyId.get -> string!
+idunno.AtProto.Authentication.OAuthClientSigningKey.ToPublicJwk() -> string!
 idunno.AtProto.Authentication.OAuthClientSigningKey.X.get -> string!
 idunno.AtProto.Authentication.OAuthClientSigningKey.Y.get -> string!
 idunno.AtProto.Authentication.OAuthException
@@ -398,6 +465,8 @@ idunno.AtProto.Authentication.OAuthLoginState.CodeVerifier.get -> string!
 idunno.AtProto.Authentication.OAuthLoginState.CodeVerifier.set -> void
 idunno.AtProto.Authentication.OAuthLoginState.CorrelationId.get -> System.Guid
 idunno.AtProto.Authentication.OAuthLoginState.CorrelationId.set -> void
+idunno.AtProto.Authentication.OAuthLoginState.DPoPNonces.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>!
+idunno.AtProto.Authentication.OAuthLoginState.DPoPNonces.init -> void
 idunno.AtProto.Authentication.OAuthLoginState.Equals(idunno.AtProto.Authentication.OAuthLoginState? other) -> bool
 idunno.AtProto.Authentication.OAuthLoginState.Error.get -> string!
 idunno.AtProto.Authentication.OAuthLoginState.Error.set -> void
@@ -769,6 +838,12 @@ idunno.AtProto.InsufficientScope
 idunno.AtProto.InsufficientScope.InsufficientScope(idunno.AtProto.AtErrorDetail! atErrorDetail) -> void
 idunno.AtProto.InternalServerError
 idunno.AtProto.InternalServerError.InternalServerError(idunno.AtProto.AtErrorDetail! atErrorDetail) -> void
+idunno.AtProto.InvalidClientAttestation
+idunno.AtProto.InvalidClientAttestation.InvalidClientAttestation(idunno.AtProto.AtErrorDetail! atErrorDetail) -> void
+idunno.AtProto.InvalidCursor
+idunno.AtProto.InvalidCursor.InvalidCursor(idunno.AtProto.AtErrorDetail! atErrorDetail) -> void
+idunno.AtProto.InvalidDelegationToken
+idunno.AtProto.InvalidDelegationToken.InvalidDelegationToken(idunno.AtProto.AtErrorDetail! atErrorDetail) -> void
 idunno.AtProto.InvalidEmail
 idunno.AtProto.InvalidEmail.InvalidEmail(idunno.AtProto.AtErrorDetail! atErrorDetail) -> void
 idunno.AtProto.InvalidHandle
@@ -777,12 +852,18 @@ idunno.AtProto.InvalidInviteCode
 idunno.AtProto.InvalidInviteCode.InvalidInviteCode(idunno.AtProto.AtErrorDetail! atErrorDetail) -> void
 idunno.AtProto.InvalidPassword
 idunno.AtProto.InvalidPassword.InvalidPassword(idunno.AtProto.AtErrorDetail! atErrorDetail) -> void
+idunno.AtProto.InvalidRepoFile
+idunno.AtProto.InvalidRepoFile.InvalidRepoFile(idunno.AtProto.AtErrorDetail! atErrorDetail) -> void
 idunno.AtProto.InvalidRequest
 idunno.AtProto.InvalidRequest.InvalidRequest(idunno.AtProto.AtErrorDetail! atErrorDetail) -> void
 idunno.AtProto.InvalidResponseTypeException
 idunno.AtProto.InvalidResponseTypeException.InvalidResponseTypeException() -> void
 idunno.AtProto.InvalidResponseTypeException.InvalidResponseTypeException(string! message) -> void
 idunno.AtProto.InvalidResponseTypeException.InvalidResponseTypeException(string! message, System.Exception! inner) -> void
+idunno.AtProto.InvalidSpaceMac
+idunno.AtProto.InvalidSpaceMac.InvalidSpaceMac(idunno.AtProto.AtErrorDetail! atErrorDetail) -> void
+idunno.AtProto.InvalidSpaceMeta
+idunno.AtProto.InvalidSpaceMeta.InvalidSpaceMeta(idunno.AtProto.AtErrorDetail! atErrorDetail) -> void
 idunno.AtProto.InvalidSwap
 idunno.AtProto.InvalidSwap.InvalidSwap(idunno.AtProto.AtErrorDetail! atErrorDetail) -> void
 idunno.AtProto.InvalidToken
@@ -1089,6 +1170,9 @@ idunno.AtProto.Jetstream.AtProtoJetstreamBuilder.SetMaximumTotalMessageSize(int 
 idunno.AtProto.Jetstream.AtProtoJetstreamBuilder.SetReadBufferSize(int readBufferSize) -> idunno.AtProto.Jetstream.AtProtoJetstreamBuilder!
 idunno.AtProto.Jetstream.AtProtoJetstreamBuilder.SetReplayLiveBufferCapacity(int replayLiveBufferCapacity) -> idunno.AtProto.Jetstream.AtProtoJetstreamBuilder!
 idunno.AtProto.Jetstream.AtProtoJetstreamBuilder.SetSendTimeout(System.TimeSpan sendTimeout) -> idunno.AtProto.Jetstream.AtProtoJetstreamBuilder!
+idunno.AtProto.Jetstream.AtProtoJetstreamBuilder.SetStreamBufferCapacity(int streamBufferCapacity) -> idunno.AtProto.Jetstream.AtProtoJetstreamBuilder!
+idunno.AtProto.Jetstream.AtProtoJetstreamBuilder.StreamBufferCapacity.get -> int
+idunno.AtProto.Jetstream.AtProtoJetstreamBuilder.StreamBufferCapacity.set -> void
 idunno.AtProto.Jetstream.AtProtoJetstreamBuilder.TaskFactory.get -> System.Threading.Tasks.TaskFactory!
 idunno.AtProto.Jetstream.AtProtoJetstreamBuilder.TaskFactory.set -> void
 idunno.AtProto.Jetstream.AtProtoJetstreamBuilder.UseCompression(bool useCompression) -> idunno.AtProto.Jetstream.AtProtoJetstreamBuilder!
@@ -1213,6 +1297,8 @@ idunno.AtProto.Jetstream.JetstreamOptions.ReplayLiveBufferCapacity.get -> int
 idunno.AtProto.Jetstream.JetstreamOptions.ReplayLiveBufferCapacity.init -> void
 idunno.AtProto.Jetstream.JetstreamOptions.SendTimeout.get -> System.TimeSpan
 idunno.AtProto.Jetstream.JetstreamOptions.SendTimeout.init -> void
+idunno.AtProto.Jetstream.JetstreamOptions.StreamBufferCapacity.get -> int
+idunno.AtProto.Jetstream.JetstreamOptions.StreamBufferCapacity.init -> void
 idunno.AtProto.Jetstream.JetstreamOptions.TaskFactory.get -> System.Threading.Tasks.TaskFactory!
 idunno.AtProto.Jetstream.JetstreamOptions.TaskFactory.init -> void
 idunno.AtProto.Jetstream.JetstreamOptions.TimeProvider.get -> System.TimeProvider!
@@ -1239,6 +1325,7 @@ idunno.AtProto.Labels.Label.CreationTimestamp.init -> void
 idunno.AtProto.Labels.Label.Equals(idunno.AtProto.Labels.Label? other) -> bool
 idunno.AtProto.Labels.Label.ExpiresAt.get -> System.DateTimeOffset?
 idunno.AtProto.Labels.Label.ExpiresAt.init -> void
+idunno.AtProto.Labels.Label.GetCanonicalUnsignedBytes() -> byte[]!
 idunno.AtProto.Labels.Label.IsNegationLabel.get -> bool
 idunno.AtProto.Labels.Label.IsNegationLabel.init -> void
 idunno.AtProto.Labels.Label.Label(int? version, idunno.AtProto.Did! source, string! uri, idunno.AtProto.Cid? cid, string! value, bool isNegationLabel, System.DateTimeOffset creationTimestamp, idunno.AtProto.Bytes? signature) -> void
@@ -1250,11 +1337,29 @@ idunno.AtProto.Labels.Label.Uri.get -> string!
 idunno.AtProto.Labels.Label.Uri.init -> void
 idunno.AtProto.Labels.Label.Value.get -> string!
 idunno.AtProto.Labels.Label.Value.init -> void
+idunno.AtProto.Labels.Label.Verify(idunno.AtProto.DidDocument! didDocument) -> void
+idunno.AtProto.Labels.Label.VerifyAsync(System.Net.Http.HttpClient? httpClient = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 idunno.AtProto.Labels.Label.Version.get -> int?
 idunno.AtProto.Labels.Label.Version.init -> void
+idunno.AtProto.Labels.LabelPolicyValidator
+idunno.AtProto.Labels.LabelSignatureVerifier
+idunno.AtProto.Labels.LabelSigningCurve
+idunno.AtProto.Labels.LabelSigningCurve.P256 = 0 -> idunno.AtProto.Labels.LabelSigningCurve
+idunno.AtProto.Labels.LabelSigningCurve.Secp256k1 = 1 -> idunno.AtProto.Labels.LabelSigningCurve
+idunno.AtProto.Labels.LabelSigningKey
+idunno.AtProto.Labels.LabelSigningKey.CreateLabel(idunno.AtProto.Did! source, string! uri, string! value, System.DateTimeOffset creationTimestamp, idunno.AtProto.Cid? cid = null, System.DateTimeOffset? expiresAt = null) -> idunno.AtProto.Labels.Label!
+idunno.AtProto.Labels.LabelSigningKey.CreateNegation(idunno.AtProto.Did! source, string! uri, string! value, System.DateTimeOffset creationTimestamp, idunno.AtProto.Cid? cid = null, System.DateTimeOffset? expiresAt = null) -> idunno.AtProto.Labels.Label!
+idunno.AtProto.Labels.LabelSigningKey.Curve.get -> idunno.AtProto.Labels.LabelSigningCurve
+idunno.AtProto.Labels.LabelSigningKey.Dispose() -> void
+idunno.AtProto.Labels.LabelSigningKey.ExportEncryptedPkcs8PrivateKey(System.ReadOnlySpan<char> password, System.Security.Cryptography.PbeParameters! pbeParameters) -> byte[]!
+idunno.AtProto.Labels.LabelSigningKey.ExportEncryptedPkcs8PrivateKeyPem(System.ReadOnlySpan<char> password, System.Security.Cryptography.PbeParameters! pbeParameters) -> string!
+idunno.AtProto.Labels.LabelSigningKey.ExportPkcs8PrivateKey() -> byte[]!
+idunno.AtProto.Labels.LabelSigningKey.ExportPkcs8PrivateKeyPem() -> string!
+idunno.AtProto.Labels.LabelSigningKey.ExportPublicKeyMultibase() -> string!
+idunno.AtProto.Labels.LabelSigningKey.Sign(idunno.AtProto.Labels.Label! label) -> idunno.AtProto.Labels.Label!
 idunno.AtProto.Labels.LabelValueDefinition
 idunno.AtProto.Labels.LabelValueDefinition.<Clone>$() -> idunno.AtProto.Labels.LabelValueDefinition!
-idunno.AtProto.Labels.LabelValueDefinition.AdultOnly.get -> bool
+idunno.AtProto.Labels.LabelValueDefinition.AdultOnly.get -> bool?
 idunno.AtProto.Labels.LabelValueDefinition.AdultOnly.init -> void
 idunno.AtProto.Labels.LabelValueDefinition.Blurs.get -> string!
 idunno.AtProto.Labels.LabelValueDefinition.Blurs.init -> void
@@ -1324,8 +1429,17 @@ idunno.AtProto.Moderation.ModerationReport.Subject.init -> void
 idunno.AtProto.Moderation.SubjectType
 idunno.AtProto.Moderation.SubjectType.SubjectType() -> void
 idunno.AtProto.Moderation.SubjectType.SubjectType(idunno.AtProto.Moderation.SubjectType! original) -> void
+idunno.AtProto.ModerationReportAuthenticationResult
+idunno.AtProto.ModerationReportAuthenticationResult.Audience.get -> string!
+idunno.AtProto.ModerationReportAuthenticationResult.ExpiresAt.get -> System.DateTimeOffset
+idunno.AtProto.ModerationReportAuthenticationResult.Labeler.get -> idunno.AtProto.Did!
+idunno.AtProto.ModerationReportAuthenticationResult.Reporter.get -> idunno.AtProto.Did!
+idunno.AtProto.ModerationReportAuthenticationResult.TokenHash.get -> string!
+idunno.AtProto.ModerationReportAuthenticationResult.TokenId.get -> string!
 idunno.AtProto.NotAcceptable
 idunno.AtProto.NotAcceptable.NotAcceptable(idunno.AtProto.AtErrorDetail! atErrorDetail) -> void
+idunno.AtProto.NotAuthorized
+idunno.AtProto.NotAuthorized.NotAuthorized(idunno.AtProto.AtErrorDetail! atErrorDetail) -> void
 idunno.AtProto.NotEnoughResources
 idunno.AtProto.NotEnoughResources.NotEnoughResources(idunno.AtProto.AtErrorDetail! atErrorDetail) -> void
 idunno.AtProto.PagedReadOnlyCollection<T>
@@ -1335,6 +1449,8 @@ idunno.AtProto.PagedReadOnlyCollection<T>.PagedReadOnlyCollection(System.Collect
 idunno.AtProto.PagedReadOnlyCollection<T>.PagedReadOnlyCollection(System.Collections.Generic.IList<T!>! list, string? cursor = null) -> void
 idunno.AtProto.PayloadTooLarge
 idunno.AtProto.PayloadTooLarge.PayloadTooLarge(idunno.AtProto.AtErrorDetail! atErrorDetail) -> void
+idunno.AtProto.PolicyMismatch
+idunno.AtProto.PolicyMismatch.PolicyMismatch(idunno.AtProto.AtErrorDetail! atErrorDetail) -> void
 idunno.AtProto.RateLimit
 idunno.AtProto.RateLimit.<Clone>$() -> idunno.AtProto.RateLimit!
 idunno.AtProto.RateLimit.Equals(idunno.AtProto.RateLimit? other) -> bool
@@ -1355,12 +1471,16 @@ idunno.AtProto.RateLimitPolicy.Read.get -> int
 idunno.AtProto.RateLimitPolicy.Read.init -> void
 idunno.AtProto.RateLimitPolicy.Write.get -> int
 idunno.AtProto.RateLimitPolicy.Write.init -> void
+idunno.AtProto.RecordAlreadyExists
+idunno.AtProto.RecordAlreadyExists.RecordAlreadyExists(idunno.AtProto.AtErrorDetail! atErrorDetail) -> void
 idunno.AtProto.RecordException
 idunno.AtProto.RecordException.RecordException() -> void
 idunno.AtProto.RecordException.RecordException(string! message) -> void
 idunno.AtProto.RecordException.RecordException(string! message, System.Exception! inner) -> void
 idunno.AtProto.RecordNotFound
 idunno.AtProto.RecordNotFound.RecordNotFound(idunno.AtProto.AtErrorDetail! atErrorDetail) -> void
+idunno.AtProto.RegistrationNotConfirmed
+idunno.AtProto.RegistrationNotConfirmed.RegistrationNotConfirmed(idunno.AtProto.AtErrorDetail! atErrorDetail) -> void
 idunno.AtProto.Repo.ApplyWritesCreateResult
 idunno.AtProto.Repo.ApplyWritesCreateResult.<Clone>$() -> idunno.AtProto.Repo.ApplyWritesCreateResult!
 idunno.AtProto.Repo.ApplyWritesCreateResult.Cid.get -> idunno.AtProto.Cid!
@@ -1384,6 +1504,7 @@ idunno.AtProto.Repo.ApplyWritesUpdateResult.Equals(idunno.AtProto.Repo.ApplyWrit
 idunno.AtProto.Repo.ApplyWritesUpdateResult.StrongReference.get -> idunno.AtProto.Repo.StrongReference!
 idunno.AtProto.Repo.ApplyWritesUpdateResult.Uri.get -> idunno.AtProto.AtUri!
 idunno.AtProto.Repo.ApplyWritesUpdateResult.Uri.init -> void
+idunno.AtProto.Repo.ApplyWritesUpdateResult.ValidationStatus.get -> idunno.AtProto.Repo.ValidationStatus?
 idunno.AtProto.Repo.AtProtoObject
 idunno.AtProto.Repo.AtProtoObject.AtProtoObject() -> void
 idunno.AtProto.Repo.AtProtoObject.AtProtoObject(idunno.AtProto.Repo.AtProtoObject! original) -> void
@@ -1397,17 +1518,19 @@ idunno.AtProto.Repo.AtProtoRepositoryObject.AtProtoRepositoryObject(idunno.AtPro
 idunno.AtProto.Repo.AtProtoRepositoryObject.AtProtoRepositoryObject(idunno.AtProto.Repo.AtProtoRepositoryObject! original) -> void
 idunno.AtProto.Repo.AtProtoRepositoryObject.Cid.get -> idunno.AtProto.Cid!
 idunno.AtProto.Repo.AtProtoRepositoryObject.Cid.init -> void
+idunno.AtProto.Repo.AtProtoRepositoryObject.HasCid.get -> bool
 idunno.AtProto.Repo.AtProtoRepositoryObject.StrongReference.get -> idunno.AtProto.Repo.StrongReference!
+idunno.AtProto.Repo.AtProtoRepositoryObject.TryGetStrongReference(out idunno.AtProto.Repo.StrongReference? strongReference) -> bool
 idunno.AtProto.Repo.AtProtoRepositoryObject.Uri.get -> idunno.AtProto.AtUri!
 idunno.AtProto.Repo.AtProtoRepositoryObject.Uri.init -> void
 idunno.AtProto.Repo.AtProtoRepositoryRecord
-idunno.AtProto.Repo.AtProtoRepositoryRecord.AtProtoRepositoryRecord(idunno.AtProto.AtUri! uri, idunno.AtProto.Cid! cid, System.Text.Json.Nodes.JsonObject? value) -> void
+idunno.AtProto.Repo.AtProtoRepositoryRecord.AtProtoRepositoryRecord(idunno.AtProto.AtUri! uri, idunno.AtProto.Cid? cid, System.Text.Json.Nodes.JsonObject? value) -> void
 idunno.AtProto.Repo.AtProtoRepositoryRecord.AtProtoRepositoryRecord(idunno.AtProto.Repo.AtProtoRepositoryRecord! original) -> void
 idunno.AtProto.Repo.AtProtoRepositoryRecord.ExtensionData.get -> System.Collections.Generic.IDictionary<string!, System.Text.Json.JsonElement>?
 idunno.AtProto.Repo.AtProtoRepositoryRecord.ExtensionData.set -> void
 idunno.AtProto.Repo.AtProtoRepositoryRecord.Value.get -> System.Text.Json.Nodes.JsonObject?
 idunno.AtProto.Repo.AtProtoRepositoryRecord<TRecord>
-idunno.AtProto.Repo.AtProtoRepositoryRecord<TRecord>.AtProtoRepositoryRecord(idunno.AtProto.AtUri! uri, idunno.AtProto.Cid! cid, TRecord! value) -> void
+idunno.AtProto.Repo.AtProtoRepositoryRecord<TRecord>.AtProtoRepositoryRecord(idunno.AtProto.AtUri! uri, idunno.AtProto.Cid? cid, TRecord! value) -> void
 idunno.AtProto.Repo.AtProtoRepositoryRecord<TRecord>.ExtensionData.get -> System.Collections.Generic.IDictionary<string!, System.Text.Json.JsonElement>?
 idunno.AtProto.Repo.AtProtoRepositoryRecord<TRecord>.ExtensionData.set -> void
 idunno.AtProto.Repo.AtProtoRepositoryRecord<TRecord>.Value.get -> TRecord!
@@ -1441,12 +1564,12 @@ idunno.AtProto.Repo.CreateOperation.CreateOperation(idunno.AtProto.Repo.CreateOp
 idunno.AtProto.Repo.CreateOperation.RecordValue.get -> object!
 idunno.AtProto.Repo.CreateRecordResult
 idunno.AtProto.Repo.CreateRecordResult.<Clone>$() -> idunno.AtProto.Repo.CreateRecordResult!
-idunno.AtProto.Repo.CreateRecordResult.Cid.get -> idunno.AtProto.Cid!
+idunno.AtProto.Repo.CreateRecordResult.Cid.get -> idunno.AtProto.Cid?
 idunno.AtProto.Repo.CreateRecordResult.Commit.get -> idunno.AtProto.Repo.Commit?
 idunno.AtProto.Repo.CreateRecordResult.CreateRecordResult(idunno.AtProto.AtUri! uri, idunno.AtProto.Cid! cid, idunno.AtProto.Repo.Commit? commit, idunno.AtProto.Repo.ValidationStatus? validationStatus) -> void
 idunno.AtProto.Repo.CreateRecordResult.CreateRecordResult(idunno.AtProto.AtUri! uri, idunno.AtProto.Cid! cid, idunno.AtProto.Repo.Commit? commit, string? validationStatus) -> void
 idunno.AtProto.Repo.CreateRecordResult.Equals(idunno.AtProto.Repo.CreateRecordResult? other) -> bool
-idunno.AtProto.Repo.CreateRecordResult.StrongReference.get -> idunno.AtProto.Repo.StrongReference!
+idunno.AtProto.Repo.CreateRecordResult.StrongReference.get -> idunno.AtProto.Repo.StrongReference?
 idunno.AtProto.Repo.CreateRecordResult.Uri.get -> idunno.AtProto.AtUri!
 idunno.AtProto.Repo.CreateRecordResult.ValidationStatus.get -> idunno.AtProto.Repo.ValidationStatus?
 idunno.AtProto.Repo.DeleteOperation
@@ -1508,13 +1631,14 @@ idunno.AtProto.Repo.WriteOperation.WriteOperation(idunno.AtProto.Nsid! collectio
 idunno.AtProto.Repo.WriteOperation.WriteOperation(idunno.AtProto.Repo.WriteOperation! original) -> void
 idunno.AtProto.RepoDeactivated
 idunno.AtProto.RepoDeactivated.RepoDeactivated(idunno.AtProto.AtErrorDetail! atErrorDetail) -> void
+idunno.AtProto.RepoMismatch
+idunno.AtProto.RepoMismatch.RepoMismatch(idunno.AtProto.AtErrorDetail! atErrorDetail) -> void
 idunno.AtProto.RepoNotFound
 idunno.AtProto.RepoNotFound.RepoNotFound(idunno.AtProto.AtErrorDetail! atErrorDetail) -> void
 idunno.AtProto.RepoSuspended
 idunno.AtProto.RepoSuspended.RepoSuspended(idunno.AtProto.AtErrorDetail! atErrorDetail) -> void
 idunno.AtProto.RepoTakenDown
 idunno.AtProto.RepoTakenDown.RepoTakenDown(idunno.AtProto.AtErrorDetail! atErrorDetail) -> void
-idunno.AtProto.Resolution
 idunno.AtProto.ResponseParseException
 idunno.AtProto.ResponseParseException.ResponseParseException() -> void
 idunno.AtProto.ResponseParseException.ResponseParseException(string! message) -> void
@@ -1525,6 +1649,8 @@ idunno.AtProto.SecurityTokenValidationException
 idunno.AtProto.SecurityTokenValidationException.SecurityTokenValidationException() -> void
 idunno.AtProto.SecurityTokenValidationException.SecurityTokenValidationException(string! message) -> void
 idunno.AtProto.SecurityTokenValidationException.SecurityTokenValidationException(string! message, System.Exception! inner) -> void
+idunno.AtProto.SegmentNotFound
+idunno.AtProto.SegmentNotFound.SegmentNotFound(idunno.AtProto.AtErrorDetail! atErrorDetail) -> void
 idunno.AtProto.Server.Contact
 idunno.AtProto.Server.Contact.<Clone>$() -> idunno.AtProto.Server.Contact!
 idunno.AtProto.Server.Contact.Contact(string! email) -> void
@@ -1556,6 +1682,14 @@ idunno.AtProto.Server.ServerDescription.Links.get -> idunno.AtProto.Server.Links
 idunno.AtProto.Server.ServerDescription.Links.init -> void
 idunno.AtProto.Server.ServerDescription.PhoneVerificationRequired.get -> bool?
 idunno.AtProto.Server.ServerDescription.PhoneVerificationRequired.init -> void
+idunno.AtProto.Server.ServerDescription.ServerDescription(idunno.AtProto.Did! did, bool? inviteCodeRequired, bool? phoneVerificationRequired, long? blobUploadLimit, System.Collections.Generic.IReadOnlyList<string!>! availableUserDomains, idunno.AtProto.Server.Links? links, idunno.AtProto.Server.Contact? contact) -> void
+idunno.AtProto.ServiceAuthentication
+idunno.AtProto.ServiceAuthenticationResult
+idunno.AtProto.ServiceAuthenticationResult.Audience.get -> idunno.AtProto.AtProtoServiceReference!
+idunno.AtProto.ServiceAuthenticationResult.ExpiresAt.get -> System.DateTimeOffset
+idunno.AtProto.ServiceAuthenticationResult.Issuer.get -> idunno.AtProto.Did!
+idunno.AtProto.ServiceAuthenticationResult.TokenHash.get -> string!
+idunno.AtProto.ServiceAuthenticationResult.TokenId.get -> string!
 idunno.AtProto.ServiceCollectionExtensions
 idunno.AtProto.SessionRestorationFailedException
 idunno.AtProto.SessionRestorationFailedException.Error.get -> idunno.AtProto.AtErrorDetail?
@@ -1565,6 +1699,431 @@ idunno.AtProto.SessionRestorationFailedException.SessionRestorationFailedExcepti
 idunno.AtProto.SessionRestorationFailedException.SessionRestorationFailedException(string! message, System.Exception! inner) -> void
 idunno.AtProto.SessionRestorationFailedException.StatusCode.get -> System.Net.HttpStatusCode
 idunno.AtProto.SessionRestorationFailedException.StatusCode.init -> void
+idunno.AtProto.Space.IManagedSpaceAccessDecider
+idunno.AtProto.Space.IManagedSpaceAccessDecider.CheckAccess(idunno.AtProto.Space.ManagedSpaceAccessCheck! check, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<idunno.AtProto.Space.ManagedSpaceAccess!>
+idunno.AtProto.Space.InMemoryServiceTokenReplayGuard
+idunno.AtProto.Space.InMemoryServiceTokenReplayGuard.InMemoryServiceTokenReplayGuard(int capacity = 10000, System.TimeProvider? timeProvider = null) -> void
+idunno.AtProto.Space.InMemoryServiceTokenReplayGuard.TryReserve(idunno.AtProto.ServiceAuthenticationResult! token, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<bool>
+idunno.AtProto.Space.IServiceTokenReplayGuard
+idunno.AtProto.Space.IServiceTokenReplayGuard.TryReserve(idunno.AtProto.ServiceAuthenticationResult! token, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<bool>
+idunno.AtProto.Space.ISpaceNotificationReceiver
+idunno.AtProto.Space.ISpaceNotificationReceiver.GetNotificationToken(idunno.AtProto.SpaceAtUri! space, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<string?>
+idunno.AtProto.Space.ISpaceNotificationReceiver.ReceiveUpdate(idunno.AtProto.SpaceAtUri! space, idunno.AtProto.Space.SpaceUpdate! update, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<bool>
+idunno.AtProto.Space.ManagedSpaceAccess
+idunno.AtProto.Space.ManagedSpaceAccess.<Clone>$() -> idunno.AtProto.Space.ManagedSpaceAccess!
+idunno.AtProto.Space.ManagedSpaceAccess.Equals(idunno.AtProto.Space.ManagedSpaceAccess? other) -> bool
+idunno.AtProto.Space.ManagedSpaceAccess.ManagedSpaceAccess() -> void
+idunno.AtProto.Space.ManagedSpaceAccess.Read.get -> bool
+idunno.AtProto.Space.ManagedSpaceAccess.Read.init -> void
+idunno.AtProto.Space.ManagedSpaceAccess.Write.get -> bool
+idunno.AtProto.Space.ManagedSpaceAccess.Write.init -> void
+idunno.AtProto.Space.ManagedSpaceAccessCheck
+idunno.AtProto.Space.ManagedSpaceAccessCheck.Authentication.get -> idunno.AtProto.ServiceAuthenticationResult!
+idunno.AtProto.Space.ManagedSpaceAccessCheck.ClientId.get -> System.Uri?
+idunno.AtProto.Space.ManagedSpaceAccessCheck.Repo.get -> idunno.AtProto.Did?
+idunno.AtProto.Space.ManagedSpaceAccessCheck.Space.get -> idunno.AtProto.SpaceAtUri!
+idunno.AtProto.Space.ManagedSpaceAccessHandler
+idunno.AtProto.Space.ManagedSpaceAccessHandler.Handle(string? authorization, string? space, string? repo, string? clientId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.Space.ManagedSpaceAccessResponse!>!
+idunno.AtProto.Space.ManagedSpaceAccessHandler.ManagedSpaceAccessHandler(idunno.AtProto.Space.ManagedSpaceAccessHandlerOptions! options, idunno.AtProto.Space.IManagedSpaceAccessDecider! decider, idunno.AtProto.Space.IServiceTokenReplayGuard! replayGuard, System.Net.Http.HttpClient? httpClient = null, System.TimeProvider? timeProvider = null, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null, System.Diagnostics.Metrics.IMeterFactory? meterFactory = null) -> void
+idunno.AtProto.Space.ManagedSpaceAccessHandlerOptions
+idunno.AtProto.Space.ManagedSpaceAccessHandlerOptions.ManagedSpaceAccessHandlerOptions() -> void
+idunno.AtProto.Space.ManagedSpaceAccessHandlerOptions.ManagingApp.get -> idunno.AtProto.AtProtoServiceReference?
+idunno.AtProto.Space.ManagedSpaceAccessHandlerOptions.ManagingApp.set -> void
+idunno.AtProto.Space.ManagedSpaceAccessHandlerOptions.MaximumTokenLifetime.get -> System.TimeSpan?
+idunno.AtProto.Space.ManagedSpaceAccessHandlerOptions.MaximumTokenLifetime.set -> void
+idunno.AtProto.Space.ManagedSpaceAccessResponse
+idunno.AtProto.Space.ManagedSpaceAccessResponse.Access.get -> idunno.AtProto.Space.ManagedSpaceAccess?
+idunno.AtProto.Space.ManagedSpaceAccessResponse.Body.get -> System.ReadOnlyMemory<byte>
+idunno.AtProto.Space.ManagedSpaceAccessResponse.Error.get -> string?
+idunno.AtProto.Space.ManagedSpaceAccessResponse.Message.get -> string?
+idunno.AtProto.Space.ManagedSpaceAccessResponse.StatusCode.get -> int
+idunno.AtProto.Space.ManagedSpaceAccessResponse.Succeeded.get -> bool
+idunno.AtProto.Space.ManagedSpacePolicy
+idunno.AtProto.Space.ManagedSpacePolicy.ManagedSpacePolicy() -> void
+idunno.AtProto.Space.ManagedSpacePolicy.ManagingApp.get -> string!
+idunno.AtProto.Space.ManagedSpacePolicy.ManagingApp.init -> void
+idunno.AtProto.Space.ManagedSpacePolicy.PublishPolicy.get -> bool?
+idunno.AtProto.Space.ManagedSpacePolicy.PublishPolicy.init -> void
+idunno.AtProto.Space.MemberSpacePolicy
+idunno.AtProto.Space.MemberSpacePolicy.AllowedApps.get -> System.Collections.Generic.IReadOnlyList<System.Uri!>?
+idunno.AtProto.Space.MemberSpacePolicy.AllowedApps.init -> void
+idunno.AtProto.Space.MemberSpacePolicy.MemberSpacePolicy() -> void
+idunno.AtProto.Space.MemberSpacePolicy.PublicRead.get -> bool?
+idunno.AtProto.Space.MemberSpacePolicy.PublicRead.init -> void
+idunno.AtProto.Space.MemberSpacePolicy.PublicWrite.get -> bool?
+idunno.AtProto.Space.MemberSpacePolicy.PublicWrite.init -> void
+idunno.AtProto.Space.MemberSpacePolicy.PublishMembers.get -> bool?
+idunno.AtProto.Space.MemberSpacePolicy.PublishMembers.init -> void
+idunno.AtProto.Space.MemberSpacePolicy.PublishPolicy.get -> bool?
+idunno.AtProto.Space.MemberSpacePolicy.PublishPolicy.init -> void
+idunno.AtProto.Space.PersonalSpacePolicy
+idunno.AtProto.Space.PersonalSpacePolicy.PersonalSpacePolicy() -> void
+idunno.AtProto.Space.SpaceAllRecordsItem
+idunno.AtProto.Space.SpaceAllRecordsItem.Record.get -> idunno.AtProto.Space.SpaceRepoRecord!
+idunno.AtProto.Space.SpaceAllRecordsItem.Repo.get -> idunno.AtProto.Did!
+idunno.AtProto.Space.SpaceAllRecordsItem.Validation.get -> idunno.AtProto.Space.SpaceRecordValidation!
+idunno.AtProto.Space.SpaceAuthorizationProof
+idunno.AtProto.Space.SpaceAuthorizationProof.ClientAttestation.get -> string?
+idunno.AtProto.Space.SpaceAuthorizationProof.DelegationToken.get -> idunno.AtProto.Space.SpaceDelegationToken!
+idunno.AtProto.Space.SpaceAuthorizationProof.SpaceAuthorizationProof(idunno.AtProto.Space.SpaceDelegationToken! delegationToken, string? clientAttestation = null) -> void
+idunno.AtProto.Space.SpaceClientAttestation
+idunno.AtProto.Space.SpaceCommit
+idunno.AtProto.Space.SpaceCommit.Data.get -> idunno.AtProto.Bytes!
+idunno.AtProto.Space.SpaceCommit.Data.init -> void
+idunno.AtProto.Space.SpaceCommit.Equals(idunno.AtProto.Space.SpaceCommit? other) -> bool
+idunno.AtProto.Space.SpaceCommit.Repo.get -> idunno.AtProto.Did!
+idunno.AtProto.Space.SpaceCommit.Repo.init -> void
+idunno.AtProto.Space.SpaceCommit.Rev.get -> idunno.AtProto.TimestampIdentifier!
+idunno.AtProto.Space.SpaceCommit.Rev.init -> void
+idunno.AtProto.Space.SpaceCommit.Space.get -> idunno.AtProto.SpaceAtUri!
+idunno.AtProto.Space.SpaceCommit.Space.init -> void
+idunno.AtProto.Space.SpaceCommit.SpaceCommit() -> void
+idunno.AtProto.Space.SpaceCommit.Ver.get -> int
+idunno.AtProto.Space.SpaceCommit.Ver.init -> void
+idunno.AtProto.Space.SpaceCommitVerifier
+idunno.AtProto.Space.SpaceCredential
+idunno.AtProto.Space.SpaceCredential.Dispose() -> void
+idunno.AtProto.Space.SpaceCredential.ExpiresAt.get -> System.DateTimeOffset
+idunno.AtProto.Space.SpaceCredential.IsDisposed.get -> bool
+idunno.AtProto.Space.SpaceCredential.IsExpired.get -> bool
+idunno.AtProto.Space.SpaceCredential.IssuedAt.get -> System.DateTimeOffset
+idunno.AtProto.Space.SpaceCredential.KeyId.get -> idunno.AtProto.Did!
+idunno.AtProto.Space.SpaceCredential.SignRequest(System.Net.Http.HttpRequestMessage! request, idunno.AtProto.SpaceAtUri! space, idunno.AtProto.Did! audience) -> void
+idunno.AtProto.Space.SpaceCredential.Space.get -> idunno.AtProto.SpaceAtUri!
+idunno.AtProto.Space.SpaceCredential.SpaceRev.get -> idunno.AtProto.TimestampIdentifier?
+idunno.AtProto.Space.SpaceCredential.TokenId.get -> string!
+idunno.AtProto.Space.SpaceDelegationToken
+idunno.AtProto.Space.SpaceDelegationToken.Dispose() -> void
+idunno.AtProto.Space.SpaceDelegationToken.ExpiresAt.get -> System.DateTimeOffset
+idunno.AtProto.Space.SpaceDelegationToken.Export() -> string!
+idunno.AtProto.Space.SpaceDelegationToken.IsDisposed.get -> bool
+idunno.AtProto.Space.SpaceDelegationToken.IsExpired.get -> bool
+idunno.AtProto.Space.SpaceDelegationToken.Issuer.get -> idunno.AtProto.Did!
+idunno.AtProto.Space.SpaceDelegationToken.IsUsed.get -> bool
+idunno.AtProto.Space.SpaceDelegationToken.Space.get -> idunno.AtProto.SpaceAtUri!
+idunno.AtProto.Space.SpaceDeletedUpdate
+idunno.AtProto.Space.SpaceDeletedUpdate.Equals(idunno.AtProto.Space.SpaceDeletedUpdate? other) -> bool
+idunno.AtProto.Space.SpaceDeletedUpdate.SpaceDeletedUpdate() -> void
+idunno.AtProto.Space.SpaceDescription
+idunno.AtProto.Space.SpaceDescription.Equals(idunno.AtProto.Space.SpaceDescription? other) -> bool
+idunno.AtProto.Space.SpaceDescription.Policy.get -> idunno.AtProto.Space.SpacePolicy!
+idunno.AtProto.Space.SpaceDescription.Policy.init -> void
+idunno.AtProto.Space.SpaceDescription.Space.get -> idunno.AtProto.SpaceAtUri!
+idunno.AtProto.Space.SpaceDescription.Space.init -> void
+idunno.AtProto.Space.SpaceDescription.SpaceDescription() -> void
+idunno.AtProto.Space.SpaceException
+idunno.AtProto.Space.SpaceException.SpaceException() -> void
+idunno.AtProto.Space.SpaceException.SpaceException(string! message) -> void
+idunno.AtProto.Space.SpaceException.SpaceException(string! message, System.Exception! inner) -> void
+idunno.AtProto.Space.SpaceKemException
+idunno.AtProto.Space.SpaceKemException.SpaceKemException() -> void
+idunno.AtProto.Space.SpaceKemException.SpaceKemException(string! message) -> void
+idunno.AtProto.Space.SpaceKemException.SpaceKemException(string! message, System.Exception! inner) -> void
+idunno.AtProto.Space.SpaceLabelRecord
+idunno.AtProto.Space.SpaceLabelRecord.Cid.get -> idunno.AtProto.Cid?
+idunno.AtProto.Space.SpaceLabelRecord.Cid.init -> void
+idunno.AtProto.Space.SpaceLabelRecord.CreationTimestamp.get -> System.DateTimeOffset
+idunno.AtProto.Space.SpaceLabelRecord.CreationTimestamp.init -> void
+idunno.AtProto.Space.SpaceLabelRecord.ExpiresAt.get -> System.DateTimeOffset?
+idunno.AtProto.Space.SpaceLabelRecord.ExpiresAt.init -> void
+idunno.AtProto.Space.SpaceLabelRecord.SpaceLabelRecord() -> void
+idunno.AtProto.Space.SpaceLabelRecord.SpaceLabelRecord(idunno.AtProto.Space.SpaceLabelRecord! original) -> void
+idunno.AtProto.Space.SpaceLabelRecord.Uri.get -> System.Uri!
+idunno.AtProto.Space.SpaceLabelRecord.Uri.init -> void
+idunno.AtProto.Space.SpaceLabelRecord.Value.get -> string!
+idunno.AtProto.Space.SpaceLabelRecord.Value.init -> void
+idunno.AtProto.Space.SpaceLtHash
+idunno.AtProto.Space.SpaceLtHash.Add(string! element) -> idunno.AtProto.Space.SpaceLtHash!
+idunno.AtProto.Space.SpaceLtHash.Equals(idunno.AtProto.Space.SpaceLtHash? other) -> bool
+idunno.AtProto.Space.SpaceLtHash.GetDigest() -> byte[]!
+idunno.AtProto.Space.SpaceLtHash.GetState() -> byte[]!
+idunno.AtProto.Space.SpaceLtHash.IsEmpty.get -> bool
+idunno.AtProto.Space.SpaceLtHash.Remove(string! element) -> idunno.AtProto.Space.SpaceLtHash!
+idunno.AtProto.Space.SpaceLtHash.SpaceLtHash() -> void
+idunno.AtProto.Space.SpaceLtHash.SpaceLtHash(System.ReadOnlySpan<byte> state) -> void
+idunno.AtProto.Space.SpaceMacException
+idunno.AtProto.Space.SpaceMacException.SpaceMacException() -> void
+idunno.AtProto.Space.SpaceMacException.SpaceMacException(string! message) -> void
+idunno.AtProto.Space.SpaceMacException.SpaceMacException(string! message, System.Exception! inner) -> void
+idunno.AtProto.Space.SpaceMember
+idunno.AtProto.Space.SpaceMember.Did.get -> idunno.AtProto.Did!
+idunno.AtProto.Space.SpaceMember.Did.init -> void
+idunno.AtProto.Space.SpaceMember.Equals(idunno.AtProto.Space.SpaceMember? other) -> bool
+idunno.AtProto.Space.SpaceMember.Read.get -> bool
+idunno.AtProto.Space.SpaceMember.Read.init -> void
+idunno.AtProto.Space.SpaceMember.SpaceMember() -> void
+idunno.AtProto.Space.SpaceMember.Write.get -> bool
+idunno.AtProto.Space.SpaceMember.Write.init -> void
+idunno.AtProto.Space.SpaceMemberRecord
+idunno.AtProto.Space.SpaceMemberRecord.Read.get -> bool
+idunno.AtProto.Space.SpaceMemberRecord.Read.init -> void
+idunno.AtProto.Space.SpaceMemberRecord.SpaceMemberRecord() -> void
+idunno.AtProto.Space.SpaceMemberRecord.SpaceMemberRecord(idunno.AtProto.Space.SpaceMemberRecord! original) -> void
+idunno.AtProto.Space.SpaceMemberRecord.Write.get -> bool
+idunno.AtProto.Space.SpaceMemberRecord.Write.init -> void
+idunno.AtProto.Space.SpaceMetaArchive
+idunno.AtProto.Space.SpaceMetaArchive.Policy.get -> System.Text.Json.JsonElement
+idunno.AtProto.Space.SpaceMetaArchive.PolicyState.get -> System.Collections.Generic.IReadOnlyList<idunno.AtProto.Space.SpacePolicyStateEntry!>!
+idunno.AtProto.Space.SpaceMetaArchive.Space.get -> idunno.AtProto.SpaceAtUri!
+idunno.AtProto.Space.SpaceMetaArchive.SpaceMetaArchive(idunno.AtProto.SpaceAtUri! space, System.Text.Json.JsonElement policy, System.Collections.Generic.IEnumerable<idunno.AtProto.Space.SpacePolicyStateEntry!>! policyState, System.Collections.Generic.IEnumerable<idunno.AtProto.Space.SpaceMetaWriter!>! writers) -> void
+idunno.AtProto.Space.SpaceMetaArchive.WriteAsync(System.IO.Stream! destination, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+idunno.AtProto.Space.SpaceMetaArchive.Writers.get -> System.Collections.Generic.IReadOnlyList<idunno.AtProto.Space.SpaceMetaWriter!>!
+idunno.AtProto.Space.SpaceMetaArchiveException
+idunno.AtProto.Space.SpaceMetaArchiveException.SpaceMetaArchiveException() -> void
+idunno.AtProto.Space.SpaceMetaArchiveException.SpaceMetaArchiveException(string! message) -> void
+idunno.AtProto.Space.SpaceMetaArchiveException.SpaceMetaArchiveException(string! message, System.Exception! inner) -> void
+idunno.AtProto.Space.SpaceMetaWriter
+idunno.AtProto.Space.SpaceMetaWriter.Data.get -> idunno.AtProto.Bytes!
+idunno.AtProto.Space.SpaceMetaWriter.Did.get -> idunno.AtProto.Did!
+idunno.AtProto.Space.SpaceMetaWriter.RepoRev.get -> idunno.AtProto.TimestampIdentifier!
+idunno.AtProto.Space.SpaceMetaWriter.SpaceMetaWriter(idunno.AtProto.Did! did, idunno.AtProto.TimestampIdentifier! repoRev, idunno.AtProto.Bytes! data, idunno.AtProto.TimestampIdentifier! spaceRev) -> void
+idunno.AtProto.Space.SpaceMetaWriter.SpaceRev.get -> idunno.AtProto.TimestampIdentifier!
+idunno.AtProto.Space.SpaceMetrics
+idunno.AtProto.Space.SpaceNotificationHandler
+idunno.AtProto.Space.SpaceNotificationHandler.ConfirmRegistration(System.ReadOnlyMemory<byte> body, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.Space.SpaceNotificationResponse!>!
+idunno.AtProto.Space.SpaceNotificationHandler.NotifySpaceUpdate(System.ReadOnlyMemory<byte> body, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.Space.SpaceNotificationResponse!>!
+idunno.AtProto.Space.SpaceNotificationHandler.SpaceNotificationHandler(idunno.AtProto.Space.ISpaceNotificationReceiver! receiver, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null) -> void
+idunno.AtProto.Space.SpaceNotificationRegistration
+idunno.AtProto.Space.SpaceNotificationRegistration.Endpoint.get -> System.Uri!
+idunno.AtProto.Space.SpaceNotificationRegistration.SpaceNotificationRegistration(System.Uri! endpoint, string! token) -> void
+idunno.AtProto.Space.SpaceNotificationRegistration.Token.get -> string!
+idunno.AtProto.Space.SpaceNotificationResponse
+idunno.AtProto.Space.SpaceNotificationResponse.Body.get -> System.ReadOnlyMemory<byte>
+idunno.AtProto.Space.SpaceNotificationResponse.Error.get -> string?
+idunno.AtProto.Space.SpaceNotificationResponse.Message.get -> string?
+idunno.AtProto.Space.SpaceNotificationResponse.StatusCode.get -> int
+idunno.AtProto.Space.SpaceNotificationResponse.Succeeded.get -> bool
+idunno.AtProto.Space.SpacePolicy
+idunno.AtProto.Space.SpacePolicy.SpacePolicy() -> void
+idunno.AtProto.Space.SpacePolicyRecord
+idunno.AtProto.Space.SpacePolicyRecord.Policy.get -> idunno.AtProto.Space.SpacePolicy!
+idunno.AtProto.Space.SpacePolicyRecord.Policy.init -> void
+idunno.AtProto.Space.SpacePolicyRecord.SpacePolicyRecord() -> void
+idunno.AtProto.Space.SpacePolicyRecord.SpacePolicyRecord(idunno.AtProto.Space.SpacePolicyRecord! original) -> void
+idunno.AtProto.Space.SpacePolicyStateEntry
+idunno.AtProto.Space.SpacePolicyStateEntry.Key.get -> string!
+idunno.AtProto.Space.SpacePolicyStateEntry.SpacePolicyStateEntry(string! key, System.Text.Json.JsonElement value) -> void
+idunno.AtProto.Space.SpacePolicyStateEntry.Value.get -> System.Text.Json.JsonElement
+idunno.AtProto.Space.SpaceRecordPath
+idunno.AtProto.Space.SpaceRecordSchema
+idunno.AtProto.Space.SpaceRecordSchema.Classify(System.Text.Json.JsonElement value) -> idunno.AtProto.Space.SpaceRecordValidation!
+idunno.AtProto.Space.SpaceRecordSchema.Collection.get -> idunno.AtProto.Nsid!
+idunno.AtProto.Space.SpaceRecordSchema<TRecord>
+idunno.AtProto.Space.SpaceRecordSchema<TRecord>.Deserialize(System.Text.Json.JsonElement value) -> TRecord!
+idunno.AtProto.Space.SpaceRecordSchema<TRecord>.SpaceRecordSchema(idunno.AtProto.Nsid! collection, System.Text.Json.Serialization.Metadata.JsonTypeInfo<TRecord!>! typeInfo, System.Func<TRecord!, System.Collections.Generic.IEnumerable<System.ComponentModel.DataAnnotations.ValidationResult!>!>! validate) -> void
+idunno.AtProto.Space.SpaceRecordValidation
+idunno.AtProto.Space.SpaceRecordValidation.Errors.get -> System.Collections.Generic.IReadOnlyList<System.ComponentModel.DataAnnotations.ValidationResult!>!
+idunno.AtProto.Space.SpaceRecordValidation.Validity.get -> idunno.AtProto.Space.SpaceRecordValidity
+idunno.AtProto.Space.SpaceRecordValidation.Value.get -> idunno.AtProto.Repo.AtProtoRecord?
+idunno.AtProto.Space.SpaceRecordValidity
+idunno.AtProto.Space.SpaceRecordValidity.Invalid = 2 -> idunno.AtProto.Space.SpaceRecordValidity
+idunno.AtProto.Space.SpaceRecordValidity.UnknownCollection = 0 -> idunno.AtProto.Space.SpaceRecordValidity
+idunno.AtProto.Space.SpaceRecordValidity.Valid = 1 -> idunno.AtProto.Space.SpaceRecordValidity
+idunno.AtProto.Space.SpaceRegistrationExpired
+idunno.AtProto.Space.SpaceRegistrationExpired.Equals(idunno.AtProto.Space.SpaceRegistrationExpired? other) -> bool
+idunno.AtProto.Space.SpaceRegistrationExpired.SpaceRegistrationExpired() -> void
+idunno.AtProto.Space.SpaceRegistrationExpired.SpaceRev.get -> idunno.AtProto.TimestampIdentifier!
+idunno.AtProto.Space.SpaceRegistrationExpired.SpaceRev.init -> void
+idunno.AtProto.Space.SpaceRepoArchive
+idunno.AtProto.Space.SpaceRepoChange
+idunno.AtProto.Space.SpaceRepoChange.Cid.get -> idunno.AtProto.Cid?
+idunno.AtProto.Space.SpaceRepoChange.Collection.get -> idunno.AtProto.Nsid!
+idunno.AtProto.Space.SpaceRepoChange.Prev.get -> idunno.AtProto.Cid?
+idunno.AtProto.Space.SpaceRepoChange.Rkey.get -> idunno.AtProto.RecordKey!
+idunno.AtProto.Space.SpaceRepoChange.Value.get -> System.Text.Json.JsonElement?
+idunno.AtProto.Space.SpaceRepoCidLookup
+idunno.AtProto.Space.SpaceRepoCommit
+idunno.AtProto.Space.SpaceRepoCommit.Add(idunno.AtProto.Nsid! collection, idunno.AtProto.RecordKey! rkey, idunno.AtProto.Cid! cid) -> idunno.AtProto.Space.SpaceRepoCommit!
+idunno.AtProto.Space.SpaceRepoCommit.ApplyOp(idunno.AtProto.Space.SpaceRepoOp! operation) -> idunno.AtProto.Space.SpaceRepoCommit!
+idunno.AtProto.Space.SpaceRepoCommit.ApplyOps(System.Collections.Generic.IEnumerable<idunno.AtProto.Space.SpaceRepoOp!>! operations) -> idunno.AtProto.Space.SpaceRepoCommit!
+idunno.AtProto.Space.SpaceRepoCommit.Matches(idunno.AtProto.Space.SpaceCommit! commit) -> bool
+idunno.AtProto.Space.SpaceRepoCommit.Remove(idunno.AtProto.Nsid! collection, idunno.AtProto.RecordKey! rkey, idunno.AtProto.Cid! cid) -> idunno.AtProto.Space.SpaceRepoCommit!
+idunno.AtProto.Space.SpaceRepoCommit.SetHash.get -> idunno.AtProto.Space.SpaceLtHash!
+idunno.AtProto.Space.SpaceRepoCommit.SpaceRepoCommit() -> void
+idunno.AtProto.Space.SpaceRepoCommit.SpaceRepoCommit(System.ReadOnlySpan<byte> state) -> void
+idunno.AtProto.Space.SpaceRepoCommit.ToCommit(idunno.AtProto.SpaceAtUri! space, idunno.AtProto.Did! repo, idunno.AtProto.TimestampIdentifier! rev) -> idunno.AtProto.Space.SpaceCommit!
+idunno.AtProto.Space.SpaceRepoGapException
+idunno.AtProto.Space.SpaceRepoGapException.SpaceRepoGapException() -> void
+idunno.AtProto.Space.SpaceRepoGapException.SpaceRepoGapException(string! message) -> void
+idunno.AtProto.Space.SpaceRepoGapException.SpaceRepoGapException(string! message, System.Exception! inner) -> void
+idunno.AtProto.Space.SpaceRepoOp
+idunno.AtProto.Space.SpaceRepoOp.Cid.get -> idunno.AtProto.Cid?
+idunno.AtProto.Space.SpaceRepoOp.Cid.init -> void
+idunno.AtProto.Space.SpaceRepoOp.Collection.get -> idunno.AtProto.Nsid!
+idunno.AtProto.Space.SpaceRepoOp.Collection.init -> void
+idunno.AtProto.Space.SpaceRepoOp.Prev.get -> idunno.AtProto.Cid?
+idunno.AtProto.Space.SpaceRepoOp.Prev.init -> void
+idunno.AtProto.Space.SpaceRepoOp.Rev.get -> idunno.AtProto.TimestampIdentifier!
+idunno.AtProto.Space.SpaceRepoOp.Rev.init -> void
+idunno.AtProto.Space.SpaceRepoOp.Rkey.get -> idunno.AtProto.RecordKey!
+idunno.AtProto.Space.SpaceRepoOp.Rkey.init -> void
+idunno.AtProto.Space.SpaceRepoOp.SpaceRepoOp() -> void
+idunno.AtProto.Space.SpaceRepoOp.Value.get -> System.Text.Json.JsonElement?
+idunno.AtProto.Space.SpaceRepoOp.Value.init -> void
+idunno.AtProto.Space.SpaceRepoOpsPage
+idunno.AtProto.Space.SpaceRepoOpsPage.Commit.get -> idunno.AtProto.Space.SpaceCommit!
+idunno.AtProto.Space.SpaceRepoOpsPage.Commit.init -> void
+idunno.AtProto.Space.SpaceRepoOpsPage.Cursor.get -> string?
+idunno.AtProto.Space.SpaceRepoOpsPage.Cursor.init -> void
+idunno.AtProto.Space.SpaceRepoOpsPage.Ops.get -> System.Collections.Generic.IReadOnlyList<idunno.AtProto.Space.SpaceRepoOp!>!
+idunno.AtProto.Space.SpaceRepoOpsPage.Ops.init -> void
+idunno.AtProto.Space.SpaceRepoOpsPage.SpaceRepoOpsPage() -> void
+idunno.AtProto.Space.SpaceRepoPullKind
+idunno.AtProto.Space.SpaceRepoPullKind.Changes = 1 -> idunno.AtProto.Space.SpaceRepoPullKind
+idunno.AtProto.Space.SpaceRepoPullKind.Empty = 0 -> idunno.AtProto.Space.SpaceRepoPullKind
+idunno.AtProto.Space.SpaceRepoPullKind.Snapshot = 2 -> idunno.AtProto.Space.SpaceRepoPullKind
+idunno.AtProto.Space.SpaceRepoPullResult
+idunno.AtProto.Space.SpaceRepoPullResult.Changes.get -> idunno.AtProto.Space.SpaceRepoSyncResult?
+idunno.AtProto.Space.SpaceRepoPullResult.Kind.get -> idunno.AtProto.Space.SpaceRepoPullKind
+idunno.AtProto.Space.SpaceRepoPullResult.Snapshot.get -> idunno.AtProto.Space.SpaceRepoSnapshot?
+idunno.AtProto.Space.SpaceRepoReader
+idunno.AtProto.Space.SpaceRepoReader.Commit.get -> idunno.AtProto.Space.SpaceCommit!
+idunno.AtProto.Space.SpaceRepoReader.DisposeAsync() -> System.Threading.Tasks.ValueTask
+idunno.AtProto.Space.SpaceRepoReader.IsCommitAuthenticated.get -> bool
+idunno.AtProto.Space.SpaceRepoReader.IsIntegrityVerified.get -> bool
+idunno.AtProto.Space.SpaceRepoReader.ReadAllAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<idunno.AtProto.Space.SpaceRepoRecord!>!>!
+idunno.AtProto.Space.SpaceRepoReader.ReadRecordsAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<idunno.AtProto.Space.SpaceRepoRecord!>!
+idunno.AtProto.Space.SpaceRepoRecord
+idunno.AtProto.Space.SpaceRepoRecord.Cid.get -> idunno.AtProto.Cid!
+idunno.AtProto.Space.SpaceRepoRecord.Collection.get -> idunno.AtProto.Nsid!
+idunno.AtProto.Space.SpaceRepoRecord.Rkey.get -> idunno.AtProto.RecordKey!
+idunno.AtProto.Space.SpaceRepoRecord.Value.get -> System.Text.Json.JsonElement
+idunno.AtProto.Space.SpaceRepoRemoved
+idunno.AtProto.Space.SpaceRepoRemoved.Equals(idunno.AtProto.Space.SpaceRepoRemoved? other) -> bool
+idunno.AtProto.Space.SpaceRepoRemoved.PrevSpaceRev.get -> idunno.AtProto.TimestampIdentifier?
+idunno.AtProto.Space.SpaceRepoRemoved.PrevSpaceRev.init -> void
+idunno.AtProto.Space.SpaceRepoRemoved.SpaceRepoRemoved() -> void
+idunno.AtProto.Space.SpaceRepoSnapshot
+idunno.AtProto.Space.SpaceRepoSnapshot.Commit.get -> idunno.AtProto.Space.SpaceCommit!
+idunno.AtProto.Space.SpaceRepoSnapshot.Records.get -> System.Collections.Generic.IReadOnlyList<idunno.AtProto.Space.SpaceRepoRecord!>!
+idunno.AtProto.Space.SpaceRepoSnapshot.State.get -> System.ReadOnlyMemory<byte>
+idunno.AtProto.Space.SpaceRepoSyncResult
+idunno.AtProto.Space.SpaceRepoSyncResult.Changes.get -> System.Collections.Generic.IReadOnlyList<idunno.AtProto.Space.SpaceRepoChange!>!
+idunno.AtProto.Space.SpaceRepoSyncResult.Commit.get -> idunno.AtProto.Space.SpaceCommit!
+idunno.AtProto.Space.SpaceRepoSyncResult.State.get -> System.ReadOnlyMemory<byte>
+idunno.AtProto.Space.SpaceRepoVerificationException
+idunno.AtProto.Space.SpaceRepoVerificationException.SpaceRepoVerificationException() -> void
+idunno.AtProto.Space.SpaceRepoVerificationException.SpaceRepoVerificationException(string! message) -> void
+idunno.AtProto.Space.SpaceRepoVerificationException.SpaceRepoVerificationException(string! message, System.Exception! inner) -> void
+idunno.AtProto.Space.SpaceRepoWrite
+idunno.AtProto.Space.SpaceRepoWrite.Data.get -> idunno.AtProto.Bytes!
+idunno.AtProto.Space.SpaceRepoWrite.Data.init -> void
+idunno.AtProto.Space.SpaceRepoWrite.Equals(idunno.AtProto.Space.SpaceRepoWrite? other) -> bool
+idunno.AtProto.Space.SpaceRepoWrite.PrevSpaceRev.get -> idunno.AtProto.TimestampIdentifier?
+idunno.AtProto.Space.SpaceRepoWrite.PrevSpaceRev.init -> void
+idunno.AtProto.Space.SpaceRepoWrite.RepoRev.get -> idunno.AtProto.TimestampIdentifier!
+idunno.AtProto.Space.SpaceRepoWrite.RepoRev.init -> void
+idunno.AtProto.Space.SpaceRepoWrite.SpaceRepoWrite() -> void
+idunno.AtProto.Space.SpaceSchema
+idunno.AtProto.Space.SpaceSchema.Classify(idunno.AtProto.Nsid! collection, System.Text.Json.JsonElement value) -> idunno.AtProto.Space.SpaceRecordValidation!
+idunno.AtProto.Space.SpaceSchema.SpaceSchema(params idunno.AtProto.Space.SpaceRecordSchema![]! collections) -> void
+idunno.AtProto.Space.SpaceScope
+idunno.AtProto.Space.SpaceScope.Actions.get -> idunno.AtProto.Space.SpaceScopeActions
+idunno.AtProto.Space.SpaceScope.Authority.get -> string!
+idunno.AtProto.Space.SpaceScope.Collections.get -> System.Collections.Generic.IReadOnlyList<string!>!
+idunno.AtProto.Space.SpaceScope.Management.get -> idunno.AtProto.Space.SpaceScopeManageOperations
+idunno.AtProto.Space.SpaceScope.Matches(idunno.AtProto.SpaceAtUri! space, idunno.AtProto.Space.SpaceScopeActions actions, idunno.AtProto.Nsid? collection = null, idunno.AtProto.Did? accountDid = null) -> bool
+idunno.AtProto.Space.SpaceScope.MatchesManagement(idunno.AtProto.SpaceAtUri! space, idunno.AtProto.Space.SpaceScopeManageOperations operations, idunno.AtProto.Did? accountDid = null) -> bool
+idunno.AtProto.Space.SpaceScope.SpaceKey.get -> string!
+idunno.AtProto.Space.SpaceScope.SpaceType.get -> string!
+idunno.AtProto.Space.SpaceScopeActions
+idunno.AtProto.Space.SpaceScopeActions.Create = 4 -> idunno.AtProto.Space.SpaceScopeActions
+idunno.AtProto.Space.SpaceScopeActions.Delete = 16 -> idunno.AtProto.Space.SpaceScopeActions
+idunno.AtProto.Space.SpaceScopeActions.None = 0 -> idunno.AtProto.Space.SpaceScopeActions
+idunno.AtProto.Space.SpaceScopeActions.Read = 2 -> idunno.AtProto.Space.SpaceScopeActions
+idunno.AtProto.Space.SpaceScopeActions.ReadSelf = 1 -> idunno.AtProto.Space.SpaceScopeActions
+idunno.AtProto.Space.SpaceScopeActions.Update = 8 -> idunno.AtProto.Space.SpaceScopeActions
+idunno.AtProto.Space.SpaceScopeBuilder
+idunno.AtProto.Space.SpaceScopeBuilder.Build() -> string!
+idunno.AtProto.Space.SpaceScopeBuilder.WithActions(idunno.AtProto.Space.SpaceScopeActions actions) -> idunno.AtProto.Space.SpaceScopeBuilder!
+idunno.AtProto.Space.SpaceScopeBuilder.WithAnyAuthority() -> idunno.AtProto.Space.SpaceScopeBuilder!
+idunno.AtProto.Space.SpaceScopeBuilder.WithAnyCollection() -> idunno.AtProto.Space.SpaceScopeBuilder!
+idunno.AtProto.Space.SpaceScopeBuilder.WithAnySpaceKey() -> idunno.AtProto.Space.SpaceScopeBuilder!
+idunno.AtProto.Space.SpaceScopeBuilder.WithAuthority(idunno.AtProto.Did! authority) -> idunno.AtProto.Space.SpaceScopeBuilder!
+idunno.AtProto.Space.SpaceScopeBuilder.WithCollections(params idunno.AtProto.Nsid![]! collections) -> idunno.AtProto.Space.SpaceScopeBuilder!
+idunno.AtProto.Space.SpaceScopeBuilder.WithManageOperations(idunno.AtProto.Space.SpaceScopeManageOperations operations) -> idunno.AtProto.Space.SpaceScopeBuilder!
+idunno.AtProto.Space.SpaceScopeBuilder.WithSelfAuthority() -> idunno.AtProto.Space.SpaceScopeBuilder!
+idunno.AtProto.Space.SpaceScopeBuilder.WithSpaceKey(string! spaceKey) -> idunno.AtProto.Space.SpaceScopeBuilder!
+idunno.AtProto.Space.SpaceScopeManageOperations
+idunno.AtProto.Space.SpaceScopeManageOperations.Create = 1 -> idunno.AtProto.Space.SpaceScopeManageOperations
+idunno.AtProto.Space.SpaceScopeManageOperations.Delete = 4 -> idunno.AtProto.Space.SpaceScopeManageOperations
+idunno.AtProto.Space.SpaceScopeManageOperations.None = 0 -> idunno.AtProto.Space.SpaceScopeManageOperations
+idunno.AtProto.Space.SpaceScopeManageOperations.Update = 2 -> idunno.AtProto.Space.SpaceScopeManageOperations
+idunno.AtProto.Space.SpaceSerializedRecord
+idunno.AtProto.Space.SpaceSerializedRecord.Cid.get -> idunno.AtProto.Cid!
+idunno.AtProto.Space.SpaceSerializedRecord.Collection.get -> idunno.AtProto.Nsid!
+idunno.AtProto.Space.SpaceSerializedRecord.GetBytes() -> byte[]!
+idunno.AtProto.Space.SpaceSerializedRecord.Rkey.get -> idunno.AtProto.RecordKey!
+idunno.AtProto.Space.SpaceSerializedRecord.SpaceSerializedRecord(idunno.AtProto.Nsid! collection, idunno.AtProto.RecordKey! rkey, System.ReadOnlyMemory<byte> bytes) -> void
+idunno.AtProto.Space.SpaceSession
+idunno.AtProto.Space.SpaceSession.AllRecordsAsync(int concurrency = 4, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Space.SpaceAllRecordsItem!>!>!
+idunno.AtProto.Space.SpaceSession.DisposeAsync() -> System.Threading.Tasks.ValueTask
+idunno.AtProto.Space.SpaceSession.GetBlob(idunno.AtProto.AtIdentifier! repo, idunno.AtProto.Cid! cid, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Sync.BlobContent!>!>!
+idunno.AtProto.Space.SpaceSession.GetLatestCommit(idunno.AtProto.AtIdentifier! repo, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Space.SpaceCommit!>!>!
+idunno.AtProto.Space.SpaceSession.GetRecord(idunno.AtProto.SpaceAtUri! uri, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Repo.AtProtoRepositoryRecord!>!>!
+idunno.AtProto.Space.SpaceSession.GetRecordData<TRecord>(idunno.AtProto.SpaceAtUri! uri, idunno.AtProto.Space.SpaceRecordSchema<TRecord!>! schema, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Repo.AtProtoRepositoryRecord<TRecord!>!>!>!
+idunno.AtProto.Space.SpaceSession.GetRepo(idunno.AtProto.AtIdentifier! repo, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Space.SpaceRepoReader!>!>!
+idunno.AtProto.Space.SpaceSession.GetRepoSnapshot(idunno.AtProto.AtIdentifier! repo, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Space.SpaceRepoSnapshot!>!>!
+idunno.AtProto.Space.SpaceSession.IsDisposed.get -> bool
+idunno.AtProto.Space.SpaceSession.ListBlobs(idunno.AtProto.AtIdentifier! repo, int? limit = null, string? cursor = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Sync.PagedCidCollection!>!>!
+idunno.AtProto.Space.SpaceSession.ListRecords(idunno.AtProto.AtIdentifier! repo, idunno.AtProto.Nsid? collection = null, int? limit = null, string? cursor = null, bool excludeValues = false, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.PagedReadOnlyCollection<idunno.AtProto.Repo.AtProtoRepositoryRecord!>!>!>!
+idunno.AtProto.Space.SpaceSession.ListRepoOps(idunno.AtProto.AtIdentifier! repo, idunno.AtProto.TimestampIdentifier? since = null, int? limit = null, string? cursor = null, bool excludeValues = false, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Space.SpaceRepoOpsPage!>!>!
+idunno.AtProto.Space.SpaceSession.ListWriterPagesAsync(int? limit = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.PagedReadOnlyCollection<idunno.AtProto.Space.SpaceWriterUpdate!>!>!>!
+idunno.AtProto.Space.SpaceSession.ListWriters(int? limit = null, string? cursor = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.PagedReadOnlyCollection<idunno.AtProto.Space.SpaceWriterUpdate!>!>!>!
+idunno.AtProto.Space.SpaceSession.PullRepo(idunno.AtProto.AtIdentifier! repo, idunno.AtProto.TimestampIdentifier? headRevision = null, System.ReadOnlyMemory<byte> state = default(System.ReadOnlyMemory<byte>), idunno.AtProto.Space.SpaceRepoCidLookup? lookup = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Space.SpaceRepoPullResult!>!>!
+idunno.AtProto.Space.SpaceSession.Space.get -> idunno.AtProto.SpaceAtUri!
+idunno.AtProto.Space.SpaceSession.SyncRepo(idunno.AtProto.AtIdentifier! repo, idunno.AtProto.TimestampIdentifier! headRevision, System.ReadOnlyMemory<byte> state, idunno.AtProto.Space.SpaceRepoCidLookup! lookup, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Space.SpaceRepoSyncResult!>!>!
+idunno.AtProto.Space.SpaceSessionOptions
+idunno.AtProto.Space.SpaceSessionOptions.AuthorizationProvider.get -> System.Func<System.Threading.CancellationToken, System.Threading.Tasks.Task<idunno.AtProto.Space.SpaceAuthorizationProof!>!>?
+idunno.AtProto.Space.SpaceSessionOptions.AuthorizationProvider.init -> void
+idunno.AtProto.Space.SpaceSessionOptions.ClientAttestationProvider.get -> System.Func<System.Threading.CancellationToken, System.Threading.Tasks.Task<string!>!>?
+idunno.AtProto.Space.SpaceSessionOptions.ClientAttestationProvider.init -> void
+idunno.AtProto.Space.SpaceSessionOptions.NotificationRegistration.get -> idunno.AtProto.Space.SpaceNotificationRegistration?
+idunno.AtProto.Space.SpaceSessionOptions.NotificationRegistration.init -> void
+idunno.AtProto.Space.SpaceSessionOptions.Schema.get -> idunno.AtProto.Space.SpaceSchema?
+idunno.AtProto.Space.SpaceSessionOptions.Schema.init -> void
+idunno.AtProto.Space.SpaceSessionOptions.SpaceSessionOptions() -> void
+idunno.AtProto.Space.SpaceSessionOptions.UseAccountDelegation.get -> bool
+idunno.AtProto.Space.SpaceSessionOptions.UseAccountDelegation.init -> void
+idunno.AtProto.Space.SpaceSignature
+idunno.AtProto.Space.SpaceSignatureException
+idunno.AtProto.Space.SpaceSignatureException.SpaceSignatureException() -> void
+idunno.AtProto.Space.SpaceSignatureException.SpaceSignatureException(string! message) -> void
+idunno.AtProto.Space.SpaceSignatureException.SpaceSignatureException(string! message, System.Exception! inner) -> void
+idunno.AtProto.Space.SpaceTokenException
+idunno.AtProto.Space.SpaceTokenException.SpaceTokenException() -> void
+idunno.AtProto.Space.SpaceTokenException.SpaceTokenException(string! message) -> void
+idunno.AtProto.Space.SpaceTokenException.SpaceTokenException(string! message, System.Exception! inner) -> void
+idunno.AtProto.Space.SpaceUpdate
+idunno.AtProto.Space.SpaceUpdate.SpaceUpdate() -> void
+idunno.AtProto.Space.SpaceUpdate.SpaceUpdate(idunno.AtProto.Space.SpaceUpdate! original) -> void
+idunno.AtProto.Space.SpaceView
+idunno.AtProto.Space.SpaceView.Data.get -> idunno.AtProto.Bytes?
+idunno.AtProto.Space.SpaceView.Data.init -> void
+idunno.AtProto.Space.SpaceView.Equals(idunno.AtProto.Space.SpaceView? other) -> bool
+idunno.AtProto.Space.SpaceView.RepoRev.get -> idunno.AtProto.TimestampIdentifier?
+idunno.AtProto.Space.SpaceView.RepoRev.init -> void
+idunno.AtProto.Space.SpaceView.Space.get -> idunno.AtProto.SpaceAtUri!
+idunno.AtProto.Space.SpaceView.Space.init -> void
+idunno.AtProto.Space.SpaceView.SpaceRev.get -> idunno.AtProto.TimestampIdentifier?
+idunno.AtProto.Space.SpaceView.SpaceRev.init -> void
+idunno.AtProto.Space.SpaceView.SpaceView() -> void
+idunno.AtProto.Space.SpaceWriterUpdate
+idunno.AtProto.Space.SpaceWriterUpdate.SpaceWriterUpdate() -> void
+idunno.AtProto.Space.SpaceWriterUpdate.SpaceWriterUpdate(idunno.AtProto.Space.SpaceWriterUpdate! original) -> void
+idunno.AtProto.Space.StarParseException
+idunno.AtProto.Space.StarParseException.StarParseException() -> void
+idunno.AtProto.Space.StarParseException.StarParseException(string! message) -> void
+idunno.AtProto.Space.StarParseException.StarParseException(string! message, System.Exception! inner) -> void
+idunno.AtProto.Space.UnknownSpacePolicy
+idunno.AtProto.Space.UnknownSpacePolicy.UnknownSpacePolicy(System.Text.Json.JsonElement value) -> void
+idunno.AtProto.Space.UnknownSpacePolicy.Value.get -> System.Text.Json.JsonElement
+idunno.AtProto.SpaceAlreadyExists
+idunno.AtProto.SpaceAlreadyExists.SpaceAlreadyExists(idunno.AtProto.AtErrorDetail! atErrorDetail) -> void
+idunno.AtProto.SpaceDeleted
+idunno.AtProto.SpaceDeleted.SpaceDeleted(idunno.AtProto.AtErrorDetail! atErrorDetail) -> void
+idunno.AtProto.SpaceNotFound
+idunno.AtProto.SpaceNotFound.SpaceNotFound(idunno.AtProto.AtErrorDetail! atErrorDetail) -> void
 idunno.AtProto.StringExtensions
 idunno.AtProto.Sync.BlobContent
 idunno.AtProto.Sync.BlobContent.Cid.get -> idunno.AtProto.Cid!
@@ -1636,6 +2195,8 @@ idunno.AtProto.UnsupportedDomain
 idunno.AtProto.UnsupportedDomain.UnsupportedDomain(idunno.AtProto.AtErrorDetail! atErrorDetail) -> void
 idunno.AtProto.UnsupportedMediaType
 idunno.AtProto.UnsupportedMediaType.UnsupportedMediaType(idunno.AtProto.AtErrorDetail! atErrorDetail) -> void
+idunno.AtProto.UnsupportedPolicy
+idunno.AtProto.UnsupportedPolicy.UnsupportedPolicy(idunno.AtProto.AtErrorDetail! atErrorDetail) -> void
 idunno.AtProto.UpstreamFailure
 idunno.AtProto.UpstreamFailure.UpstreamFailure(idunno.AtProto.AtErrorDetail! atErrorDetail) -> void
 idunno.AtProto.UpstreamTimeout
@@ -1664,8 +2225,6 @@ idunno.AtProto.WebSocketOptions.KeepAliveInterval.get -> System.TimeSpan?
 idunno.AtProto.WebSocketOptions.KeepAliveInterval.init -> void
 idunno.AtProto.WebSocketOptions.KeepAliveTimeout.get -> System.TimeSpan?
 idunno.AtProto.WebSocketOptions.KeepAliveTimeout.init -> void
-idunno.AtProto.WebSocketOptions.Proxy.get -> System.Net.IWebProxy?
-idunno.AtProto.WebSocketOptions.Proxy.init -> void
 idunno.AtProto.WebSocketOptions.WebSocketOptions() -> void
 idunno.AtProto.XrpcNotSupported
 idunno.AtProto.XrpcNotSupported.XrpcNotSupported(idunno.AtProto.AtErrorDetail! atErrorDetail) -> void
@@ -1687,12 +2246,15 @@ idunno.DidPlcDirectory.DirectoryAgentOptions.PlcDirectoryUri.get -> System.Uri!
 idunno.DidPlcDirectory.DirectoryAgentOptions.PlcDirectoryUri.set -> void
 OpenTelemetry.Metrics.AtProtoMetricsExtensions
 override abstract idunno.AtProto.Repo.AtProtoRepositoryObject.<Clone>$() -> idunno.AtProto.Repo.AtProtoRepositoryObject!
+override abstract idunno.AtProto.Space.SpaceUpdate.<Clone>$() -> idunno.AtProto.Space.SpaceUpdate!
+override abstract idunno.AtProto.Space.SpaceWriterUpdate.<Clone>$() -> idunno.AtProto.Space.SpaceWriterUpdate!
 override idunno.AtProto.Admin.RepoReference.<Clone>$() -> idunno.AtProto.Admin.RepoReference!
 override idunno.AtProto.Admin.RepoReference.Equals(object? obj) -> bool
 override idunno.AtProto.Admin.RepoReference.GetHashCode() -> int
 override idunno.AtProto.Admin.RepoReference.ToString() -> string!
 override idunno.AtProto.AtProtoAgent.Dispose(bool disposing) -> void
 override idunno.AtProto.AtProtoAgent.IsAuthenticated.get -> bool
+override idunno.AtProto.AtProtoServiceReference.ToString() -> string!
 override idunno.AtProto.Authentication.AccessCredentials.SetAuthenticationHeaders(System.Net.Http.HttpRequestMessage! httpRequestMessage) -> void
 override idunno.AtProto.Authentication.AccessTokenCredential.SetAuthenticationHeaders(System.Net.Http.HttpRequestMessage! httpRequestMessage) -> void
 override idunno.AtProto.Authentication.AtProtoCredential.ToString() -> string!
@@ -1980,6 +2542,86 @@ override idunno.AtProto.Server.Links.ToString() -> string!
 override idunno.AtProto.Server.ServerDescription.Equals(object? obj) -> bool
 override idunno.AtProto.Server.ServerDescription.GetHashCode() -> int
 override idunno.AtProto.Server.ServerDescription.ToString() -> string!
+override idunno.AtProto.Space.ManagedSpaceAccess.Equals(object? obj) -> bool
+override idunno.AtProto.Space.ManagedSpaceAccess.GetHashCode() -> int
+override idunno.AtProto.Space.ManagedSpaceAccess.ToString() -> string!
+override idunno.AtProto.Space.SpaceCommit.<Clone>$() -> idunno.AtProto.Space.SpaceCommit!
+override idunno.AtProto.Space.SpaceCommit.Equals(object? obj) -> bool
+override idunno.AtProto.Space.SpaceCommit.GetHashCode() -> int
+override idunno.AtProto.Space.SpaceCommit.ToString() -> string!
+override idunno.AtProto.Space.SpaceDeletedUpdate.<Clone>$() -> idunno.AtProto.Space.SpaceDeletedUpdate!
+override idunno.AtProto.Space.SpaceDeletedUpdate.Equals(object? obj) -> bool
+override idunno.AtProto.Space.SpaceDeletedUpdate.GetHashCode() -> int
+override idunno.AtProto.Space.SpaceDeletedUpdate.ToString() -> string!
+override idunno.AtProto.Space.SpaceDescription.<Clone>$() -> idunno.AtProto.Space.SpaceDescription!
+override idunno.AtProto.Space.SpaceDescription.Equals(object? obj) -> bool
+override idunno.AtProto.Space.SpaceDescription.GetHashCode() -> int
+override idunno.AtProto.Space.SpaceDescription.ToString() -> string!
+override idunno.AtProto.Space.SpaceKemException.Code.get -> string!
+override idunno.AtProto.Space.SpaceLabelRecord.<Clone>$() -> idunno.AtProto.Space.SpaceLabelRecord!
+override idunno.AtProto.Space.SpaceLabelRecord.EqualityContract.get -> System.Type!
+override idunno.AtProto.Space.SpaceLabelRecord.Equals(object? obj) -> bool
+override idunno.AtProto.Space.SpaceLabelRecord.GetHashCode() -> int
+override idunno.AtProto.Space.SpaceLabelRecord.PrintMembers(System.Text.StringBuilder! builder) -> bool
+override idunno.AtProto.Space.SpaceLabelRecord.ToString() -> string!
+override idunno.AtProto.Space.SpaceLtHash.Equals(object? obj) -> bool
+override idunno.AtProto.Space.SpaceLtHash.GetHashCode() -> int
+override idunno.AtProto.Space.SpaceMacException.Code.get -> string!
+override idunno.AtProto.Space.SpaceMember.<Clone>$() -> idunno.AtProto.Space.SpaceMember!
+override idunno.AtProto.Space.SpaceMember.Equals(object? obj) -> bool
+override idunno.AtProto.Space.SpaceMember.GetHashCode() -> int
+override idunno.AtProto.Space.SpaceMember.ToString() -> string!
+override idunno.AtProto.Space.SpaceMemberRecord.<Clone>$() -> idunno.AtProto.Space.SpaceMemberRecord!
+override idunno.AtProto.Space.SpaceMemberRecord.EqualityContract.get -> System.Type!
+override idunno.AtProto.Space.SpaceMemberRecord.Equals(object? obj) -> bool
+override idunno.AtProto.Space.SpaceMemberRecord.GetHashCode() -> int
+override idunno.AtProto.Space.SpaceMemberRecord.PrintMembers(System.Text.StringBuilder! builder) -> bool
+override idunno.AtProto.Space.SpaceMemberRecord.ToString() -> string!
+override idunno.AtProto.Space.SpaceMetaArchiveException.Code.get -> string!
+override idunno.AtProto.Space.SpacePolicyRecord.<Clone>$() -> idunno.AtProto.Space.SpacePolicyRecord!
+override idunno.AtProto.Space.SpacePolicyRecord.EqualityContract.get -> System.Type!
+override idunno.AtProto.Space.SpacePolicyRecord.Equals(object? obj) -> bool
+override idunno.AtProto.Space.SpacePolicyRecord.GetHashCode() -> int
+override idunno.AtProto.Space.SpacePolicyRecord.PrintMembers(System.Text.StringBuilder! builder) -> bool
+override idunno.AtProto.Space.SpacePolicyRecord.ToString() -> string!
+override idunno.AtProto.Space.SpaceRegistrationExpired.<Clone>$() -> idunno.AtProto.Space.SpaceRegistrationExpired!
+override idunno.AtProto.Space.SpaceRegistrationExpired.Equals(object? obj) -> bool
+override idunno.AtProto.Space.SpaceRegistrationExpired.GetHashCode() -> int
+override idunno.AtProto.Space.SpaceRegistrationExpired.ToString() -> string!
+override idunno.AtProto.Space.SpaceRepoGapException.Code.get -> string!
+override idunno.AtProto.Space.SpaceRepoRemoved.<Clone>$() -> idunno.AtProto.Space.SpaceRepoRemoved!
+override idunno.AtProto.Space.SpaceRepoRemoved.Equals(object? obj) -> bool
+override idunno.AtProto.Space.SpaceRepoRemoved.GetHashCode() -> int
+override idunno.AtProto.Space.SpaceRepoRemoved.Repo.get -> idunno.AtProto.Did!
+override idunno.AtProto.Space.SpaceRepoRemoved.Repo.init -> void
+override idunno.AtProto.Space.SpaceRepoRemoved.SpaceRev.get -> idunno.AtProto.TimestampIdentifier!
+override idunno.AtProto.Space.SpaceRepoRemoved.SpaceRev.init -> void
+override idunno.AtProto.Space.SpaceRepoRemoved.ToString() -> string!
+override idunno.AtProto.Space.SpaceRepoVerificationException.Code.get -> string!
+override idunno.AtProto.Space.SpaceRepoWrite.<Clone>$() -> idunno.AtProto.Space.SpaceRepoWrite!
+override idunno.AtProto.Space.SpaceRepoWrite.Equals(object? obj) -> bool
+override idunno.AtProto.Space.SpaceRepoWrite.GetHashCode() -> int
+override idunno.AtProto.Space.SpaceRepoWrite.Repo.get -> idunno.AtProto.Did!
+override idunno.AtProto.Space.SpaceRepoWrite.Repo.init -> void
+override idunno.AtProto.Space.SpaceRepoWrite.SpaceRev.get -> idunno.AtProto.TimestampIdentifier!
+override idunno.AtProto.Space.SpaceRepoWrite.SpaceRev.init -> void
+override idunno.AtProto.Space.SpaceRepoWrite.ToString() -> string!
+override idunno.AtProto.Space.SpaceSignatureException.Code.get -> string!
+override idunno.AtProto.Space.SpaceTokenException.Code.get -> string!
+override idunno.AtProto.Space.SpaceUpdate.EqualityContract.get -> System.Type!
+override idunno.AtProto.Space.SpaceUpdate.Equals(object? obj) -> bool
+override idunno.AtProto.Space.SpaceUpdate.GetHashCode() -> int
+override idunno.AtProto.Space.SpaceUpdate.PrintMembers(System.Text.StringBuilder! builder) -> bool
+override idunno.AtProto.Space.SpaceUpdate.ToString() -> string!
+override idunno.AtProto.Space.SpaceView.<Clone>$() -> idunno.AtProto.Space.SpaceView!
+override idunno.AtProto.Space.SpaceView.Equals(object? obj) -> bool
+override idunno.AtProto.Space.SpaceView.GetHashCode() -> int
+override idunno.AtProto.Space.SpaceView.ToString() -> string!
+override idunno.AtProto.Space.SpaceWriterUpdate.EqualityContract.get -> System.Type!
+override idunno.AtProto.Space.SpaceWriterUpdate.Equals(object? obj) -> bool
+override idunno.AtProto.Space.SpaceWriterUpdate.GetHashCode() -> int
+override idunno.AtProto.Space.SpaceWriterUpdate.PrintMembers(System.Text.StringBuilder! builder) -> bool
+override idunno.AtProto.Space.SpaceWriterUpdate.ToString() -> string!
 override idunno.AtProto.Sync.HostDescription.<Clone>$() -> idunno.AtProto.Sync.HostDescription!
 override idunno.AtProto.Sync.HostDescription.Equals(object? obj) -> bool
 override idunno.AtProto.Sync.HostDescription.GetHashCode() -> int
@@ -2027,6 +2669,19 @@ override sealed idunno.AtProto.Repo.DeleteOperation.Equals(idunno.AtProto.Repo.W
 override sealed idunno.AtProto.Repo.MissingBlob.Equals(idunno.AtProto.Repo.AtProtoObject? other) -> bool
 override sealed idunno.AtProto.Repo.StrongReference.Equals(idunno.AtProto.Moderation.SubjectType? other) -> bool
 override sealed idunno.AtProto.Repo.UpdateOperation.Equals(idunno.AtProto.Repo.WriteOperation? other) -> bool
+override sealed idunno.AtProto.Space.SpaceCommit.Equals(idunno.AtProto.Repo.AtProtoObject? other) -> bool
+override sealed idunno.AtProto.Space.SpaceDeletedUpdate.Equals(idunno.AtProto.Space.SpaceUpdate? other) -> bool
+override sealed idunno.AtProto.Space.SpaceDescription.Equals(idunno.AtProto.Repo.AtProtoObject? other) -> bool
+override sealed idunno.AtProto.Space.SpaceLabelRecord.Equals(idunno.AtProto.Repo.AtProtoRecord? other) -> bool
+override sealed idunno.AtProto.Space.SpaceMember.Equals(idunno.AtProto.Repo.AtProtoObject? other) -> bool
+override sealed idunno.AtProto.Space.SpaceMemberRecord.Equals(idunno.AtProto.Repo.AtProtoRecord? other) -> bool
+override sealed idunno.AtProto.Space.SpacePolicyRecord.Equals(idunno.AtProto.Repo.AtProtoRecord? other) -> bool
+override sealed idunno.AtProto.Space.SpaceRegistrationExpired.Equals(idunno.AtProto.Space.SpaceUpdate? other) -> bool
+override sealed idunno.AtProto.Space.SpaceRepoRemoved.Equals(idunno.AtProto.Space.SpaceWriterUpdate? other) -> bool
+override sealed idunno.AtProto.Space.SpaceRepoWrite.Equals(idunno.AtProto.Space.SpaceWriterUpdate? other) -> bool
+override sealed idunno.AtProto.Space.SpaceUpdate.Equals(idunno.AtProto.Repo.AtProtoObject? other) -> bool
+override sealed idunno.AtProto.Space.SpaceView.Equals(idunno.AtProto.Repo.AtProtoObject? other) -> bool
+override sealed idunno.AtProto.Space.SpaceWriterUpdate.Equals(idunno.AtProto.Space.SpaceUpdate? other) -> bool
 override sealed idunno.AtProto.Sync.HostDescription.Equals(idunno.AtProto.Repo.AtProtoObject? other) -> bool
 override sealed idunno.AtProto.Sync.HostedRepository.Equals(idunno.AtProto.Repo.AtProtoObject? other) -> bool
 static idunno.AtProto.Admin.RepoReference.operator !=(idunno.AtProto.Admin.RepoReference? left, idunno.AtProto.Admin.RepoReference? right) -> bool
@@ -2042,19 +2697,28 @@ static idunno.AtProto.AtProtoJsonSerializerOptions.CreateWriteOptions(System.Act
 static idunno.AtProto.AtProtoJsonSerializerOptions.Default.get -> System.Text.Json.JsonSerializerOptions!
 static idunno.AtProto.AtProtoJsonSerializerOptions.Options.get -> System.Text.Json.JsonSerializerOptions!
 static idunno.AtProto.AtProtoJsonSerializerOptions.TypeInfoResolver.get -> System.Text.Json.Serialization.Metadata.IJsonTypeInfoResolver!
+static idunno.AtProto.AtProtoServer.ApplySpaceWrites(idunno.AtProto.SpaceAtUri! space, System.Collections.Generic.ICollection<idunno.AtProto.Repo.WriteOperation!>! operations, System.Text.Json.JsonSerializerOptions! jsonSerializerOptions, bool? validate, System.Uri! service, idunno.AtProto.Authentication.AccessCredentials! accessCredentials, System.Net.Http.HttpClient! httpClient, string? serviceProxy = null, System.Func<idunno.AtProto.Authentication.AtProtoCredential!, System.Threading.CancellationToken, System.Threading.Tasks.Task!>? onCredentialsUpdated = null, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null, int maximumResponseSize = 33554432, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Repo.ApplyWritesResults!>!>!
 static idunno.AtProto.AtProtoServer.ApplyWrites(System.Collections.Generic.ICollection<idunno.AtProto.Repo.WriteOperation!>! operations, idunno.AtProto.Did! repo, bool? validate, idunno.AtProto.Cid? cid, System.Uri! service, idunno.AtProto.Authentication.AccessCredentials! accessCredentials, System.Net.Http.HttpClient! httpClient, string? serviceProxy = null, System.Func<idunno.AtProto.Authentication.AtProtoCredential!, System.Threading.CancellationToken, System.Threading.Tasks.Task!>? onCredentialsUpdated = null, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null, int maximumResponseSize = 33554432, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Repo.ApplyWritesResults!>!>!
 static idunno.AtProto.AtProtoServer.ApplyWrites(System.Collections.Generic.ICollection<idunno.AtProto.Repo.WriteOperation!>! operations, System.Text.Json.JsonSerializerOptions! jsonSerializerOptions, idunno.AtProto.Did! repo, bool? validate, idunno.AtProto.Cid? cid, System.Uri! service, idunno.AtProto.Authentication.AccessCredentials! accessCredentials, System.Net.Http.HttpClient! httpClient, string? serviceProxy = null, System.Func<idunno.AtProto.Authentication.AtProtoCredential!, System.Threading.CancellationToken, System.Threading.Tasks.Task!>? onCredentialsUpdated = null, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null, int maximumResponseSize = 33554432, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Repo.ApplyWritesResults!>!>!
+static idunno.AtProto.AtProtoServer.AuthorizeSpaceSync(idunno.AtProto.SpaceAtUri! space, System.Uri! service, System.Net.Http.HttpClient! httpClient, idunno.AtProto.Space.SpaceDelegationToken? delegationToken = null, string? clientAttestation = null, idunno.AtProto.Space.SpaceNotificationRegistration? notify = null, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null, int maximumResponseSize = 33554432, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Space.SpaceCredential!>!>!
 static idunno.AtProto.AtProtoServer.BuildChainedTypeInfoResolverJsonSerializerOptions(params System.Text.Json.JsonSerializerOptions![]! jsonSerializerOptions) -> System.Text.Json.JsonSerializerOptions!
 static idunno.AtProto.AtProtoServer.BuildChainedTypeInfoResolverJsonSerializerOptions(System.Text.Json.JsonSerializerOptions! jsonSerializerOptions) -> System.Text.Json.JsonSerializerOptions!
 static idunno.AtProto.AtProtoServer.BuildChainedTypeInfoResolverJsonSerializerOptions(System.Text.Json.Serialization.Metadata.IJsonTypeInfoResolver! jsonTypeInfoResolver) -> System.Text.Json.JsonSerializerOptions!
+static idunno.AtProto.AtProtoServer.CheckManagedSpaceAccess(idunno.AtProto.SpaceAtUri! space, idunno.AtProto.Did? repo, System.Uri? clientId, System.Uri! service, idunno.AtProto.Authentication.ServiceCredential! serviceCredential, System.Net.Http.HttpClient! httpClient, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null, int maximumResponseSize = 33554432, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Space.ManagedSpaceAccess!>!>!
+static idunno.AtProto.AtProtoServer.ClearSpaceRecords(idunno.AtProto.SpaceAtUri! space, System.Uri! service, idunno.AtProto.Authentication.AccessCredentials! accessCredentials, System.Net.Http.HttpClient! httpClient, string? serviceProxy = null, System.Func<idunno.AtProto.Authentication.AtProtoCredential!, System.Threading.CancellationToken, System.Threading.Tasks.Task!>? onCredentialsUpdated = null, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null, int maximumResponseSize = 33554432, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.EmptyResponse!>!>!
 static idunno.AtProto.AtProtoServer.CreateModerationReport(idunno.AtProto.Did! labelerDid, idunno.AtProto.Moderation.SubjectType! subject, string! reportType, string? reason, System.Uri! service, idunno.AtProto.Authentication.AccessCredentials! accessCredentials, System.Net.Http.HttpClient! httpClient, System.Func<idunno.AtProto.Authentication.AtProtoCredential!, System.Threading.CancellationToken, System.Threading.Tasks.Task!>? onCredentialsUpdated = null, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null, int maximumResponseSize = 33554432, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Moderation.ModerationReport!>!>!
 static idunno.AtProto.AtProtoServer.CreateRecord<TRecord>(TRecord! record, idunno.AtProto.Nsid! collection, idunno.AtProto.Did! creator, idunno.AtProto.RecordKey? rKey, bool? validate, idunno.AtProto.Cid? swapCommit, System.Uri! service, idunno.AtProto.Authentication.AccessCredentials! accessCredentials, System.Net.Http.HttpClient! httpClient, string? serviceProxy = null, System.Func<idunno.AtProto.Authentication.AtProtoCredential!, System.Threading.CancellationToken, System.Threading.Tasks.Task!>? onCredentialsUpdated = null, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null, int maximumResponseSize = 33554432, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Repo.CreateRecordResult!>!>!
 static idunno.AtProto.AtProtoServer.CreateRecord<TRecord>(TRecord! record, System.Text.Json.JsonSerializerOptions! jsonSerializerOptions, idunno.AtProto.Nsid! collection, idunno.AtProto.Did! creator, idunno.AtProto.RecordKey? rKey, bool? validate, idunno.AtProto.Cid? swapCommit, System.Uri! service, idunno.AtProto.Authentication.AccessCredentials! accessCredentials, System.Net.Http.HttpClient! httpClient, string? serviceProxy = null, System.Func<idunno.AtProto.Authentication.AtProtoCredential!, System.Threading.CancellationToken, System.Threading.Tasks.Task!>? onCredentialsUpdated = null, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null, int maximumResponseSize = 33554432, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Repo.CreateRecordResult!>!>!
 static idunno.AtProto.AtProtoServer.CreateSession(string! identifier, string! password, string? authFactorToken, System.Uri! service, System.Net.Http.HttpClient! httpClient, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null, int maximumResponseSize = 33554432, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Authentication.Session!>!>!
+static idunno.AtProto.AtProtoServer.CreateSpace(idunno.AtProto.Nsid! spaceType, idunno.AtProto.Space.SpacePolicy! policy, idunno.AtProto.RecordKey? skey, System.Uri! service, idunno.AtProto.Authentication.AccessCredentials! accessCredentials, System.Net.Http.HttpClient! httpClient, string? serviceProxy = null, System.Func<idunno.AtProto.Authentication.AtProtoCredential!, System.Threading.CancellationToken, System.Threading.Tasks.Task!>? onCredentialsUpdated = null, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null, int maximumResponseSize = 33554432, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.SpaceAtUri!>!>!
+static idunno.AtProto.AtProtoServer.CreateSpaceRecord<TRecord>(idunno.AtProto.SpaceAtUri! space, TRecord! record, idunno.AtProto.Nsid! collection, idunno.AtProto.RecordKey? rkey, bool? validate, System.Uri! service, idunno.AtProto.Authentication.AccessCredentials! accessCredentials, System.Net.Http.HttpClient! httpClient, System.Text.Json.JsonSerializerOptions! jsonSerializerOptions, string? serviceProxy = null, System.Func<idunno.AtProto.Authentication.AtProtoCredential!, System.Threading.CancellationToken, System.Threading.Tasks.Task!>? onCredentialsUpdated = null, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null, int maximumResponseSize = 33554432, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Repo.CreateRecordResult!>!>!
 static idunno.AtProto.AtProtoServer.DeleteRecord(idunno.AtProto.AtIdentifier! repo, idunno.AtProto.Nsid! collection, idunno.AtProto.RecordKey! rKey, idunno.AtProto.Cid? swapRecord, idunno.AtProto.Cid? swapCommit, System.Uri! service, idunno.AtProto.Authentication.AccessCredentials! accessCredentials, System.Net.Http.HttpClient! httpClient, string? serviceProxy = null, System.Func<idunno.AtProto.Authentication.AtProtoCredential!, System.Threading.CancellationToken, System.Threading.Tasks.Task!>? onCredentialsUpdated = null, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null, int maximumResponseSize = 33554432, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Repo.DeleteResult!>!>!
 static idunno.AtProto.AtProtoServer.DeleteSession(idunno.AtProto.Authentication.RefreshCredential! refreshCredential, System.Net.Http.HttpClient! httpClient, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null, int maximumResponseSize = 33554432, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.EmptyResponse!>!>!
+static idunno.AtProto.AtProtoServer.DeleteSpace(idunno.AtProto.SpaceAtUri! space, System.Uri! service, idunno.AtProto.Authentication.AccessCredentials! accessCredentials, System.Net.Http.HttpClient! httpClient, string? serviceProxy = null, System.Func<idunno.AtProto.Authentication.AtProtoCredential!, System.Threading.CancellationToken, System.Threading.Tasks.Task!>? onCredentialsUpdated = null, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null, int maximumResponseSize = 33554432, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Repo.DeleteResult!>!>!
+static idunno.AtProto.AtProtoServer.DeleteSpaceRecord(idunno.AtProto.SpaceAtUri! space, idunno.AtProto.Nsid! collection, idunno.AtProto.RecordKey! rkey, System.Uri! service, idunno.AtProto.Authentication.AccessCredentials! accessCredentials, System.Net.Http.HttpClient! httpClient, string? serviceProxy = null, System.Func<idunno.AtProto.Authentication.AtProtoCredential!, System.Threading.CancellationToken, System.Threading.Tasks.Task!>? onCredentialsUpdated = null, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null, int maximumResponseSize = 33554432, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Repo.DeleteResult!>!>!
 static idunno.AtProto.AtProtoServer.DescribeRepo(idunno.AtProto.AtIdentifier! repo, System.Uri! service, System.Net.Http.HttpClient! httpClient, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null, int maximumResponseSize = 33554432, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Repo.RepoDescription!>!>!
 static idunno.AtProto.AtProtoServer.DescribeServer(System.Uri! service, System.Net.Http.HttpClient! httpClient, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null, int maximumResponseSize = 33554432, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Server.ServerDescription!>!>!
+static idunno.AtProto.AtProtoServer.ExportSpaceMeta(idunno.AtProto.SpaceAtUri! space, System.Uri! service, idunno.AtProto.Authentication.AccessCredentials! accessCredentials, System.Net.Http.HttpClient! httpClient, string? serviceProxy = null, System.Func<idunno.AtProto.Authentication.AtProtoCredential!, System.Threading.CancellationToken, System.Threading.Tasks.Task!>? onCredentialsUpdated = null, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null, int maximumResponseSize = 33554432, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<System.IO.Stream!>!>!
 static idunno.AtProto.AtProtoServer.GetBlob(idunno.AtProto.Did! did, idunno.AtProto.Cid! cid, System.Uri! service, System.Net.Http.HttpClient! httpClient, int maximumResponseSize = 33554432, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Sync.BlobContent!>!>!
 static idunno.AtProto.AtProtoServer.GetBlock(string! segment, int blockIndex, System.Uri! service, string! apiKey, System.Net.Http.HttpClient? httpClient = null, long offset = 0, string? etag = null, idunno.AtProto.HttpClientOptions? httpClientOptions = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<System.IO.Stream!>!>!
 static idunno.AtProto.AtProtoServer.GetBlocks(idunno.AtProto.Did! did, System.Collections.Generic.IEnumerable<idunno.AtProto.Cid!>! cids, System.Uri! service, System.Net.Http.HttpClient! httpClient, int maximumResponseSize = 33554432, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<System.IO.Stream!>!>!
@@ -2067,10 +2731,19 @@ static idunno.AtProto.AtProtoServer.GetRepo(idunno.AtProto.Did! repo, idunno.AtP
 static idunno.AtProto.AtProtoServer.GetRepo(idunno.AtProto.Did! repo, System.Uri! service, System.Net.Http.HttpClient! httpClient, int maximumResponseSize = 33554432, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<System.IO.Stream!>!>!
 static idunno.AtProto.AtProtoServer.GetRepoStatus(idunno.AtProto.Did! did, System.Uri! service, System.Net.Http.HttpClient! httpClient, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null, int maximumResponseSize = 33554432, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Sync.RepoHostingStatus!>!>!
 static idunno.AtProto.AtProtoServer.GetSegment(string! name, System.Uri! service, string! apiKey, System.Net.Http.HttpClient? httpClient = null, long offset = 0, string? etag = null, idunno.AtProto.HttpClientOptions? httpClientOptions = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<System.IO.Stream!>!>!
+static idunno.AtProto.AtProtoServer.GetServiceAuth(idunno.AtProto.AtProtoServiceReference! audience, System.TimeSpan? expiry, idunno.AtProto.Nsid! lxm, System.Uri! service, idunno.AtProto.Authentication.AccessCredentials! accessCredentials, System.Net.Http.HttpClient! httpClient, System.Func<idunno.AtProto.Authentication.AtProtoCredential!, System.Threading.CancellationToken, System.Threading.Tasks.Task!>? credentialsUpdated = null, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null, int maximumResponseSize = 33554432, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Authentication.ServiceCredential!>!>!
 static idunno.AtProto.AtProtoServer.GetServiceAuth(idunno.AtProto.Did! audience, System.TimeSpan? expiry, idunno.AtProto.Nsid! lxm, System.Uri! service, idunno.AtProto.Authentication.AccessCredentials! accessCredentials, System.Net.Http.HttpClient! httpClient, System.Func<idunno.AtProto.Authentication.AtProtoCredential!, System.Threading.CancellationToken, System.Threading.Tasks.Task!>? credentialsUpdated = null, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null, int maximumResponseSize = 33554432, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Authentication.ServiceCredential!>!>!
 static idunno.AtProto.AtProtoServer.GetSession(idunno.AtProto.Authentication.AccessCredentials! accessCredentials, System.Net.Http.HttpClient! httpClient, System.Func<idunno.AtProto.Authentication.AtProtoCredential!, System.Threading.CancellationToken, System.Threading.Tasks.Task!>? credentialsUpdated = null, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null, int maximumResponseSize = 33554432, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Authentication.Session!>!>!
+static idunno.AtProto.AtProtoServer.GetSpace(idunno.AtProto.SpaceAtUri! space, System.Uri! service, idunno.AtProto.Authentication.AccessCredentials! accessCredentials, System.Net.Http.HttpClient! httpClient, string? serviceProxy = null, System.Func<idunno.AtProto.Authentication.AtProtoCredential!, System.Threading.CancellationToken, System.Threading.Tasks.Task!>? onCredentialsUpdated = null, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null, int maximumResponseSize = 33554432, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Space.SpaceDescription!>!>!
+static idunno.AtProto.AtProtoServer.GetSpaceBlob(idunno.AtProto.SpaceAtUri! space, idunno.AtProto.Did! repo, idunno.AtProto.Cid! cid, idunno.AtProto.Space.SpaceCredential! credential, System.Uri! service, System.Net.Http.HttpClient! httpClient, int maximumResponseSize = 33554432, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Sync.BlobContent!>!>!
+static idunno.AtProto.AtProtoServer.GetSpaceDelegationToken(idunno.AtProto.SpaceAtUri! space, System.Uri! service, idunno.AtProto.Authentication.AccessCredentials! accessCredentials, System.Net.Http.HttpClient! httpClient, string? serviceProxy = null, System.Func<idunno.AtProto.Authentication.AtProtoCredential!, System.Threading.CancellationToken, System.Threading.Tasks.Task!>? onCredentialsUpdated = null, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null, int maximumResponseSize = 33554432, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Space.SpaceDelegationToken!>!>!
+static idunno.AtProto.AtProtoServer.GetSpaceLatestCommit(idunno.AtProto.SpaceAtUri! space, idunno.AtProto.Did! repo, idunno.AtProto.Space.SpaceCredential! credential, System.Uri! service, System.Net.Http.HttpClient! httpClient, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null, int maximumResponseSize = 33554432, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Space.SpaceCommit!>!>!
+static idunno.AtProto.AtProtoServer.GetSpaceRecord(idunno.AtProto.SpaceAtUri! uri, idunno.AtProto.Space.SpaceCredential! credential, System.Uri! service, System.Net.Http.HttpClient! httpClient, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null, int maximumResponseSize = 33554432, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Repo.AtProtoRepositoryRecord!>!>!
+static idunno.AtProto.AtProtoServer.GetSpaceRepo(idunno.AtProto.SpaceAtUri! space, idunno.AtProto.Did! repo, idunno.AtProto.Space.SpaceCredential! credential, System.Uri! service, System.Net.Http.HttpClient! httpClient, int maximumResponseSize = 33554432, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Space.SpaceRepoReader!>!>!
 static idunno.AtProto.AtProtoServer.GetSyncRecord(idunno.AtProto.Did! did, idunno.AtProto.Nsid! collection, idunno.AtProto.RecordKey! rKey, System.Uri! service, System.Net.Http.HttpClient! httpClient, int maximumResponseSize = 33554432, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<System.IO.Stream!>!>!
 static idunno.AtProto.AtProtoServer.ImportRepo(byte[]! car, System.Uri! service, idunno.AtProto.Authentication.AccessCredentials! accessCredentials, System.Net.Http.HttpClient! httpClient, System.Func<idunno.AtProto.Authentication.AtProtoCredential!, System.Threading.CancellationToken, System.Threading.Tasks.Task!>? onCredentialsUpdated = null, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null, int maximumResponseSize = 33554432, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.EmptyResponse!>!>!
+static idunno.AtProto.AtProtoServer.ImportSpaceMeta(System.ReadOnlyMemory<byte> archive, System.Uri! service, idunno.AtProto.Authentication.AccessCredentials! accessCredentials, System.Net.Http.HttpClient! httpClient, string? serviceProxy = null, System.Func<idunno.AtProto.Authentication.AtProtoCredential!, System.Threading.CancellationToken, System.Threading.Tasks.Task!>? onCredentialsUpdated = null, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null, int maximumResponseSize = 33554432, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.EmptyResponse!>!>!
+static idunno.AtProto.AtProtoServer.ImportSpaceRepo(System.ReadOnlyMemory<byte> archive, System.Uri! service, idunno.AtProto.Authentication.AccessCredentials! accessCredentials, System.Net.Http.HttpClient! httpClient, string? serviceProxy = null, System.Func<idunno.AtProto.Authentication.AtProtoCredential!, System.Threading.CancellationToken, System.Threading.Tasks.Task!>? onCredentialsUpdated = null, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null, int maximumResponseSize = 33554432, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.EmptyResponse!>!>!
 static idunno.AtProto.AtProtoServer.ListBlobs(idunno.AtProto.Did! did, idunno.AtProto.TimestampIdentifier? since, int? limit, string? cursor, System.Uri! service, System.Net.Http.HttpClient! httpClient, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null, int maximumResponseSize = 33554432, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Sync.PagedCidCollection!>!>!
 static idunno.AtProto.AtProtoServer.ListHosts(int? limit, string? cursor, System.Uri! service, System.Net.Http.HttpClient! httpClient, idunno.AtProto.Authentication.AccessCredentials? accessCredentials = null, System.Func<idunno.AtProto.Authentication.AtProtoCredential!, System.Threading.CancellationToken, System.Threading.Tasks.Task!>? onCredentialsUpdated = null, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null, int maximumResponseSize = 33554432, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.PagedReadOnlyCollection<idunno.AtProto.Sync.HostDescription!>!>!>!
 static idunno.AtProto.AtProtoServer.ListMissingBlobs(int? limit, string? cursor, System.Uri! service, idunno.AtProto.Authentication.AccessCredentials! accessCredentials, System.Net.Http.HttpClient! httpClient, System.Func<idunno.AtProto.Authentication.AtProtoCredential!, System.Threading.CancellationToken, System.Threading.Tasks.Task!>? onCredentialsUpdated = null, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null, int maximumResponseSize = 33554432, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.PagedReadOnlyCollection<idunno.AtProto.Repo.MissingBlob!>!>!>!
@@ -2079,16 +2752,27 @@ static idunno.AtProto.AtProtoServer.ListRecords<TRecord>(idunno.AtProto.AtIdenti
 static idunno.AtProto.AtProtoServer.ListRepos(int? limit, string? cursor, System.Uri! service, System.Net.Http.HttpClient! httpClient, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null, int maximumResponseSize = 33554432, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.PagedReadOnlyCollection<idunno.AtProto.Sync.HostedRepository!>!>!>!
 static idunno.AtProto.AtProtoServer.ListReposByCollection(idunno.AtProto.Nsid! collection, int? limit, string? cursor, System.Uri! service, System.Net.Http.HttpClient! httpClient, idunno.AtProto.Authentication.AccessCredentials? accessCredentials = null, System.Func<idunno.AtProto.Authentication.AtProtoCredential!, System.Threading.CancellationToken, System.Threading.Tasks.Task!>? onCredentialsUpdated = null, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null, int maximumResponseSize = 33554432, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Sync.PagedDidCollection!>!>!
 static idunno.AtProto.AtProtoServer.ListSegments(System.Uri! service, string! apiKey, System.Net.Http.HttpClient? httpClient = null, int limit = 100, string? cursor = null, idunno.AtProto.HttpClientOptions? httpClientOptions = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Jetstream.Archive.SegmentList!>!>!
+static idunno.AtProto.AtProtoServer.ListSpaceBlobs(idunno.AtProto.SpaceAtUri! space, idunno.AtProto.Did! repo, idunno.AtProto.Space.SpaceCredential! credential, System.Uri! service, System.Net.Http.HttpClient! httpClient, int? limit = null, string? cursor = null, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null, int maximumResponseSize = 33554432, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Sync.PagedCidCollection!>!>!
+static idunno.AtProto.AtProtoServer.ListSpaceMembers(idunno.AtProto.SpaceAtUri! space, int? limit, string? cursor, System.Uri! service, idunno.AtProto.Authentication.AccessCredentials! accessCredentials, System.Net.Http.HttpClient! httpClient, string? serviceProxy = null, System.Func<idunno.AtProto.Authentication.AtProtoCredential!, System.Threading.CancellationToken, System.Threading.Tasks.Task!>? onCredentialsUpdated = null, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null, int maximumResponseSize = 33554432, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.PagedReadOnlyCollection<idunno.AtProto.Space.SpaceMember!>!>!>!
+static idunno.AtProto.AtProtoServer.ListSpaceRecords(idunno.AtProto.SpaceAtUri! space, idunno.AtProto.Did! repo, idunno.AtProto.Space.SpaceCredential! credential, System.Uri! service, System.Net.Http.HttpClient! httpClient, idunno.AtProto.Nsid? collection = null, int? limit = null, string? cursor = null, bool excludeValues = false, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null, int maximumResponseSize = 33554432, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.PagedReadOnlyCollection<idunno.AtProto.Repo.AtProtoRepositoryRecord!>!>!>!
+static idunno.AtProto.AtProtoServer.ListSpaceRepoOps(idunno.AtProto.SpaceAtUri! space, idunno.AtProto.Did! repo, idunno.AtProto.Space.SpaceCredential! credential, System.Uri! service, System.Net.Http.HttpClient! httpClient, idunno.AtProto.TimestampIdentifier? since = null, int? limit = null, string? cursor = null, bool excludeValues = false, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null, int maximumResponseSize = 33554432, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Space.SpaceRepoOpsPage!>!>!
+static idunno.AtProto.AtProtoServer.ListSpaces(idunno.AtProto.Did? spaceDid, idunno.AtProto.Nsid? spaceType, int? limit, string? cursor, System.Uri! service, idunno.AtProto.Authentication.AccessCredentials! accessCredentials, System.Net.Http.HttpClient! httpClient, string? serviceProxy = null, System.Func<idunno.AtProto.Authentication.AtProtoCredential!, System.Threading.CancellationToken, System.Threading.Tasks.Task!>? onCredentialsUpdated = null, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null, int maximumResponseSize = 33554432, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.PagedReadOnlyCollection<idunno.AtProto.Space.SpaceView!>!>!>!
+static idunno.AtProto.AtProtoServer.ListSpaceWriters(idunno.AtProto.SpaceAtUri! space, idunno.AtProto.Space.SpaceCredential! credential, System.Uri! service, System.Net.Http.HttpClient! httpClient, int? limit = null, string? cursor = null, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null, int maximumResponseSize = 33554432, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.PagedReadOnlyCollection<idunno.AtProto.Space.SpaceWriterUpdate!>!>!>!
 static idunno.AtProto.AtProtoServer.PlanSnapshot(idunno.AtProto.Jetstream.Archive.SnapshotRequest! request, System.Uri! service, string! apiKey, System.Net.Http.HttpClient? httpClient = null, idunno.AtProto.HttpClientOptions? httpClientOptions = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Jetstream.Archive.SnapshotPlan!>!>!
 static idunno.AtProto.AtProtoServer.PutRecord<TRecord>(idunno.AtProto.Repo.AtProtoRepositoryRecord<TRecord!>! repositoryRecord, bool? validate, System.Uri! service, idunno.AtProto.Authentication.AccessCredentials! accessCredentials, System.Net.Http.HttpClient! httpClient, string? serviceProxy = null, System.Func<idunno.AtProto.Authentication.AtProtoCredential!, System.Threading.CancellationToken, System.Threading.Tasks.Task!>? onCredentialsUpdated = null, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null, int maximumResponseSize = 33554432, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Repo.PutRecordResult!>!>!
 static idunno.AtProto.AtProtoServer.PutRecord<TRecord>(idunno.AtProto.Repo.AtProtoRepositoryRecord<TRecord!>! repositoryRecord, System.Text.Json.JsonSerializerOptions! jsonSerializerOptions, bool? validate, System.Uri! service, idunno.AtProto.Authentication.AccessCredentials! accessCredentials, System.Net.Http.HttpClient! httpClient, string? serviceProxy = null, System.Func<idunno.AtProto.Authentication.AtProtoCredential!, System.Threading.CancellationToken, System.Threading.Tasks.Task!>? onCredentialsUpdated = null, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null, int maximumResponseSize = 33554432, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Repo.PutRecordResult!>!>!
 static idunno.AtProto.AtProtoServer.PutRecord<TRecord>(TRecord! record, idunno.AtProto.Nsid! collection, idunno.AtProto.AtIdentifier! creator, idunno.AtProto.RecordKey! rKey, bool? validate, idunno.AtProto.Cid? swapCommit, idunno.AtProto.Cid? swapRecord, System.Uri! service, idunno.AtProto.Authentication.AccessCredentials! accessCredentials, System.Net.Http.HttpClient! httpClient, string? serviceProxy = null, System.Func<idunno.AtProto.Authentication.AtProtoCredential!, System.Threading.CancellationToken, System.Threading.Tasks.Task!>? onCredentialsUpdated = null, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null, int maximumResponseSize = 33554432, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Repo.PutRecordResult!>!>!
 static idunno.AtProto.AtProtoServer.PutRecord<TRecord>(TRecord! record, System.Text.Json.JsonSerializerOptions! jsonSerializerOptions, idunno.AtProto.Nsid! collection, idunno.AtProto.AtIdentifier! creator, idunno.AtProto.RecordKey! rKey, bool? validate, idunno.AtProto.Cid? swapCommit, idunno.AtProto.Cid? swapRecord, System.Uri! service, idunno.AtProto.Authentication.AccessCredentials! accessCredentials, System.Net.Http.HttpClient! httpClient, string? serviceProxy = null, System.Func<idunno.AtProto.Authentication.AtProtoCredential!, System.Threading.CancellationToken, System.Threading.Tasks.Task!>? onCredentialsUpdated = null, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null, int maximumResponseSize = 33554432, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Repo.PutRecordResult!>!>!
+static idunno.AtProto.AtProtoServer.PutSpaceMembers(idunno.AtProto.SpaceAtUri! space, System.Collections.Generic.IReadOnlyList<idunno.AtProto.Space.SpaceMember!>! members, System.Uri! service, idunno.AtProto.Authentication.AccessCredentials! accessCredentials, System.Net.Http.HttpClient! httpClient, string? serviceProxy = null, System.Func<idunno.AtProto.Authentication.AtProtoCredential!, System.Threading.CancellationToken, System.Threading.Tasks.Task!>? onCredentialsUpdated = null, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null, int maximumResponseSize = 33554432, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.EmptyResponse!>!>!
+static idunno.AtProto.AtProtoServer.PutSpaceRecord<TRecord>(idunno.AtProto.SpaceAtUri! space, TRecord! record, idunno.AtProto.Nsid! collection, idunno.AtProto.RecordKey! rkey, bool? validate, System.Uri! service, idunno.AtProto.Authentication.AccessCredentials! accessCredentials, System.Net.Http.HttpClient! httpClient, System.Text.Json.JsonSerializerOptions! jsonSerializerOptions, string? serviceProxy = null, System.Func<idunno.AtProto.Authentication.AtProtoCredential!, System.Threading.CancellationToken, System.Threading.Tasks.Task!>? onCredentialsUpdated = null, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null, int maximumResponseSize = 33554432, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Repo.PutRecordResult!>!>!
 static idunno.AtProto.AtProtoServer.QueryLabels(System.Collections.Generic.IEnumerable<string!>! uriPatterns, System.Collections.Generic.IEnumerable<idunno.AtProto.Did!>? sources, int? limit, string? cursor, System.Uri! service, idunno.AtProto.Authentication.AccessCredentials? accessCredentials, System.Net.Http.HttpClient! httpClient, System.Func<idunno.AtProto.Authentication.AtProtoCredential!, System.Threading.CancellationToken, System.Threading.Tasks.Task!>? onCredentialsUpdated = null, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null, int maximumResponseSize = 33554432, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.PagedReadOnlyCollection<idunno.AtProto.Labels.Label!>!>!>!
 static idunno.AtProto.AtProtoServer.RefreshSession(idunno.AtProto.Authentication.RefreshCredential! refreshCredential, System.Net.Http.HttpClient! httpClient, System.Func<idunno.AtProto.Authentication.AtProtoCredential!, System.Threading.CancellationToken, System.Threading.Tasks.Task!>? credentialsUpdated = null, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null, int maximumResponseSize = 33554432, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Authentication.Session!>!>!
+static idunno.AtProto.AtProtoServer.RemoveSpaceMembers(idunno.AtProto.SpaceAtUri! space, System.Collections.Generic.IReadOnlyList<idunno.AtProto.Did!>! dids, System.Uri! service, idunno.AtProto.Authentication.AccessCredentials! accessCredentials, System.Net.Http.HttpClient! httpClient, string? serviceProxy = null, System.Func<idunno.AtProto.Authentication.AtProtoCredential!, System.Threading.CancellationToken, System.Threading.Tasks.Task!>? onCredentialsUpdated = null, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null, int maximumResponseSize = 33554432, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.EmptyResponse!>!>!
+static idunno.AtProto.AtProtoServer.RemoveSpaceWriter(idunno.AtProto.SpaceAtUri! space, idunno.AtProto.Did! repo, System.Uri! service, idunno.AtProto.Authentication.AccessCredentials! accessCredentials, System.Net.Http.HttpClient! httpClient, string? serviceProxy = null, System.Func<idunno.AtProto.Authentication.AtProtoCredential!, System.Threading.CancellationToken, System.Threading.Tasks.Task!>? onCredentialsUpdated = null, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null, int maximumResponseSize = 33554432, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.EmptyResponse!>!>!
 static idunno.AtProto.AtProtoServer.RequestCrawl(string! hostname, System.Uri! service, System.Net.Http.HttpClient! httpClient, idunno.AtProto.Authentication.AccessCredentials? accessCredentials = null, System.Func<idunno.AtProto.Authentication.AtProtoCredential!, System.Threading.CancellationToken, System.Threading.Tasks.Task!>? onCredentialsUpdated = null, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null, int maximumResponseSize = 33554432, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.EmptyResponse!>!>!
 static idunno.AtProto.AtProtoServer.ResolveHandle(idunno.AtProto.Handle! handle, System.Net.Http.HttpClient! httpClient, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null, int maximumWellKnownResponseSize = 4096, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.Did?>!
 static idunno.AtProto.AtProtoServer.ResolveHandle(string! handle, System.Net.Http.HttpClient! httpClient, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null, int maximumWellKnownResponseSize = 4096, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.Did?>!
+static idunno.AtProto.AtProtoServer.UpdateSpace(idunno.AtProto.SpaceAtUri! space, idunno.AtProto.Space.SpacePolicy! policy, System.Uri! service, idunno.AtProto.Authentication.AccessCredentials! accessCredentials, System.Net.Http.HttpClient! httpClient, string? serviceProxy = null, System.Func<idunno.AtProto.Authentication.AtProtoCredential!, System.Threading.CancellationToken, System.Threading.Tasks.Task!>? onCredentialsUpdated = null, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null, int maximumResponseSize = 33554432, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.EmptyResponse!>!>!
 static idunno.AtProto.AtProtoServer.UploadBlob(byte[]! blob, string! mimeType, System.Uri! service, idunno.AtProto.Authentication.AccessCredentials! accessCredentials, System.Net.Http.HttpClient! httpClient, string? serviceProxy = null, System.Func<idunno.AtProto.Authentication.AtProtoCredential!, System.Threading.CancellationToken, System.Threading.Tasks.Task!>? onCredentialsUpdated = null, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null, int maximumResponseSize = 33554432, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Blob!>!>!
 static idunno.AtProto.Authentication.AtProtoCredential.Create(System.Uri! service, idunno.AtProto.Authentication.AuthenticationType authenticationType, string? accessJwt = null, string? refreshToken = null, string? dPoPProofKey = null, string? dPoPNonce = null) -> idunno.AtProto.Authentication.AtProtoCredential!
 static idunno.AtProto.Authentication.AtProtoCredential.TryCreate(System.Security.Claims.ClaimsIdentity! claimsIdentity, out idunno.AtProto.Authentication.DPoPAccessCredentials? credentials) -> bool
@@ -2098,8 +2782,10 @@ static idunno.AtProto.Authentication.Models.BaseSessionResponse.operator !=(idun
 static idunno.AtProto.Authentication.Models.BaseSessionResponse.operator ==(idunno.AtProto.Authentication.Models.BaseSessionResponse? left, idunno.AtProto.Authentication.Models.BaseSessionResponse? right) -> bool
 static idunno.AtProto.Authentication.OAuthClient.DefaultScopes.get -> System.Collections.Generic.IEnumerable<string!>!
 static idunno.AtProto.Authentication.OAuthClient.OpenBrowser(System.Uri! uri) -> void
+static idunno.AtProto.Authentication.OAuthClientSigningKey.FromJwk(string! jwk, string? keyId = null) -> idunno.AtProto.Authentication.OAuthClientSigningKey!
 static idunno.AtProto.Authentication.OAuthClientSigningKey.FromPem(string! pem, string? keyId = null) -> idunno.AtProto.Authentication.OAuthClientSigningKey!
 static idunno.AtProto.Authentication.OAuthClientSigningKey.FromPemFile(string! path, string? keyId = null) -> idunno.AtProto.Authentication.OAuthClientSigningKey!
+static idunno.AtProto.Authentication.OAuthClientSigningKey.Generate(string? keyId = null) -> idunno.AtProto.Authentication.OAuthClientSigningKey!
 static idunno.AtProto.Authentication.OAuthLoginState.FromJson(string! json) -> idunno.AtProto.Authentication.OAuthLoginState?
 static idunno.AtProto.Authentication.OAuthLoginState.implicit operator Duende.IdentityModel.OidcClient.AuthorizeState?(idunno.AtProto.Authentication.OAuthLoginState? state) -> Duende.IdentityModel.OidcClient.AuthorizeState?
 static idunno.AtProto.Authentication.OAuthLoginState.operator !=(idunno.AtProto.Authentication.OAuthLoginState? lhs, idunno.AtProto.Authentication.OAuthLoginState? rhs) -> bool
@@ -2228,6 +2914,15 @@ static idunno.AtProto.Jetstream.JetstreamSyncEvent.operator !=(idunno.AtProto.Je
 static idunno.AtProto.Jetstream.JetstreamSyncEvent.operator ==(idunno.AtProto.Jetstream.JetstreamSyncEvent? left, idunno.AtProto.Jetstream.JetstreamSyncEvent? right) -> bool
 static idunno.AtProto.Labels.Label.operator !=(idunno.AtProto.Labels.Label? left, idunno.AtProto.Labels.Label? right) -> bool
 static idunno.AtProto.Labels.Label.operator ==(idunno.AtProto.Labels.Label? left, idunno.AtProto.Labels.Label? right) -> bool
+static idunno.AtProto.Labels.LabelPolicyValidator.Validate(System.Collections.Generic.IEnumerable<string!>! labelValues, System.Collections.Generic.IEnumerable<idunno.AtProto.Labels.LabelValueDefinition!>! definitions) -> void
+static idunno.AtProto.Labels.LabelSignatureVerifier.ValidatePublicKey(string! publicKeyMultibase) -> void
+static idunno.AtProto.Labels.LabelSignatureVerifier.Verify(idunno.AtProto.Did! issuer, string! publicKeyMultibase, System.Collections.Generic.IEnumerable<idunno.AtProto.Labels.Label!>! labels) -> void
+static idunno.AtProto.Labels.LabelSignatureVerifier.Verify(idunno.AtProto.DidDocument! didDocument, System.Collections.Generic.IEnumerable<idunno.AtProto.Labels.Label!>! labels) -> void
+static idunno.AtProto.Labels.LabelSigningKey.Generate(idunno.AtProto.Labels.LabelSigningCurve curve) -> idunno.AtProto.Labels.LabelSigningKey!
+static idunno.AtProto.Labels.LabelSigningKey.ImportEncryptedPkcs8PrivateKey(System.ReadOnlySpan<byte> source, System.ReadOnlySpan<char> password) -> idunno.AtProto.Labels.LabelSigningKey!
+static idunno.AtProto.Labels.LabelSigningKey.ImportFromEncryptedPem(System.ReadOnlySpan<char> pem, System.ReadOnlySpan<char> password) -> idunno.AtProto.Labels.LabelSigningKey!
+static idunno.AtProto.Labels.LabelSigningKey.ImportFromPem(System.ReadOnlySpan<char> pem) -> idunno.AtProto.Labels.LabelSigningKey!
+static idunno.AtProto.Labels.LabelSigningKey.ImportPkcs8PrivateKey(System.ReadOnlySpan<byte> source) -> idunno.AtProto.Labels.LabelSigningKey!
 static idunno.AtProto.Labels.LabelValueDefinition.operator !=(idunno.AtProto.Labels.LabelValueDefinition? left, idunno.AtProto.Labels.LabelValueDefinition? right) -> bool
 static idunno.AtProto.Labels.LabelValueDefinition.operator ==(idunno.AtProto.Labels.LabelValueDefinition? left, idunno.AtProto.Labels.LabelValueDefinition? right) -> bool
 static idunno.AtProto.Labels.LabelValueDefinitionStrings.operator !=(idunno.AtProto.Labels.LabelValueDefinitionStrings? left, idunno.AtProto.Labels.LabelValueDefinitionStrings? right) -> bool
@@ -2283,22 +2978,28 @@ static idunno.AtProto.Repo.UpdateOperation.operator !=(idunno.AtProto.Repo.Updat
 static idunno.AtProto.Repo.UpdateOperation.operator ==(idunno.AtProto.Repo.UpdateOperation? left, idunno.AtProto.Repo.UpdateOperation? right) -> bool
 static idunno.AtProto.Repo.WriteOperation.operator !=(idunno.AtProto.Repo.WriteOperation? left, idunno.AtProto.Repo.WriteOperation? right) -> bool
 static idunno.AtProto.Repo.WriteOperation.operator ==(idunno.AtProto.Repo.WriteOperation? left, idunno.AtProto.Repo.WriteOperation? right) -> bool
-static idunno.AtProto.Resolution.ResolveDidDocument(idunno.AtProto.Did! did, System.Uri? plcDirectory = null, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null, System.Net.Http.HttpClient? httpClient = null, System.TimeSpan? timeout = null, int maximumResponseSize = 33554432, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.DidDocument?>!
-static idunno.AtProto.Resolution.ResolveDidDocument(idunno.AtProto.Handle! handle, System.Uri? plcDirectory = null, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null, System.Net.Http.HttpClient? httpClient = null, System.TimeSpan? timeout = null, int maximumResponseSize = 33554432, int maximumWellKnownResponseSize = 4096, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.DidDocument?>!
-static idunno.AtProto.Resolution.ResolveDidDocument(string! atIdentifier, System.Uri? plcDirectory = null, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null, System.Net.Http.HttpClient? httpClient = null, System.TimeSpan? timeout = null, int maximumResponseSize = 33554432, int maximumWellKnownResponseSize = 4096, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.DidDocument?>!
-static idunno.AtProto.Resolution.ResolveHandle(idunno.AtProto.Handle! handle, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null, System.Net.Http.HttpClient? httpClient = null, System.TimeSpan? timeout = null, int maximumWellKnownResponseSize = 4096, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.Did?>!
-static idunno.AtProto.Resolution.ResolveHandle(string! handle, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null, System.Net.Http.HttpClient? httpClient = null, System.TimeSpan? timeout = null, int maximumWellKnownResponseSize = 4096, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.Did?>!
-static idunno.AtProto.Resolution.ResolvePds(idunno.AtProto.Did! did, System.Uri? plcDirectory = null, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null, System.Net.Http.HttpClient? httpClient = null, System.TimeSpan? timeout = null, int maximumResponseSize = 33554432, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Uri?>!
-static idunno.AtProto.Resolution.ResolvePds(idunno.AtProto.Handle! handle, System.Uri? plcDirectory = null, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null, System.Net.Http.HttpClient? httpClient = null, System.TimeSpan? timeout = null, int maximumResponseSize = 33554432, int maximumWellKnownResponseSize = 4096, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Uri?>!
-static idunno.AtProto.Resolution.ResolvePds(string! atIdentifier, System.Uri? plcDirectory = null, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null, System.Net.Http.HttpClient? httpClient = null, System.TimeSpan? timeout = null, int maximumResponseSize = 33554432, int maximumWellKnownResponseSize = 4096, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Uri?>!
-static idunno.AtProto.Resolution.ResolveVerifiedHandle(idunno.AtProto.Did! did, System.Uri? plcDirectory = null, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null, System.Net.Http.HttpClient? httpClient = null, System.TimeSpan? timeout = null, int maximumResponseSize = 33554432, int maximumWellKnownResponseSize = 4096, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.Handle!>!
-static idunno.AtProto.Resolution.VerifyHandle(idunno.AtProto.Handle! handle, idunno.AtProto.Did! did, System.Uri? plcDirectory = null, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null, System.Net.Http.HttpClient? httpClient = null, System.TimeSpan? timeout = null, int maximumResponseSize = 33554432, int maximumWellKnownResponseSize = 4096, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
 static idunno.AtProto.Server.Contact.operator !=(idunno.AtProto.Server.Contact? left, idunno.AtProto.Server.Contact? right) -> bool
 static idunno.AtProto.Server.Contact.operator ==(idunno.AtProto.Server.Contact? left, idunno.AtProto.Server.Contact? right) -> bool
 static idunno.AtProto.Server.Links.operator !=(idunno.AtProto.Server.Links? left, idunno.AtProto.Server.Links? right) -> bool
 static idunno.AtProto.Server.Links.operator ==(idunno.AtProto.Server.Links? left, idunno.AtProto.Server.Links? right) -> bool
 static idunno.AtProto.Server.ServerDescription.operator !=(idunno.AtProto.Server.ServerDescription? left, idunno.AtProto.Server.ServerDescription? right) -> bool
 static idunno.AtProto.Server.ServerDescription.operator ==(idunno.AtProto.Server.ServerDescription? left, idunno.AtProto.Server.ServerDescription? right) -> bool
+static idunno.AtProto.ServiceAuthentication.VerifyAsync(string! token, idunno.AtProto.AtProtoServiceReference! audience, idunno.AtProto.Nsid! method) -> System.Threading.Tasks.Task<idunno.AtProto.ServiceAuthenticationResult!>!
+static idunno.AtProto.ServiceAuthentication.VerifyAsync(string! token, idunno.AtProto.AtProtoServiceReference! audience, idunno.AtProto.Nsid! method, System.Net.Http.HttpClient! httpClient, System.TimeProvider? timeProvider = null, System.TimeSpan? maximumLifetime = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.ServiceAuthenticationResult!>!
+static idunno.AtProto.ServiceAuthentication.VerifyAsync(string! token, idunno.AtProto.AtProtoServiceReference! audience, idunno.AtProto.Nsid! method, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<idunno.AtProto.ServiceAuthenticationResult!>!
+static idunno.AtProto.ServiceAuthentication.VerifyAsync(string! token, idunno.AtProto.AtProtoServiceReference! audience, idunno.AtProto.Nsid! method, System.TimeProvider? timeProvider, System.TimeSpan? maximumLifetime, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<idunno.AtProto.ServiceAuthenticationResult!>!
+static idunno.AtProto.ServiceAuthentication.VerifyModerationAppealAsync(string! token, idunno.AtProto.Did! labeler) -> System.Threading.Tasks.Task<idunno.AtProto.ModerationReportAuthenticationResult!>!
+static idunno.AtProto.ServiceAuthentication.VerifyModerationAppealAsync(string! token, idunno.AtProto.Did! labeler, System.Net.Http.HttpClient! httpClient, System.TimeProvider? timeProvider = null, System.TimeSpan? maximumLifetime = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.ModerationReportAuthenticationResult!>!
+static idunno.AtProto.ServiceAuthentication.VerifyModerationAppealAsync(string! token, idunno.AtProto.Did! labeler, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<idunno.AtProto.ModerationReportAuthenticationResult!>!
+static idunno.AtProto.ServiceAuthentication.VerifyModerationAppealAsync(string! token, idunno.AtProto.Did! labeler, System.TimeProvider? timeProvider, System.TimeSpan? maximumLifetime, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<idunno.AtProto.ModerationReportAuthenticationResult!>!
+static idunno.AtProto.ServiceAuthentication.VerifyModerationReportAsync(string! token, idunno.AtProto.Did! labeler) -> System.Threading.Tasks.Task<idunno.AtProto.ModerationReportAuthenticationResult!>!
+static idunno.AtProto.ServiceAuthentication.VerifyModerationReportAsync(string! token, idunno.AtProto.Did! labeler, System.Net.Http.HttpClient! httpClient, System.TimeProvider? timeProvider = null, System.TimeSpan? maximumLifetime = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.ModerationReportAuthenticationResult!>!
+static idunno.AtProto.ServiceAuthentication.VerifyModerationReportAsync(string! token, idunno.AtProto.Did! labeler, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<idunno.AtProto.ModerationReportAuthenticationResult!>!
+static idunno.AtProto.ServiceAuthentication.VerifyModerationReportAsync(string! token, idunno.AtProto.Did! labeler, System.TimeProvider? timeProvider, System.TimeSpan? maximumLifetime, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<idunno.AtProto.ModerationReportAuthenticationResult!>!
+static idunno.AtProto.ServiceAuthentication.VerifyOzoneAdministrationAsync(string! token, idunno.AtProto.Did! labeler, idunno.AtProto.Nsid! method) -> System.Threading.Tasks.Task<idunno.AtProto.ServiceAuthenticationResult!>!
+static idunno.AtProto.ServiceAuthentication.VerifyOzoneAdministrationAsync(string! token, idunno.AtProto.Did! labeler, idunno.AtProto.Nsid! method, System.Net.Http.HttpClient! httpClient, System.TimeProvider? timeProvider = null, System.TimeSpan? maximumLifetime = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.ServiceAuthenticationResult!>!
+static idunno.AtProto.ServiceAuthentication.VerifyOzoneAdministrationAsync(string! token, idunno.AtProto.Did! labeler, idunno.AtProto.Nsid! method, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<idunno.AtProto.ServiceAuthenticationResult!>!
+static idunno.AtProto.ServiceAuthentication.VerifyOzoneAdministrationAsync(string! token, idunno.AtProto.Did! labeler, idunno.AtProto.Nsid! method, System.TimeProvider? timeProvider, System.TimeSpan? maximumLifetime, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<idunno.AtProto.ServiceAuthenticationResult!>!
 static idunno.AtProto.ServiceCollectionExtensions.AddAtProtoAgentOptions(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, idunno.AtProto.AtProtoAgentOptions! configureOptions) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
 static idunno.AtProto.ServiceCollectionExtensions.AddAtProtoAgentOptions(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, Microsoft.Extensions.Configuration.IConfiguration! configuration) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
 static idunno.AtProto.ServiceCollectionExtensions.AddAtProtoAgentOptions(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, string! configSectionPath = "AtProtoAgent") -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
@@ -2306,6 +3007,54 @@ static idunno.AtProto.ServiceCollectionExtensions.AddAtProtoAgentOptions(this Mi
 static idunno.AtProto.ServiceCollectionExtensions.AddAtProtoHttpClient(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
 static idunno.AtProto.ServiceCollectionExtensions.AddAtProtoHttpClient(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, idunno.AtProto.HttpClientOptions? httpClientOptions) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
 static idunno.AtProto.ServiceCollectionExtensions.AddAtProtoHttpClient(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, System.Func<System.IServiceProvider!, idunno.AtProto.HttpClientOptions?>! httpClientOptionsProvider) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
+static idunno.AtProto.Space.ManagedSpaceAccess.operator !=(idunno.AtProto.Space.ManagedSpaceAccess? left, idunno.AtProto.Space.ManagedSpaceAccess? right) -> bool
+static idunno.AtProto.Space.ManagedSpaceAccess.operator ==(idunno.AtProto.Space.ManagedSpaceAccess? left, idunno.AtProto.Space.ManagedSpaceAccess? right) -> bool
+static idunno.AtProto.Space.SpaceClientAttestation.Create(string! clientId, string! audience, idunno.AtProto.Authentication.OAuthClientSigningKey! signingKey, System.TimeSpan? expiresIn = null) -> string!
+static idunno.AtProto.Space.SpaceCommit.operator !=(idunno.AtProto.Space.SpaceCommit? left, idunno.AtProto.Space.SpaceCommit? right) -> bool
+static idunno.AtProto.Space.SpaceCommit.operator ==(idunno.AtProto.Space.SpaceCommit? left, idunno.AtProto.Space.SpaceCommit? right) -> bool
+static idunno.AtProto.Space.SpaceCommitVerifier.Verify(idunno.AtProto.Space.SpaceCommit! commit, idunno.AtProto.SpaceAtUri! space, idunno.AtProto.Did! repo, idunno.AtProto.Did! keyShare, System.ReadOnlySpan<byte> secret, System.Net.Http.Headers.HttpResponseHeaders! headers) -> void
+static idunno.AtProto.Space.SpaceDeletedUpdate.operator !=(idunno.AtProto.Space.SpaceDeletedUpdate? left, idunno.AtProto.Space.SpaceDeletedUpdate? right) -> bool
+static idunno.AtProto.Space.SpaceDeletedUpdate.operator ==(idunno.AtProto.Space.SpaceDeletedUpdate? left, idunno.AtProto.Space.SpaceDeletedUpdate? right) -> bool
+static idunno.AtProto.Space.SpaceDescription.operator !=(idunno.AtProto.Space.SpaceDescription? left, idunno.AtProto.Space.SpaceDescription? right) -> bool
+static idunno.AtProto.Space.SpaceDescription.operator ==(idunno.AtProto.Space.SpaceDescription? left, idunno.AtProto.Space.SpaceDescription? right) -> bool
+static idunno.AtProto.Space.SpaceLabelRecord.operator !=(idunno.AtProto.Space.SpaceLabelRecord? left, idunno.AtProto.Space.SpaceLabelRecord? right) -> bool
+static idunno.AtProto.Space.SpaceLabelRecord.operator ==(idunno.AtProto.Space.SpaceLabelRecord? left, idunno.AtProto.Space.SpaceLabelRecord? right) -> bool
+static idunno.AtProto.Space.SpaceMember.operator !=(idunno.AtProto.Space.SpaceMember? left, idunno.AtProto.Space.SpaceMember? right) -> bool
+static idunno.AtProto.Space.SpaceMember.operator ==(idunno.AtProto.Space.SpaceMember? left, idunno.AtProto.Space.SpaceMember? right) -> bool
+static idunno.AtProto.Space.SpaceMemberRecord.operator !=(idunno.AtProto.Space.SpaceMemberRecord? left, idunno.AtProto.Space.SpaceMemberRecord? right) -> bool
+static idunno.AtProto.Space.SpaceMemberRecord.operator ==(idunno.AtProto.Space.SpaceMemberRecord? left, idunno.AtProto.Space.SpaceMemberRecord? right) -> bool
+static idunno.AtProto.Space.SpaceMetaArchive.ReadAsync(System.IO.Stream! stream, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.Space.SpaceMetaArchive!>!
+static idunno.AtProto.Space.SpaceMetrics.MeterName.get -> string!
+static idunno.AtProto.Space.SpaceMetrics.MeterVersion.get -> string!
+static idunno.AtProto.Space.SpacePolicyRecord.operator !=(idunno.AtProto.Space.SpacePolicyRecord? left, idunno.AtProto.Space.SpacePolicyRecord? right) -> bool
+static idunno.AtProto.Space.SpacePolicyRecord.operator ==(idunno.AtProto.Space.SpacePolicyRecord? left, idunno.AtProto.Space.SpacePolicyRecord? right) -> bool
+static idunno.AtProto.Space.SpaceRecordPath.Format(idunno.AtProto.Nsid! collection, idunno.AtProto.RecordKey! rkey) -> string!
+static idunno.AtProto.Space.SpaceRecordPath.Parse(string! path) -> (idunno.AtProto.Nsid! Collection, idunno.AtProto.RecordKey! Rkey)
+static idunno.AtProto.Space.SpaceRegistrationExpired.operator !=(idunno.AtProto.Space.SpaceRegistrationExpired? left, idunno.AtProto.Space.SpaceRegistrationExpired? right) -> bool
+static idunno.AtProto.Space.SpaceRegistrationExpired.operator ==(idunno.AtProto.Space.SpaceRegistrationExpired? left, idunno.AtProto.Space.SpaceRegistrationExpired? right) -> bool
+static idunno.AtProto.Space.SpaceRepoArchive.SerializeRecord(idunno.AtProto.Nsid! collection, idunno.AtProto.RecordKey! rkey, System.Text.Json.JsonElement value) -> idunno.AtProto.Space.SpaceSerializedRecord!
+static idunno.AtProto.Space.SpaceRepoArchive.WriteAsync(System.IO.Stream! destination, idunno.AtProto.Space.SpaceCommit! commit, System.Collections.Generic.IAsyncEnumerable<idunno.AtProto.Space.SpaceSerializedRecord!>! records, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+static idunno.AtProto.Space.SpaceRepoArchive.WriteAsync(System.IO.Stream! destination, idunno.AtProto.Space.SpaceCommit! commit, System.Collections.Generic.IEnumerable<idunno.AtProto.Space.SpaceSerializedRecord!>! records, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+static idunno.AtProto.Space.SpaceRepoCommit.FromRecords(System.Collections.Generic.IEnumerable<idunno.AtProto.Space.SpaceRepoRecord!>! records) -> idunno.AtProto.Space.SpaceRepoCommit!
+static idunno.AtProto.Space.SpaceRepoCommit.FromRecords(System.Collections.Generic.IEnumerable<idunno.AtProto.Space.SpaceSerializedRecord!>! records) -> idunno.AtProto.Space.SpaceRepoCommit!
+static idunno.AtProto.Space.SpaceRepoReader.OpenAsync(System.IO.Stream! stream, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.Space.SpaceRepoReader!>!
+static idunno.AtProto.Space.SpaceRepoReader.VerifyAsync(System.IO.Stream! stream, System.Net.Http.Headers.HttpResponseHeaders! headers, idunno.AtProto.Did! keyShare, System.ReadOnlyMemory<byte> secret, idunno.AtProto.SpaceAtUri! space, idunno.AtProto.Did! repo, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.Space.SpaceRepoReader!>!
+static idunno.AtProto.Space.SpaceRepoRemoved.operator !=(idunno.AtProto.Space.SpaceRepoRemoved? left, idunno.AtProto.Space.SpaceRepoRemoved? right) -> bool
+static idunno.AtProto.Space.SpaceRepoRemoved.operator ==(idunno.AtProto.Space.SpaceRepoRemoved? left, idunno.AtProto.Space.SpaceRepoRemoved? right) -> bool
+static idunno.AtProto.Space.SpaceRepoWrite.operator !=(idunno.AtProto.Space.SpaceRepoWrite? left, idunno.AtProto.Space.SpaceRepoWrite? right) -> bool
+static idunno.AtProto.Space.SpaceRepoWrite.operator ==(idunno.AtProto.Space.SpaceRepoWrite? left, idunno.AtProto.Space.SpaceRepoWrite? right) -> bool
+static idunno.AtProto.Space.SpaceScope.Parse(string! value) -> idunno.AtProto.Space.SpaceScope!
+static idunno.AtProto.Space.SpaceScope.TryParse(string? value, out idunno.AtProto.Space.SpaceScope? scope) -> bool
+static idunno.AtProto.Space.SpaceScopeBuilder.ForAnySpaceType() -> idunno.AtProto.Space.SpaceScopeBuilder!
+static idunno.AtProto.Space.SpaceScopeBuilder.ForSpace(idunno.AtProto.SpaceAtUri! space) -> idunno.AtProto.Space.SpaceScopeBuilder!
+static idunno.AtProto.Space.SpaceScopeBuilder.ForSpaceType(idunno.AtProto.Nsid! spaceType) -> idunno.AtProto.Space.SpaceScopeBuilder!
+static idunno.AtProto.Space.SpaceSignature.Verify(System.Net.Http.Headers.HttpRequestHeaders! headers, idunno.AtProto.Did! keyId) -> void
+static idunno.AtProto.Space.SpaceUpdate.operator !=(idunno.AtProto.Space.SpaceUpdate? left, idunno.AtProto.Space.SpaceUpdate? right) -> bool
+static idunno.AtProto.Space.SpaceUpdate.operator ==(idunno.AtProto.Space.SpaceUpdate? left, idunno.AtProto.Space.SpaceUpdate? right) -> bool
+static idunno.AtProto.Space.SpaceView.operator !=(idunno.AtProto.Space.SpaceView? left, idunno.AtProto.Space.SpaceView? right) -> bool
+static idunno.AtProto.Space.SpaceView.operator ==(idunno.AtProto.Space.SpaceView? left, idunno.AtProto.Space.SpaceView? right) -> bool
+static idunno.AtProto.Space.SpaceWriterUpdate.operator !=(idunno.AtProto.Space.SpaceWriterUpdate? left, idunno.AtProto.Space.SpaceWriterUpdate? right) -> bool
+static idunno.AtProto.Space.SpaceWriterUpdate.operator ==(idunno.AtProto.Space.SpaceWriterUpdate? left, idunno.AtProto.Space.SpaceWriterUpdate? right) -> bool
 static idunno.AtProto.StringExtensions.GetGraphemeLength(this string! s) -> int
 static idunno.AtProto.StringExtensions.GetUtf8Length(this string! s) -> int
 static idunno.AtProto.Sync.HostDescription.operator !=(idunno.AtProto.Sync.HostDescription? left, idunno.AtProto.Sync.HostDescription? right) -> bool
@@ -2324,6 +3073,7 @@ static OpenTelemetry.Metrics.AtProtoMetricsExtensions.AddAtProtoDirectoryMetrics
 static OpenTelemetry.Metrics.AtProtoMetricsExtensions.AddAtProtoFirehoseMetrics(this OpenTelemetry.Metrics.MeterProviderBuilder! builder) -> OpenTelemetry.Metrics.MeterProviderBuilder!
 static OpenTelemetry.Metrics.AtProtoMetricsExtensions.AddAtProtoHttpClientMetrics(this OpenTelemetry.Metrics.MeterProviderBuilder! builder) -> OpenTelemetry.Metrics.MeterProviderBuilder!
 static OpenTelemetry.Metrics.AtProtoMetricsExtensions.AddAtProtoJetstreamMetrics(this OpenTelemetry.Metrics.MeterProviderBuilder! builder) -> OpenTelemetry.Metrics.MeterProviderBuilder!
+static OpenTelemetry.Metrics.AtProtoMetricsExtensions.AddAtProtoSpacesMetrics(this OpenTelemetry.Metrics.MeterProviderBuilder! builder) -> OpenTelemetry.Metrics.MeterProviderBuilder!
 static readonly idunno.AtProto.Authentication.OAuthOptions.DefaultClientAssertionClockSkew -> System.TimeSpan
 static readonly idunno.AtProto.Authentication.OAuthOptions.DefaultClockSkew -> System.TimeSpan
 virtual idunno.AtProto.Agent.Dispose(bool disposing) -> void
@@ -2408,6 +3158,12 @@ virtual idunno.AtProto.Repo.CreateOperation.Equals(idunno.AtProto.Repo.CreateOpe
 virtual idunno.AtProto.Repo.WriteOperation.EqualityContract.get -> System.Type!
 virtual idunno.AtProto.Repo.WriteOperation.Equals(idunno.AtProto.Repo.WriteOperation? other) -> bool
 virtual idunno.AtProto.Repo.WriteOperation.PrintMembers(System.Text.StringBuilder! builder) -> bool
+virtual idunno.AtProto.Space.SpaceLabelRecord.Equals(idunno.AtProto.Space.SpaceLabelRecord? other) -> bool
+virtual idunno.AtProto.Space.SpaceMemberRecord.Equals(idunno.AtProto.Space.SpaceMemberRecord? other) -> bool
+virtual idunno.AtProto.Space.SpacePolicyRecord.Equals(idunno.AtProto.Space.SpacePolicyRecord? other) -> bool
+virtual idunno.AtProto.Space.SpaceRepoCidLookup.Invoke(idunno.AtProto.Nsid! collection, idunno.AtProto.RecordKey! rkey, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<idunno.AtProto.Cid?>!
+virtual idunno.AtProto.Space.SpaceUpdate.Equals(idunno.AtProto.Space.SpaceUpdate? other) -> bool
+virtual idunno.AtProto.Space.SpaceWriterUpdate.Equals(idunno.AtProto.Space.SpaceWriterUpdate? other) -> bool
 virtual idunno.AtProto.VerificationMethod.<Clone>$() -> idunno.AtProto.VerificationMethod!
 virtual idunno.AtProto.VerificationMethod.EqualityContract.get -> System.Type!
 virtual idunno.AtProto.VerificationMethod.Equals(idunno.AtProto.VerificationMethod? other) -> bool

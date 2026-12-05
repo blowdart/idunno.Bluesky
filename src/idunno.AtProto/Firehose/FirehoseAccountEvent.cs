@@ -18,12 +18,12 @@ public sealed record FirehoseAccountEvent : FirehoseEvent
     /// <param name="time">When the event was emitted.</param>
     /// <param name="active">Whether the account is active.</param>
     /// <param name="status">The reason the account is inactive, if any.</param>
-    internal FirehoseAccountEvent(long sequence, Did did, DateTimeOffset time, bool active, RepoStatus? status) : base(sequence)
+    internal FirehoseAccountEvent(long sequence, Did did, DateTimeOffset time, bool active, string? status) : base(sequence)
     {
         Did = did;
         Time = time;
         Active = active;
-        Status = status;
+        StatusValue = status;
     }
 
     /// <summary>
@@ -45,5 +45,8 @@ public sealed record FirehoseAccountEvent : FirehoseEvent
     /// Gets the reason the account is not active, if the server gave one.
     /// </summary>
     /// <value>The account status, <see cref="RepoStatus.Unknown"/> for a status this library does not recognize, or <see langword="null"/> if none was sent.</value>
-    public RepoStatus? Status { get; }
+    public RepoStatus? Status => StatusValue is null ? null : RepoStatusConverter.Parse(StatusValue);
+
+    /// <summary>Gets the service's original account status, including unrecognized values.</summary>
+    public string? StatusValue { get; }
 }

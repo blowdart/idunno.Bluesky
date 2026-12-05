@@ -124,8 +124,13 @@ idunno.Bluesky.AspNet.Authentication.BlueskyClaimsTransformerOptions.TimeProvide
 idunno.Bluesky.AspNet.Authentication.BlueskyClaimsTransformerOptions.TimeProvider.set -> void
 idunno.Bluesky.AspNet.Authentication.BlueskyClaimsTransformerOptions.VerifyHandle.get -> bool
 idunno.Bluesky.AspNet.Authentication.BlueskyClaimsTransformerOptions.VerifyHandle.set -> void
+idunno.Bluesky.AspNet.Authentication.BlueskyOAuthClientApplicationType
+idunno.Bluesky.AspNet.Authentication.BlueskyOAuthClientApplicationType.Native = 1 -> idunno.Bluesky.AspNet.Authentication.BlueskyOAuthClientApplicationType
+idunno.Bluesky.AspNet.Authentication.BlueskyOAuthClientApplicationType.Web = 0 -> idunno.Bluesky.AspNet.Authentication.BlueskyOAuthClientApplicationType
 idunno.Bluesky.AspNet.Authentication.BlueskyOAuthClientMetadataOptions
 idunno.Bluesky.AspNet.Authentication.BlueskyOAuthClientMetadataOptions.AdditionalScopes.get -> System.Collections.Generic.IList<string!>!
+idunno.Bluesky.AspNet.Authentication.BlueskyOAuthClientMetadataOptions.ApplicationType.get -> idunno.Bluesky.AspNet.Authentication.BlueskyOAuthClientApplicationType
+idunno.Bluesky.AspNet.Authentication.BlueskyOAuthClientMetadataOptions.ApplicationType.set -> void
 idunno.Bluesky.AspNet.Authentication.BlueskyOAuthClientMetadataOptions.BlueskyOAuthClientMetadataOptions() -> void
 idunno.Bluesky.AspNet.Authentication.BlueskyOAuthClientMetadataOptions.GenerateJson(idunno.AtProto.Authentication.OAuthOptions! oAuthOptions) -> string!
 idunno.Bluesky.AspNet.Authentication.BlueskyOAuthClientMetadataOptions.LogoUri.get -> System.Uri?
@@ -345,6 +350,7 @@ OpenTelemetry.Metrics.BlueskyAuthenticationMetricsExtensions
 override idunno.Bluesky.AspNet.Authentication.BlueskyAuthenticationHandler.CreateEventsAsync() -> System.Threading.Tasks.Task<object!>!
 override idunno.Bluesky.AspNet.Authentication.BlueskyAuthenticationHandler.HandleAuthenticateAsync() -> System.Threading.Tasks.Task<Microsoft.AspNetCore.Authentication.AuthenticateResult!>!
 override idunno.Bluesky.AspNet.Authentication.BlueskyAuthenticationHandler.HandleChallengeAsync(Microsoft.AspNetCore.Authentication.AuthenticationProperties! properties) -> System.Threading.Tasks.Task!
+override idunno.Bluesky.AspNet.Authentication.BlueskyAuthenticationHandler.HandleForbiddenAsync(Microsoft.AspNetCore.Authentication.AuthenticationProperties! properties) -> System.Threading.Tasks.Task!
 override idunno.Bluesky.AspNet.Authentication.BlueskyAuthenticationHandler.HandleSignInAsync(System.Security.Claims.ClaimsPrincipal! user, Microsoft.AspNetCore.Authentication.AuthenticationProperties? properties) -> System.Threading.Tasks.Task!
 override idunno.Bluesky.AspNet.Authentication.BlueskyAuthenticationHandler.HandleSignOutAsync(Microsoft.AspNetCore.Authentication.AuthenticationProperties? properties) -> System.Threading.Tasks.Task!
 override idunno.Bluesky.AspNet.Authentication.BlueskyAuthenticationHandler.InitializeHandlerAsync() -> System.Threading.Tasks.Task!
@@ -377,6 +383,7 @@ static idunno.Bluesky.AspNet.Authentication.ProfileCacheEntry.operator ==(idunno
 static idunno.Bluesky.AspNet.Authentication.SignInResult.operator !=(idunno.Bluesky.AspNet.Authentication.SignInResult? left, idunno.Bluesky.AspNet.Authentication.SignInResult? right) -> bool
 static idunno.Bluesky.AspNet.Authentication.SignInResult.operator ==(idunno.Bluesky.AspNet.Authentication.SignInResult? left, idunno.Bluesky.AspNet.Authentication.SignInResult? right) -> bool
 static Microsoft.AspNetCore.Builder.BlueskyOAuthClientMetadataExtensions.UseBlueskyOAuthClientMetadata(this Microsoft.AspNetCore.Builder.IApplicationBuilder! app) -> Microsoft.AspNetCore.Builder.IApplicationBuilder!
+static Microsoft.AspNetCore.Builder.BlueskyOAuthClientMetadataExtensions.UseBlueskyOAuthClientMetadata(this Microsoft.AspNetCore.Builder.IApplicationBuilder! app, idunno.AtProto.Authentication.OAuthOptions! oAuthOptions, idunno.Bluesky.AspNet.Authentication.BlueskyOAuthClientMetadataOptions! metadataOptions) -> Microsoft.AspNetCore.Builder.IApplicationBuilder!
 static Microsoft.Extensions.DependencyInjection.BlueskyExtensions.AddBluesky(this Microsoft.AspNetCore.Authentication.AuthenticationBuilder! builder) -> Microsoft.AspNetCore.Authentication.AuthenticationBuilder!
 static Microsoft.Extensions.DependencyInjection.BlueskyExtensions.AddBluesky(this Microsoft.AspNetCore.Authentication.AuthenticationBuilder! builder, string! authenticationScheme) -> Microsoft.AspNetCore.Authentication.AuthenticationBuilder!
 static Microsoft.Extensions.DependencyInjection.BlueskyExtensions.AddBluesky(this Microsoft.AspNetCore.Authentication.AuthenticationBuilder! builder, string! authenticationScheme, string? displayName, System.Action<idunno.Bluesky.AspNet.Authentication.BlueskyAuthenticationOptions!>! configureOptions) -> Microsoft.AspNetCore.Authentication.AuthenticationBuilder!

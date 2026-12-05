@@ -17,9 +17,11 @@ idunno.AtProto.AtUri.AtUri(string! s) -> void
 idunno.AtProto.AtUri.Authority.get -> idunno.AtProto.AtIdentifier!
 idunno.AtProto.AtUri.Collection.get -> idunno.AtProto.Nsid?
 idunno.AtProto.AtUri.Equals(idunno.AtProto.AtUri? other) -> bool
+idunno.AtProto.AtUri.IsSpaceUri.get -> bool
 idunno.AtProto.AtUri.RecordKey.get -> idunno.AtProto.RecordKey?
-idunno.AtProto.AtUri.Repo.get -> idunno.AtProto.AtIdentifier!
+idunno.AtProto.AtUri.Repo.get -> idunno.AtProto.AtIdentifier?
 idunno.AtProto.AtUri.Scheme.get -> string!
+idunno.AtProto.AtUri.TryGetSpaceUri(out idunno.AtProto.SpaceAtUri? spaceUri) -> bool
 idunno.AtProto.AtUriFormatException
 idunno.AtProto.AtUriFormatException.AtUriFormatException() -> void
 idunno.AtProto.AtUriFormatException.AtUriFormatException(string! message) -> void
@@ -81,6 +83,10 @@ idunno.AtProto.Json.NsidConverter
 idunno.AtProto.Json.NsidConverter.NsidConverter() -> void
 idunno.AtProto.Json.RecordKeyConverter
 idunno.AtProto.Json.RecordKeyConverter.RecordKeyConverter() -> void
+idunno.AtProto.Json.SpaceAtUriConverter
+idunno.AtProto.Json.SpaceAtUriConverter.SpaceAtUriConverter() -> void
+idunno.AtProto.Json.SpaceRecordValueUriConverter
+idunno.AtProto.Json.SpaceRecordValueUriConverter.SpaceRecordValueUriConverter() -> void
 idunno.AtProto.Json.TimestampIdentifierConverter
 idunno.AtProto.Json.TimestampIdentifierConverter.TimestampIdentifierConverter() -> void
 idunno.AtProto.Nsid
@@ -100,6 +106,15 @@ idunno.AtProto.RecordKeyFormatException
 idunno.AtProto.RecordKeyFormatException.RecordKeyFormatException() -> void
 idunno.AtProto.RecordKeyFormatException.RecordKeyFormatException(string! message) -> void
 idunno.AtProto.RecordKeyFormatException.RecordKeyFormatException(string! message, System.Exception! inner) -> void
+idunno.AtProto.SpaceAtUri
+idunno.AtProto.SpaceAtUri.AuthorDid.get -> idunno.AtProto.Did?
+idunno.AtProto.SpaceAtUri.IsRecord.get -> bool
+idunno.AtProto.SpaceAtUri.SpaceAtUri(idunno.AtProto.Did! spaceDid, idunno.AtProto.Nsid! spaceType, string! spaceKey) -> void
+idunno.AtProto.SpaceAtUri.SpaceAtUri(idunno.AtProto.Did! spaceDid, idunno.AtProto.Nsid! spaceType, string! spaceKey, idunno.AtProto.Did! authorDid, idunno.AtProto.Nsid! collection, idunno.AtProto.RecordKey! recordKey) -> void
+idunno.AtProto.SpaceAtUri.SpaceAtUri(string! s) -> void
+idunno.AtProto.SpaceAtUri.SpaceDid.get -> idunno.AtProto.Did!
+idunno.AtProto.SpaceAtUri.SpaceKey.get -> string!
+idunno.AtProto.SpaceAtUri.SpaceType.get -> idunno.AtProto.Nsid!
 idunno.AtProto.TimestampIdentifier
 idunno.AtProto.TimestampIdentifier.ClockId.get -> double
 idunno.AtProto.TimestampIdentifier.CompareTo(idunno.AtProto.TimestampIdentifier? other) -> int
@@ -115,9 +130,6 @@ idunno.AtProto.TimestampIdentifier.Value.get -> string!
 override idunno.AtProto.AtIdentifier.Equals(object? obj) -> bool
 override idunno.AtProto.AtIdentifier.GetHashCode() -> int
 override idunno.AtProto.AtIdentifier.ToString() -> string!
-override idunno.AtProto.AtUri.Equals(object? obj) -> bool
-override idunno.AtProto.AtUri.GetHashCode() -> int
-override idunno.AtProto.AtUri.ToString() -> string!
 override idunno.AtProto.Blob.Equals(object? obj) -> bool
 override idunno.AtProto.Blob.GetHashCode() -> int
 override idunno.AtProto.Blob.ToString() -> string!
@@ -154,6 +166,10 @@ override idunno.AtProto.Json.NsidConverter.Read(ref System.Text.Json.Utf8JsonRea
 override idunno.AtProto.Json.NsidConverter.Write(System.Text.Json.Utf8JsonWriter! writer, idunno.AtProto.Nsid! value, System.Text.Json.JsonSerializerOptions! options) -> void
 override idunno.AtProto.Json.RecordKeyConverter.Read(ref System.Text.Json.Utf8JsonReader reader, System.Type! typeToConvert, System.Text.Json.JsonSerializerOptions! options) -> idunno.AtProto.RecordKey?
 override idunno.AtProto.Json.RecordKeyConverter.Write(System.Text.Json.Utf8JsonWriter! writer, idunno.AtProto.RecordKey! value, System.Text.Json.JsonSerializerOptions! options) -> void
+override idunno.AtProto.Json.SpaceAtUriConverter.Read(ref System.Text.Json.Utf8JsonReader reader, System.Type! typeToConvert, System.Text.Json.JsonSerializerOptions! options) -> idunno.AtProto.SpaceAtUri?
+override idunno.AtProto.Json.SpaceAtUriConverter.Write(System.Text.Json.Utf8JsonWriter! writer, idunno.AtProto.SpaceAtUri! value, System.Text.Json.JsonSerializerOptions! options) -> void
+override idunno.AtProto.Json.SpaceRecordValueUriConverter.CanConvert(System.Type! typeToConvert) -> bool
+override idunno.AtProto.Json.SpaceRecordValueUriConverter.CreateConverter(System.Type! typeToConvert, System.Text.Json.JsonSerializerOptions! options) -> System.Text.Json.Serialization.JsonConverter!
 override idunno.AtProto.Json.TimestampIdentifierConverter.Read(ref System.Text.Json.Utf8JsonReader reader, System.Type! typeToConvert, System.Text.Json.JsonSerializerOptions! options) -> idunno.AtProto.TimestampIdentifier?
 override idunno.AtProto.Json.TimestampIdentifierConverter.Write(System.Text.Json.Utf8JsonWriter! writer, idunno.AtProto.TimestampIdentifier! value, System.Text.Json.JsonSerializerOptions! options) -> void
 override idunno.AtProto.Nsid.Equals(object? obj) -> bool
@@ -165,6 +181,9 @@ override idunno.AtProto.RecordKey.ToString() -> string!
 override idunno.AtProto.TimestampIdentifier.Equals(object? obj) -> bool
 override idunno.AtProto.TimestampIdentifier.GetHashCode() -> int
 override idunno.AtProto.TimestampIdentifier.ToString() -> string!
+override sealed idunno.AtProto.AtUri.Equals(object? obj) -> bool
+override sealed idunno.AtProto.AtUri.GetHashCode() -> int
+override sealed idunno.AtProto.AtUri.ToString() -> string!
 static idunno.AtProto.AtIdentifier.Create(string! s) -> idunno.AtProto.AtIdentifier!
 static idunno.AtProto.AtIdentifier.FromString(string! s) -> idunno.AtProto.AtIdentifier!
 static idunno.AtProto.AtIdentifier.implicit operator idunno.AtProto.AtIdentifier!(string! s) -> idunno.AtProto.AtIdentifier!
@@ -174,7 +193,9 @@ static idunno.AtProto.AtUri.FromString(string! s) -> idunno.AtProto.AtUri!
 static idunno.AtProto.AtUri.implicit operator idunno.AtProto.AtUri!(string! s) -> idunno.AtProto.AtUri!
 static idunno.AtProto.AtUri.operator !=(idunno.AtProto.AtUri? lhs, idunno.AtProto.AtUri? rhs) -> bool
 static idunno.AtProto.AtUri.operator ==(idunno.AtProto.AtUri? lhs, idunno.AtProto.AtUri? rhs) -> bool
+static idunno.AtProto.AtUri.Parse(string! s, System.IFormatProvider? provider) -> idunno.AtProto.AtUri!
 static idunno.AtProto.AtUri.TryParse(string! s, out idunno.AtProto.AtUri? result) -> bool
+static idunno.AtProto.AtUri.TryParse(string? s, System.IFormatProvider? provider, out idunno.AtProto.AtUri! result) -> bool
 static idunno.AtProto.Blob.operator !=(idunno.AtProto.Blob? left, idunno.AtProto.Blob? right) -> bool
 static idunno.AtProto.Blob.operator ==(idunno.AtProto.Blob? left, idunno.AtProto.Blob? right) -> bool
 static idunno.AtProto.Bytes.implicit operator idunno.AtProto.Bytes!(byte[]! bytes) -> idunno.AtProto.Bytes!
@@ -184,7 +205,9 @@ static idunno.AtProto.Cid.FromString(string! s) -> idunno.AtProto.Cid!
 static idunno.AtProto.Cid.implicit operator idunno.AtProto.Cid!(string! s) -> idunno.AtProto.Cid!
 static idunno.AtProto.Cid.operator !=(idunno.AtProto.Cid? lhs, idunno.AtProto.Cid? rhs) -> bool
 static idunno.AtProto.Cid.operator ==(idunno.AtProto.Cid? lhs, idunno.AtProto.Cid? rhs) -> bool
+static idunno.AtProto.Cid.Parse(string! s, System.IFormatProvider? provider) -> idunno.AtProto.Cid!
 static idunno.AtProto.Cid.TryParse(string? s, out idunno.AtProto.Cid? result) -> bool
+static idunno.AtProto.Cid.TryParse(string? s, System.IFormatProvider? provider, out idunno.AtProto.Cid! result) -> bool
 static idunno.AtProto.CidLink.operator !=(idunno.AtProto.CidLink? left, idunno.AtProto.CidLink? right) -> bool
 static idunno.AtProto.CidLink.operator ==(idunno.AtProto.CidLink? left, idunno.AtProto.CidLink? right) -> bool
 static idunno.AtProto.Did.FromString(string! s) -> idunno.AtProto.Did!
@@ -192,24 +215,36 @@ static idunno.AtProto.Did.implicit operator idunno.AtProto.Did!(string! s) -> id
 static idunno.AtProto.Did.implicit operator string!(idunno.AtProto.Did! d) -> string!
 static idunno.AtProto.Did.operator !=(idunno.AtProto.Did? lhs, idunno.AtProto.Did? rhs) -> bool
 static idunno.AtProto.Did.operator ==(idunno.AtProto.Did? lhs, idunno.AtProto.Did? rhs) -> bool
+static idunno.AtProto.Did.Parse(string! s, System.IFormatProvider? provider) -> idunno.AtProto.Did!
 static idunno.AtProto.Did.TryParse(string! s, out idunno.AtProto.Did? result) -> bool
+static idunno.AtProto.Did.TryParse(string? s, System.IFormatProvider? provider, out idunno.AtProto.Did! result) -> bool
 static idunno.AtProto.Handle.FromString(string! s) -> idunno.AtProto.Handle!
 static idunno.AtProto.Handle.implicit operator idunno.AtProto.Handle!(string! s) -> idunno.AtProto.Handle!
 static idunno.AtProto.Handle.Invalid.get -> idunno.AtProto.Handle!
 static idunno.AtProto.Handle.operator !=(idunno.AtProto.Handle? lhs, idunno.AtProto.Handle? rhs) -> bool
 static idunno.AtProto.Handle.operator ==(idunno.AtProto.Handle? lhs, idunno.AtProto.Handle? rhs) -> bool
+static idunno.AtProto.Handle.Parse(string! s, System.IFormatProvider? provider) -> idunno.AtProto.Handle!
 static idunno.AtProto.Handle.TryParse(string! s, out idunno.AtProto.Handle? result) -> bool
+static idunno.AtProto.Handle.TryParse(string? s, System.IFormatProvider? provider, out idunno.AtProto.Handle! result) -> bool
 static idunno.AtProto.Nsid.FromString(string! s) -> idunno.AtProto.Nsid!
 static idunno.AtProto.Nsid.implicit operator idunno.AtProto.Nsid!(string! s) -> idunno.AtProto.Nsid!
 static idunno.AtProto.Nsid.operator !=(idunno.AtProto.Nsid? lhs, idunno.AtProto.Nsid? rhs) -> bool
 static idunno.AtProto.Nsid.operator ==(idunno.AtProto.Nsid? lhs, idunno.AtProto.Nsid? rhs) -> bool
+static idunno.AtProto.Nsid.Parse(string! s, System.IFormatProvider? provider) -> idunno.AtProto.Nsid!
 static idunno.AtProto.Nsid.TryParse(string! s, out idunno.AtProto.Nsid? result) -> bool
+static idunno.AtProto.Nsid.TryParse(string? s, System.IFormatProvider? provider, out idunno.AtProto.Nsid! result) -> bool
 static idunno.AtProto.RecordKey.FromString(string! s) -> idunno.AtProto.RecordKey!
 static idunno.AtProto.RecordKey.implicit operator idunno.AtProto.RecordKey!(string! s) -> idunno.AtProto.RecordKey!
 static idunno.AtProto.RecordKey.operator !=(idunno.AtProto.RecordKey? lhs, idunno.AtProto.RecordKey? rhs) -> bool
 static idunno.AtProto.RecordKey.operator ==(idunno.AtProto.RecordKey? lhs, idunno.AtProto.RecordKey? rhs) -> bool
+static idunno.AtProto.RecordKey.Parse(string! s, System.IFormatProvider? provider) -> idunno.AtProto.RecordKey!
 static idunno.AtProto.RecordKey.Self.get -> idunno.AtProto.RecordKey!
 static idunno.AtProto.RecordKey.TryParse(string! s, out idunno.AtProto.RecordKey? result) -> bool
+static idunno.AtProto.RecordKey.TryParse(string? s, System.IFormatProvider? provider, out idunno.AtProto.RecordKey! result) -> bool
+static idunno.AtProto.SpaceAtUri.Parse(string! s, System.IFormatProvider? provider) -> idunno.AtProto.SpaceAtUri!
+static idunno.AtProto.SpaceAtUri.TryParse(string? s, out idunno.AtProto.SpaceAtUri? result) -> bool
+static idunno.AtProto.SpaceAtUri.TryParse(string? s, System.IFormatProvider? provider, out idunno.AtProto.SpaceAtUri! result) -> bool
+static idunno.AtProto.SpaceAtUri.TryParseRecordValue(string? s, out idunno.AtProto.SpaceAtUri? result) -> bool
 static idunno.AtProto.TimestampIdentifier.Comparer.get -> System.Collections.Generic.IEqualityComparer<idunno.AtProto.TimestampIdentifier!>!
 static idunno.AtProto.TimestampIdentifier.FromRecordKey(idunno.AtProto.RecordKey! rKey) -> idunno.AtProto.TimestampIdentifier!
 static idunno.AtProto.TimestampIdentifier.FromString(string! s) -> idunno.AtProto.TimestampIdentifier!

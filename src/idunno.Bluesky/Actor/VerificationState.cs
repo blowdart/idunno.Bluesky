@@ -10,8 +10,16 @@ namespace idunno.Bluesky.Actor;
 /// </summary>
 public sealed record VerificationState
 {
+    /// <summary>
+    /// Initializes a new instance of the <see cref="VerificationState"/> class.
+    /// </summary>
+    /// <param name="verifications">The verifications issued by trusted verifiers.</param>
+    /// <param name="verifiedStatusString">The account's verified status as a Lexicon value.</param>
+    /// <param name="trustedVerifierStatusString">The account's trusted-verifier status as a Lexicon value.</param>
+    /// <exception cref="ArgumentNullException">A required argument is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException"><paramref name="verifications"/> contains a <see langword="null"/> entry.</exception>
     [JsonConstructor]
-    internal VerificationState(ICollection<VerificationView> verifications, string verifiedStatusString, string trustedVerifierStatusString)
+    public VerificationState(ICollection<VerificationView> verifications, string verifiedStatusString, string trustedVerifierStatusString)
     {
         ArgumentNullException.ThrowIfNull(verifications);
         ArgumentNullException.ThrowIfNull(verifiedStatusString);
@@ -25,7 +33,8 @@ public sealed record VerificationState
     /// <summary>
     /// All verifications issued by trusted verifiers on behalf of this user. Verifications by untrusted verifiers are not included.
     /// </summary>
-    /// <exception cref="ArgumentNullException">Thrown when the value set is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentNullException">The collection is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException">The collection contains a <see langword="null"/> entry.</exception>
     [JsonInclude]
     [JsonRequired]
     public ICollection<VerificationView> Verifications
@@ -36,19 +45,39 @@ public sealed record VerificationState
         {
             ArgumentNullException.ThrowIfNull(value);
 
-            field = new List<VerificationView>(value).AsReadOnly();
+            List<VerificationView> verifications = [.. value];
+            if (verifications.Any(verification => verification is null))
+            {
+                throw new ArgumentException("Verifications cannot contain null entries.", nameof(value));
+            }
+
+            field = verifications.AsReadOnly();
         }
     }
 
-    [JsonInclude]
+    /// <summary>
+    /// Gets the account's verified status as the original Lexicon value.
+    /// </summary>
+    /// <exception cref="ArgumentNullException">The value is <see langword="null"/>.</exception>
     [JsonPropertyName("verifiedStatus")]
     [JsonRequired]
-    internal string VerifiedStatusString { get; init; }
+    public string VerifiedStatusString
+    {
+        get;
+        init => field = value ?? throw new ArgumentNullException(nameof(value));
+    }
 
-    [JsonInclude]
+    /// <summary>
+    /// Gets the account's trusted-verifier status as the original Lexicon value.
+    /// </summary>
+    /// <exception cref="ArgumentNullException">The value is <see langword="null"/>.</exception>
     [JsonPropertyName("trustedVerifierStatus")]
     [JsonRequired]
-    internal string TrustedVerifierStatusString { get; init; }
+    public string TrustedVerifierStatusString
+    {
+        get;
+        init => field = value ?? throw new ArgumentNullException(nameof(value));
+    }
 
     /// <summary>
     /// Gets the user's status as a verified account.

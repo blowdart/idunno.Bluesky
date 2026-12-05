@@ -146,8 +146,13 @@ public class FeedSkeletonAndInteractionTests
         Assert.IsType<SkeletonReasonPin>(result.Result[2].Reason);
 
         SkeletonReason unknown = Assert.IsType<SkeletonReason>(result.Result[3].Reason);
+        Assert.Equal("app.bsky.feed.defs#skeletonReasonFuture", unknown.RecordType);
         Assert.NotNull(unknown.ExtensionData);
         Assert.True(unknown.ExtensionData.ContainsKey("extra"));
+
+        using JsonDocument unknownReason = JsonDocument.Parse(JsonSerializer.Serialize(unknown, BlueskyJsonSerializerOptions.Options));
+        Assert.Equal("app.bsky.feed.defs#skeletonReasonFuture", unknownReason.RootElement.GetProperty("$type").GetString());
+        Assert.Equal(1, unknownReason.RootElement.GetProperty("extra").GetInt32());
     }
 
     [Fact]
@@ -359,6 +364,93 @@ public class FeedSkeletonAndInteractionTests
         Assert.False(body.RootElement.TryGetProperty("feed", out _));
     }
 
+    [Fact]
+    public async Task SendInteractionsPreservesUnrecognisedRawValues()
+    {
+        List<CapturedRequest> captured = [];
+        using TestServer testServer = CreateServer(
+            captured,
+            path => path == "/xrpc/app.bsky.feed.sendInteractions" ? (HttpStatusCode.OK, "{}") : null);
+        using BlueskyAgent agent = CreateAgent(testServer);
+
+        AtProtoHttpResult<EmptyResponse> result = await agent.SendInteractions(
+            [
+                new Interaction(@event: InteractionEvent.Unknown, viewContext: InteractionViewContext.Unknown)
+                {
+                    EventValue = "app.bsky.feed.defs#futureInteraction",
+                    ViewContextValue = "future"
+                }
+            ],
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.True(result.Succeeded);
+        using JsonDocument body = JsonDocument.Parse(Assert.Single(captured).Body);
+        JsonElement interaction = Assert.Single(body.RootElement.GetProperty("interactions").EnumerateArray());
+        Assert.Equal("app.bsky.feed.defs#futureInteraction", interaction.GetProperty("event").GetString());
+        Assert.Equal("future", interaction.GetProperty("viewContext").GetString());
+    }
+
+    [Fact]
+    public async Task GetPostVersionsSendsUriAndReturnsVersions()
+    {
+        const string uri = "at://did:plc:hfgp6pj3akhqxntgqwramlbg/app.bsky.feed.post/3lcf6ry7xy22x";
+        const string cid = "bafyreiaxqkvwjv5y45xq7huunf6mjvh7tf6ls44imkgjkqi3uthn57vjxu";
+        const string editedAt = "2026-11-23T19:28:58Z";
+        List<CapturedRequest> captured = [];
+        using TestServer testServer = CreateServer(
+            captured,
+            path => path == "/xrpc/app.bsky.feed.getPostVersions"
+                ? (HttpStatusCode.OK, $$"""
+                    {
+                      "uri": "{{uri}}",
+                      "versions": [
+                        null,
+                        {
+                          "uri": "{{uri}}",
+                          "cid": "{{cid}}",
+                          "author": { "did": "{{s_did}}", "handle": "author.test" },
+                          "record": { "$type": "app.bsky.feed.post", "createdAt": "2026-01-01T00:00:00Z", "text": "edited" },
+                          "indexedAt": "2026-01-01T00:00:01Z",
+                          "editedAt": "{{editedAt}}"
+                        }
+                      ]
+                    }
+                    """)
+                : null);
+        using BlueskyAgent agent = CreateAgent(testServer);
+
+        AtProtoHttpResult<PostVersions> result = await agent.GetPostVersions(
+            new AtUri(uri),
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.True(result.Succeeded);
+        Assert.Equal(new AtUri(uri), result.Result.Uri);
+        PostView version = Assert.Single(result.Result.Versions);
+        Assert.Equal(DateTimeOffset.Parse(editedAt), version.EditedAt);
+        CapturedRequest request = Assert.Single(captured);
+        Assert.Equal("/xrpc/app.bsky.feed.getPostVersions", request.Path);
+        Assert.Equal($"?uri={Uri.EscapeDataString(uri)}", request.Query);
+    }
+
+    [Fact]
+    public async Task GetPostVersionsMapsNotFound()
+    {
+        List<CapturedRequest> captured = [];
+        using TestServer testServer = CreateServer(
+            captured,
+            path => path == "/xrpc/app.bsky.feed.getPostVersions"
+                ? (HttpStatusCode.BadRequest, """{"error":"NotFound","message":"Post not found"}""")
+                : null);
+        using BlueskyAgent agent = CreateAgent(testServer);
+
+        AtProtoHttpResult<PostVersions> result = await agent.GetPostVersions(
+            s_post,
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.False(result.Succeeded);
+        Assert.IsType<NotFound>(result.AtErrorDetail);
+    }
+
     public static TheoryData<int, Type> InvalidInteractions => new()
     {
         { 0, typeof(ArgumentNullException) },
@@ -367,6 +459,7 @@ public class FeedSkeletonAndInteractionTests
         { 3, typeof(ArgumentException) },
         { 4, typeof(ArgumentException) },
         { 5, typeof(ArgumentException) },
+        { 6, typeof(ArgumentException) },
     };
 
     private static Interaction[] GetInvalidInteractions(int caseNumber) => caseNumber switch
@@ -377,6 +470,7 @@ public class FeedSkeletonAndInteractionTests
         3 => [new Interaction(feedContext: new string('a', Interaction.MaximumFeedContextLength + 1))],
         4 => [new Interaction(feedContext: new string('\u00e9', (Interaction.MaximumFeedContextLength / 2) + 1))],
         5 => [new Interaction(requestId: new string('a', Interaction.MaximumRequestIdLength + 1))],
+        6 => [new Interaction { ViewContextValue = new string('a', Interaction.MaximumViewContextLength + 1) }],
         _ => throw new ArgumentOutOfRangeException(nameof(caseNumber))
     };
 
@@ -406,9 +500,14 @@ public class FeedSkeletonAndInteractionTests
         using BlueskyAgent agent = CreateAgent(testServer);
 
         AtProtoHttpResult<EmptyResponse> result = await agent.SendInteractions(
-            [new Interaction(
-                feedContext: new string('a', Interaction.MaximumFeedContextLength),
-                requestId: new string('a', Interaction.MaximumRequestIdLength))],
+            [
+                new Interaction(
+                    feedContext: new string('a', Interaction.MaximumFeedContextLength),
+                    requestId: new string('a', Interaction.MaximumRequestIdLength))
+                {
+                    ViewContextValue = new string('a', Interaction.MaximumViewContextLength)
+                }
+            ],
             cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.True(result.Succeeded);

@@ -1,320 +1,772 @@
 #nullable enable
-idunno.Bluesky.Actor.Link.Validate(System.ComponentModel.DataAnnotations.ValidationContext! validationContext) -> System.Collections.Generic.IEnumerable<System.ComponentModel.DataAnnotations.ValidationResult!>!
-idunno.Bluesky.Actor.Status.Validate(System.ComponentModel.DataAnnotations.ValidationContext! validationContext) -> System.Collections.Generic.IEnumerable<System.ComponentModel.DataAnnotations.ValidationResult!>!
-idunno.Bluesky.Feed.Generator.Validate(System.ComponentModel.DataAnnotations.ValidationContext! validationContext) -> System.Collections.Generic.IEnumerable<System.ComponentModel.DataAnnotations.ValidationResult!>!
-static idunno.Bluesky.Actor.Link.Parse(System.Text.Json.JsonDocument! document) -> idunno.Bluesky.Actor.Link!
-static idunno.Bluesky.Actor.Link.Parse(System.Text.Json.JsonDocument! document, bool validate) -> idunno.Bluesky.Actor.Link!
-static idunno.Bluesky.Actor.Link.Parse(System.Text.Json.JsonElement element) -> idunno.Bluesky.Actor.Link!
-static idunno.Bluesky.Actor.Link.Parse(System.Text.Json.JsonElement element, bool validate) -> idunno.Bluesky.Actor.Link!
-static idunno.Bluesky.Actor.Link.TryParse(System.Text.Json.JsonDocument? document, out idunno.Bluesky.Actor.Link! result) -> bool
-static idunno.Bluesky.Actor.Link.TryParse(System.Text.Json.JsonDocument? document, bool validate, out idunno.Bluesky.Actor.Link! result) -> bool
-static idunno.Bluesky.Actor.Link.TryParse(System.Text.Json.JsonElement element, out idunno.Bluesky.Actor.Link! result) -> bool
-static idunno.Bluesky.Actor.Link.TryParse(System.Text.Json.JsonElement element, bool validate, out idunno.Bluesky.Actor.Link! result) -> bool
-static idunno.Bluesky.Actor.Status.Parse(System.Text.Json.JsonDocument! document) -> idunno.Bluesky.Actor.Status!
-static idunno.Bluesky.Actor.Status.Parse(System.Text.Json.JsonDocument! document, bool validate) -> idunno.Bluesky.Actor.Status!
-static idunno.Bluesky.Actor.Status.Parse(System.Text.Json.JsonElement element) -> idunno.Bluesky.Actor.Status!
-static idunno.Bluesky.Actor.Status.Parse(System.Text.Json.JsonElement element, bool validate) -> idunno.Bluesky.Actor.Status!
-static idunno.Bluesky.Actor.Status.TryParse(System.Text.Json.JsonDocument? document, out idunno.Bluesky.Actor.Status! result) -> bool
-static idunno.Bluesky.Actor.Status.TryParse(System.Text.Json.JsonDocument? document, bool validate, out idunno.Bluesky.Actor.Status! result) -> bool
-static idunno.Bluesky.Actor.Status.TryParse(System.Text.Json.JsonElement element, out idunno.Bluesky.Actor.Status! result) -> bool
-static idunno.Bluesky.Actor.Status.TryParse(System.Text.Json.JsonElement element, bool validate, out idunno.Bluesky.Actor.Status! result) -> bool
-static idunno.Bluesky.Feed.Generator.Parse(System.Text.Json.JsonDocument! document) -> idunno.Bluesky.Feed.Generator!
-static idunno.Bluesky.Feed.Generator.Parse(System.Text.Json.JsonDocument! document, bool validate) -> idunno.Bluesky.Feed.Generator!
-static idunno.Bluesky.Feed.Generator.Parse(System.Text.Json.JsonElement element) -> idunno.Bluesky.Feed.Generator!
-static idunno.Bluesky.Feed.Generator.Parse(System.Text.Json.JsonElement element, bool validate) -> idunno.Bluesky.Feed.Generator!
-static idunno.Bluesky.Feed.Generator.TryParse(System.Text.Json.JsonDocument? document, out idunno.Bluesky.Feed.Generator! result) -> bool
-static idunno.Bluesky.Feed.Generator.TryParse(System.Text.Json.JsonDocument? document, bool validate, out idunno.Bluesky.Feed.Generator! result) -> bool
-static idunno.Bluesky.Feed.Generator.TryParse(System.Text.Json.JsonElement element, out idunno.Bluesky.Feed.Generator! result) -> bool
-static idunno.Bluesky.Feed.Generator.TryParse(System.Text.Json.JsonElement element, bool validate, out idunno.Bluesky.Feed.Generator! result) -> bool
-idunno.Bluesky.Chat.MessageInput.Validate(System.ComponentModel.DataAnnotations.ValidationContext! validationContext) -> System.Collections.Generic.IEnumerable<System.ComponentModel.DataAnnotations.ValidationResult!>!
-idunno.Bluesky.Drafts.Draft.Validate(System.ComponentModel.DataAnnotations.ValidationContext! validationContext) -> System.Collections.Generic.IEnumerable<System.ComponentModel.DataAnnotations.ValidationResult!>!
-idunno.Bluesky.Drafts.DraftPost.Validate(System.ComponentModel.DataAnnotations.ValidationContext! validationContext) -> System.Collections.Generic.IEnumerable<System.ComponentModel.DataAnnotations.ValidationResult!>!
-idunno.Bluesky.Drafts.DraftEmbedCaption.Validate(System.ComponentModel.DataAnnotations.ValidationContext! validationContext) -> System.Collections.Generic.IEnumerable<System.ComponentModel.DataAnnotations.ValidationResult!>!
-idunno.Bluesky.Drafts.DraftEmbedExternal.Validate(System.ComponentModel.DataAnnotations.ValidationContext! validationContext) -> System.Collections.Generic.IEnumerable<System.ComponentModel.DataAnnotations.ValidationResult!>!
-idunno.Bluesky.Drafts.DraftEmbedGallery.Validate(System.ComponentModel.DataAnnotations.ValidationContext! validationContext) -> System.Collections.Generic.IEnumerable<System.ComponentModel.DataAnnotations.ValidationResult!>!
-idunno.Bluesky.Drafts.DraftEmbedImage.Validate(System.ComponentModel.DataAnnotations.ValidationContext! validationContext) -> System.Collections.Generic.IEnumerable<System.ComponentModel.DataAnnotations.ValidationResult!>!
-idunno.Bluesky.Drafts.DraftEmbedLocalRef.Validate(System.ComponentModel.DataAnnotations.ValidationContext! validationContext) -> System.Collections.Generic.IEnumerable<System.ComponentModel.DataAnnotations.ValidationResult!>!
-idunno.Bluesky.Drafts.DraftEmbedRecord.Validate(System.ComponentModel.DataAnnotations.ValidationContext! validationContext) -> System.Collections.Generic.IEnumerable<System.ComponentModel.DataAnnotations.ValidationResult!>!
-idunno.Bluesky.Drafts.DraftEmbedVideo.Validate(System.ComponentModel.DataAnnotations.ValidationContext! validationContext) -> System.Collections.Generic.IEnumerable<System.ComponentModel.DataAnnotations.ValidationResult!>!
-idunno.Bluesky.Feed.Gates.PostGate.Validate(System.ComponentModel.DataAnnotations.ValidationContext! validationContext) -> System.Collections.Generic.IEnumerable<System.ComponentModel.DataAnnotations.ValidationResult!>!
-idunno.Bluesky.Feed.Gates.ThreadGate.Validate(System.ComponentModel.DataAnnotations.ValidationContext! validationContext) -> System.Collections.Generic.IEnumerable<System.ComponentModel.DataAnnotations.ValidationResult!>!
-idunno.Bluesky.Graph.List.Validate(System.ComponentModel.DataAnnotations.ValidationContext! validationContext) -> System.Collections.Generic.IEnumerable<System.ComponentModel.DataAnnotations.ValidationResult!>!
-idunno.Bluesky.Graph.StarterPack.Validate(System.ComponentModel.DataAnnotations.ValidationContext! validationContext) -> System.Collections.Generic.IEnumerable<System.ComponentModel.DataAnnotations.ValidationResult!>!
-static idunno.Bluesky.Chat.MessageInput.Parse(System.Text.Json.JsonDocument! document) -> idunno.Bluesky.Chat.MessageInput!
-static idunno.Bluesky.Chat.MessageInput.Parse(System.Text.Json.JsonDocument! document, bool validate) -> idunno.Bluesky.Chat.MessageInput!
-static idunno.Bluesky.Chat.MessageInput.Parse(System.Text.Json.JsonElement element) -> idunno.Bluesky.Chat.MessageInput!
-static idunno.Bluesky.Chat.MessageInput.Parse(System.Text.Json.JsonElement element, bool validate) -> idunno.Bluesky.Chat.MessageInput!
-static idunno.Bluesky.Chat.MessageInput.TryParse(System.Text.Json.JsonDocument? document, out idunno.Bluesky.Chat.MessageInput! result) -> bool
-static idunno.Bluesky.Chat.MessageInput.TryParse(System.Text.Json.JsonDocument? document, bool validate, out idunno.Bluesky.Chat.MessageInput! result) -> bool
-static idunno.Bluesky.Chat.MessageInput.TryParse(System.Text.Json.JsonElement element, out idunno.Bluesky.Chat.MessageInput! result) -> bool
-static idunno.Bluesky.Chat.MessageInput.TryParse(System.Text.Json.JsonElement element, bool validate, out idunno.Bluesky.Chat.MessageInput! result) -> bool
-static idunno.Bluesky.Drafts.Draft.Parse(System.Text.Json.JsonDocument! document) -> idunno.Bluesky.Drafts.Draft!
-static idunno.Bluesky.Drafts.Draft.Parse(System.Text.Json.JsonDocument! document, bool validate) -> idunno.Bluesky.Drafts.Draft!
-static idunno.Bluesky.Drafts.Draft.Parse(System.Text.Json.JsonElement element) -> idunno.Bluesky.Drafts.Draft!
-static idunno.Bluesky.Drafts.Draft.Parse(System.Text.Json.JsonElement element, bool validate) -> idunno.Bluesky.Drafts.Draft!
-static idunno.Bluesky.Drafts.Draft.TryParse(System.Text.Json.JsonDocument? document, out idunno.Bluesky.Drafts.Draft! result) -> bool
-static idunno.Bluesky.Drafts.Draft.TryParse(System.Text.Json.JsonDocument? document, bool validate, out idunno.Bluesky.Drafts.Draft! result) -> bool
-static idunno.Bluesky.Drafts.Draft.TryParse(System.Text.Json.JsonElement element, out idunno.Bluesky.Drafts.Draft! result) -> bool
-static idunno.Bluesky.Drafts.Draft.TryParse(System.Text.Json.JsonElement element, bool validate, out idunno.Bluesky.Drafts.Draft! result) -> bool
-static idunno.Bluesky.Drafts.DraftPost.Parse(System.Text.Json.JsonDocument! document) -> idunno.Bluesky.Drafts.DraftPost!
-static idunno.Bluesky.Drafts.DraftPost.Parse(System.Text.Json.JsonDocument! document, bool validate) -> idunno.Bluesky.Drafts.DraftPost!
-static idunno.Bluesky.Drafts.DraftPost.Parse(System.Text.Json.JsonElement element) -> idunno.Bluesky.Drafts.DraftPost!
-static idunno.Bluesky.Drafts.DraftPost.Parse(System.Text.Json.JsonElement element, bool validate) -> idunno.Bluesky.Drafts.DraftPost!
-static idunno.Bluesky.Drafts.DraftPost.TryParse(System.Text.Json.JsonDocument? document, out idunno.Bluesky.Drafts.DraftPost! result) -> bool
-static idunno.Bluesky.Drafts.DraftPost.TryParse(System.Text.Json.JsonDocument? document, bool validate, out idunno.Bluesky.Drafts.DraftPost! result) -> bool
-static idunno.Bluesky.Drafts.DraftPost.TryParse(System.Text.Json.JsonElement element, out idunno.Bluesky.Drafts.DraftPost! result) -> bool
-static idunno.Bluesky.Drafts.DraftPost.TryParse(System.Text.Json.JsonElement element, bool validate, out idunno.Bluesky.Drafts.DraftPost! result) -> bool
-static idunno.Bluesky.Feed.Gates.PostGate.Parse(System.Text.Json.JsonDocument! document) -> idunno.Bluesky.Feed.Gates.PostGate!
-static idunno.Bluesky.Feed.Gates.PostGate.Parse(System.Text.Json.JsonDocument! document, bool validate) -> idunno.Bluesky.Feed.Gates.PostGate!
-static idunno.Bluesky.Feed.Gates.PostGate.Parse(System.Text.Json.JsonElement element) -> idunno.Bluesky.Feed.Gates.PostGate!
-static idunno.Bluesky.Feed.Gates.PostGate.Parse(System.Text.Json.JsonElement element, bool validate) -> idunno.Bluesky.Feed.Gates.PostGate!
-static idunno.Bluesky.Feed.Gates.PostGate.TryParse(System.Text.Json.JsonDocument? document, out idunno.Bluesky.Feed.Gates.PostGate! result) -> bool
-static idunno.Bluesky.Feed.Gates.PostGate.TryParse(System.Text.Json.JsonDocument? document, bool validate, out idunno.Bluesky.Feed.Gates.PostGate! result) -> bool
-static idunno.Bluesky.Feed.Gates.PostGate.TryParse(System.Text.Json.JsonElement element, out idunno.Bluesky.Feed.Gates.PostGate! result) -> bool
-static idunno.Bluesky.Feed.Gates.PostGate.TryParse(System.Text.Json.JsonElement element, bool validate, out idunno.Bluesky.Feed.Gates.PostGate! result) -> bool
-static idunno.Bluesky.Feed.Gates.ThreadGate.Parse(System.Text.Json.JsonDocument! document) -> idunno.Bluesky.Feed.Gates.ThreadGate!
-static idunno.Bluesky.Feed.Gates.ThreadGate.Parse(System.Text.Json.JsonDocument! document, bool validate) -> idunno.Bluesky.Feed.Gates.ThreadGate!
-static idunno.Bluesky.Feed.Gates.ThreadGate.Parse(System.Text.Json.JsonElement element) -> idunno.Bluesky.Feed.Gates.ThreadGate!
-static idunno.Bluesky.Feed.Gates.ThreadGate.Parse(System.Text.Json.JsonElement element, bool validate) -> idunno.Bluesky.Feed.Gates.ThreadGate!
-static idunno.Bluesky.Feed.Gates.ThreadGate.TryParse(System.Text.Json.JsonDocument? document, out idunno.Bluesky.Feed.Gates.ThreadGate! result) -> bool
-static idunno.Bluesky.Feed.Gates.ThreadGate.TryParse(System.Text.Json.JsonDocument? document, bool validate, out idunno.Bluesky.Feed.Gates.ThreadGate! result) -> bool
-static idunno.Bluesky.Feed.Gates.ThreadGate.TryParse(System.Text.Json.JsonElement element, out idunno.Bluesky.Feed.Gates.ThreadGate! result) -> bool
-static idunno.Bluesky.Feed.Gates.ThreadGate.TryParse(System.Text.Json.JsonElement element, bool validate, out idunno.Bluesky.Feed.Gates.ThreadGate! result) -> bool
-static idunno.Bluesky.Graph.List.Parse(System.Text.Json.JsonDocument! document) -> idunno.Bluesky.Graph.List!
-static idunno.Bluesky.Graph.List.Parse(System.Text.Json.JsonDocument! document, bool validate) -> idunno.Bluesky.Graph.List!
-static idunno.Bluesky.Graph.List.Parse(System.Text.Json.JsonElement element) -> idunno.Bluesky.Graph.List!
-static idunno.Bluesky.Graph.List.Parse(System.Text.Json.JsonElement element, bool validate) -> idunno.Bluesky.Graph.List!
-static idunno.Bluesky.Graph.List.TryParse(System.Text.Json.JsonDocument? document, out idunno.Bluesky.Graph.List! result) -> bool
-static idunno.Bluesky.Graph.List.TryParse(System.Text.Json.JsonDocument? document, bool validate, out idunno.Bluesky.Graph.List! result) -> bool
-static idunno.Bluesky.Graph.List.TryParse(System.Text.Json.JsonElement element, out idunno.Bluesky.Graph.List! result) -> bool
-static idunno.Bluesky.Graph.List.TryParse(System.Text.Json.JsonElement element, bool validate, out idunno.Bluesky.Graph.List! result) -> bool
-static idunno.Bluesky.Graph.StarterPack.Parse(System.Text.Json.JsonDocument! document) -> idunno.Bluesky.Graph.StarterPack!
-static idunno.Bluesky.Graph.StarterPack.Parse(System.Text.Json.JsonDocument! document, bool validate) -> idunno.Bluesky.Graph.StarterPack!
-static idunno.Bluesky.Graph.StarterPack.Parse(System.Text.Json.JsonElement element) -> idunno.Bluesky.Graph.StarterPack!
-static idunno.Bluesky.Graph.StarterPack.Parse(System.Text.Json.JsonElement element, bool validate) -> idunno.Bluesky.Graph.StarterPack!
-static idunno.Bluesky.Graph.StarterPack.TryParse(System.Text.Json.JsonDocument? document, out idunno.Bluesky.Graph.StarterPack! result) -> bool
-static idunno.Bluesky.Graph.StarterPack.TryParse(System.Text.Json.JsonDocument? document, bool validate, out idunno.Bluesky.Graph.StarterPack! result) -> bool
-static idunno.Bluesky.Graph.StarterPack.TryParse(System.Text.Json.JsonElement element, out idunno.Bluesky.Graph.StarterPack! result) -> bool
-static idunno.Bluesky.Graph.StarterPack.TryParse(System.Text.Json.JsonElement element, bool validate, out idunno.Bluesky.Graph.StarterPack! result) -> bool
-idunno.Bluesky.Actor.Profile.Validate(System.ComponentModel.DataAnnotations.ValidationContext! validationContext) -> System.Collections.Generic.IEnumerable<System.ComponentModel.DataAnnotations.ValidationResult!>!
-idunno.Bluesky.Embed.AspectRatio.Validate(System.ComponentModel.DataAnnotations.ValidationContext! validationContext) -> System.Collections.Generic.IEnumerable<System.ComponentModel.DataAnnotations.ValidationResult!>!
-idunno.Bluesky.Embed.Caption.Validate(System.ComponentModel.DataAnnotations.ValidationContext! validationContext) -> System.Collections.Generic.IEnumerable<System.ComponentModel.DataAnnotations.ValidationResult!>!
-idunno.Bluesky.Embed.EmbeddedExternal.Validate(System.ComponentModel.DataAnnotations.ValidationContext! validationContext) -> System.Collections.Generic.IEnumerable<System.ComponentModel.DataAnnotations.ValidationResult!>!
-idunno.Bluesky.Embed.EmbeddedExternalMedia.Validate(System.ComponentModel.DataAnnotations.ValidationContext! validationContext) -> System.Collections.Generic.IEnumerable<System.ComponentModel.DataAnnotations.ValidationResult!>!
-idunno.Bluesky.Embed.EmbeddedImage.Validate(System.ComponentModel.DataAnnotations.ValidationContext! validationContext) -> System.Collections.Generic.IEnumerable<System.ComponentModel.DataAnnotations.ValidationResult!>!
-idunno.Bluesky.Embed.EmbeddedRecord.Validate(System.ComponentModel.DataAnnotations.ValidationContext! validationContext) -> System.Collections.Generic.IEnumerable<System.ComponentModel.DataAnnotations.ValidationResult!>!
-idunno.Bluesky.Embed.EmbeddedRecordWithMedia.Validate(System.ComponentModel.DataAnnotations.ValidationContext! validationContext) -> System.Collections.Generic.IEnumerable<System.ComponentModel.DataAnnotations.ValidationResult!>!
-idunno.Bluesky.Embed.EmbeddedVideo.Validate(System.ComponentModel.DataAnnotations.ValidationContext! validationContext) -> System.Collections.Generic.IEnumerable<System.ComponentModel.DataAnnotations.ValidationResult!>!
-idunno.Bluesky.Embed.External.Properties.Validate(System.ComponentModel.DataAnnotations.ValidationContext! validationContext) -> System.Collections.Generic.IEnumerable<System.ComponentModel.DataAnnotations.ValidationResult!>!
-idunno.Bluesky.Embed.Gallery.GalleryImage.Validate(System.ComponentModel.DataAnnotations.ValidationContext! validationContext) -> System.Collections.Generic.IEnumerable<System.ComponentModel.DataAnnotations.ValidationResult!>!
-static idunno.Bluesky.Actor.Profile.Parse(System.Text.Json.JsonDocument! document) -> idunno.Bluesky.Actor.Profile!
-static idunno.Bluesky.Actor.Profile.Parse(System.Text.Json.JsonDocument! document, bool validate) -> idunno.Bluesky.Actor.Profile!
-static idunno.Bluesky.Actor.Profile.Parse(System.Text.Json.JsonElement element) -> idunno.Bluesky.Actor.Profile!
-static idunno.Bluesky.Actor.Profile.Parse(System.Text.Json.JsonElement element, bool validate) -> idunno.Bluesky.Actor.Profile!
-static idunno.Bluesky.Actor.Profile.TryParse(System.Text.Json.JsonDocument? document, out idunno.Bluesky.Actor.Profile! result) -> bool
-static idunno.Bluesky.Actor.Profile.TryParse(System.Text.Json.JsonDocument? document, bool validate, out idunno.Bluesky.Actor.Profile! result) -> bool
-static idunno.Bluesky.Actor.Profile.TryParse(System.Text.Json.JsonElement element, out idunno.Bluesky.Actor.Profile! result) -> bool
-static idunno.Bluesky.Actor.Profile.TryParse(System.Text.Json.JsonElement element, bool validate, out idunno.Bluesky.Actor.Profile! result) -> bool
-idunno.Bluesky.PostBuilder.Validate(System.ComponentModel.DataAnnotations.ValidationContext! validationContext) -> System.Collections.Generic.IEnumerable<System.ComponentModel.DataAnnotations.ValidationResult!>!
-static idunno.Bluesky.Post.Parse(System.Text.Json.JsonDocument! document) -> idunno.Bluesky.Post!
-static idunno.Bluesky.Post.Parse(System.Text.Json.JsonDocument! document, bool validate) -> idunno.Bluesky.Post!
-static idunno.Bluesky.Post.Parse(System.Text.Json.JsonElement element) -> idunno.Bluesky.Post!
-static idunno.Bluesky.Post.Parse(System.Text.Json.JsonElement element, bool validate) -> idunno.Bluesky.Post!
-static idunno.Bluesky.Post.TryParse(System.Text.Json.JsonDocument? document, out idunno.Bluesky.Post! result) -> bool
-static idunno.Bluesky.Post.TryParse(System.Text.Json.JsonDocument? document, bool validate, out idunno.Bluesky.Post! result) -> bool
-static idunno.Bluesky.Post.TryParse(System.Text.Json.JsonElement element, out idunno.Bluesky.Post! result) -> bool
-static idunno.Bluesky.Post.TryParse(System.Text.Json.JsonElement element, bool validate, out idunno.Bluesky.Post! result) -> bool
-idunno.Bluesky.Post.Validate(System.ComponentModel.DataAnnotations.ValidationContext! validationContext) -> System.Collections.Generic.IEnumerable<System.ComponentModel.DataAnnotations.ValidationResult!>!
-idunno.Bluesky.Embed.EmbeddedGallery.Validate(System.ComponentModel.DataAnnotations.ValidationContext! validationContext) -> System.Collections.Generic.IEnumerable<System.ComponentModel.DataAnnotations.ValidationResult!>!
-idunno.Bluesky.Embed.EmbeddedImages.Validate(System.ComponentModel.DataAnnotations.ValidationContext! validationContext) -> System.Collections.Generic.IEnumerable<System.ComponentModel.DataAnnotations.ValidationResult!>!
-idunno.Bluesky.RichText.ByteSlice.Validate(System.ComponentModel.DataAnnotations.ValidationContext! validationContext) -> System.Collections.Generic.IEnumerable<System.ComponentModel.DataAnnotations.ValidationResult!>!
-idunno.Bluesky.RichText.Facet.Validate(System.ComponentModel.DataAnnotations.ValidationContext! validationContext) -> System.Collections.Generic.IEnumerable<System.ComponentModel.DataAnnotations.ValidationResult!>!
-idunno.Bluesky.RichText.TagFacetFeature.Validate(System.ComponentModel.DataAnnotations.ValidationContext! validationContext) -> System.Collections.Generic.IEnumerable<System.ComponentModel.DataAnnotations.ValidationResult!>!
-idunno.Bluesky.BlueskyAgent.CreateLabelerDeclaration(idunno.Bluesky.Labeler.Service! declaration, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Repo.CreateRecordResult!>!>!
-idunno.Bluesky.BlueskyAgent.EnsureLabelerDeclaration(idunno.Bluesky.Labeler.Service! declaration, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Repo.AtProtoRepositoryRecord<idunno.Bluesky.Labeler.Service!>!>!>!
-idunno.Bluesky.BlueskyAgent.RequestPlcOperationSignature(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.EmptyResponse!>!>!
-idunno.Bluesky.BlueskyAgent.SubmitPlcLabelerIdentityOperation(System.Text.Json.JsonElement signedOperation, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.EmptyResponse!>!>!
-idunno.Bluesky.BlueskyAgent.UpdatePlcLabelerIdentity(idunno.AtProto.Labels.LabelSigningKey! signingKey, System.Uri! labelerEndpoint, string? authorizationToken = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.Bluesky.PlcLabelerIdentityUpdateResult!>!
-idunno.Bluesky.BlueskyAgent.UpdatePlcLabelerIdentity(string! publicKeyMultibase, System.Uri! labelerEndpoint, string? authorizationToken = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.Bluesky.PlcLabelerIdentityUpdateResult!>!
-idunno.Bluesky.PlcLabelerIdentityUpdateResult
-idunno.Bluesky.PlcLabelerIdentityUpdateResult.Did.get -> idunno.AtProto.Did!
-idunno.Bluesky.PlcLabelerIdentityUpdateResult.DidDocument.get -> idunno.AtProto.DidDocument?
-idunno.Bluesky.PlcLabelerIdentityUpdateResult.Error.get -> idunno.AtProto.AtErrorDetail?
-idunno.Bluesky.PlcLabelerIdentityUpdateResult.RecoveryAction.get -> string?
-idunno.Bluesky.PlcLabelerIdentityUpdateResult.SignedOperation.get -> System.Text.Json.JsonElement?
-idunno.Bluesky.PlcLabelerIdentityUpdateResult.Stage.get -> idunno.Bluesky.PlcLabelerIdentityUpdateStage
-idunno.Bluesky.PlcLabelerIdentityUpdateResult.StatusCode.get -> System.Net.HttpStatusCode?
-idunno.Bluesky.PlcLabelerIdentityUpdateStage
-idunno.Bluesky.PlcLabelerIdentityUpdateStage.SigningFailed = 0 -> idunno.Bluesky.PlcLabelerIdentityUpdateStage
-idunno.Bluesky.PlcLabelerIdentityUpdateStage.SubmissionFailed = 1 -> idunno.Bluesky.PlcLabelerIdentityUpdateStage
-idunno.Bluesky.PlcLabelerIdentityUpdateStage.VerificationFailed = 2 -> idunno.Bluesky.PlcLabelerIdentityUpdateStage
-idunno.Bluesky.PlcLabelerIdentityUpdateStage.Verified = 3 -> idunno.Bluesky.PlcLabelerIdentityUpdateStage
-idunno.Bluesky.BlueskyAgent.AddProfileLink(idunno.Bluesky.Actor.Link! link, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Repo.CreateRecordResult!>!>!
-idunno.Bluesky.BlueskyAgent.GetProfileLinks(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<System.Collections.Generic.IReadOnlyCollection<idunno.Bluesky.Actor.ProfileLinkView!>!>!>!
-idunno.Bluesky.BlueskyAgent.RemoveProfileLink(idunno.Bluesky.Actor.ProfileLinkView! link, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Repo.DeleteResult!>!>!
-idunno.Bluesky.BlueskyAgent.GetLabelerDeclarationRecord(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Repo.AtProtoRepositoryRecord<idunno.Bluesky.Labeler.Service!>!>!>!
-idunno.Bluesky.BlueskyAgent.UpdateLabelerDeclaration(idunno.Bluesky.Labeler.Service! declaration, idunno.AtProto.Cid! swapRecord, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Repo.PutRecordResult!>!>!
-idunno.Bluesky.Labeler.Service.Labels.get -> idunno.AtProto.Labels.SelfLabels?
-idunno.Bluesky.Labeler.Service.ReasonTypes.get -> System.Collections.Generic.ICollection<string!>?
-idunno.Bluesky.Labeler.Service.ReasonTypes.init -> void
-static idunno.Bluesky.CollectionNsid.LabelerDeclaration.get -> idunno.AtProto.Nsid!
-*REMOVED*idunno.Bluesky.Labeler.Service.Labels.get -> System.Collections.Generic.ICollection<idunno.AtProto.Labels.SelfLabel!>!
-idunno.Bluesky.BlueskyAgent.CreateStarterPack(idunno.AtProto.RecordKey? rKey, idunno.Bluesky.Graph.StarterPack! starterPack, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Repo.CreateRecordResult!>!>!
-idunno.Bluesky.BlueskyAgent.CreateStarterPack(idunno.Bluesky.Graph.StarterPack! starterPack, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Repo.CreateRecordResult!>!>!
-idunno.Bluesky.BlueskyAgent.DeleteStarterPack(idunno.AtProto.AtUri! uri, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Repo.DeleteResult!>!>!
-idunno.Bluesky.BlueskyAgent.UpdateStarterPack(idunno.AtProto.AtUri! uri, idunno.Bluesky.Graph.StarterPack! starterPack, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Repo.PutRecordResult!>!>!
-idunno.Bluesky.BlueskyAgent.UpdateStarterPack(idunno.AtProto.Repo.AtProtoRepositoryRecord<idunno.Bluesky.Graph.StarterPack!>! starterPack, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Repo.PutRecordResult!>!>!
-static idunno.Bluesky.CollectionNsid.StarterPack.get -> idunno.AtProto.Nsid!
-*REMOVED*idunno.Bluesky.BlueskyAgent.GetAuthorFeed(idunno.AtProto.Did! actor, int? limit = null, string? cursor = null, idunno.Bluesky.Feed.FeedFilter? filter = idunno.Bluesky.Feed.FeedFilter.PostsNoReplies, bool? includePins = null, System.Collections.Generic.IEnumerable<idunno.AtProto.Did!>? subscribedLabelers = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.Bluesky.PagedViewReadOnlyCollection<idunno.Bluesky.Feed.FeedViewPost!>!>!>!
-*REMOVED*static idunno.Bluesky.BlueskyServer.GetAuthorFeed(idunno.AtProto.Did! actor, int? limit, string? cursor, idunno.Bluesky.Feed.FeedFilter? filter, bool? includePins, System.Uri! service, idunno.AtProto.Authentication.AccessCredentials? accessCredentials, System.Net.Http.HttpClient! httpClient, System.Func<idunno.AtProto.Authentication.AtProtoCredential!, System.Threading.CancellationToken, System.Threading.Tasks.Task!>? onCredentialsUpdated = null, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null, System.Collections.Generic.IEnumerable<idunno.AtProto.Did!>? subscribedLabelers = null, int maximumResponseSize = 33554432, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.Bluesky.PagedViewReadOnlyCollection<idunno.Bluesky.Feed.FeedViewPost!>!>!>!
-idunno.Bluesky.BlueskyAgent.GetAuthorFeed(idunno.AtProto.AtIdentifier! actor, int? limit = null, string? cursor = null, idunno.Bluesky.Feed.FeedFilter? filter = idunno.Bluesky.Feed.FeedFilter.PostsWithReplies, bool? includePins = null, System.Collections.Generic.IEnumerable<idunno.AtProto.Did!>? subscribedLabelers = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.Bluesky.PagedViewReadOnlyCollection<idunno.Bluesky.Feed.FeedViewPost!>!>!>!
-idunno.Bluesky.Feed.FeedFilter.PostsAndRepliesOnly = 5 -> idunno.Bluesky.Feed.FeedFilter
-static idunno.Bluesky.BlueskyServer.GetAuthorFeed(idunno.AtProto.AtIdentifier! actor, int? limit, string? cursor, idunno.Bluesky.Feed.FeedFilter? filter, bool? includePins, System.Uri! service, idunno.AtProto.Authentication.AccessCredentials? accessCredentials, System.Net.Http.HttpClient! httpClient, System.Func<idunno.AtProto.Authentication.AtProtoCredential!, System.Threading.CancellationToken, System.Threading.Tasks.Task!>? onCredentialsUpdated = null, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null, System.Collections.Generic.IEnumerable<idunno.AtProto.Did!>? subscribedLabelers = null, int maximumResponseSize = 33554432, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.Bluesky.PagedViewReadOnlyCollection<idunno.Bluesky.Feed.FeedViewPost!>!>!>!
-idunno.Bluesky.Feed.PostView.RecordValue.get -> idunno.Bluesky.Record.BlueskyRecord!
-idunno.Bluesky.Feed.PostView.RecordValue.init -> void
-idunno.Bluesky.Feed.PostView.TryGetPost(out idunno.Bluesky.Post? post) -> bool
-idunno.Bluesky.Feed.PostView.ViewCount.get -> int?
-idunno.Bluesky.Feed.PostView.ViewCount.init -> void
-idunno.Bluesky.Record.UnknownBlueskyRecord
-idunno.Bluesky.Record.UnknownBlueskyRecord.Equals(idunno.Bluesky.Record.UnknownBlueskyRecord? other) -> bool
-idunno.Bluesky.Record.UnknownBlueskyRecord.RecordType.get -> string?
-override idunno.Bluesky.Record.UnknownBlueskyRecord.<Clone>$() -> idunno.Bluesky.Record.UnknownBlueskyRecord!
-override idunno.Bluesky.Record.UnknownBlueskyRecord.Equals(object? obj) -> bool
-override idunno.Bluesky.Record.UnknownBlueskyRecord.GetHashCode() -> int
-override idunno.Bluesky.Record.UnknownBlueskyRecord.ToString() -> string!
-override sealed idunno.Bluesky.Record.UnknownBlueskyRecord.Equals(idunno.Bluesky.Record.BlueskyRecord? other) -> bool
-static idunno.Bluesky.Record.UnknownBlueskyRecord.operator !=(idunno.Bluesky.Record.UnknownBlueskyRecord? left, idunno.Bluesky.Record.UnknownBlueskyRecord? right) -> bool
-static idunno.Bluesky.Record.UnknownBlueskyRecord.operator ==(idunno.Bluesky.Record.UnknownBlueskyRecord? left, idunno.Bluesky.Record.UnknownBlueskyRecord? right) -> bool
-*REMOVED*idunno.Bluesky.Feed.PostView.Record.init -> void
-[BSKYUnspecced]idunno.Bluesky.BlueskyAgent.GetAtmosphereExploreArticleRecommendations(int? limit = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.Bluesky.Unspecced.RecommendationReadOnlyCollection<idunno.Bluesky.Unspecced.AtmosphereExploreArticle!>!>!>!
-const idunno.Bluesky.Feed.Interaction.MaximumFeedContextLength = 2000 -> int
-const idunno.Bluesky.Feed.Interaction.MaximumRequestIdLength = 100 -> int
-idunno.Bluesky.BlueskyAgent.GetFeedSkeleton(idunno.AtProto.AtUri! feed, idunno.AtProto.Did? feedGenerator = null, int? limit = null, string? cursor = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.Bluesky.Feed.FeedSkeleton!>!>!
-idunno.Bluesky.BlueskyAgent.SendInteractions(System.Collections.Generic.IEnumerable<idunno.Bluesky.Feed.Interaction!>! interactions, idunno.AtProto.AtUri? feed = null, idunno.AtProto.Did? feedGenerator = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.EmptyResponse!>!>!
-idunno.Bluesky.Feed.FeedSkeleton
-idunno.Bluesky.Feed.FeedSkeleton.Cursor.get -> string?
-idunno.Bluesky.Feed.FeedSkeleton.FeedSkeleton(System.Collections.Generic.IList<idunno.Bluesky.Feed.SkeletonFeedPost!>! list, string? cursor = null, string? requestId = null) -> void
-idunno.Bluesky.Feed.FeedSkeleton.RequestId.get -> string?
-idunno.Bluesky.Feed.Interaction
-idunno.Bluesky.Feed.Interaction.<Clone>$() -> idunno.Bluesky.Feed.Interaction!
-idunno.Bluesky.Feed.Interaction.Equals(idunno.Bluesky.Feed.Interaction? other) -> bool
-idunno.Bluesky.Feed.Interaction.Event.get -> idunno.Bluesky.Feed.InteractionEvent?
-idunno.Bluesky.Feed.Interaction.Event.init -> void
-idunno.Bluesky.Feed.Interaction.FeedContext.get -> string?
-idunno.Bluesky.Feed.Interaction.FeedContext.init -> void
-idunno.Bluesky.Feed.Interaction.Interaction(idunno.AtProto.AtUri? item = null, idunno.Bluesky.Feed.InteractionEvent? event = null, idunno.Bluesky.Feed.InteractionViewContext? viewContext = null, System.Text.Json.JsonElement? payload = null, string? feedContext = null, string? requestId = null) -> void
-idunno.Bluesky.Feed.Interaction.Item.get -> idunno.AtProto.AtUri?
-idunno.Bluesky.Feed.Interaction.Item.init -> void
-idunno.Bluesky.Feed.Interaction.Payload.get -> System.Text.Json.JsonElement?
-idunno.Bluesky.Feed.Interaction.Payload.init -> void
-idunno.Bluesky.Feed.Interaction.RequestId.get -> string?
-idunno.Bluesky.Feed.Interaction.RequestId.init -> void
-idunno.Bluesky.Feed.Interaction.ViewContext.get -> idunno.Bluesky.Feed.InteractionViewContext?
-idunno.Bluesky.Feed.Interaction.ViewContext.init -> void
-idunno.Bluesky.Feed.InteractionEvent
-idunno.Bluesky.Feed.InteractionEvent.ClickthroughAuthor = 3 -> idunno.Bluesky.Feed.InteractionEvent
-idunno.Bluesky.Feed.InteractionEvent.ClickthroughEmbed = 5 -> idunno.Bluesky.Feed.InteractionEvent
-idunno.Bluesky.Feed.InteractionEvent.ClickthroughItem = 2 -> idunno.Bluesky.Feed.InteractionEvent
-idunno.Bluesky.Feed.InteractionEvent.ClickthroughReposter = 4 -> idunno.Bluesky.Feed.InteractionEvent
-idunno.Bluesky.Feed.InteractionEvent.InteractionFollow = 12 -> idunno.Bluesky.Feed.InteractionEvent
-idunno.Bluesky.Feed.InteractionEvent.InteractionLike = 7 -> idunno.Bluesky.Feed.InteractionEvent
-idunno.Bluesky.Feed.InteractionEvent.InteractionQuote = 10 -> idunno.Bluesky.Feed.InteractionEvent
-idunno.Bluesky.Feed.InteractionEvent.InteractionReply = 9 -> idunno.Bluesky.Feed.InteractionEvent
-idunno.Bluesky.Feed.InteractionEvent.InteractionRepost = 8 -> idunno.Bluesky.Feed.InteractionEvent
-idunno.Bluesky.Feed.InteractionEvent.InteractionSeen = 6 -> idunno.Bluesky.Feed.InteractionEvent
-idunno.Bluesky.Feed.InteractionEvent.InteractionShare = 11 -> idunno.Bluesky.Feed.InteractionEvent
-idunno.Bluesky.Feed.InteractionEvent.InteractionUnspecced = 13 -> idunno.Bluesky.Feed.InteractionEvent
-idunno.Bluesky.Feed.InteractionEvent.RequestLess = 0 -> idunno.Bluesky.Feed.InteractionEvent
-idunno.Bluesky.Feed.InteractionEvent.RequestMore = 1 -> idunno.Bluesky.Feed.InteractionEvent
-idunno.Bluesky.Feed.InteractionEvent.Unknown = 14 -> idunno.Bluesky.Feed.InteractionEvent
-idunno.Bluesky.Feed.InteractionViewContext
-idunno.Bluesky.Feed.InteractionViewContext.Feed = 0 -> idunno.Bluesky.Feed.InteractionViewContext
-idunno.Bluesky.Feed.InteractionViewContext.Thread = 1 -> idunno.Bluesky.Feed.InteractionViewContext
-idunno.Bluesky.Feed.InteractionViewContext.Unknown = 2 -> idunno.Bluesky.Feed.InteractionViewContext
-idunno.Bluesky.Feed.SkeletonFeedPost
-idunno.Bluesky.Feed.SkeletonFeedPost.<Clone>$() -> idunno.Bluesky.Feed.SkeletonFeedPost!
-idunno.Bluesky.Feed.SkeletonFeedPost.Equals(idunno.Bluesky.Feed.SkeletonFeedPost? other) -> bool
-idunno.Bluesky.Feed.SkeletonFeedPost.FeedContext.get -> string?
-idunno.Bluesky.Feed.SkeletonFeedPost.FeedContext.init -> void
-idunno.Bluesky.Feed.SkeletonFeedPost.Post.get -> idunno.AtProto.AtUri!
-idunno.Bluesky.Feed.SkeletonFeedPost.Post.init -> void
-idunno.Bluesky.Feed.SkeletonFeedPost.Reason.get -> idunno.Bluesky.Feed.SkeletonReason?
-idunno.Bluesky.Feed.SkeletonFeedPost.Reason.init -> void
-idunno.Bluesky.Feed.SkeletonFeedPost.SkeletonFeedPost(idunno.AtProto.AtUri! post, idunno.Bluesky.Feed.SkeletonReason? reason = null, string? feedContext = null) -> void
-idunno.Bluesky.Feed.SkeletonReason
-idunno.Bluesky.Feed.SkeletonReason.ExtensionData.get -> System.Collections.Generic.IDictionary<string!, System.Text.Json.JsonElement>?
-idunno.Bluesky.Feed.SkeletonReason.ExtensionData.set -> void
-idunno.Bluesky.Feed.SkeletonReason.SkeletonReason() -> void
-idunno.Bluesky.Feed.SkeletonReason.SkeletonReason(idunno.Bluesky.Feed.SkeletonReason! original) -> void
-idunno.Bluesky.Feed.SkeletonReasonPin
-idunno.Bluesky.Feed.SkeletonReasonPin.Equals(idunno.Bluesky.Feed.SkeletonReasonPin? other) -> bool
-idunno.Bluesky.Feed.SkeletonReasonPin.SkeletonReasonPin() -> void
-idunno.Bluesky.Feed.SkeletonReasonRepost
-idunno.Bluesky.Feed.SkeletonReasonRepost.Equals(idunno.Bluesky.Feed.SkeletonReasonRepost? other) -> bool
-idunno.Bluesky.Feed.SkeletonReasonRepost.Repost.get -> idunno.AtProto.AtUri!
-idunno.Bluesky.Feed.SkeletonReasonRepost.Repost.init -> void
-idunno.Bluesky.Feed.SkeletonReasonRepost.SkeletonReasonRepost(idunno.AtProto.AtUri! repost) -> void
-idunno.Bluesky.Unspecced.AtmosphereExploreArticle
-idunno.Bluesky.Unspecced.AtmosphereExploreArticle.<Clone>$() -> idunno.Bluesky.Unspecced.AtmosphereExploreArticle!
-idunno.Bluesky.Unspecced.AtmosphereExploreArticle.AtmosphereExploreArticle(idunno.AtProto.AtUri! uri) -> void
-idunno.Bluesky.Unspecced.AtmosphereExploreArticle.Equals(idunno.Bluesky.Unspecced.AtmosphereExploreArticle? other) -> bool
-idunno.Bluesky.Unspecced.AtmosphereExploreArticle.Uri.get -> idunno.AtProto.AtUri!
-idunno.Bluesky.Unspecced.AtmosphereExploreArticle.Uri.init -> void
-override idunno.Bluesky.Feed.Interaction.Equals(object? obj) -> bool
-override idunno.Bluesky.Feed.Interaction.GetHashCode() -> int
-override idunno.Bluesky.Feed.Interaction.ToString() -> string!
-override idunno.Bluesky.Feed.SkeletonFeedPost.Equals(object? obj) -> bool
-override idunno.Bluesky.Feed.SkeletonFeedPost.GetHashCode() -> int
-override idunno.Bluesky.Feed.SkeletonFeedPost.ToString() -> string!
-override idunno.Bluesky.Feed.SkeletonReason.Equals(object? obj) -> bool
-override idunno.Bluesky.Feed.SkeletonReason.GetHashCode() -> int
-override idunno.Bluesky.Feed.SkeletonReason.ToString() -> string!
-override idunno.Bluesky.Feed.SkeletonReasonPin.<Clone>$() -> idunno.Bluesky.Feed.SkeletonReasonPin!
-override idunno.Bluesky.Feed.SkeletonReasonPin.Equals(object? obj) -> bool
-override idunno.Bluesky.Feed.SkeletonReasonPin.GetHashCode() -> int
-override idunno.Bluesky.Feed.SkeletonReasonPin.ToString() -> string!
-override idunno.Bluesky.Feed.SkeletonReasonRepost.<Clone>$() -> idunno.Bluesky.Feed.SkeletonReasonRepost!
-override idunno.Bluesky.Feed.SkeletonReasonRepost.Equals(object? obj) -> bool
-override idunno.Bluesky.Feed.SkeletonReasonRepost.GetHashCode() -> int
-override idunno.Bluesky.Feed.SkeletonReasonRepost.ToString() -> string!
-override idunno.Bluesky.Unspecced.AtmosphereExploreArticle.Equals(object? obj) -> bool
-override idunno.Bluesky.Unspecced.AtmosphereExploreArticle.GetHashCode() -> int
-override idunno.Bluesky.Unspecced.AtmosphereExploreArticle.ToString() -> string!
-override sealed idunno.Bluesky.Feed.SkeletonReasonPin.Equals(idunno.Bluesky.Feed.SkeletonReason? other) -> bool
-override sealed idunno.Bluesky.Feed.SkeletonReasonRepost.Equals(idunno.Bluesky.Feed.SkeletonReason? other) -> bool
-static idunno.Bluesky.BlueskyServer.GetFeedSkeleton(idunno.AtProto.AtUri! feed, int? limit, string? cursor, System.Uri! service, string? serviceProxy, idunno.AtProto.Authentication.AccessCredentials? accessCredentials, System.Net.Http.HttpClient! httpClient, System.Func<idunno.AtProto.Authentication.AtProtoCredential!, System.Threading.CancellationToken, System.Threading.Tasks.Task!>? onCredentialsUpdated = null, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null, int maximumResponseSize = 33554432, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.Bluesky.Feed.FeedSkeleton!>!>!
-static idunno.Bluesky.BlueskyServer.SendInteractions(System.Collections.Generic.IEnumerable<idunno.Bluesky.Feed.Interaction!>! interactions, idunno.AtProto.AtUri? feed, System.Uri! service, string! serviceProxy, idunno.AtProto.Authentication.AccessCredentials? accessCredentials, System.Net.Http.HttpClient! httpClient, System.Func<idunno.AtProto.Authentication.AtProtoCredential!, System.Threading.CancellationToken, System.Threading.Tasks.Task!>? onCredentialsUpdated = null, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null, int maximumResponseSize = 33554432, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.EmptyResponse!>!>!
-static idunno.Bluesky.Feed.Interaction.operator !=(idunno.Bluesky.Feed.Interaction? left, idunno.Bluesky.Feed.Interaction? right) -> bool
-static idunno.Bluesky.Feed.Interaction.operator ==(idunno.Bluesky.Feed.Interaction? left, idunno.Bluesky.Feed.Interaction? right) -> bool
-static idunno.Bluesky.Feed.SkeletonFeedPost.operator !=(idunno.Bluesky.Feed.SkeletonFeedPost? left, idunno.Bluesky.Feed.SkeletonFeedPost? right) -> bool
-static idunno.Bluesky.Feed.SkeletonFeedPost.operator ==(idunno.Bluesky.Feed.SkeletonFeedPost? left, idunno.Bluesky.Feed.SkeletonFeedPost? right) -> bool
-static idunno.Bluesky.Feed.SkeletonReason.operator !=(idunno.Bluesky.Feed.SkeletonReason? left, idunno.Bluesky.Feed.SkeletonReason? right) -> bool
-static idunno.Bluesky.Feed.SkeletonReason.operator ==(idunno.Bluesky.Feed.SkeletonReason? left, idunno.Bluesky.Feed.SkeletonReason? right) -> bool
-static idunno.Bluesky.Feed.SkeletonReasonPin.operator !=(idunno.Bluesky.Feed.SkeletonReasonPin? left, idunno.Bluesky.Feed.SkeletonReasonPin? right) -> bool
-static idunno.Bluesky.Feed.SkeletonReasonPin.operator ==(idunno.Bluesky.Feed.SkeletonReasonPin? left, idunno.Bluesky.Feed.SkeletonReasonPin? right) -> bool
-static idunno.Bluesky.Feed.SkeletonReasonRepost.operator !=(idunno.Bluesky.Feed.SkeletonReasonRepost? left, idunno.Bluesky.Feed.SkeletonReasonRepost? right) -> bool
-static idunno.Bluesky.Feed.SkeletonReasonRepost.operator ==(idunno.Bluesky.Feed.SkeletonReasonRepost? left, idunno.Bluesky.Feed.SkeletonReasonRepost? right) -> bool
-static idunno.Bluesky.Unspecced.AtmosphereExploreArticle.operator !=(idunno.Bluesky.Unspecced.AtmosphereExploreArticle? left, idunno.Bluesky.Unspecced.AtmosphereExploreArticle? right) -> bool
-static idunno.Bluesky.Unspecced.AtmosphereExploreArticle.operator ==(idunno.Bluesky.Unspecced.AtmosphereExploreArticle? left, idunno.Bluesky.Unspecced.AtmosphereExploreArticle? right) -> bool
-static readonly idunno.Bluesky.Maximum.AtmosphereExploreArticleRecommendations -> int
-virtual idunno.Bluesky.Feed.SkeletonReason.<Clone>$() -> idunno.Bluesky.Feed.SkeletonReason!
-virtual idunno.Bluesky.Feed.SkeletonReason.EqualityContract.get -> System.Type!
-virtual idunno.Bluesky.Feed.SkeletonReason.Equals(idunno.Bluesky.Feed.SkeletonReason? other) -> bool
-virtual idunno.Bluesky.Feed.SkeletonReason.PrintMembers(System.Text.StringBuilder! builder) -> bool
-[BSKYUnspecced]static idunno.Bluesky.BlueskyServer.GetAtmosphereExploreArticleRecommendations(idunno.AtProto.Did? viewer, int? limit, System.Uri! service, idunno.AtProto.Authentication.AccessCredentials? accessCredentials, System.Net.Http.HttpClient! httpClient, System.Func<idunno.AtProto.Authentication.AtProtoCredential!, System.Threading.CancellationToken, System.Threading.Tasks.Task!>? onCredentialsUpdated = null, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null, int maximumResponseSize = 33554432, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.Bluesky.Unspecced.RecommendationReadOnlyCollection<idunno.Bluesky.Unspecced.AtmosphereExploreArticle!>!>!>!
-idunno.Bluesky.AlreadyLeftConvo
-idunno.Bluesky.AlreadyLeftConvo.AlreadyLeftConvo(idunno.AtProto.AtErrorDetail! atErrorDetail) -> void
-idunno.Bluesky.InternalError
-idunno.Bluesky.InternalError.InternalError(idunno.AtProto.AtErrorDetail! atErrorDetail) -> void
-idunno.Bluesky.InvalidContacts
-idunno.Bluesky.InvalidContacts.InvalidContacts(idunno.AtProto.AtErrorDetail! atErrorDetail) -> void
-idunno.Bluesky.InvalidCursor
-idunno.Bluesky.InvalidCursor.InvalidCursor(idunno.AtProto.AtErrorDetail! atErrorDetail) -> void
-idunno.Bluesky.InvalidDid
-idunno.Bluesky.InvalidDid.InvalidDid(idunno.AtProto.AtErrorDetail! atErrorDetail) -> void
-idunno.Bluesky.InvalidLimit
-idunno.Bluesky.InvalidLimit.InvalidLimit(idunno.AtProto.AtErrorDetail! atErrorDetail) -> void
-idunno.Bluesky.InvalidPhone
-idunno.Bluesky.InvalidPhone.InvalidPhone(idunno.AtProto.AtErrorDetail! atErrorDetail) -> void
-idunno.Bluesky.TooManyContacts
-idunno.Bluesky.TooManyContacts.TooManyContacts(idunno.AtProto.AtErrorDetail! atErrorDetail) -> void
+static readonly idunno.Bluesky.Maximum.AtmosphereActivityRecommendations -> int
+static readonly idunno.Bluesky.Maximum.AtmosphereRecommendedActivity -> int
+static readonly idunno.Bluesky.Maximum.AtmosphereExploreGalleryRecommendations -> int
+static readonly idunno.Bluesky.Maximum.AtmosphereRecordViews -> int
+static readonly idunno.Bluesky.Maximum.AtmosphereAppCategoryLengthInBytes -> int
+idunno.Bluesky.Json.BlueskyRecordValueConverter
+idunno.Bluesky.Labeler.LabelerViewCollection
+idunno.Bluesky.Json.FacetFeatureConverter
+idunno.Bluesky.Json.MessageViewBaseConverter
+idunno.Bluesky.Json.MessageViewConverter
+idunno.Bluesky.Graph.ListPurposeConverter
+virtual idunno.Bluesky.Chat.Actor.MemberKind.<Clone>$() -> idunno.Bluesky.Chat.Actor.MemberKind!
+idunno.Bluesky.Unspecced.AtmosphereActivityRecommendation
+override idunno.Bluesky.Unspecced.AtmosphereActivityRecommendation.ToString() -> string!
+static idunno.Bluesky.Unspecced.AtmosphereActivityRecommendation.operator !=(idunno.Bluesky.Unspecced.AtmosphereActivityRecommendation? left, idunno.Bluesky.Unspecced.AtmosphereActivityRecommendation? right) -> bool
+static idunno.Bluesky.Unspecced.AtmosphereActivityRecommendation.operator ==(idunno.Bluesky.Unspecced.AtmosphereActivityRecommendation? left, idunno.Bluesky.Unspecced.AtmosphereActivityRecommendation? right) -> bool
+override idunno.Bluesky.Unspecced.AtmosphereActivityRecommendation.GetHashCode() -> int
+override idunno.Bluesky.Unspecced.AtmosphereActivityRecommendation.Equals(object? obj) -> bool
+idunno.Bluesky.Unspecced.AtmosphereActivityRecommendation.Equals(idunno.Bluesky.Unspecced.AtmosphereActivityRecommendation? other) -> bool
+idunno.Bluesky.Unspecced.AtmosphereActivityRecommendation.<Clone>$() -> idunno.Bluesky.Unspecced.AtmosphereActivityRecommendation!
+idunno.Bluesky.Unspecced.AtmosphereApp
+override idunno.Bluesky.Unspecced.AtmosphereApp.ToString() -> string!
+static idunno.Bluesky.Unspecced.AtmosphereApp.operator !=(idunno.Bluesky.Unspecced.AtmosphereApp? left, idunno.Bluesky.Unspecced.AtmosphereApp? right) -> bool
+static idunno.Bluesky.Unspecced.AtmosphereApp.operator ==(idunno.Bluesky.Unspecced.AtmosphereApp? left, idunno.Bluesky.Unspecced.AtmosphereApp? right) -> bool
+override idunno.Bluesky.Unspecced.AtmosphereApp.GetHashCode() -> int
+override idunno.Bluesky.Unspecced.AtmosphereApp.Equals(object? obj) -> bool
+idunno.Bluesky.Unspecced.AtmosphereApp.Equals(idunno.Bluesky.Unspecced.AtmosphereApp? other) -> bool
+idunno.Bluesky.Unspecced.AtmosphereApp.<Clone>$() -> idunno.Bluesky.Unspecced.AtmosphereApp!
+idunno.Bluesky.Unspecced.AtmosphereApp.AtmosphereApp() -> void
+idunno.Bluesky.Unspecced.AtmosphereExploreGallery
+override idunno.Bluesky.Unspecced.AtmosphereExploreGallery.ToString() -> string!
+static idunno.Bluesky.Unspecced.AtmosphereExploreGallery.operator !=(idunno.Bluesky.Unspecced.AtmosphereExploreGallery? left, idunno.Bluesky.Unspecced.AtmosphereExploreGallery? right) -> bool
+static idunno.Bluesky.Unspecced.AtmosphereExploreGallery.operator ==(idunno.Bluesky.Unspecced.AtmosphereExploreGallery? left, idunno.Bluesky.Unspecced.AtmosphereExploreGallery? right) -> bool
+override idunno.Bluesky.Unspecced.AtmosphereExploreGallery.GetHashCode() -> int
+override idunno.Bluesky.Unspecced.AtmosphereExploreGallery.Equals(object? obj) -> bool
+idunno.Bluesky.Unspecced.AtmosphereExploreGallery.Equals(idunno.Bluesky.Unspecced.AtmosphereExploreGallery? other) -> bool
+idunno.Bluesky.Unspecced.AtmosphereExploreGallery.<Clone>$() -> idunno.Bluesky.Unspecced.AtmosphereExploreGallery!
+idunno.Bluesky.Actor.AllowIncomingChatConverter
+idunno.Bluesky.Feed.GeneratorContentModeConverter
+idunno.Bluesky.Unspecced.AtmosphereRecommendedActivityItem
+override idunno.Bluesky.Unspecced.AtmosphereRecommendedActivityItem.ToString() -> string!
+static idunno.Bluesky.Unspecced.AtmosphereRecommendedActivityItem.operator !=(idunno.Bluesky.Unspecced.AtmosphereRecommendedActivityItem? left, idunno.Bluesky.Unspecced.AtmosphereRecommendedActivityItem? right) -> bool
+static idunno.Bluesky.Unspecced.AtmosphereRecommendedActivityItem.operator ==(idunno.Bluesky.Unspecced.AtmosphereRecommendedActivityItem? left, idunno.Bluesky.Unspecced.AtmosphereRecommendedActivityItem? right) -> bool
+override idunno.Bluesky.Unspecced.AtmosphereRecommendedActivityItem.GetHashCode() -> int
+override idunno.Bluesky.Unspecced.AtmosphereRecommendedActivityItem.Equals(object? obj) -> bool
+idunno.Bluesky.Unspecced.AtmosphereRecommendedActivityItem.Equals(idunno.Bluesky.Unspecced.AtmosphereRecommendedActivityItem? other) -> bool
+idunno.Bluesky.Unspecced.AtmosphereRecommendedActivityItem.<Clone>$() -> idunno.Bluesky.Unspecced.AtmosphereRecommendedActivityItem!
+idunno.Bluesky.Unspecced.AtmosphereRecordView
+override idunno.Bluesky.Unspecced.AtmosphereRecordView.ToString() -> string!
+static idunno.Bluesky.Unspecced.AtmosphereRecordView.operator !=(idunno.Bluesky.Unspecced.AtmosphereRecordView? left, idunno.Bluesky.Unspecced.AtmosphereRecordView? right) -> bool
+static idunno.Bluesky.Unspecced.AtmosphereRecordView.operator ==(idunno.Bluesky.Unspecced.AtmosphereRecordView? left, idunno.Bluesky.Unspecced.AtmosphereRecordView? right) -> bool
+override idunno.Bluesky.Unspecced.AtmosphereRecordView.GetHashCode() -> int
+override idunno.Bluesky.Unspecced.AtmosphereRecordView.Equals(object? obj) -> bool
+idunno.Bluesky.Unspecced.AtmosphereRecordView.Equals(idunno.Bluesky.Unspecced.AtmosphereRecordView? other) -> bool
+idunno.Bluesky.Unspecced.AtmosphereRecordView.<Clone>$() -> idunno.Bluesky.Unspecced.AtmosphereRecordView!
+idunno.Bluesky.Unspecced.AtmosphereRecordView.AtmosphereRecordView() -> void
+idunno.Bluesky.Unspecced.AtmosphereRecordReference
+override idunno.Bluesky.Unspecced.AtmosphereRecordReference.ToString() -> string!
+static idunno.Bluesky.Unspecced.AtmosphereRecordReference.operator !=(idunno.Bluesky.Unspecced.AtmosphereRecordReference? left, idunno.Bluesky.Unspecced.AtmosphereRecordReference? right) -> bool
+static idunno.Bluesky.Unspecced.AtmosphereRecordReference.operator ==(idunno.Bluesky.Unspecced.AtmosphereRecordReference? left, idunno.Bluesky.Unspecced.AtmosphereRecordReference? right) -> bool
+override idunno.Bluesky.Unspecced.AtmosphereRecordReference.GetHashCode() -> int
+override idunno.Bluesky.Unspecced.AtmosphereRecordReference.Equals(object? obj) -> bool
+idunno.Bluesky.Unspecced.AtmosphereRecordReference.Equals(idunno.Bluesky.Unspecced.AtmosphereRecordReference? other) -> bool
+idunno.Bluesky.Unspecced.AtmosphereRecordReference.<Clone>$() -> idunno.Bluesky.Unspecced.AtmosphereRecordReference!
+idunno.Bluesky.Unspecced.AtmosphereTimeline
+override idunno.Bluesky.Unspecced.AtmosphereTimeline.ToString() -> string!
+static idunno.Bluesky.Unspecced.AtmosphereTimeline.operator !=(idunno.Bluesky.Unspecced.AtmosphereTimeline? left, idunno.Bluesky.Unspecced.AtmosphereTimeline? right) -> bool
+static idunno.Bluesky.Unspecced.AtmosphereTimeline.operator ==(idunno.Bluesky.Unspecced.AtmosphereTimeline? left, idunno.Bluesky.Unspecced.AtmosphereTimeline? right) -> bool
+override idunno.Bluesky.Unspecced.AtmosphereTimeline.GetHashCode() -> int
+override idunno.Bluesky.Unspecced.AtmosphereTimeline.Equals(object? obj) -> bool
+idunno.Bluesky.Unspecced.AtmosphereTimeline.Equals(idunno.Bluesky.Unspecced.AtmosphereTimeline? other) -> bool
+idunno.Bluesky.Unspecced.AtmosphereTimeline.<Clone>$() -> idunno.Bluesky.Unspecced.AtmosphereTimeline!
+idunno.Bluesky.Unspecced.AtmosphereTimeline.AtmosphereTimeline() -> void
+idunno.Bluesky.Unspecced.AtmosphereTimelineFeedItem
+virtual idunno.Bluesky.Unspecced.AtmosphereTimelineFeedItem.EqualityContract.get -> System.Type!
+override idunno.Bluesky.Unspecced.AtmosphereTimelineFeedItem.ToString() -> string!
+virtual idunno.Bluesky.Unspecced.AtmosphereTimelineFeedItem.PrintMembers(System.Text.StringBuilder! builder) -> bool
+static idunno.Bluesky.Unspecced.AtmosphereTimelineFeedItem.operator !=(idunno.Bluesky.Unspecced.AtmosphereTimelineFeedItem? left, idunno.Bluesky.Unspecced.AtmosphereTimelineFeedItem? right) -> bool
+static idunno.Bluesky.Unspecced.AtmosphereTimelineFeedItem.operator ==(idunno.Bluesky.Unspecced.AtmosphereTimelineFeedItem? left, idunno.Bluesky.Unspecced.AtmosphereTimelineFeedItem? right) -> bool
+override idunno.Bluesky.Unspecced.AtmosphereTimelineFeedItem.GetHashCode() -> int
+override idunno.Bluesky.Unspecced.AtmosphereTimelineFeedItem.Equals(object? obj) -> bool
+virtual idunno.Bluesky.Unspecced.AtmosphereTimelineFeedItem.Equals(idunno.Bluesky.Unspecced.AtmosphereTimelineFeedItem? other) -> bool
+virtual idunno.Bluesky.Unspecced.AtmosphereTimelineFeedItem.<Clone>$() -> idunno.Bluesky.Unspecced.AtmosphereTimelineFeedItem!
+idunno.Bluesky.Unspecced.AtmosphereTimelineFeedItem.AtmosphereTimelineFeedItem(idunno.Bluesky.Unspecced.AtmosphereTimelineFeedItem! original) -> void
+idunno.Bluesky.Unspecced.AtmosphereTimelineActivityItem
+override idunno.Bluesky.Unspecced.AtmosphereTimelineActivityItem.EqualityContract.get -> System.Type!
+override idunno.Bluesky.Unspecced.AtmosphereTimelineActivityItem.ToString() -> string!
+override idunno.Bluesky.Unspecced.AtmosphereTimelineActivityItem.PrintMembers(System.Text.StringBuilder! builder) -> bool
+static idunno.Bluesky.Unspecced.AtmosphereTimelineActivityItem.operator !=(idunno.Bluesky.Unspecced.AtmosphereTimelineActivityItem? left, idunno.Bluesky.Unspecced.AtmosphereTimelineActivityItem? right) -> bool
+static idunno.Bluesky.Unspecced.AtmosphereTimelineActivityItem.operator ==(idunno.Bluesky.Unspecced.AtmosphereTimelineActivityItem? left, idunno.Bluesky.Unspecced.AtmosphereTimelineActivityItem? right) -> bool
+override idunno.Bluesky.Unspecced.AtmosphereTimelineActivityItem.GetHashCode() -> int
+override idunno.Bluesky.Unspecced.AtmosphereTimelineActivityItem.Equals(object? obj) -> bool
+override sealed idunno.Bluesky.Unspecced.AtmosphereTimelineActivityItem.Equals(idunno.Bluesky.Unspecced.AtmosphereTimelineFeedItem? other) -> bool
+virtual idunno.Bluesky.Unspecced.AtmosphereTimelineActivityItem.Equals(idunno.Bluesky.Unspecced.AtmosphereTimelineActivityItem? other) -> bool
+override idunno.Bluesky.Unspecced.AtmosphereTimelineActivityItem.<Clone>$() -> idunno.Bluesky.Unspecced.AtmosphereTimelineActivityItem!
+idunno.Bluesky.Unspecced.AtmosphereTimelineActivityItem.AtmosphereTimelineActivityItem(idunno.Bluesky.Unspecced.AtmosphereTimelineActivityItem! original) -> void
+idunno.Bluesky.Unspecced.AtmosphereTimelineActivityItem.AtmosphereTimelineActivityItem() -> void
+idunno.Bluesky.Unspecced.AtmosphereTimelineActorGroup
+override idunno.Bluesky.Unspecced.AtmosphereTimelineActorGroup.EqualityContract.get -> System.Type!
+override idunno.Bluesky.Unspecced.AtmosphereTimelineActorGroup.ToString() -> string!
+override idunno.Bluesky.Unspecced.AtmosphereTimelineActorGroup.PrintMembers(System.Text.StringBuilder! builder) -> bool
+static idunno.Bluesky.Unspecced.AtmosphereTimelineActorGroup.operator !=(idunno.Bluesky.Unspecced.AtmosphereTimelineActorGroup? left, idunno.Bluesky.Unspecced.AtmosphereTimelineActorGroup? right) -> bool
+static idunno.Bluesky.Unspecced.AtmosphereTimelineActorGroup.operator ==(idunno.Bluesky.Unspecced.AtmosphereTimelineActorGroup? left, idunno.Bluesky.Unspecced.AtmosphereTimelineActorGroup? right) -> bool
+override idunno.Bluesky.Unspecced.AtmosphereTimelineActorGroup.GetHashCode() -> int
+override idunno.Bluesky.Unspecced.AtmosphereTimelineActorGroup.Equals(object? obj) -> bool
+override sealed idunno.Bluesky.Unspecced.AtmosphereTimelineActorGroup.Equals(idunno.Bluesky.Unspecced.AtmosphereTimelineFeedItem? other) -> bool
+virtual idunno.Bluesky.Unspecced.AtmosphereTimelineActorGroup.Equals(idunno.Bluesky.Unspecced.AtmosphereTimelineActorGroup? other) -> bool
+override idunno.Bluesky.Unspecced.AtmosphereTimelineActorGroup.<Clone>$() -> idunno.Bluesky.Unspecced.AtmosphereTimelineActorGroup!
+idunno.Bluesky.Unspecced.AtmosphereTimelineActorGroup.AtmosphereTimelineActorGroup(idunno.Bluesky.Unspecced.AtmosphereTimelineActorGroup! original) -> void
+idunno.Bluesky.Unspecced.AtmosphereTimelineActorGroup.AtmosphereTimelineActorGroup() -> void
+idunno.Bluesky.Unspecced.AtmosphereTimelineSubjectGroup
+override idunno.Bluesky.Unspecced.AtmosphereTimelineSubjectGroup.EqualityContract.get -> System.Type!
+override idunno.Bluesky.Unspecced.AtmosphereTimelineSubjectGroup.ToString() -> string!
+override idunno.Bluesky.Unspecced.AtmosphereTimelineSubjectGroup.PrintMembers(System.Text.StringBuilder! builder) -> bool
+static idunno.Bluesky.Unspecced.AtmosphereTimelineSubjectGroup.operator !=(idunno.Bluesky.Unspecced.AtmosphereTimelineSubjectGroup? left, idunno.Bluesky.Unspecced.AtmosphereTimelineSubjectGroup? right) -> bool
+static idunno.Bluesky.Unspecced.AtmosphereTimelineSubjectGroup.operator ==(idunno.Bluesky.Unspecced.AtmosphereTimelineSubjectGroup? left, idunno.Bluesky.Unspecced.AtmosphereTimelineSubjectGroup? right) -> bool
+override idunno.Bluesky.Unspecced.AtmosphereTimelineSubjectGroup.GetHashCode() -> int
+override idunno.Bluesky.Unspecced.AtmosphereTimelineSubjectGroup.Equals(object? obj) -> bool
+override sealed idunno.Bluesky.Unspecced.AtmosphereTimelineSubjectGroup.Equals(idunno.Bluesky.Unspecced.AtmosphereTimelineFeedItem? other) -> bool
+virtual idunno.Bluesky.Unspecced.AtmosphereTimelineSubjectGroup.Equals(idunno.Bluesky.Unspecced.AtmosphereTimelineSubjectGroup? other) -> bool
+override idunno.Bluesky.Unspecced.AtmosphereTimelineSubjectGroup.<Clone>$() -> idunno.Bluesky.Unspecced.AtmosphereTimelineSubjectGroup!
+idunno.Bluesky.Unspecced.AtmosphereTimelineSubjectGroup.AtmosphereTimelineSubjectGroup(idunno.Bluesky.Unspecced.AtmosphereTimelineSubjectGroup! original) -> void
+idunno.Bluesky.Unspecced.AtmosphereTimelineSubjectGroup.AtmosphereTimelineSubjectGroup() -> void
+idunno.Bluesky.Unspecced.AtmosphereTimelineActivityRecord
+override idunno.Bluesky.Unspecced.AtmosphereTimelineActivityRecord.ToString() -> string!
+static idunno.Bluesky.Unspecced.AtmosphereTimelineActivityRecord.operator !=(idunno.Bluesky.Unspecced.AtmosphereTimelineActivityRecord? left, idunno.Bluesky.Unspecced.AtmosphereTimelineActivityRecord? right) -> bool
+static idunno.Bluesky.Unspecced.AtmosphereTimelineActivityRecord.operator ==(idunno.Bluesky.Unspecced.AtmosphereTimelineActivityRecord? left, idunno.Bluesky.Unspecced.AtmosphereTimelineActivityRecord? right) -> bool
+override idunno.Bluesky.Unspecced.AtmosphereTimelineActivityRecord.GetHashCode() -> int
+override idunno.Bluesky.Unspecced.AtmosphereTimelineActivityRecord.Equals(object? obj) -> bool
+idunno.Bluesky.Unspecced.AtmosphereTimelineActivityRecord.Equals(idunno.Bluesky.Unspecced.AtmosphereTimelineActivityRecord? other) -> bool
+idunno.Bluesky.Unspecced.AtmosphereTimelineActivityRecord.<Clone>$() -> idunno.Bluesky.Unspecced.AtmosphereTimelineActivityRecord!
+idunno.Bluesky.Unspecced.AtmosphereTimelineActivityRecord.AtmosphereTimelineActivityRecord() -> void
+idunno.Bluesky.Unspecced.AtmosphereTimelineViewerState
+override idunno.Bluesky.Unspecced.AtmosphereTimelineViewerState.ToString() -> string!
+static idunno.Bluesky.Unspecced.AtmosphereTimelineViewerState.operator !=(idunno.Bluesky.Unspecced.AtmosphereTimelineViewerState? left, idunno.Bluesky.Unspecced.AtmosphereTimelineViewerState? right) -> bool
+static idunno.Bluesky.Unspecced.AtmosphereTimelineViewerState.operator ==(idunno.Bluesky.Unspecced.AtmosphereTimelineViewerState? left, idunno.Bluesky.Unspecced.AtmosphereTimelineViewerState? right) -> bool
+override idunno.Bluesky.Unspecced.AtmosphereTimelineViewerState.GetHashCode() -> int
+override idunno.Bluesky.Unspecced.AtmosphereTimelineViewerState.Equals(object? obj) -> bool
+idunno.Bluesky.Unspecced.AtmosphereTimelineViewerState.Equals(idunno.Bluesky.Unspecced.AtmosphereTimelineViewerState? other) -> bool
+idunno.Bluesky.Unspecced.AtmosphereTimelineViewerState.<Clone>$() -> idunno.Bluesky.Unspecced.AtmosphereTimelineViewerState!
+idunno.Bluesky.Unspecced.AtmosphereTimelineViewerState.AtmosphereTimelineViewerState() -> void
+idunno.Bluesky.Unspecced.AtmosphereTimelineSubject
+override idunno.Bluesky.Unspecced.AtmosphereTimelineSubject.ToString() -> string!
+static idunno.Bluesky.Unspecced.AtmosphereTimelineSubject.operator !=(idunno.Bluesky.Unspecced.AtmosphereTimelineSubject? left, idunno.Bluesky.Unspecced.AtmosphereTimelineSubject? right) -> bool
+static idunno.Bluesky.Unspecced.AtmosphereTimelineSubject.operator ==(idunno.Bluesky.Unspecced.AtmosphereTimelineSubject? left, idunno.Bluesky.Unspecced.AtmosphereTimelineSubject? right) -> bool
+override idunno.Bluesky.Unspecced.AtmosphereTimelineSubject.GetHashCode() -> int
+override idunno.Bluesky.Unspecced.AtmosphereTimelineSubject.Equals(object? obj) -> bool
+idunno.Bluesky.Unspecced.AtmosphereTimelineSubject.Equals(idunno.Bluesky.Unspecced.AtmosphereTimelineSubject? other) -> bool
+idunno.Bluesky.Unspecced.AtmosphereTimelineSubject.<Clone>$() -> idunno.Bluesky.Unspecced.AtmosphereTimelineSubject!
+idunno.Bluesky.Unspecced.AtmosphereTimelineSubject.AtmosphereTimelineSubject() -> void
+idunno.Bluesky.Unspecced.AtmosphereTimelineGroupItem
+override idunno.Bluesky.Unspecced.AtmosphereTimelineGroupItem.ToString() -> string!
+static idunno.Bluesky.Unspecced.AtmosphereTimelineGroupItem.operator !=(idunno.Bluesky.Unspecced.AtmosphereTimelineGroupItem? left, idunno.Bluesky.Unspecced.AtmosphereTimelineGroupItem? right) -> bool
+static idunno.Bluesky.Unspecced.AtmosphereTimelineGroupItem.operator ==(idunno.Bluesky.Unspecced.AtmosphereTimelineGroupItem? left, idunno.Bluesky.Unspecced.AtmosphereTimelineGroupItem? right) -> bool
+override idunno.Bluesky.Unspecced.AtmosphereTimelineGroupItem.GetHashCode() -> int
+override idunno.Bluesky.Unspecced.AtmosphereTimelineGroupItem.Equals(object? obj) -> bool
+idunno.Bluesky.Unspecced.AtmosphereTimelineGroupItem.Equals(idunno.Bluesky.Unspecced.AtmosphereTimelineGroupItem? other) -> bool
+idunno.Bluesky.Unspecced.AtmosphereTimelineGroupItem.<Clone>$() -> idunno.Bluesky.Unspecced.AtmosphereTimelineGroupItem!
+idunno.Bluesky.Unspecced.AtmosphereTimelineGroupItem.AtmosphereTimelineGroupItem() -> void
+virtual idunno.Bluesky.Feed.ReasonBase.<Clone>$() -> idunno.Bluesky.Feed.ReasonBase!
+idunno.Bluesky.Unspecced.AtmosphereTimelineRelatedGroup
+override idunno.Bluesky.Unspecced.AtmosphereTimelineRelatedGroup.ToString() -> string!
+static idunno.Bluesky.Unspecced.AtmosphereTimelineRelatedGroup.operator !=(idunno.Bluesky.Unspecced.AtmosphereTimelineRelatedGroup? left, idunno.Bluesky.Unspecced.AtmosphereTimelineRelatedGroup? right) -> bool
+static idunno.Bluesky.Unspecced.AtmosphereTimelineRelatedGroup.operator ==(idunno.Bluesky.Unspecced.AtmosphereTimelineRelatedGroup? left, idunno.Bluesky.Unspecced.AtmosphereTimelineRelatedGroup? right) -> bool
+override idunno.Bluesky.Unspecced.AtmosphereTimelineRelatedGroup.GetHashCode() -> int
+override idunno.Bluesky.Unspecced.AtmosphereTimelineRelatedGroup.Equals(object? obj) -> bool
+idunno.Bluesky.Unspecced.AtmosphereTimelineRelatedGroup.Equals(idunno.Bluesky.Unspecced.AtmosphereTimelineRelatedGroup? other) -> bool
+idunno.Bluesky.Unspecced.AtmosphereTimelineRelatedGroup.<Clone>$() -> idunno.Bluesky.Unspecced.AtmosphereTimelineRelatedGroup!
+idunno.Bluesky.Unspecced.AtmosphereTimelineRelatedGroup.AtmosphereTimelineRelatedGroup() -> void
+idunno.Bluesky.Unspecced.AtmosphereTimelineV2
+idunno.Bluesky.Unspecced.AtmosphereTimelineV2ActivityItem
+idunno.Bluesky.Unspecced.AtmosphereTimelineV2FeedItem
+virtual idunno.Bluesky.Unspecced.AtmosphereTimelineV2FeedItem.EqualityContract.get -> System.Type!
+override idunno.Bluesky.Unspecced.AtmosphereTimelineV2ActivityItem.EqualityContract.get -> System.Type!
+override idunno.Bluesky.Unspecced.AtmosphereTimelineV2FeedItem.ToString() -> string!
+virtual idunno.Bluesky.Unspecced.AtmosphereTimelineV2FeedItem.PrintMembers(System.Text.StringBuilder! builder) -> bool
+override idunno.Bluesky.Unspecced.AtmosphereTimelineV2ActivityItem.ToString() -> string!
+override idunno.Bluesky.Unspecced.AtmosphereTimelineV2ActivityItem.PrintMembers(System.Text.StringBuilder! builder) -> bool
+static idunno.Bluesky.Unspecced.AtmosphereTimelineV2ActivityItem.operator !=(idunno.Bluesky.Unspecced.AtmosphereTimelineV2ActivityItem? left, idunno.Bluesky.Unspecced.AtmosphereTimelineV2ActivityItem? right) -> bool
+static idunno.Bluesky.Unspecced.AtmosphereTimelineV2ActivityItem.operator ==(idunno.Bluesky.Unspecced.AtmosphereTimelineV2ActivityItem? left, idunno.Bluesky.Unspecced.AtmosphereTimelineV2ActivityItem? right) -> bool
+override idunno.Bluesky.Unspecced.AtmosphereTimelineV2ActivityItem.GetHashCode() -> int
+override idunno.Bluesky.Unspecced.AtmosphereTimelineV2ActivityItem.Equals(object? obj) -> bool
+override sealed idunno.Bluesky.Unspecced.AtmosphereTimelineV2ActivityItem.Equals(idunno.Bluesky.Unspecced.AtmosphereTimelineV2FeedItem? other) -> bool
+virtual idunno.Bluesky.Unspecced.AtmosphereTimelineV2ActivityItem.Equals(idunno.Bluesky.Unspecced.AtmosphereTimelineV2ActivityItem? other) -> bool
+override idunno.Bluesky.Unspecced.AtmosphereTimelineV2ActivityItem.<Clone>$() -> idunno.Bluesky.Unspecced.AtmosphereTimelineV2ActivityItem!
+idunno.Bluesky.Unspecced.AtmosphereTimelineV2ActivityItem.AtmosphereTimelineV2ActivityItem(idunno.Bluesky.Unspecced.AtmosphereTimelineV2ActivityItem! original) -> void
+idunno.Bluesky.Unspecced.AtmosphereTimelineV2ActivityItem.AtmosphereTimelineV2ActivityItem() -> void
+static idunno.Bluesky.Unspecced.AtmosphereTimelineV2FeedItem.operator !=(idunno.Bluesky.Unspecced.AtmosphereTimelineV2FeedItem? left, idunno.Bluesky.Unspecced.AtmosphereTimelineV2FeedItem? right) -> bool
+static idunno.Bluesky.Unspecced.AtmosphereTimelineV2FeedItem.operator ==(idunno.Bluesky.Unspecced.AtmosphereTimelineV2FeedItem? left, idunno.Bluesky.Unspecced.AtmosphereTimelineV2FeedItem? right) -> bool
+override idunno.Bluesky.Unspecced.AtmosphereTimelineV2FeedItem.GetHashCode() -> int
+override idunno.Bluesky.Unspecced.AtmosphereTimelineV2FeedItem.Equals(object? obj) -> bool
+virtual idunno.Bluesky.Unspecced.AtmosphereTimelineV2FeedItem.Equals(idunno.Bluesky.Unspecced.AtmosphereTimelineV2FeedItem? other) -> bool
+virtual idunno.Bluesky.Unspecced.AtmosphereTimelineV2FeedItem.<Clone>$() -> idunno.Bluesky.Unspecced.AtmosphereTimelineV2FeedItem!
+idunno.Bluesky.Unspecced.AtmosphereTimelineV2FeedItem.AtmosphereTimelineV2FeedItem(idunno.Bluesky.Unspecced.AtmosphereTimelineV2FeedItem! original) -> void
+idunno.Bluesky.Unspecced.AtmosphereTimelineV2RelatedActivity
+override idunno.Bluesky.Unspecced.AtmosphereTimelineV2RelatedActivity.ToString() -> string!
+static idunno.Bluesky.Unspecced.AtmosphereTimelineV2RelatedActivity.operator !=(idunno.Bluesky.Unspecced.AtmosphereTimelineV2RelatedActivity? left, idunno.Bluesky.Unspecced.AtmosphereTimelineV2RelatedActivity? right) -> bool
+static idunno.Bluesky.Unspecced.AtmosphereTimelineV2RelatedActivity.operator ==(idunno.Bluesky.Unspecced.AtmosphereTimelineV2RelatedActivity? left, idunno.Bluesky.Unspecced.AtmosphereTimelineV2RelatedActivity? right) -> bool
+override idunno.Bluesky.Unspecced.AtmosphereTimelineV2RelatedActivity.GetHashCode() -> int
+override idunno.Bluesky.Unspecced.AtmosphereTimelineV2RelatedActivity.Equals(object? obj) -> bool
+idunno.Bluesky.Unspecced.AtmosphereTimelineV2RelatedActivity.Equals(idunno.Bluesky.Unspecced.AtmosphereTimelineV2RelatedActivity? other) -> bool
+idunno.Bluesky.Unspecced.AtmosphereTimelineV2RelatedActivity.<Clone>$() -> idunno.Bluesky.Unspecced.AtmosphereTimelineV2RelatedActivity!
+idunno.Bluesky.Unspecced.AtmosphereTimelineV2RelatedActivity.AtmosphereTimelineV2RelatedActivity() -> void
+override idunno.Bluesky.Unspecced.AtmosphereTimelineV2.ToString() -> string!
+static idunno.Bluesky.Unspecced.AtmosphereTimelineV2.operator !=(idunno.Bluesky.Unspecced.AtmosphereTimelineV2? left, idunno.Bluesky.Unspecced.AtmosphereTimelineV2? right) -> bool
+static idunno.Bluesky.Unspecced.AtmosphereTimelineV2.operator ==(idunno.Bluesky.Unspecced.AtmosphereTimelineV2? left, idunno.Bluesky.Unspecced.AtmosphereTimelineV2? right) -> bool
+override idunno.Bluesky.Unspecced.AtmosphereTimelineV2.GetHashCode() -> int
+override idunno.Bluesky.Unspecced.AtmosphereTimelineV2.Equals(object? obj) -> bool
+idunno.Bluesky.Unspecced.AtmosphereTimelineV2.Equals(idunno.Bluesky.Unspecced.AtmosphereTimelineV2? other) -> bool
+idunno.Bluesky.Unspecced.AtmosphereTimelineV2.<Clone>$() -> idunno.Bluesky.Unspecced.AtmosphereTimelineV2!
+idunno.Bluesky.Unspecced.AtmosphereTimelineV2.AtmosphereTimelineV2() -> void
+idunno.Bluesky.Unspecced.AtmosphereTimelineV2Subject
+override idunno.Bluesky.Unspecced.AtmosphereTimelineV2Subject.ToString() -> string!
+static idunno.Bluesky.Unspecced.AtmosphereTimelineV2Subject.operator !=(idunno.Bluesky.Unspecced.AtmosphereTimelineV2Subject? left, idunno.Bluesky.Unspecced.AtmosphereTimelineV2Subject? right) -> bool
+static idunno.Bluesky.Unspecced.AtmosphereTimelineV2Subject.operator ==(idunno.Bluesky.Unspecced.AtmosphereTimelineV2Subject? left, idunno.Bluesky.Unspecced.AtmosphereTimelineV2Subject? right) -> bool
+override idunno.Bluesky.Unspecced.AtmosphereTimelineV2Subject.GetHashCode() -> int
+override idunno.Bluesky.Unspecced.AtmosphereTimelineV2Subject.Equals(object? obj) -> bool
+idunno.Bluesky.Unspecced.AtmosphereTimelineV2Subject.Equals(idunno.Bluesky.Unspecced.AtmosphereTimelineV2Subject? other) -> bool
+idunno.Bluesky.Unspecced.AtmosphereTimelineV2Subject.<Clone>$() -> idunno.Bluesky.Unspecced.AtmosphereTimelineV2Subject!
+idunno.Bluesky.Unspecced.AtmosphereTimelineV2Subject.AtmosphereTimelineV2Subject() -> void
+idunno.Bluesky.Unspecced.AtmosphereTimelineV2ActorGroupActivity
+override idunno.Bluesky.Unspecced.AtmosphereTimelineV2ActorGroupActivity.ToString() -> string!
+static idunno.Bluesky.Unspecced.AtmosphereTimelineV2ActorGroupActivity.operator !=(idunno.Bluesky.Unspecced.AtmosphereTimelineV2ActorGroupActivity? left, idunno.Bluesky.Unspecced.AtmosphereTimelineV2ActorGroupActivity? right) -> bool
+static idunno.Bluesky.Unspecced.AtmosphereTimelineV2ActorGroupActivity.operator ==(idunno.Bluesky.Unspecced.AtmosphereTimelineV2ActorGroupActivity? left, idunno.Bluesky.Unspecced.AtmosphereTimelineV2ActorGroupActivity? right) -> bool
+override idunno.Bluesky.Unspecced.AtmosphereTimelineV2ActorGroupActivity.GetHashCode() -> int
+override idunno.Bluesky.Unspecced.AtmosphereTimelineV2ActorGroupActivity.Equals(object? obj) -> bool
+idunno.Bluesky.Unspecced.AtmosphereTimelineV2ActorGroupActivity.Equals(idunno.Bluesky.Unspecced.AtmosphereTimelineV2ActorGroupActivity? other) -> bool
+idunno.Bluesky.Unspecced.AtmosphereTimelineV2ActorGroupActivity.<Clone>$() -> idunno.Bluesky.Unspecced.AtmosphereTimelineV2ActorGroupActivity!
+idunno.Bluesky.Unspecced.AtmosphereTimelineV2ActorGroupActivity.AtmosphereTimelineV2ActorGroupActivity() -> void
+idunno.Bluesky.Unspecced.AtmosphereTimelineV2ActorGroup
+override idunno.Bluesky.Unspecced.AtmosphereTimelineV2ActorGroup.EqualityContract.get -> System.Type!
+override idunno.Bluesky.Unspecced.AtmosphereTimelineV2ActorGroup.ToString() -> string!
+override idunno.Bluesky.Unspecced.AtmosphereTimelineV2ActorGroup.PrintMembers(System.Text.StringBuilder! builder) -> bool
+static idunno.Bluesky.Unspecced.AtmosphereTimelineV2ActorGroup.operator !=(idunno.Bluesky.Unspecced.AtmosphereTimelineV2ActorGroup? left, idunno.Bluesky.Unspecced.AtmosphereTimelineV2ActorGroup? right) -> bool
+static idunno.Bluesky.Unspecced.AtmosphereTimelineV2ActorGroup.operator ==(idunno.Bluesky.Unspecced.AtmosphereTimelineV2ActorGroup? left, idunno.Bluesky.Unspecced.AtmosphereTimelineV2ActorGroup? right) -> bool
+override idunno.Bluesky.Unspecced.AtmosphereTimelineV2ActorGroup.GetHashCode() -> int
+override idunno.Bluesky.Unspecced.AtmosphereTimelineV2ActorGroup.Equals(object? obj) -> bool
+override sealed idunno.Bluesky.Unspecced.AtmosphereTimelineV2ActorGroup.Equals(idunno.Bluesky.Unspecced.AtmosphereTimelineV2FeedItem? other) -> bool
+virtual idunno.Bluesky.Unspecced.AtmosphereTimelineV2ActorGroup.Equals(idunno.Bluesky.Unspecced.AtmosphereTimelineV2ActorGroup? other) -> bool
+override idunno.Bluesky.Unspecced.AtmosphereTimelineV2ActorGroup.<Clone>$() -> idunno.Bluesky.Unspecced.AtmosphereTimelineV2ActorGroup!
+idunno.Bluesky.Unspecced.AtmosphereTimelineV2ActorGroup.AtmosphereTimelineV2ActorGroup(idunno.Bluesky.Unspecced.AtmosphereTimelineV2ActorGroup! original) -> void
+idunno.Bluesky.Unspecced.AtmosphereTimelineV2ActorGroup.AtmosphereTimelineV2ActorGroup() -> void
+idunno.Bluesky.Unspecced.AtmosphereTimelineV2SubjectGroupActivity
+override idunno.Bluesky.Unspecced.AtmosphereTimelineV2SubjectGroupActivity.ToString() -> string!
+static idunno.Bluesky.Unspecced.AtmosphereTimelineV2SubjectGroupActivity.operator !=(idunno.Bluesky.Unspecced.AtmosphereTimelineV2SubjectGroupActivity? left, idunno.Bluesky.Unspecced.AtmosphereTimelineV2SubjectGroupActivity? right) -> bool
+static idunno.Bluesky.Unspecced.AtmosphereTimelineV2SubjectGroupActivity.operator ==(idunno.Bluesky.Unspecced.AtmosphereTimelineV2SubjectGroupActivity? left, idunno.Bluesky.Unspecced.AtmosphereTimelineV2SubjectGroupActivity? right) -> bool
+override idunno.Bluesky.Unspecced.AtmosphereTimelineV2SubjectGroupActivity.GetHashCode() -> int
+override idunno.Bluesky.Unspecced.AtmosphereTimelineV2SubjectGroupActivity.Equals(object? obj) -> bool
+idunno.Bluesky.Unspecced.AtmosphereTimelineV2SubjectGroupActivity.Equals(idunno.Bluesky.Unspecced.AtmosphereTimelineV2SubjectGroupActivity? other) -> bool
+idunno.Bluesky.Unspecced.AtmosphereTimelineV2SubjectGroupActivity.<Clone>$() -> idunno.Bluesky.Unspecced.AtmosphereTimelineV2SubjectGroupActivity!
+idunno.Bluesky.Unspecced.AtmosphereTimelineV2SubjectGroupActivity.AtmosphereTimelineV2SubjectGroupActivity() -> void
+idunno.Bluesky.Unspecced.AtmosphereTimelineV2SubjectGroup
+override idunno.Bluesky.Unspecced.AtmosphereTimelineV2SubjectGroup.EqualityContract.get -> System.Type!
+override idunno.Bluesky.Unspecced.AtmosphereTimelineV2SubjectGroup.ToString() -> string!
+override idunno.Bluesky.Unspecced.AtmosphereTimelineV2SubjectGroup.PrintMembers(System.Text.StringBuilder! builder) -> bool
+static idunno.Bluesky.Unspecced.AtmosphereTimelineV2SubjectGroup.operator !=(idunno.Bluesky.Unspecced.AtmosphereTimelineV2SubjectGroup? left, idunno.Bluesky.Unspecced.AtmosphereTimelineV2SubjectGroup? right) -> bool
+static idunno.Bluesky.Unspecced.AtmosphereTimelineV2SubjectGroup.operator ==(idunno.Bluesky.Unspecced.AtmosphereTimelineV2SubjectGroup? left, idunno.Bluesky.Unspecced.AtmosphereTimelineV2SubjectGroup? right) -> bool
+override idunno.Bluesky.Unspecced.AtmosphereTimelineV2SubjectGroup.GetHashCode() -> int
+override idunno.Bluesky.Unspecced.AtmosphereTimelineV2SubjectGroup.Equals(object? obj) -> bool
+override sealed idunno.Bluesky.Unspecced.AtmosphereTimelineV2SubjectGroup.Equals(idunno.Bluesky.Unspecced.AtmosphereTimelineV2FeedItem? other) -> bool
+virtual idunno.Bluesky.Unspecced.AtmosphereTimelineV2SubjectGroup.Equals(idunno.Bluesky.Unspecced.AtmosphereTimelineV2SubjectGroup? other) -> bool
+override idunno.Bluesky.Unspecced.AtmosphereTimelineV2SubjectGroup.<Clone>$() -> idunno.Bluesky.Unspecced.AtmosphereTimelineV2SubjectGroup!
+idunno.Bluesky.Unspecced.AtmosphereTimelineV2SubjectGroup.AtmosphereTimelineV2SubjectGroup(idunno.Bluesky.Unspecced.AtmosphereTimelineV2SubjectGroup! original) -> void
+idunno.Bluesky.Unspecced.AtmosphereTimelineV2SubjectGroup.AtmosphereTimelineV2SubjectGroup() -> void
+idunno.Bluesky.Unspecced.RecommendationReadOnlyCollection<T>
+virtual idunno.Bluesky.Chat.ConversationKind.<Clone>$() -> idunno.Bluesky.Chat.ConversationKind!
+override idunno.Bluesky.Chat.MessageAndReactionView.EqualityContract.get -> System.Type!
+override idunno.Bluesky.Chat.MessageAndReactionView.PrintMembers(System.Text.StringBuilder! builder) -> bool
+override sealed idunno.Bluesky.Chat.MessageAndReactionView.Equals(idunno.Bluesky.Chat.MessageAndReactionViewBase? other) -> bool
+override idunno.Bluesky.Chat.MessageAndReactionView.<Clone>$() -> idunno.Bluesky.Chat.MessageAndReactionView!
+idunno.Bluesky.Chat.MessageAndReactionViewBase
+virtual idunno.Bluesky.Chat.MessageAndReactionViewBase.EqualityContract.get -> System.Type!
+override idunno.Bluesky.Chat.MessageAndReactionViewBase.ToString() -> string!
+virtual idunno.Bluesky.Chat.MessageAndReactionViewBase.PrintMembers(System.Text.StringBuilder! builder) -> bool
+static idunno.Bluesky.Chat.MessageAndReactionViewBase.operator !=(idunno.Bluesky.Chat.MessageAndReactionViewBase? left, idunno.Bluesky.Chat.MessageAndReactionViewBase? right) -> bool
+static idunno.Bluesky.Chat.MessageAndReactionViewBase.operator ==(idunno.Bluesky.Chat.MessageAndReactionViewBase? left, idunno.Bluesky.Chat.MessageAndReactionViewBase? right) -> bool
+override idunno.Bluesky.Chat.MessageAndReactionViewBase.GetHashCode() -> int
+override idunno.Bluesky.Chat.MessageAndReactionViewBase.Equals(object? obj) -> bool
+virtual idunno.Bluesky.Chat.MessageAndReactionViewBase.Equals(idunno.Bluesky.Chat.MessageAndReactionViewBase? other) -> bool
+virtual idunno.Bluesky.Chat.MessageAndReactionViewBase.<Clone>$() -> idunno.Bluesky.Chat.MessageAndReactionViewBase!
+idunno.Bluesky.Chat.MessageAndReactionViewBase.MessageAndReactionViewBase(idunno.Bluesky.Chat.MessageAndReactionViewBase! original) -> void
+idunno.Bluesky.Embed.Gallery.GalleryItemConverter
+idunno.Bluesky.Embed.Gallery.IGalleryItem
+idunno.Bluesky.Embed.Gallery.IGalleryViewItem
+idunno.Bluesky.Embed.Gallery.UnknownGalleryItem
+idunno.Bluesky.Embed.External.GalleryViewerState
+override idunno.Bluesky.Embed.External.GalleryViewerState.ToString() -> string!
+static idunno.Bluesky.Embed.External.GalleryViewerState.operator !=(idunno.Bluesky.Embed.External.GalleryViewerState? left, idunno.Bluesky.Embed.External.GalleryViewerState? right) -> bool
+static idunno.Bluesky.Embed.External.GalleryViewerState.operator ==(idunno.Bluesky.Embed.External.GalleryViewerState? left, idunno.Bluesky.Embed.External.GalleryViewerState? right) -> bool
+override idunno.Bluesky.Embed.External.GalleryViewerState.GetHashCode() -> int
+override idunno.Bluesky.Embed.External.GalleryViewerState.Equals(object? obj) -> bool
+idunno.Bluesky.Embed.External.GalleryViewerState.Equals(idunno.Bluesky.Embed.External.GalleryViewerState? other) -> bool
+idunno.Bluesky.Embed.External.GalleryViewerState.<Clone>$() -> idunno.Bluesky.Embed.External.GalleryViewerState!
+idunno.Bluesky.Embed.External.GalleryViewerState.GalleryViewerState() -> void
+idunno.Bluesky.Embed.Gallery.ViewItemConverter
+idunno.Bluesky.Embed.External.ArticlePublicationViewerState
+override idunno.Bluesky.Embed.External.ArticlePublicationViewerState.ToString() -> string!
+static idunno.Bluesky.Embed.External.ArticlePublicationViewerState.operator !=(idunno.Bluesky.Embed.External.ArticlePublicationViewerState? left, idunno.Bluesky.Embed.External.ArticlePublicationViewerState? right) -> bool
+static idunno.Bluesky.Embed.External.ArticlePublicationViewerState.operator ==(idunno.Bluesky.Embed.External.ArticlePublicationViewerState? left, idunno.Bluesky.Embed.External.ArticlePublicationViewerState? right) -> bool
+override idunno.Bluesky.Embed.External.ArticlePublicationViewerState.GetHashCode() -> int
+override idunno.Bluesky.Embed.External.ArticlePublicationViewerState.Equals(object? obj) -> bool
+idunno.Bluesky.Embed.External.ArticlePublicationViewerState.Equals(idunno.Bluesky.Embed.External.ArticlePublicationViewerState? other) -> bool
+idunno.Bluesky.Embed.External.ArticlePublicationViewerState.<Clone>$() -> idunno.Bluesky.Embed.External.ArticlePublicationViewerState!
+idunno.Bluesky.Embed.External.ArticlePublicationViewerState.ArticlePublicationViewerState() -> void
+idunno.Bluesky.Embed.External.ArticleViewerState
+override idunno.Bluesky.Embed.External.ArticleViewerState.ToString() -> string!
+static idunno.Bluesky.Embed.External.ArticleViewerState.operator !=(idunno.Bluesky.Embed.External.ArticleViewerState? left, idunno.Bluesky.Embed.External.ArticleViewerState? right) -> bool
+static idunno.Bluesky.Embed.External.ArticleViewerState.operator ==(idunno.Bluesky.Embed.External.ArticleViewerState? left, idunno.Bluesky.Embed.External.ArticleViewerState? right) -> bool
+override idunno.Bluesky.Embed.External.ArticleViewerState.GetHashCode() -> int
+override idunno.Bluesky.Embed.External.ArticleViewerState.Equals(object? obj) -> bool
+idunno.Bluesky.Embed.External.ArticleViewerState.Equals(idunno.Bluesky.Embed.External.ArticleViewerState? other) -> bool
+idunno.Bluesky.Embed.External.ArticleViewerState.<Clone>$() -> idunno.Bluesky.Embed.External.ArticleViewerState!
+idunno.Bluesky.Embed.External.ArticleViewerState.ArticleViewerState() -> void
+idunno.Bluesky.Embed.Gallery.UnknownGalleryViewItem
+idunno.Bluesky.Unspecced.ThreadItemValue.ExtensionData.get -> System.Collections.Generic.IDictionary<string!, System.Text.Json.JsonElement>?
+idunno.Bluesky.Unspecced.ThreadItemValue.ExtensionData.set -> void
+idunno.Bluesky.Unspecced.RecommendationReadOnlyCollection<T>.RecommendationReadOnlyCollection(System.Collections.Generic.IList<T>! list, string? recommendationId) -> void
+idunno.Bluesky.Unspecced.RecommendationReadOnlyCollection<T>.RecommendationReadOnlyCollection() -> void
+idunno.Bluesky.Unspecced.RecommendationReadOnlyCollection<T>.RecommendationId.get -> string?
+idunno.Bluesky.Unspecced.RecommendationReadOnlyCollection<T>.RecommendationReadOnlyCollection(System.Collections.Generic.ICollection<T>! collection, string? recommendationId) -> void
+idunno.Bluesky.Actor.VerificationView.VerificationView(idunno.AtProto.Did! issuer, idunno.AtProto.AtUri! uri, bool isValid, System.DateTimeOffset createdAt, string? issuerDisplayName, idunno.AtProto.Handle? issuerHandle) -> void
+idunno.Bluesky.Actor.VerificationState.VerificationState(System.Collections.Generic.ICollection<idunno.Bluesky.Actor.VerificationView!>! verifications, string! verifiedStatusString, string! trustedVerifierStatusString) -> void
+idunno.Bluesky.Actor.VerificationState.VerifiedStatusString.init -> void
+idunno.Bluesky.Actor.VerificationState.VerifiedStatusString.get -> string!
+idunno.Bluesky.Actor.VerificationState.TrustedVerifierStatusString.get -> string!
+idunno.Bluesky.Actor.VerificationState.TrustedVerifierStatusString.init -> void
+idunno.Bluesky.Actor.SuggestedProfiles.RecId.get -> long?
+idunno.Bluesky.Actor.SuggestedProfiles.RecId.init -> void
+idunno.Bluesky.Unspecced.ThreadItemPost.ThreadItemPost(idunno.Bluesky.Feed.PostView! post, bool moreParents, int moreReplies, bool opThread, int? opThreadPostIndex, int? opThreadPostCount, bool hiddenByThreadGate, bool mutedByViewer) -> void
+idunno.Bluesky.Unspecced.ThreadItemBlocked.ThreadItemBlocked(idunno.Bluesky.Feed.BlockedAuthor! author) -> void
+idunno.Bluesky.Unspecced.AtmosphereTimelineV2SubjectGroupActivity.Reference.get -> idunno.AtProto.Repo.StrongReference!
+idunno.Bluesky.Unspecced.AtmosphereTimelineV2SubjectGroupActivity.Reference.init -> void
+idunno.Bluesky.Unspecced.AtmosphereTimelineV2SubjectGroupActivity.IndexedAt.get -> System.DateTimeOffset
+idunno.Bluesky.Unspecced.AtmosphereTimelineV2SubjectGroupActivity.IndexedAt.init -> void
+idunno.Bluesky.Unspecced.AtmosphereTimelineV2SubjectGroupActivity.Actor.get -> idunno.AtProto.Did!
+idunno.Bluesky.Unspecced.AtmosphereTimelineV2SubjectGroupActivity.Actor.init -> void
+idunno.Bluesky.Unspecced.AtmosphereTimelineV2SubjectGroup.Collection.init -> void
+idunno.Bluesky.Unspecced.AtmosphereTimelineV2SubjectGroup.Collection.get -> idunno.AtProto.Nsid!
+idunno.Bluesky.Unspecced.AtmosphereTimelineV2SubjectGroup.IndexedAt.get -> System.DateTimeOffset
+idunno.Bluesky.Unspecced.AtmosphereTimelineV2SubjectGroup.IndexedAt.init -> void
+idunno.Bluesky.Unspecced.AtmosphereTimelineV2SubjectGroup.Subject.get -> idunno.Bluesky.Unspecced.AtmosphereTimelineV2Subject!
+idunno.Bluesky.Unspecced.AtmosphereTimelineV2SubjectGroup.Subject.init -> void
+idunno.Bluesky.Unspecced.AtmosphereTimelineV2SubjectGroup.Activities.get -> System.Collections.Generic.IReadOnlyCollection<idunno.Bluesky.Unspecced.AtmosphereTimelineV2SubjectGroupActivity!>!
+idunno.Bluesky.Unspecced.AtmosphereTimelineV2ActorGroupActivity.Reference.get -> idunno.AtProto.Repo.StrongReference!
+idunno.Bluesky.Unspecced.AtmosphereTimelineV2ActorGroupActivity.Reference.init -> void
+idunno.Bluesky.Unspecced.AtmosphereTimelineV2ActorGroupActivity.IndexedAt.get -> System.DateTimeOffset
+idunno.Bluesky.Unspecced.AtmosphereTimelineV2ActorGroupActivity.IndexedAt.init -> void
+idunno.Bluesky.Unspecced.AtmosphereTimelineV2ActorGroupActivity.Subject.init -> void
+idunno.Bluesky.Unspecced.AtmosphereTimelineV2ActorGroupActivity.Subject.get -> idunno.AtProto.AtUri!
+idunno.Bluesky.Unspecced.AtmosphereTimelineV2ActorGroup.Collection.get -> idunno.AtProto.Nsid!
+idunno.Bluesky.Unspecced.AtmosphereTimelineV2SubjectGroup.Activities.init -> void
+idunno.Bluesky.Unspecced.AtmosphereTimelineV2ActorGroup.Collection.init -> void
+idunno.Bluesky.Unspecced.AtmosphereTimelineV2ActorGroup.Actor.get -> idunno.AtProto.Did!
+idunno.Bluesky.Unspecced.AtmosphereTimelineV2ActorGroup.IndexedAt.get -> System.DateTimeOffset
+idunno.Bluesky.Unspecced.AtmosphereTimelineV2ActorGroup.IndexedAt.init -> void
+idunno.Bluesky.Unspecced.AtmosphereTimelineV2ActorGroup.Actor.init -> void
+idunno.Bluesky.Unspecced.AtmosphereTimelineV2ActorGroup.Subjects.get -> System.Collections.Generic.IReadOnlyCollection<idunno.Bluesky.Unspecced.AtmosphereTimelineV2Subject!>!
+idunno.Bluesky.Unspecced.AtmosphereTimelineV2ActorGroup.Subjects.init -> void
+idunno.Bluesky.Unspecced.AtmosphereTimelineV2ActorGroup.Activities.get -> System.Collections.Generic.IReadOnlyCollection<idunno.Bluesky.Unspecced.AtmosphereTimelineV2ActorGroupActivity!>!
+idunno.Bluesky.Unspecced.AtmosphereTimelineV2ActorGroup.Activities.init -> void
+idunno.Bluesky.Unspecced.AtmosphereTimelineV2Subject.Reference.get -> idunno.AtProto.Repo.StrongReference!
+idunno.Bluesky.Unspecced.AtmosphereTimelineV2Subject.Reference.init -> void
+idunno.Bluesky.Unspecced.AtmosphereTimelineV2Subject.View.get -> idunno.Bluesky.View!
+idunno.Bluesky.Unspecced.AtmosphereTimelineV2Subject.BskyPostRef.get -> idunno.AtProto.Repo.StrongReference?
+idunno.Bluesky.Unspecced.AtmosphereTimelineV2Subject.BskyPostRef.init -> void
+idunno.Bluesky.Unspecced.AtmosphereTimelineV2Subject.View.init -> void
+idunno.Bluesky.Unspecced.AtmosphereTimelineV2Subject.BskyPostView.init -> void
+idunno.Bluesky.Unspecced.AtmosphereTimelineV2Subject.BskyPostView.get -> idunno.Bluesky.Feed.PostView?
+idunno.Bluesky.Unspecced.AtmosphereTimelineV2RelatedActivity.Reference.get -> idunno.AtProto.Repo.StrongReference!
+idunno.Bluesky.Unspecced.AtmosphereTimelineV2RelatedActivity.Reference.init -> void
+idunno.Bluesky.Unspecced.AtmosphereTimelineV2RelatedActivity.Collection.get -> idunno.AtProto.Nsid!
+idunno.Bluesky.Unspecced.AtmosphereTimelineV2RelatedActivity.Collection.init -> void
+idunno.Bluesky.Unspecced.AtmosphereTimelineV2RelatedActivity.IndexedAt.get -> System.DateTimeOffset
+idunno.Bluesky.Unspecced.AtmosphereTimelineV2RelatedActivity.IndexedAt.init -> void
+idunno.Bluesky.Unspecced.AtmosphereTimelineV2RelatedActivity.Actor.get -> idunno.AtProto.Did!
+idunno.Bluesky.Unspecced.AtmosphereTimelineV2RelatedActivity.Actor.init -> void
+idunno.Bluesky.Unspecced.AtmosphereTimelineV2ActivityItem.Reference.get -> idunno.AtProto.Repo.StrongReference!
+idunno.Bluesky.Unspecced.AtmosphereTimelineV2ActivityItem.Reference.init -> void
+idunno.Bluesky.Unspecced.AtmosphereTimelineV2ActivityItem.Collection.get -> idunno.AtProto.Nsid!
+idunno.Bluesky.Unspecced.AtmosphereTimelineV2ActivityItem.IndexedAt.get -> System.DateTimeOffset
+idunno.Bluesky.Unspecced.AtmosphereTimelineV2ActivityItem.Collection.init -> void
+idunno.Bluesky.Unspecced.AtmosphereTimelineV2ActivityItem.IndexedAt.init -> void
+idunno.Bluesky.Unspecced.AtmosphereTimelineV2ActivityItem.Actor.get -> idunno.AtProto.Did!
+idunno.Bluesky.Unspecced.AtmosphereTimelineV2ActivityItem.Actor.init -> void
+idunno.Bluesky.Unspecced.AtmosphereTimelineV2ActivityItem.Subject.get -> idunno.Bluesky.Unspecced.AtmosphereTimelineV2Subject!
+idunno.Bluesky.Unspecced.AtmosphereTimelineV2ActivityItem.Subject.init -> void
+idunno.Bluesky.Unspecced.AtmosphereTimelineV2ActivityItem.RelatedActivity.get -> System.Collections.Generic.IReadOnlyCollection<idunno.Bluesky.Unspecced.AtmosphereTimelineV2RelatedActivity!>?
+idunno.Bluesky.Unspecced.AtmosphereTimelineV2ActivityItem.RelatedActivity.init -> void
+idunno.Bluesky.Unspecced.AtmosphereTimelineV2FeedItem.AtmosphereTimelineV2FeedItem() -> void
+idunno.Bluesky.Unspecced.AtmosphereTimelineV2FeedItem.ExtensionData.get -> System.Collections.Generic.IDictionary<string!, System.Text.Json.JsonElement>?
+idunno.Bluesky.Unspecced.AtmosphereTimelineV2FeedItem.ExtensionData.set -> void
+idunno.Bluesky.Unspecced.AtmosphereTimelineV2.Cursor.get -> string?
+idunno.Bluesky.Unspecced.AtmosphereTimelineV2.Cursor.init -> void
+idunno.Bluesky.Unspecced.AtmosphereTimelineV2.Feed.get -> System.Collections.Generic.IReadOnlyCollection<idunno.Bluesky.Unspecced.AtmosphereTimelineV2FeedItem!>!
+idunno.Bluesky.Unspecced.AtmosphereTimelineV2.Feed.init -> void
+idunno.Bluesky.Unspecced.AtmosphereTimelineV2.RelatedViews.get -> System.Collections.Generic.IReadOnlyCollection<idunno.Bluesky.View!>!
+idunno.Bluesky.Unspecced.AtmosphereTimelineV2.RelatedViews.init -> void
+idunno.Bluesky.Unspecced.AtmosphereTimelineRelatedGroup.Collection.get -> idunno.AtProto.Nsid!
+idunno.Bluesky.Unspecced.AtmosphereTimelineRelatedGroup.Collection.init -> void
+idunno.Bluesky.Unspecced.AtmosphereTimelineRelatedGroup.Activities.get -> System.Collections.Generic.IReadOnlyCollection<idunno.Bluesky.Unspecced.AtmosphereTimelineGroupItem!>!
+idunno.Bluesky.Unspecced.AtmosphereTimelineRelatedGroup.Activities.init -> void
+idunno.Bluesky.Unspecced.AtmosphereTimelineRelatedGroup.Actors.get -> System.Collections.Generic.IReadOnlyCollection<idunno.Bluesky.Actor.ProfileViewBasic!>!
+idunno.Bluesky.Unspecced.AtmosphereTimelineRelatedGroup.Actors.init -> void
+idunno.Bluesky.Unspecced.AtmosphereTimelineGroupItem.Record.get -> idunno.Bluesky.Unspecced.AtmosphereTimelineActivityRecord!
+idunno.Bluesky.Unspecced.AtmosphereTimelineGroupItem.Record.init -> void
+idunno.Bluesky.Unspecced.AtmosphereTimelineGroupItem.Collection.get -> idunno.AtProto.Nsid!
+idunno.Bluesky.Unspecced.AtmosphereTimelineGroupItem.Collection.init -> void
+idunno.Bluesky.Unspecced.AtmosphereTimelineSubject.Uri.get -> idunno.AtProto.AtUri!
+idunno.Bluesky.Unspecced.AtmosphereTimelineSubject.Uri.init -> void
+idunno.Bluesky.Unspecced.AtmosphereTimelineSubject.ViewerState.get -> idunno.Bluesky.Unspecced.AtmosphereTimelineViewerState!
+idunno.Bluesky.Unspecced.AtmosphereTimelineSubject.BskyPostRef.get -> idunno.AtProto.Repo.StrongReference?
+idunno.Bluesky.Unspecced.AtmosphereTimelineSubject.ViewBskyPost.get -> idunno.Bluesky.Feed.PostView?
+idunno.Bluesky.Unspecced.AtmosphereTimelineSubject.ViewBskyPost.init -> void
+idunno.Bluesky.Unspecced.AtmosphereTimelineViewerState.Subscribed.get -> bool
+idunno.Bluesky.Unspecced.AtmosphereTimelineViewerState.Subscribed.init -> void
+idunno.Bluesky.Unspecced.AtmosphereTimelineActivityRecord.Uri.get -> idunno.AtProto.AtUri!
+idunno.Bluesky.Unspecced.AtmosphereTimelineActivityRecord.Uri.init -> void
+idunno.Bluesky.Unspecced.AtmosphereTimelineActivityRecord.Cid.get -> idunno.AtProto.Cid!
+idunno.Bluesky.Unspecced.AtmosphereTimelineActivityRecord.Cid.init -> void
+idunno.Bluesky.Unspecced.AtmosphereTimelineActivityRecord.IndexedAt.get -> System.DateTimeOffset
+idunno.Bluesky.Unspecced.AtmosphereTimelineActivityRecord.IndexedAt.init -> void
+idunno.Bluesky.Unspecced.AtmosphereTimelineSubject.View.init -> void
+idunno.Bluesky.Unspecced.AtmosphereTimelineSubject.View.get -> idunno.Bluesky.View!
+idunno.Bluesky.Unspecced.AtmosphereTimelineSubject.BskyPostRef.init -> void
+idunno.Bluesky.Unspecced.AtmosphereTimelineSubject.ViewerState.init -> void
+idunno.Bluesky.Unspecced.AtmosphereTimelineSubjectGroup.Id.get -> string!
+idunno.Bluesky.Unspecced.AtmosphereTimelineSubjectGroup.Id.init -> void
+idunno.Bluesky.Unspecced.AtmosphereTimelineSubjectGroup.Collection.get -> idunno.AtProto.Nsid!
+idunno.Bluesky.Unspecced.AtmosphereTimelineSubjectGroup.Collection.init -> void
+idunno.Bluesky.Unspecced.AtmosphereTimelineSubjectGroup.IndexedAt.init -> void
+idunno.Bluesky.Unspecced.AtmosphereTimelineSubjectGroup.Subject.get -> idunno.Bluesky.Unspecced.AtmosphereTimelineSubject!
+idunno.Bluesky.Unspecced.AtmosphereTimelineSubjectGroup.IndexedAt.get -> System.DateTimeOffset
+idunno.Bluesky.Unspecced.AtmosphereTimelineSubjectGroup.Subject.init -> void
+idunno.Bluesky.Unspecced.AtmosphereTimelineSubjectGroup.Activities.get -> System.Collections.Generic.IReadOnlyCollection<idunno.Bluesky.Unspecced.AtmosphereTimelineGroupItem!>!
+idunno.Bluesky.Unspecced.AtmosphereTimelineSubjectGroup.Activities.init -> void
+idunno.Bluesky.Unspecced.AtmosphereTimelineSubjectGroup.Actors.get -> System.Collections.Generic.IReadOnlyCollection<idunno.Bluesky.Actor.ProfileViewBasic!>!
+idunno.Bluesky.Unspecced.AtmosphereTimelineSubjectGroup.Actors.init -> void
+idunno.Bluesky.AgeAssurance.State.StatusValue.get -> string!
+idunno.Bluesky.AgeAssurance.State.StatusValue.init -> void
+idunno.Bluesky.Unspecced.AtmosphereTimelineActorGroup.Id.get -> string!
+idunno.Bluesky.AgeAssurance.State.AccessValue.init -> void
+idunno.Bluesky.AgeAssurance.State.AccessValue.get -> string!
+idunno.Bluesky.Unspecced.AtmosphereTimelineActorGroup.Id.init -> void
+idunno.Bluesky.Unspecced.AtmosphereTimelineActorGroup.Collection.get -> idunno.AtProto.Nsid!
+idunno.Bluesky.Unspecced.AtmosphereTimelineActorGroup.IndexedAt.get -> System.DateTimeOffset
+idunno.Bluesky.Unspecced.AtmosphereTimelineActorGroup.Collection.init -> void
+idunno.Bluesky.Unspecced.AtmosphereTimelineActorGroup.IndexedAt.init -> void
+idunno.Bluesky.Unspecced.AtmosphereTimelineActorGroup.Actor.get -> idunno.AtProto.Did!
+idunno.Bluesky.Unspecced.AtmosphereTimelineActorGroup.Item.get -> idunno.Bluesky.Unspecced.AtmosphereTimelineActivityItem!
+idunno.Bluesky.Unspecced.AtmosphereTimelineActorGroup.Actor.init -> void
+idunno.Bluesky.Unspecced.AtmosphereTimelineActorGroup.Item.init -> void
+idunno.Bluesky.Unspecced.AtmosphereTimelineActorGroup.Uris.get -> System.Collections.Generic.IReadOnlyCollection<idunno.AtProto.AtUri!>!
+idunno.Bluesky.AgeAssurance.ConfigRegionRuleIfDeclaredUnderAge.AccessValue.get -> string!
+idunno.Bluesky.Unspecced.AtmosphereTimelineActorGroup.Uris.init -> void
+idunno.Bluesky.AgeAssurance.ConfigRegionRuleIfDeclaredUnderAge.AccessValue.init -> void
+idunno.Bluesky.Unspecced.AtmosphereTimelineActivityItem.Record.init -> void
+idunno.Bluesky.Unspecced.AtmosphereTimelineActivityItem.Record.get -> idunno.Bluesky.Unspecced.AtmosphereTimelineActivityRecord!
+idunno.Bluesky.Unspecced.AtmosphereTimelineActivityItem.Collection.get -> idunno.AtProto.Nsid!
+idunno.Bluesky.AgeAssurance.ConfigRegionRuleIfDeclaredOverAge.AccessValue.get -> string!
+idunno.Bluesky.Unspecced.AtmosphereTimelineActivityItem.Collection.init -> void
+idunno.Bluesky.Unspecced.AtmosphereTimelineActivityItem.ViewerState.get -> idunno.Bluesky.Unspecced.AtmosphereTimelineViewerState!
+idunno.Bluesky.AgeAssurance.ConfigRegionRuleIfDeclaredOverAge.AccessValue.init -> void
+idunno.Bluesky.Unspecced.AtmosphereTimelineActivityItem.ViewerState.init -> void
+idunno.Bluesky.Unspecced.AtmosphereTimelineActivityItem.RelatedActivity.get -> System.Collections.Generic.IReadOnlyCollection<idunno.Bluesky.Unspecced.AtmosphereTimelineRelatedGroup!>?
+idunno.Bluesky.Unspecced.AtmosphereTimelineActivityItem.RelatedActivity.init -> void
+idunno.Bluesky.Unspecced.AtmosphereTimelineActivityItem.BskyPostRef.init -> void
+idunno.Bluesky.Unspecced.AtmosphereTimelineActivityItem.BskyPostRef.get -> idunno.AtProto.Repo.StrongReference?
+idunno.Bluesky.Unspecced.AtmosphereTimelineActivityItem.ViewBskyPost.get -> idunno.Bluesky.Feed.PostView?
+idunno.Bluesky.Unspecced.AtmosphereTimelineActivityItem.ViewBskyPost.init -> void
+idunno.Bluesky.Unspecced.AtmosphereTimelineActivityItem.View.get -> idunno.Bluesky.View?
+idunno.Bluesky.Unspecced.AtmosphereTimelineActivityItem.View.init -> void
+idunno.Bluesky.AgeAssurance.ConfigRegionRuleIfAssuredUnderAge.AccessValue.get -> string!
+idunno.Bluesky.AgeAssurance.ConfigRegionRuleIfAssuredUnderAge.AccessValue.init -> void
+idunno.Bluesky.Unspecced.AtmosphereTimelineFeedItem.AtmosphereTimelineFeedItem() -> void
+idunno.Bluesky.Unspecced.AtmosphereTimelineFeedItem.ExtensionData.get -> System.Collections.Generic.IDictionary<string!, System.Text.Json.JsonElement>?
+idunno.Bluesky.Unspecced.AtmosphereTimelineFeedItem.ExtensionData.set -> void
+idunno.Bluesky.Unspecced.AtmosphereTimeline.Cursor.get -> string?
+idunno.Bluesky.Unspecced.AtmosphereTimeline.Cursor.init -> void
+idunno.Bluesky.Unspecced.AtmosphereTimeline.Feed.get -> System.Collections.Generic.IReadOnlyCollection<idunno.Bluesky.Unspecced.AtmosphereTimelineFeedItem!>!
+idunno.Bluesky.Unspecced.AtmosphereTimeline.Feed.init -> void
+idunno.Bluesky.AgeAssurance.ConfigRegionRuleIfAssuredOverAge.AccessValue.get -> string!
+idunno.Bluesky.AgeAssurance.ConfigRegionRuleIfAssuredOverAge.AccessValue.init -> void
+idunno.Bluesky.Unspecced.AtmosphereRecordReference.AtmosphereRecordReference(idunno.AtProto.AtUri! uri, idunno.AtProto.Cid? cid = null) -> void
+idunno.Bluesky.Unspecced.AtmosphereRecordReference.Uri.get -> idunno.AtProto.AtUri!
+idunno.Bluesky.Unspecced.AtmosphereRecordReference.Cid.get -> idunno.AtProto.Cid?
+idunno.Bluesky.Unspecced.AtmosphereRecordReference.Cid.init -> void
+idunno.Bluesky.Unspecced.AtmosphereRecordReference.Uri.init -> void
+idunno.Bluesky.Unspecced.AtmosphereRecordView.AssociatedRefs.get -> System.Collections.Generic.IReadOnlyCollection<idunno.AtProto.Repo.StrongReference!>?
+idunno.Bluesky.Unspecced.AtmosphereRecordView.AssociatedRefs.init -> void
+idunno.Bluesky.AgeAssurance.ConfigRegionRuleIfAccountOlderThan.AccessValue.get -> string!
+idunno.Bluesky.AgeAssurance.ConfigRegionRuleIfAccountOlderThan.AccessValue.init -> void
+idunno.Bluesky.Unspecced.AtmosphereRecordView.AssociatedRecords.get -> System.Collections.Generic.IReadOnlyCollection<System.Text.Json.JsonElement>?
+idunno.Bluesky.Unspecced.AtmosphereRecordView.AssociatedRecords.init -> void
+idunno.Bluesky.Unspecced.AtmosphereRecommendedActivityItem.AtmosphereRecommendedActivityItem(idunno.Bluesky.View! view, string? feedContext = null) -> void
+idunno.Bluesky.Unspecced.AtmosphereRecommendedActivityItem.View.get -> idunno.Bluesky.View!
+idunno.Bluesky.Unspecced.AtmosphereRecommendedActivityItem.View.init -> void
+idunno.Bluesky.Unspecced.AtmosphereRecommendedActivityItem.FeedContext.get -> string?
+idunno.Bluesky.Unspecced.AtmosphereRecommendedActivityItem.FeedContext.init -> void
+idunno.Bluesky.AgeAssurance.ConfigRegionRuleIfAccountNewerThan.AccessValue.get -> string!
+idunno.Bluesky.AgeAssurance.ConfigRegionRuleIfAccountNewerThan.AccessValue.init -> void
+idunno.Bluesky.Unspecced.AtmosphereAppCard.Profile.get -> idunno.Bluesky.Actor.ProfileViewDetailed?
+idunno.Bluesky.Unspecced.AtmosphereAppCard.Profile.init -> void
+idunno.Bluesky.AgeAssurance.ConfigRegionRuleDefault.AccessValue.get -> string!
+idunno.Bluesky.AgeAssurance.ConfigRegionRuleDefault.AccessValue.init -> void
+idunno.Bluesky.Unspecced.AtmosphereLivestreamItem.BlueskyPostReference.get -> idunno.AtProto.Repo.StrongReference?
+idunno.Bluesky.Unspecced.AtmosphereLivestreamItem.BlueskyPostReference.init -> void
+idunno.Bluesky.Unspecced.AtmosphereLivestreamItem.BlueskyPost.get -> idunno.Bluesky.Feed.PostView?
+idunno.Bluesky.Unspecced.AtmosphereLivestreamItem.BlueskyPost.init -> void
+idunno.Bluesky.Unspecced.AtmosphereRecordView.View.init -> void
+idunno.Bluesky.Unspecced.AtmosphereArticleItem.BlueskyPostReference.get -> idunno.AtProto.Repo.StrongReference?
+idunno.Bluesky.Unspecced.AtmosphereArticleItem.BlueskyPostReference.init -> void
+idunno.Bluesky.Unspecced.AtmosphereArticleItem.BlueskyPost.get -> idunno.Bluesky.Feed.PostView?
+idunno.Bluesky.Unspecced.AtmosphereArticleItem.BlueskyPost.init -> void
+idunno.Bluesky.Unspecced.AtmosphereExploreTab.Articles.get -> idunno.Bluesky.Unspecced.RecommendationReadOnlyCollection<idunno.Bluesky.Unspecced.AtmosphereArticleItem!>!
+idunno.Bluesky.Actor.AllowIncomingChatConverter.AllowIncomingChatConverter() -> void
+idunno.Bluesky.Unspecced.AtmosphereExploreTab.Publications.get -> idunno.Bluesky.Unspecced.RecommendationReadOnlyCollection<idunno.Bluesky.Unspecced.AtmospherePublicationItem!>!
+idunno.Bluesky.Unspecced.AtmosphereExploreTab.Photos.get -> idunno.Bluesky.Unspecced.RecommendationReadOnlyCollection<idunno.Bluesky.Unspecced.AtmosphereGalleryItem!>!
+idunno.Bluesky.Unspecced.AtmosphereExploreTab.Livestreams.get -> idunno.Bluesky.Unspecced.RecommendationReadOnlyCollection<idunno.Bluesky.Unspecced.AtmosphereLivestreamItem!>!
+override idunno.Bluesky.Actor.AllowIncomingChatConverter.Read(ref System.Text.Json.Utf8JsonReader reader, System.Type! typeToConvert, System.Text.Json.JsonSerializerOptions! options) -> idunno.Bluesky.Actor.AllowIncomingChat
+override idunno.Bluesky.Actor.AllowIncomingChatConverter.Write(System.Text.Json.Utf8JsonWriter! writer, idunno.Bluesky.Actor.AllowIncomingChat value, System.Text.Json.JsonSerializerOptions! options) -> void
+idunno.Bluesky.AgeAssurance.ConfigRegion.PlatformValues.get -> System.Collections.Generic.IReadOnlyCollection<string!>?
+idunno.Bluesky.AgeAssurance.ConfigRegion.PlatformValues.init -> void
+idunno.Bluesky.AgeAssurance.ConfigRegion.AdditionalVerificationMethodValues.get -> System.Collections.Generic.IReadOnlyCollection<string!>?
+idunno.Bluesky.AgeAssurance.ConfigRegion.AdditionalVerificationMethodValues.init -> void
+idunno.Bluesky.Unspecced.AtmosphereExploreGallery.AtmosphereExploreGallery(idunno.AtProto.AtUri! uri) -> void
+idunno.Bluesky.Unspecced.AtmosphereExploreGallery.Uri.get -> idunno.AtProto.AtUri!
+idunno.Bluesky.Unspecced.AtmosphereExploreGallery.Uri.init -> void
+idunno.Bluesky.Unspecced.AtmosphereApp.Id.get -> string?
+idunno.Bluesky.Unspecced.AtmosphereApp.Id.init -> void
+idunno.Bluesky.Unspecced.AtmosphereApp.Title.get -> string?
+idunno.Bluesky.Unspecced.AtmosphereApp.Title.init -> void
+idunno.Bluesky.Unspecced.AtmosphereApp.Description.get -> string?
+idunno.Bluesky.Unspecced.AtmosphereApp.Logo.get -> System.Uri?
+idunno.Bluesky.Unspecced.AtmosphereApp.Description.init -> void
+idunno.Bluesky.Unspecced.AtmosphereApp.Banner.get -> System.Uri?
+idunno.Bluesky.Unspecced.AtmosphereApp.Banner.init -> void
+idunno.Bluesky.Unspecced.AtmosphereApp.Logo.init -> void
+idunno.Bluesky.Unspecced.AtmosphereApp.Url.get -> System.Uri?
+idunno.Bluesky.Unspecced.AtmosphereApp.Url.init -> void
+idunno.Bluesky.Unspecced.AtmosphereApp.Category.get -> string?
+idunno.Bluesky.Unspecced.AtmosphereApp.Category.init -> void
+idunno.Bluesky.Unspecced.AtmosphereApp.Profile.get -> idunno.Bluesky.Actor.ProfileViewDetailed?
+idunno.Bluesky.Unspecced.AtmosphereApp.Profile.init -> void
+idunno.Bluesky.Unspecced.AtmosphereActivityRecommendation.FeedContext.get -> string?
+idunno.Bluesky.Unspecced.AtmosphereActivityRecommendation.Uri.get -> idunno.AtProto.AtUri!
+idunno.Bluesky.Unspecced.AtmosphereActivityRecommendation.Uri.init -> void
+idunno.Bluesky.Unspecced.AtmosphereActivityRecommendation.FeedContext.init -> void
+idunno.Bluesky.Unspecced.AtmosphereActivityRecommendation.AtmosphereActivityRecommendation(idunno.AtProto.AtUri! uri, string? feedContext = null) -> void
+idunno.Bluesky.Actor.ViewerState.ViewerState(bool? muted, bool? mutedOnlyReposts, bool? mutedOnlyQuotePosts, idunno.Bluesky.Graph.ListViewBasic? mutedByList, bool? blockedBy, idunno.AtProto.AtUri? blocking, idunno.Bluesky.Graph.ListViewBasic? blockingByList, idunno.AtProto.AtUri? following, idunno.AtProto.AtUri? followedBy, idunno.Bluesky.Actor.KnownFollowers? knownFollowers, idunno.Bluesky.Notifications.ActivitySubscription? activitySubscription) -> void
+idunno.Bluesky.Unspecced.AgeAssuranceState.StatusValue.get -> string!
+idunno.Bluesky.Unspecced.AgeAssuranceState.StatusValue.init -> void
+idunno.Bluesky.Unspecced.AtmosphereRecordView.View.get -> idunno.Bluesky.View?
+idunno.Bluesky.Chat.Actor.ProfileViewBasic.ProfileViewBasic(idunno.AtProto.Did! did, idunno.AtProto.Handle! handle, System.Uri? avatar = null, string? displayName = null, idunno.Bluesky.Actor.ProfileAssociated? associated = null, idunno.Bluesky.Actor.ViewerState? viewer = null, System.Collections.Generic.IReadOnlyCollection<idunno.AtProto.Labels.Label!>? labels = null, System.DateTimeOffset? createdAt = null, idunno.Bluesky.Actor.VerificationState? verification = null, idunno.Bluesky.Chat.Actor.MemberKind? kind = null) -> void
+idunno.Bluesky.Actor.ProfileAssociatedChat.AllowIncomingValue.get -> string!
+idunno.Bluesky.Actor.ProfileAssociatedChat.AllowIncomingValue.init -> void
+idunno.Bluesky.Chat.Actor.MemberKind.ExtensionData.get -> System.Collections.Generic.IDictionary<string!, System.Text.Json.JsonElement>?
+idunno.Bluesky.Chat.Actor.MemberKind.ExtensionData.set -> void
+idunno.Bluesky.Chat.Actor.GroupConversationMember.GroupConversationMember(idunno.Bluesky.Chat.Actor.ProfileViewBasic? addedBy, string! role) -> void
+idunno.Bluesky.Chat.AcceptConversation.AcceptConversation(string! conversationId, string! revision) -> void
+idunno.Bluesky.Chat.AddMember.AddMember(string! conversationId, string! revision, idunno.Bluesky.Chat.MessageViewBase! message, System.Collections.Generic.IReadOnlyCollection<idunno.Bluesky.Chat.Actor.ProfileViewBasic!>! relatedProfiles) -> void
+idunno.Bluesky.Chat.AddReaction.AddReaction(string! conversationId, string! revision, idunno.Bluesky.Chat.MessageViewBase! message, idunno.Bluesky.Chat.ReactionView! reaction, System.Collections.Generic.IReadOnlyCollection<idunno.Bluesky.Chat.Actor.ProfileViewBasic!>? relatedProfiles = null) -> void
+idunno.Bluesky.Chat.ApproveJoinRequest.ApproveJoinRequest(string! conversationId, string! revision, idunno.Bluesky.Chat.Actor.ProfileViewBasic! member) -> void
+idunno.Bluesky.Chat.BeginConversation.BeginConversation(string! conversationId, string! revision) -> void
+idunno.Bluesky.Chat.CreateJoinLink.CreateJoinLink(string! conversationId, string! revision, idunno.Bluesky.Chat.MessageViewBase! message) -> void
+idunno.Bluesky.Chat.CreateMessage.CreateMessage(string! conversationId, string! revision, idunno.Bluesky.Chat.MessageViewBase! message, System.Collections.Generic.IReadOnlyCollection<idunno.Bluesky.Chat.Actor.ProfileViewBasic!>? relatedProfiles = null) -> void
+idunno.Bluesky.Chat.DeleteMessage.DeleteMessage(string! conversationId, string! revision, idunno.Bluesky.Chat.MessageViewBase! message) -> void
+idunno.Bluesky.Chat.DisableJoinLink.DisableJoinLink(string! conversationId, string! revision, idunno.Bluesky.Chat.MessageViewBase! message) -> void
+idunno.Bluesky.Chat.EditGroup.EditGroup(string! conversationId, string! revision, idunno.Bluesky.Chat.MessageViewBase! message) -> void
+idunno.Bluesky.Chat.EditJoinLink.EditJoinLink(string! conversationId, string! revision, idunno.Bluesky.Chat.MessageViewBase! message) -> void
+idunno.Bluesky.Chat.Group.JoinLinkView.JoinLinkView(string! code, string! enabledStatus, bool requireApproval, string! joinRule, System.DateTimeOffset createdAt) -> void
+idunno.Bluesky.Chat.EnableJoinLink.EnableJoinLink(string! conversationId, string! revision, idunno.Bluesky.Chat.MessageViewBase! message) -> void
+idunno.Bluesky.Chat.IncomingJoinRequest.IncomingJoinRequest(string! conversationId, string! revision, idunno.Bluesky.Chat.Actor.ProfileViewBasic! member) -> void
+idunno.Bluesky.Chat.Group.JoinLinkPreviewView.JoinLinkPreviewView(string! conversationId, string! code, string! name, idunno.Bluesky.Chat.Actor.ProfileViewBasic! owner, int memberCount, int memberLimit, bool requireApproval, string! joinRule, idunno.Bluesky.Chat.ConversationView? conversation, idunno.Bluesky.Chat.Group.JoinLinkViewerState? viewer) -> void
+idunno.Bluesky.Chat.LeaveConversation.LeaveConversation(string! conversationId, string! revision) -> void
+idunno.Bluesky.Chat.LockConversation.LockConversation(string! conversationId, string! revision, idunno.Bluesky.Chat.MessageViewBase! message, System.Collections.Generic.IReadOnlyCollection<idunno.Bluesky.Chat.Actor.ProfileViewBasic!>! relatedProfiles) -> void
+idunno.Bluesky.Chat.LockConversationPermanently.LockConversationPermanently(string! conversationId, string! revision, idunno.Bluesky.Chat.MessageViewBase! message, System.Collections.Generic.IReadOnlyCollection<idunno.Bluesky.Chat.Actor.ProfileViewBasic!>! relatedProfiles) -> void
+idunno.Bluesky.Chat.Group.InvalidJoinLinkPreviewView.InvalidJoinLinkPreviewView(string! code) -> void
+idunno.Bluesky.Chat.LogBase.LogBase() -> void
+idunno.Bluesky.Chat.Group.DisabledJoinLinkPreviewView.DisabledJoinLinkPreviewView(string! code) -> void
+idunno.Bluesky.Chat.LogBase.ExtensionData.get -> System.Collections.Generic.IDictionary<string!, System.Text.Json.JsonElement>?
+idunno.Bluesky.Chat.LogBase.ExtensionData.set -> void
+idunno.Bluesky.Chat.MemberJoin.MemberJoin(string! conversationId, string! revision, idunno.Bluesky.Chat.MessageViewBase! message, System.Collections.Generic.IReadOnlyCollection<idunno.Bluesky.Chat.Actor.ProfileViewBasic!>! relatedProfiles) -> void
+idunno.Bluesky.Chat.MuteConversation.MuteConversation(string! conversationId, string! revision) -> void
+idunno.Bluesky.Chat.OutgoingJoinRequest.OutgoingJoinRequest(string! conversationId, string! revision) -> void
+idunno.Bluesky.Chat.ReadConversation.ReadConversation(string! conversationId, string! revision, idunno.Bluesky.Chat.MessageViewBase! message) -> void
+idunno.Bluesky.Chat.MemberLeave.MemberLeave(string! conversationId, string! revision, idunno.Bluesky.Chat.MessageViewBase! message, System.Collections.Generic.IReadOnlyCollection<idunno.Bluesky.Chat.Actor.ProfileViewBasic!>! relatedProfiles) -> void
+idunno.Bluesky.Chat.ReadJoinRequests.ReadJoinRequests(string! conversationId, string! revision) -> void
+idunno.Bluesky.Chat.ReadMessage.ReadMessage(string! conversationId, string! revision, idunno.Bluesky.Chat.MessageViewBase! message) -> void
+idunno.Bluesky.Chat.RejectJoinRequest.RejectJoinRequest(string! conversationId, string! revision, idunno.Bluesky.Chat.Actor.ProfileViewBasic! member) -> void
+idunno.Bluesky.Chat.RemoveMember.RemoveMember(string! conversationId, string! revision, idunno.Bluesky.Chat.MessageViewBase! message, System.Collections.Generic.IReadOnlyCollection<idunno.Bluesky.Chat.Actor.ProfileViewBasic!>! relatedProfiles) -> void
+idunno.Bluesky.Chat.RemoveReaction.RemoveReaction(string! conversationId, string! revision, idunno.Bluesky.Chat.MessageViewBase! message, idunno.Bluesky.Chat.ReactionView! reaction, System.Collections.Generic.IReadOnlyCollection<idunno.Bluesky.Chat.Actor.ProfileViewBasic!>? relatedProfiles = null) -> void
+idunno.Bluesky.Chat.UnmuteConversation.UnmuteConversation(string! conversationId, string! revision) -> void
+idunno.Bluesky.Chat.UnlockConversation.UnlockConversation(string! conversationId, string! revision, idunno.Bluesky.Chat.MessageViewBase! message, System.Collections.Generic.IReadOnlyCollection<idunno.Bluesky.Chat.Actor.ProfileViewBasic!>! relatedProfiles) -> void
+idunno.Bluesky.Chat.WithdrawIncomingJoinRequest.WithdrawIncomingJoinRequest(string! conversationId, string! revision, idunno.Bluesky.Chat.Actor.ProfileViewBasic! member) -> void
+idunno.Bluesky.Chat.WithdrawOutgoingJoinRequest.WithdrawOutgoingJoinRequest(string! conversationId, string! revision) -> void
+idunno.Bluesky.Chat.ConversationKind.ExtensionData.get -> System.Collections.Generic.IDictionary<string!, System.Text.Json.JsonElement>?
+idunno.Bluesky.Chat.ConversationKind.ExtensionData.set -> void
+idunno.Bluesky.Chat.ConversationView.LastReactionValue.get -> idunno.Bluesky.Chat.MessageAndReactionViewBase?
+idunno.Bluesky.Chat.ConversationView.LastReactionValue.init -> void
+idunno.Bluesky.Chat.MessageAndReactionViewBase.MessageAndReactionViewBase() -> void
+idunno.Bluesky.Chat.MessageAndReactionViewBase.ExtensionData.get -> System.Collections.Generic.IDictionary<string!, System.Text.Json.JsonElement>?
+idunno.Bluesky.Chat.MessageAndReactionViewBase.ExtensionData.set -> void
+idunno.Bluesky.Embed.ViewNotFound.ViewNotFound(idunno.AtProto.AtUri! uri) -> void
+idunno.Bluesky.Embed.ViewNotFound.NotFound.init -> void
+idunno.Bluesky.Embed.ViewDetached.ViewDetached(idunno.AtProto.AtUri! uri) -> void
+idunno.Bluesky.Embed.ViewDetached.Detached.init -> void
+idunno.Bluesky.Embed.ViewBlocked.ViewBlocked(idunno.AtProto.AtUri! uri, idunno.Bluesky.Feed.BlockedAuthor! blockedAuthor) -> void
+idunno.Bluesky.Embed.ViewBlocked.Blocked.init -> void
+idunno.Bluesky.Embed.EmbeddedExternalView.EmbeddedExternalView(idunno.Bluesky.Embed.External.View! external) -> void
+idunno.Bluesky.Embed.EmbeddedExternalView.Data.get -> idunno.Bluesky.View?
+idunno.Bluesky.Embed.EmbeddedExternalView.Data.init -> void
+idunno.Bluesky.Embed.EmbeddedGallery.ItemsForJson.get -> System.Collections.Generic.IReadOnlyList<idunno.Bluesky.Embed.Gallery.IGalleryItem!>!
+idunno.Bluesky.Embed.EmbeddedGallery.ItemsForJson.set -> void
+idunno.Bluesky.Embed.EmbeddedImagesView.EmbeddedImagesView(System.Collections.Generic.IReadOnlyList<idunno.Bluesky.Embed.EmbeddedImageView!>! images) -> void
+idunno.Bluesky.Embed.EmbeddedImageView.EmbeddedImageView(System.Uri! thumbnailUri, System.Uri! fullSizeUri, string! altText, idunno.Bluesky.Embed.AspectRatio? aspectRatio) -> void
+idunno.Bluesky.Embed.EmbeddedImages.EmbeddedImages() -> void
+idunno.Bluesky.Embed.EmbeddedRecordView.EmbeddedRecordView() -> void
+idunno.Bluesky.Embed.EmbeddedRecordView.Record.set -> void
+idunno.Bluesky.Embed.EmbeddedRecordView.RecordForJson.get -> idunno.Bluesky.View!
+idunno.Bluesky.Embed.EmbeddedRecordView.RecordForJson.set -> void
+idunno.Bluesky.Embed.EmbeddedRecordWithMediaView.EmbeddedRecordWithMediaView() -> void
+idunno.Bluesky.Embed.EmbeddedRecordWithMediaView.Record.get -> idunno.Bluesky.Embed.EmbeddedRecordView!
+idunno.Bluesky.Embed.EmbeddedRecordWithMediaView.EmbeddedRecordWithMediaView(idunno.Bluesky.Embed.EmbeddedRecordView! record, idunno.Bluesky.Embed.EmbeddedView! media) -> void
+idunno.Bluesky.Embed.EmbeddedRecordWithMediaView.Record.set -> void
+idunno.Bluesky.Embed.EmbeddedRecordWithMediaView.RecordForJson.get -> idunno.Bluesky.Embed.EmbeddedRecordView!
+idunno.Bluesky.Embed.EmbeddedRecordWithMediaView.RecordForJson.set -> void
+idunno.Bluesky.Embed.EmbeddedRecordWithMediaView.Media.set -> void
+idunno.Bluesky.Embed.EmbeddedRecordWithMediaView.MediaForJson.get -> idunno.Bluesky.Embed.EmbeddedView!
+idunno.Bluesky.Embed.EmbeddedRecordWithMediaView.MediaForJson.set -> void
+idunno.Bluesky.Embed.Gallery.ViewItemConverter.ViewItemConverter() -> void
+idunno.Bluesky.Embed.EmbeddedVideoView.EmbeddedVideoView(idunno.AtProto.Cid! cid, System.Uri! playlistUri, System.Uri? thumbnailUri, string? altText, idunno.Bluesky.Embed.AspectRatio? aspectRatio, string? presentation) -> void
+idunno.Bluesky.Embed.Gallery.GalleryImage.TypeDiscriminator.get -> string!
+override idunno.Bluesky.Embed.Gallery.ViewItemConverter.Read(ref System.Text.Json.Utf8JsonReader reader, System.Type! typeToConvert, System.Text.Json.JsonSerializerOptions! options) -> idunno.Bluesky.Embed.Gallery.IGalleryViewItem?
+idunno.Bluesky.Embed.External.View.View() -> void
+idunno.Bluesky.Embed.Gallery.GalleryItemConverter.GalleryItemConverter() -> void
+override idunno.Bluesky.Embed.Gallery.ViewItemConverter.Write(System.Text.Json.Utf8JsonWriter! writer, idunno.Bluesky.Embed.Gallery.IGalleryViewItem! value, System.Text.Json.JsonSerializerOptions! options) -> void
+override idunno.Bluesky.Embed.Gallery.GalleryItemConverter.Read(ref System.Text.Json.Utf8JsonReader reader, System.Type! typeToConvert, System.Text.Json.JsonSerializerOptions! options) -> idunno.Bluesky.Embed.Gallery.IGalleryItem?
+idunno.Bluesky.Embed.Gallery.IGalleryItem.TypeDiscriminator.get -> string!
+idunno.Bluesky.Embed.Gallery.IGalleryViewItem.TypeDiscriminator.get -> string!
+idunno.Bluesky.Embed.Gallery.ViewImage.TypeDiscriminator.get -> string!
+idunno.Bluesky.Embed.Gallery.ViewImage.ExtensionData.set -> void
+idunno.Bluesky.Embed.Gallery.ViewImage.ExtensionData.get -> System.Collections.Generic.IDictionary<string!, System.Text.Json.JsonElement>?
+idunno.Bluesky.Embed.Gallery.View.View() -> void
+override idunno.Bluesky.Embed.Gallery.GalleryItemConverter.Write(System.Text.Json.Utf8JsonWriter! writer, idunno.Bluesky.Embed.Gallery.IGalleryItem! value, System.Text.Json.JsonSerializerOptions! options) -> void
+idunno.Bluesky.Embed.Gallery.UnknownGalleryViewItem.Value.get -> System.Text.Json.JsonElement
+idunno.Bluesky.Embed.Gallery.UnknownGalleryViewItem.TypeDiscriminator.get -> string!
+idunno.Bluesky.Embed.Gallery.UnknownGalleryItem.Value.get -> System.Text.Json.JsonElement
+idunno.Bluesky.Embed.Gallery.UnknownGalleryItem.TypeDiscriminator.get -> string!
+idunno.Bluesky.Embed.Gallery.View.Items.set -> void
+idunno.Bluesky.Embed.Gallery.View.ItemsForJson.get -> System.Collections.Generic.IReadOnlyList<idunno.Bluesky.Embed.Gallery.IGalleryViewItem!>!
+idunno.Bluesky.Embed.Gallery.View.ItemsForJson.set -> void
+idunno.Bluesky.Embed.Gallery.UnknownGalleryItem.Equals(idunno.Bluesky.Embed.Gallery.UnknownGalleryItem? other) -> bool
+override idunno.Bluesky.Embed.Gallery.UnknownGalleryItem.Equals(object? obj) -> bool
+override idunno.Bluesky.Embed.Gallery.UnknownGalleryItem.GetHashCode() -> int
+idunno.Bluesky.Embed.External.ArticlePublicationView.ProviderId.get -> string?
+idunno.Bluesky.Embed.External.ArticlePublicationView.ProviderId.init -> void
+idunno.Bluesky.Embed.External.ArticlePublicationView.Viewer.init -> void
+idunno.Bluesky.Embed.External.ArticlePublicationView.Viewer.get -> idunno.Bluesky.Embed.External.ArticlePublicationViewerState?
+idunno.Bluesky.Embed.External.LivestreamView.ProviderId.get -> string?
+idunno.Bluesky.Embed.External.LivestreamView.ProviderId.init -> void
+idunno.Bluesky.Embed.External.LivestreamView.LastSeenAt.init -> void
+idunno.Bluesky.Embed.External.LivestreamView.LastSeenAt.get -> System.DateTimeOffset?
+idunno.Bluesky.Embed.External.GalleryViewerState.Like.get -> idunno.AtProto.AtUri?
+idunno.Bluesky.Embed.External.GalleryViewerState.Like.init -> void
+idunno.Bluesky.Embed.External.GalleryViewerState.KnownLikers.get -> System.Collections.Generic.IReadOnlyCollection<idunno.Bluesky.Actor.ProfileViewBasic!>?
+idunno.Bluesky.Embed.External.GalleryViewerState.KnownLikers.init -> void
+idunno.Bluesky.Embed.External.GalleryViewerState.KnownLikerCount.get -> int?
+idunno.Bluesky.Embed.External.GalleryViewerState.KnownLikerCount.init -> void
+idunno.Bluesky.Embed.External.GalleryView.ProviderId.get -> string?
+idunno.Bluesky.Embed.External.GalleryView.ProviderId.init -> void
+idunno.Bluesky.Embed.External.GalleryView.PhotoCount.get -> int?
+idunno.Bluesky.Embed.External.GalleryView.PhotoCount.init -> void
+idunno.Bluesky.Embed.External.GalleryView.Viewer.get -> idunno.Bluesky.Embed.External.GalleryViewerState?
+idunno.Bluesky.Embed.External.GalleryView.Viewer.init -> void
+idunno.Bluesky.Embed.External.ArticlePublicationViewerState.Subscription.init -> void
+idunno.Bluesky.Embed.External.ArticlePublicationViewerState.Subscription.get -> idunno.AtProto.AtUri?
+idunno.Bluesky.Embed.External.ArticlePublicationViewerState.KnownSubscribers.get -> System.Collections.Generic.IReadOnlyCollection<idunno.Bluesky.Actor.ProfileViewBasic!>?
+idunno.Bluesky.Embed.External.ArticlePublicationViewerState.KnownSubscribers.init -> void
+idunno.Bluesky.Embed.External.ArticlePublicationViewerState.KnownSubscriberCount.get -> int?
+idunno.Bluesky.Embed.External.ArticlePublicationViewerState.KnownSubscriberCount.init -> void
+idunno.Bluesky.Embed.External.ArticleViewerState.Like.get -> idunno.AtProto.AtUri?
+idunno.Bluesky.Embed.External.ArticleViewerState.Like.init -> void
+idunno.Bluesky.Embed.External.ArticleViewerState.KnownLikers.init -> void
+idunno.Bluesky.Embed.External.ArticleViewerState.KnownLikers.get -> System.Collections.Generic.IReadOnlyCollection<idunno.Bluesky.Actor.ProfileViewBasic!>?
+idunno.Bluesky.Embed.External.ArticleViewerState.KnownLikerCount.get -> int?
+idunno.Bluesky.Embed.External.ArticleViewerState.KnownLikerCount.init -> void
+idunno.Bluesky.Embed.External.ArticleView.ProviderId.get -> string?
+idunno.Bluesky.Embed.External.ArticleView.ProviderId.init -> void
+idunno.Bluesky.Embed.External.ArticleView.Viewer.get -> idunno.Bluesky.Embed.External.ArticleViewerState?
+idunno.Bluesky.Embed.External.ArticleView.Viewer.init -> void
+static idunno.Bluesky.BlueskyServer.GetRelationships(idunno.AtProto.AtIdentifier! actor, System.Uri! service, idunno.AtProto.Authentication.AccessCredentials? accessCredentials, System.Net.Http.HttpClient! httpClient, System.Func<idunno.AtProto.Authentication.AtProtoCredential!, System.Threading.CancellationToken, System.Threading.Tasks.Task!>? onCredentialsUpdated = null, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null, int maximumResponseSize = 33554432, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.Bluesky.Graph.RelationshipMap!>!>!
+static idunno.Bluesky.BlueskyServer.ListNotifications(System.Collections.Generic.IEnumerable<string!>! reasonValues, int? limit, string? cursor, System.Uri! service, idunno.AtProto.Authentication.AccessCredentials! accessCredentials, System.Net.Http.HttpClient! httpClient, System.Func<idunno.AtProto.Authentication.AtProtoCredential!, System.Threading.CancellationToken, System.Threading.Tasks.Task!>? onCredentialsUpdated = null, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null, System.Collections.Generic.IEnumerable<idunno.AtProto.Did!>? subscribedLabelers = null, int maximumResponseSize = 33554432, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.Bluesky.Notifications.NotificationCollection!>!>!
+[BSKYUnspecced]static idunno.Bluesky.BlueskyServer.GetAtmosphereActivityRecommendations(idunno.AtProto.Did? viewer, int? limit, System.Uri! service, idunno.AtProto.Authentication.AccessCredentials? accessCredentials, System.Net.Http.HttpClient! httpClient, System.Func<idunno.AtProto.Authentication.AtProtoCredential!, System.Threading.CancellationToken, System.Threading.Tasks.Task!>? onCredentialsUpdated = null, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null, int maximumResponseSize = 33554432, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.Bluesky.Unspecced.RecommendationReadOnlyCollection<idunno.Bluesky.Unspecced.AtmosphereActivityRecommendation!>!>!>!
+idunno.Bluesky.Json.BlueskyRecordValueConverter.BlueskyRecordValueConverter() -> void
+idunno.Bluesky.Json.FacetFeatureConverter.FacetFeatureConverter() -> void
+idunno.Bluesky.Feed.BlockedAuthor.BlockedAuthor(idunno.AtProto.Did! did, idunno.Bluesky.Actor.ViewerState? actorViewer) -> void
+idunno.Bluesky.Feed.BlockedAuthor.ActorViewer.get -> idunno.Bluesky.Actor.ViewerState?
+idunno.Bluesky.Feed.BlockedAuthor.ActorViewer.init -> void
+[BSKYUnspecced]static idunno.Bluesky.BlueskyServer.GetAtmosphereApps(string? category, System.Uri! service, idunno.AtProto.Authentication.AccessCredentials? accessCredentials, System.Net.Http.HttpClient! httpClient, System.Func<idunno.AtProto.Authentication.AtProtoCredential!, System.Threading.CancellationToken, System.Threading.Tasks.Task!>? onCredentialsUpdated = null, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null, System.Collections.Generic.IEnumerable<idunno.AtProto.Did!>? subscribedLabelers = null, int maximumResponseSize = 33554432, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<System.Collections.Generic.IReadOnlyCollection<idunno.Bluesky.Unspecced.AtmosphereApp!>!>!>!
+idunno.Bluesky.Json.MessageViewBaseConverter.MessageViewBaseConverter() -> void
+idunno.Bluesky.Labeler.LabelerViewCollection.UnknownViews.get -> System.Collections.Generic.IReadOnlyList<idunno.Bluesky.View!>!
+override idunno.Bluesky.Json.MessageViewBaseConverter.Read(ref System.Text.Json.Utf8JsonReader reader, System.Type! typeToConvert, System.Text.Json.JsonSerializerOptions! options) -> idunno.Bluesky.Chat.MessageViewBase?
+override idunno.Bluesky.Json.FacetFeatureConverter.Read(ref System.Text.Json.Utf8JsonReader reader, System.Type! typeToConvert, System.Text.Json.JsonSerializerOptions! options) -> idunno.Bluesky.RichText.FacetFeature?
+override idunno.Bluesky.Json.BlueskyRecordValueConverter.Read(ref System.Text.Json.Utf8JsonReader reader, System.Type! typeToConvert, System.Text.Json.JsonSerializerOptions! options) -> idunno.Bluesky.Record.BlueskyRecord?
+idunno.Bluesky.Feed.ThreadViewPost.ThreadViewPost(idunno.Bluesky.Feed.PostView! post, idunno.Bluesky.Feed.PostViewBase? parent, System.Collections.Generic.IReadOnlyList<idunno.Bluesky.Feed.PostViewBase!>? replies, idunno.Bluesky.Feed.ThreadGateView? threadGate, idunno.Bluesky.Feed.ThreadContext? threadContext) -> void
+override idunno.Bluesky.Json.FacetFeatureConverter.Write(System.Text.Json.Utf8JsonWriter! writer, idunno.Bluesky.RichText.FacetFeature! value, System.Text.Json.JsonSerializerOptions! options) -> void
+idunno.Bluesky.Json.MessageViewConverter.MessageViewConverter() -> void
+idunno.Bluesky.Graph.StarterPack.DescriptionFacets.get -> System.Collections.Generic.IReadOnlyList<idunno.Bluesky.RichText.Facet!>?
+idunno.Bluesky.Graph.StarterPack.DescriptionFacets.init -> void
+idunno.Bluesky.Labeler.LabelerView.LikeCount.get -> uint?
+override idunno.Bluesky.Json.BlueskyRecordValueConverter.Write(System.Text.Json.Utf8JsonWriter! writer, idunno.Bluesky.Record.BlueskyRecord! value, System.Text.Json.JsonSerializerOptions! options) -> void
+override idunno.Bluesky.Json.MessageViewConverter.Read(ref System.Text.Json.Utf8JsonReader reader, System.Type! typeToConvert, System.Text.Json.JsonSerializerOptions! options) -> idunno.Bluesky.Chat.MessageView?
+override idunno.Bluesky.Json.MessageViewBaseConverter.Write(System.Text.Json.Utf8JsonWriter! writer, idunno.Bluesky.Chat.MessageViewBase! value, System.Text.Json.JsonSerializerOptions! options) -> void
+override idunno.Bluesky.Json.MessageViewConverter.Write(System.Text.Json.Utf8JsonWriter! writer, idunno.Bluesky.Chat.MessageView! value, System.Text.Json.JsonSerializerOptions! options) -> void
+idunno.Bluesky.Feed.BlockedPost.BlockedPost(idunno.AtProto.AtUri! uri, bool blocked, idunno.Bluesky.Feed.BlockedAuthor! author) -> void
+[BSKYUnspecced]static idunno.Bluesky.BlueskyServer.GetAtmosphereExploreGalleryRecommendations(idunno.AtProto.Did? viewer, int? limit, System.Uri! service, idunno.AtProto.Authentication.AccessCredentials? accessCredentials, System.Net.Http.HttpClient! httpClient, System.Func<idunno.AtProto.Authentication.AtProtoCredential!, System.Threading.CancellationToken, System.Threading.Tasks.Task!>? onCredentialsUpdated = null, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null, int maximumResponseSize = 33554432, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.Bluesky.Unspecced.RecommendationReadOnlyCollection<idunno.Bluesky.Unspecced.AtmosphereExploreGallery!>!>!>!
+[BSKYUnspecced]static idunno.Bluesky.BlueskyServer.GetAtmosphereRecommendedActivity(int? limit, System.Collections.Generic.IEnumerable<string!>? languages, System.Uri! service, idunno.AtProto.Authentication.AccessCredentials? accessCredentials, System.Net.Http.HttpClient! httpClient, System.Func<idunno.AtProto.Authentication.AtProtoCredential!, System.Threading.CancellationToken, System.Threading.Tasks.Task!>? onCredentialsUpdated = null, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null, System.Collections.Generic.IEnumerable<idunno.AtProto.Did!>? subscribedLabelers = null, int maximumResponseSize = 33554432, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.Bluesky.Unspecced.RecommendationReadOnlyCollection<idunno.Bluesky.Unspecced.AtmosphereRecommendedActivityItem!>!>!>!
+idunno.Bluesky.Post.Post(System.DateTimeOffset createdAt, string! textForJson, System.Collections.Generic.ICollection<idunno.Bluesky.RichText.Facet!>? facets, System.Collections.Generic.ICollection<string!>? langs, idunno.Bluesky.Embed.EmbeddedBase? embeddedRecord, idunno.Bluesky.ReplyReferences? reply, idunno.AtProto.Labels.SelfLabels? labels, System.Collections.Generic.ICollection<string!>? tags) -> void
+[BSKYUnspecced]static idunno.Bluesky.BlueskyServer.GetAtmosphereRecordView(idunno.AtProto.AtUri! uri, idunno.AtProto.Cid? cid, System.Uri! service, idunno.AtProto.Authentication.AccessCredentials! accessCredentials, System.Net.Http.HttpClient! httpClient, System.Func<idunno.AtProto.Authentication.AtProtoCredential!, System.Threading.CancellationToken, System.Threading.Tasks.Task!>? onCredentialsUpdated = null, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null, System.Collections.Generic.IEnumerable<idunno.AtProto.Did!>? subscribedLabelers = null, int maximumResponseSize = 33554432, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.Bluesky.Unspecced.AtmosphereRecordView!>!>!
+idunno.Bluesky.Feed.PostView.PostView(idunno.AtProto.AtUri! uri, idunno.AtProto.Cid! cid, idunno.Bluesky.Actor.ProfileViewBasic! author, int? replyCount, int? repostCount, int? likeCount, int? quoteCount, int? bookmarkCount, idunno.Bluesky.Feed.ThreadGateView? threadGate, System.DateTimeOffset indexedAt, idunno.Bluesky.Feed.ViewerState? viewer, System.Collections.Generic.IReadOnlyCollection<idunno.AtProto.Labels.Label!>? labels, idunno.Bluesky.Embed.EmbeddedView? embed) -> void
+[BSKYUnspecced]static idunno.Bluesky.BlueskyServer.GetAtmosphereRecordViews(System.Collections.Generic.IEnumerable<idunno.Bluesky.Unspecced.AtmosphereRecordReference!>! records, System.Uri! service, idunno.AtProto.Authentication.AccessCredentials! accessCredentials, System.Net.Http.HttpClient! httpClient, System.Func<idunno.AtProto.Authentication.AtProtoCredential!, System.Threading.CancellationToken, System.Threading.Tasks.Task!>? onCredentialsUpdated = null, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null, System.Collections.Generic.IEnumerable<idunno.AtProto.Did!>? subscribedLabelers = null, int maximumResponseSize = 33554432, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<System.Collections.Generic.IReadOnlyCollection<idunno.Bluesky.Unspecced.AtmosphereRecordView!>!>!>!
+[BSKYUnspecced]static idunno.Bluesky.BlueskyServer.GetAtmosphereTimeline(string? cursor, System.Uri! service, idunno.AtProto.Authentication.AccessCredentials! accessCredentials, System.Net.Http.HttpClient! httpClient, System.Func<idunno.AtProto.Authentication.AtProtoCredential!, System.Threading.CancellationToken, System.Threading.Tasks.Task!>? onCredentialsUpdated = null, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null, System.Collections.Generic.IEnumerable<idunno.AtProto.Did!>? subscribedLabelers = null, int maximumResponseSize = 33554432, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.Bluesky.Unspecced.AtmosphereTimeline!>!>!
+idunno.Bluesky.Feed.NotFoundPost.NotFoundPost(idunno.AtProto.AtUri! uri) -> void
+idunno.Bluesky.Graph.ListPurposeConverter.ListPurposeConverter() -> void
+[BSKYUnspecced]static idunno.Bluesky.BlueskyServer.GetAtmosphereTimelineV2(string? cursor, System.Uri! service, idunno.AtProto.Authentication.AccessCredentials! accessCredentials, System.Net.Http.HttpClient! httpClient, System.Func<idunno.AtProto.Authentication.AtProtoCredential!, System.Threading.CancellationToken, System.Threading.Tasks.Task!>? onCredentialsUpdated = null, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null, System.Collections.Generic.IEnumerable<idunno.AtProto.Did!>? subscribedLabelers = null, int maximumResponseSize = 33554432, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.Bluesky.Unspecced.AtmosphereTimelineV2!>!>!
+override idunno.Bluesky.Graph.ListPurposeConverter.Read(ref System.Text.Json.Utf8JsonReader reader, System.Type! typeToConvert, System.Text.Json.JsonSerializerOptions! options) -> idunno.Bluesky.Graph.ListPurpose
+override idunno.Bluesky.Graph.ListPurposeConverter.Write(System.Text.Json.Utf8JsonWriter! writer, idunno.Bluesky.Graph.ListPurpose value, System.Text.Json.JsonSerializerOptions! options) -> void
+idunno.Bluesky.Post.TextForJson.get -> string!
+idunno.Bluesky.Post.TextForJson.set -> void
+idunno.Bluesky.Feed.GeneratorView.ContentMode.get -> idunno.Bluesky.Feed.GeneratorContentMode?
+idunno.Bluesky.Feed.GeneratorView.ContentMode.init -> void
+idunno.Bluesky.Feed.GeneratorView.ContentModeValue.get -> string?
+idunno.Bluesky.Feed.GeneratorContentModeConverter.GeneratorContentModeConverter() -> void
+idunno.Bluesky.Feed.GeneratorView.ContentModeValue.init -> void
+override idunno.Bluesky.Feed.GeneratorContentModeConverter.Read(ref System.Text.Json.Utf8JsonReader reader, System.Type! typeToConvert, System.Text.Json.JsonSerializerOptions! options) -> idunno.Bluesky.Feed.GeneratorContentMode
+override idunno.Bluesky.Feed.GeneratorContentModeConverter.Write(System.Text.Json.Utf8JsonWriter! writer, idunno.Bluesky.Feed.GeneratorContentMode value, System.Text.Json.JsonSerializerOptions! options) -> void
+idunno.Bluesky.Feed.Generator.ContentModeValue.get -> string?
+idunno.Bluesky.Feed.Generator.ContentModeValue.init -> void
+idunno.Bluesky.Feed.Gates.ThreadGateRule.ExtensionData.set -> void
+idunno.Bluesky.Feed.Gates.ThreadGateRule.ExtensionData.get -> System.Collections.Generic.IDictionary<string!, System.Text.Json.JsonElement>?
+idunno.Bluesky.Feed.Gates.PostGateRule.ExtensionData.get -> System.Collections.Generic.IDictionary<string!, System.Text.Json.JsonElement>?
+idunno.Bluesky.Feed.Gates.PostGateRule.ExtensionData.set -> void
+idunno.Bluesky.Feed.FeedViewPost.RequestId.get -> string?
+idunno.Bluesky.Feed.FeedViewPost.RequestId.init -> void
+idunno.Bluesky.BlueskyAgent.GetRelationships(idunno.AtProto.AtIdentifier! actor, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.Bluesky.Graph.RelationshipMap!>!>!
+idunno.Bluesky.BlueskyAgent.CreateModerationReportWithModTool(idunno.AtProto.Did! labelerDid, idunno.AtProto.Moderation.SubjectType! subject, idunno.Bluesky.Moderation.ReportType reportType, string? reason, idunno.AtProto.Moderation.Model.ModerationTool? modTool, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Moderation.ModerationReport!>!>!
+idunno.Bluesky.BlueskyAgent.ListNotifications(System.Collections.Generic.IEnumerable<string!>! reasonValues, int? limit = null, string? cursor = null, System.Collections.Generic.IEnumerable<idunno.AtProto.Did!>? subscribedLabelers = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.Bluesky.Notifications.NotificationCollection!>!>!
+[BSKYUnspecced]idunno.Bluesky.BlueskyAgent.GetAtmosphereApps(string? category = null, System.Collections.Generic.IEnumerable<idunno.AtProto.Did!>? subscribedLabelers = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<System.Collections.Generic.IReadOnlyCollection<idunno.Bluesky.Unspecced.AtmosphereApp!>!>!>!
+[BSKYUnspecced]idunno.Bluesky.BlueskyAgent.GetAtmosphereActivityRecommendations(int? limit = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.Bluesky.Unspecced.RecommendationReadOnlyCollection<idunno.Bluesky.Unspecced.AtmosphereActivityRecommendation!>!>!>!
+[BSKYUnspecced]idunno.Bluesky.BlueskyAgent.GetAtmosphereExploreGalleryRecommendations(int? limit = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.Bluesky.Unspecced.RecommendationReadOnlyCollection<idunno.Bluesky.Unspecced.AtmosphereExploreGallery!>!>!>!
+[BSKYUnspecced]idunno.Bluesky.BlueskyAgent.GetAtmosphereRecommendedActivity(int? limit = null, System.Collections.Generic.IEnumerable<string!>? languages = null, System.Collections.Generic.IEnumerable<idunno.AtProto.Did!>? subscribedLabelers = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.Bluesky.Unspecced.RecommendationReadOnlyCollection<idunno.Bluesky.Unspecced.AtmosphereRecommendedActivityItem!>!>!>!
+[BSKYUnspecced]idunno.Bluesky.BlueskyAgent.GetAtmosphereRecordView(idunno.AtProto.AtUri! uri, idunno.AtProto.Cid? cid = null, System.Collections.Generic.IEnumerable<idunno.AtProto.Did!>? subscribedLabelers = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.Bluesky.Unspecced.AtmosphereRecordView!>!>!
+[BSKYUnspecced]idunno.Bluesky.BlueskyAgent.GetAtmosphereRecordViews(System.Collections.Generic.IEnumerable<idunno.Bluesky.Unspecced.AtmosphereRecordReference!>! records, System.Collections.Generic.IEnumerable<idunno.AtProto.Did!>? subscribedLabelers = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<System.Collections.Generic.IReadOnlyCollection<idunno.Bluesky.Unspecced.AtmosphereRecordView!>!>!>!
+[BSKYUnspecced]idunno.Bluesky.BlueskyAgent.GetAtmosphereTimeline(string? cursor = null, System.Collections.Generic.IEnumerable<idunno.AtProto.Did!>? subscribedLabelers = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.Bluesky.Unspecced.AtmosphereTimeline!>!>!
+[BSKYUnspecced]idunno.Bluesky.BlueskyAgent.GetAtmosphereTimelineV2(string? cursor = null, System.Collections.Generic.IEnumerable<idunno.AtProto.Did!>? subscribedLabelers = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.Bluesky.Unspecced.AtmosphereTimelineV2!>!>!
+*REMOVED*idunno.Bluesky.Embed.EmbeddedRecordView.Record.init -> void
+*REMOVED*idunno.Bluesky.Embed.EmbeddedRecordWithMediaView.Media.init -> void
+*REMOVED*idunno.Bluesky.Embed.Gallery.View.Items.init -> void
+*REMOVED*idunno.Bluesky.Labeler.LabelerView.LikeCount.get -> uint
+*REMOVED*idunno.Bluesky.Unspecced.AtmosphereExploreTab.Articles.get -> System.Collections.Generic.IReadOnlyList<idunno.Bluesky.Unspecced.AtmosphereArticleItem!>!
+*REMOVED*idunno.Bluesky.Unspecced.AtmosphereExploreTab.Livestreams.get -> System.Collections.Generic.IReadOnlyList<idunno.Bluesky.Unspecced.AtmosphereLivestreamItem!>!
+*REMOVED*idunno.Bluesky.Unspecced.AtmosphereExploreTab.Photos.get -> System.Collections.Generic.IReadOnlyList<idunno.Bluesky.Unspecced.AtmosphereGalleryItem!>!
+*REMOVED*idunno.Bluesky.Unspecced.AtmosphereExploreTab.Publications.get -> System.Collections.Generic.IReadOnlyList<idunno.Bluesky.Unspecced.AtmospherePublicationItem!>!
+*REMOVED*virtual idunno.Bluesky.Chat.MessageAndReactionView.<Clone>$() -> idunno.Bluesky.Chat.MessageAndReactionView!
+*REMOVED*virtual idunno.Bluesky.Chat.MessageAndReactionView.EqualityContract.get -> System.Type!
+*REMOVED*virtual idunno.Bluesky.Chat.MessageAndReactionView.PrintMembers(System.Text.StringBuilder! builder) -> bool
+*REMOVED*[BSKYUnspecced]idunno.Bluesky.Unspecced.RecommendationReadOnlyCollection<T>
+*REMOVED*[BSKYUnspecced]idunno.Bluesky.Unspecced.RecommendationReadOnlyCollection<T>.RecommendationId.get -> string?
+*REMOVED*[BSKYUnspecced]idunno.Bluesky.Unspecced.RecommendationReadOnlyCollection<T>.RecommendationReadOnlyCollection() -> void
+*REMOVED*[BSKYUnspecced]idunno.Bluesky.Unspecced.RecommendationReadOnlyCollection<T>.RecommendationReadOnlyCollection(System.Collections.Generic.ICollection<T>! collection, string? recommendationId) -> void
+*REMOVED*[BSKYUnspecced]idunno.Bluesky.Unspecced.RecommendationReadOnlyCollection<T>.RecommendationReadOnlyCollection(System.Collections.Generic.IList<T>! list, string? recommendationId) -> void

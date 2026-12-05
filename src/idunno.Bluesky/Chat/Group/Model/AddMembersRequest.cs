@@ -21,7 +21,7 @@ internal class AddMembersRequest
 
     [JsonInclude]
     [JsonRequired]
-    [JsonPropertyName("id")]
+    [JsonPropertyName("convoId")]
     public string ConversationId { get; init; }
 
     [JsonInclude]

@@ -16,8 +16,13 @@ namespace idunno.Bluesky.Graph;
 /// <summary>
 /// Encapsulates a view over a list.
 /// </summary>
+/// <remarks>
+/// <para>The Lexicon (<c>app.bsky.graph.defs#listView</c>) requires <c>indexedAt</c>, whereas <c>#listViewBasic</c> makes it optional.
+/// Because <see cref="ListView"/> inherits the optional property from <see cref="ListViewBasic"/>, the requirement is enforced
+/// after deserialization by <see cref="IJsonOnDeserialized.OnDeserialized"/> rather than with <see cref="JsonRequiredAttribute"/>.</para>
+/// </remarks>
 [DebuggerDisplay("{DebuggerDisplay,nq}")]
-public sealed record ListView : ListViewBasic
+public sealed record ListView : ListViewBasic, IJsonOnDeserialized
 {
     /// <summary>
     /// Creates a new instance of <see cref="ListViewBasic"/>
@@ -88,6 +93,18 @@ public sealed record ListView : ListViewBasic
     /// Gets any <see cref="Facet" />s applied to the <see cref="Description"/>.
     /// </summary>
     public IReadOnlyCollection<Facet>? DescriptionFacets { get; init; }
+
+    /// <summary>
+    /// Rejects a deserialized list view that omits the Lexicon-required <c>indexedAt</c> property.
+    /// </summary>
+    /// <exception cref="System.Text.Json.JsonException">Thrown when <see cref="ListViewBasic.IndexedAt"/> was not present in the JSON.</exception>
+    void IJsonOnDeserialized.OnDeserialized()
+    {
+        if (IndexedAt is null)
+        {
+            throw new System.Text.Json.JsonException("JSON deserialization for type 'idunno.Bluesky.Graph.ListView' was missing required properties including: 'indexedAt'.");
+        }
+    }
 
     [DebuggerBrowsable(DebuggerBrowsableState.Never)]
     private string DebuggerDisplay

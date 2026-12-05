@@ -27,7 +27,12 @@ public record AtProtoRepositoryRecord : AtProtoRepositoryObject
     /// <summary>
     /// Gets the value of the record.
     /// </summary>
-    public JsonObject? Value { get; }
+    /// <remarks>
+    /// <para>The Lexicon requires <c>value</c>, so a response that omits it fails deserialization.
+    /// System.Text.Json only enforces <see cref="JsonRequiredAttribute"/> on a property with a setter, which is why this property has an <c>init</c> accessor.</para>
+    /// </remarks>
+    [JsonRequired]
+    public JsonObject? Value { get; init; }
 
     /// <summary>
     /// A list of keys and element data that do not map to any strongly typed properties.

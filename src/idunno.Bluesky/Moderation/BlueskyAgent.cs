@@ -4,6 +4,7 @@
 using idunno.AtProto;
 using idunno.AtProto.Admin;
 using idunno.AtProto.Moderation;
+using idunno.AtProto.Moderation.Model;
 using idunno.AtProto.Repo;
 using idunno.Bluesky.Moderation;
 
@@ -39,6 +40,34 @@ public partial class BlueskyAgent
         SubjectType subject,
         ReportType reportType,
         string? reason,
+        CancellationToken cancellationToken = default) =>
+        await CreateModerationReportWithModTool(
+            labelerDid,
+            subject,
+            reportType,
+            reason,
+            modTool: null,
+            cancellationToken: cancellationToken).ConfigureAwait(false);
+
+    /// <summary>
+    /// Creates and sends a moderation report with optional moderation-tool metadata.
+    /// </summary>
+    /// <param name="labelerDid">The <see cref="Did"/> of the labeler to report to.</param>
+    /// <param name="subject">The report subject.</param>
+    /// <param name="reportType">The reason for the report.</param>
+    /// <param name="reason">Optional notes to justify the report.</param>
+    /// <param name="modTool">Optional information about the moderation tool associated with the report.</param>
+    /// <param name="cancellationToken">A cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
+    /// <returns>The task object representing the asynchronous operation.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="labelerDid"/> or <paramref name="subject"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="reportType"/> is not supported or <paramref name="reason"/> exceeds the supported length.</exception>
+    /// <exception cref="AuthenticationRequiredException">Thrown when the current agent is not authenticated.</exception>
+    public async Task<AtProtoHttpResult<ModerationReport>> CreateModerationReportWithModTool(
+        Did labelerDid,
+        SubjectType subject,
+        ReportType reportType,
+        string? reason,
+        ModerationTool? modTool,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(labelerDid);
@@ -62,11 +91,12 @@ public partial class BlueskyAgent
             throw new AuthenticationRequiredException();
         }
 
-        return await CreateModerationReport(
+        return await CreateModerationReportWithModTool(
             labelerDid: labelerDid,
             reportSubject: subject,
             reasonType: reasonType,
             reason: reason,
+            modTool: modTool,
             cancellationToken: cancellationToken).ConfigureAwait(false);
     }
 }

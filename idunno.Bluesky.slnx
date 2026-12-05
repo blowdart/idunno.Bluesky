@@ -80,7 +80,9 @@
   </Folder>
   <Folder Name="/devnotes/">
     <File Path="devnotes/credential-lifecycle-and-locking.md" />
+    <File Path="devnotes/lexicon-open-unions.md" />
     <File Path="devnotes/prototyping-performance-improvements.md" />
+    <File Path="devnotes/trimming-illink-exception-handlers.md" />
     <File Path="devnotes/windows-oauth-sample-testing.md" />
   </Folder>
   <Folder Name="/docs/">

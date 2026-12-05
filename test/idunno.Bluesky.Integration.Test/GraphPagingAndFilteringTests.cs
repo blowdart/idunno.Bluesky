@@ -25,7 +25,8 @@ public class GraphPagingAndFilteringTests
             "cid": "bafyreib2rxk3rh6kzwq6y7ug4eqhfhpqaqzqvuflstfpvgkzjt7b5yfkzy",
             "creator": { "did": "did:plc:test", "handle": "test.invalid" },
             "name": "Test",
-            "purpose": "app.bsky.graph.defs#curatelist"
+            "purpose": "app.bsky.graph.defs#curatelist",
+            "indexedAt": "2024-01-01T00:00:00.000Z"
         }
         """;
 
@@ -411,5 +412,28 @@ public class GraphPagingAndFilteringTests
                 cancellationToken: TestContext.Current.CancellationToken));
 
         Assert.Equal("others", exception.ParamName);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task GetRelationshipsOmitsOthersWhenNoneAreSpecified(bool emptyCollection)
+    {
+        string? queryString = null;
+        using TestServer testServer = TestServerBuilder.CreateServer(TestServerBuilder.DefaultUri, async context =>
+        {
+            Assert.Equal("/xrpc/app.bsky.graph.getRelationships", context.Request.Path);
+            queryString = context.Request.QueryString.Value;
+            context.Response.ContentType = "application/json";
+            await context.Response.WriteAsync("""{"actor":"did:plc:test","relationships":[]}""", TestContext.Current.CancellationToken);
+        });
+        using BlueskyAgent agent = CreateAgent(testServer);
+
+        AtProtoHttpResult<RelationshipMap> result = emptyCollection
+            ? await agent.GetRelationships(s_did, [], TestContext.Current.CancellationToken)
+            : await agent.GetRelationships(s_did, TestContext.Current.CancellationToken);
+
+        Assert.True(result.Succeeded);
+        Assert.Equal($"?actor={Uri.EscapeDataString(s_did.ToString())}", queryString);
     }
 }

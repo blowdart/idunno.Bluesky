@@ -3,6 +3,7 @@
 
 using idunno.AtProto.Admin;
 using idunno.AtProto.Moderation;
+using idunno.AtProto.Moderation.Model;
 using idunno.AtProto.Repo;
 
 namespace idunno.AtProto;
@@ -36,6 +37,34 @@ public partial class AtProtoAgent : Agent
         SubjectType reportSubject,
         string reasonType,
         string? reason,
+        CancellationToken cancellationToken = default) =>
+        await CreateModerationReportWithModTool(
+            labelerDid,
+            reportSubject,
+            reasonType,
+            reason,
+            modTool: null,
+            cancellationToken: cancellationToken).ConfigureAwait(false);
+
+    /// <summary>
+    /// Creates and sends a moderation report with optional moderation-tool metadata.
+    /// </summary>
+    /// <param name="labelerDid">The <see cref="Did"/> of the labeler to report to.</param>
+    /// <param name="reportSubject">The report subject.</param>
+    /// <param name="reasonType">The reason for the report.</param>
+    /// <param name="reason">Optional notes to justify the report.</param>
+    /// <param name="modTool">Optional information about the moderation tool associated with the report.</param>
+    /// <param name="cancellationToken">A cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
+    /// <returns>The task object representing the asynchronous operation.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="labelerDid"/>, <paramref name="reportSubject"/> or <paramref name="reasonType"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="reason"/> exceeds 20000 UTF-8 bytes or 2000 graphemes.</exception>
+    /// <exception cref="AuthenticationRequiredException">Thrown when the current agent is not authenticated.</exception>
+    public async Task<AtProtoHttpResult<ModerationReport>> CreateModerationReportWithModTool(
+        Did labelerDid,
+        SubjectType reportSubject,
+        string reasonType,
+        string? reason,
+        ModerationTool? modTool,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(labelerDid);
@@ -54,11 +83,12 @@ public partial class AtProtoAgent : Agent
             throw new AuthenticationRequiredException();
         }
 
-        return await AtProtoServer.CreateModerationReport(
+        return await AtProtoServer.CreateModerationReportWithModTool(
             labelerDid: labelerDid,
             subject: reportSubject,
             reportType: reasonType,
             reason: reason,
+            modTool: modTool,
             service: Service,
             accessCredentials: Credentials,
             httpClient: HttpClient,

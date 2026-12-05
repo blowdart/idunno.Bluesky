@@ -17,8 +17,9 @@ posts, embeds, feed views and typed repository envelopes.
 
 Unknown properties are retained, with their original names and JSON values, when the selected concrete contract has
 `[JsonExtensionData]`. Otherwise they are discarded. `$type` still selects the contract; unrecognized discriminators use
-the contract's existing fallback policy. Malformed discriminators and invalid or missing required fields still fail.
-The protocol's `$link` and `$bytes` representations are unchanged.
+the contract's existing fallback policy unless the base opts into open-union preservation described below. Malformed
+discriminators and invalid or missing required fields still fail. The protocol's `$link` and `$bytes` representations
+are unchanged.
 
 With `ReferenceHandler.Preserve` or a custom reference handler, unknown fields are normalized across the complete object or collection root before
 the built-in serializer reads it in a single operation. `$id`, `$ref` and `$values` retain their reference semantics,
@@ -26,6 +27,10 @@ including shared references between siblings. `ReferenceHandler.IgnoreCycles` do
 they are treated like other unknown fields on polymorphic contracts.
 Custom converters also receive tolerant options in Preserve mode; their explicit nested serializer calls retain the
 normal System.Text.Json boundary for reference resolution, while ordinary sibling references share the root operation.
+System.Text.Json's parameterized-constructor limitations still apply: a constructor argument containing reference
+metadata can fail to deserialize, even when that JSON was produced with the same options. For example, a chat
+`AddMember` log with `relatedProfiles` cannot round-trip with `ReferenceHandler.Preserve`. The SDK does not remove
+or reinterpret reference metadata to work around that limitation.
 
 The tolerant decoder uses source-generated type metadata, without reflection-based type construction, and supports
 trimmed and Native AOT applications on .NET 9 and .NET 10. Custom JSON
@@ -60,6 +65,19 @@ are preserved. Shared `Default` options remain read-only and unchanged. Do not s
 SDK adaptation is installed only on the returned copy after the callback completes.
 Resolver and converter instances are shared rather than deep-cloned; do not mutate those objects after finalization.
 
+When a consumer-generated context includes SDK chat-log types, retain the Bluesky resolver in this chain: the SDK's
+public converters may need generated metadata for nested SDK types that your context does not include. The chat-log
+JSON constructors and the converters referenced by their generated contracts are public so a context generated in a
+different assembly can use them.
+
+When a consumer-generated context includes `Post`, register it directly or include a containing type that references
+it. `Post.TextForJson` is the writable JSON property for the required `text` field; it shares its value with the
+application-facing `Text` property. The public JSON constructor binds the required wire value and validates it, while
+the other post fields bind through the constructor. Do not mark the internal setters of those fields with
+`[JsonInclude]`: a consumer-generated context cannot access them, and its generated setter would fail at runtime.
+This contract is exercised by the non-friend `PublicApiSmoke` application with reflection-based JSON serialization
+disabled.
+
 > [!WARNING]
 > The legacy `.Options` properties, `new JsonOptions()`, and `BuildChainedTypeInfoResolverJsonSerializerOptions(...)`
 > return mutable options for compatibility. Arbitrary mutations to already-returned `JsonSerializerOptions` are not
@@ -73,6 +91,56 @@ For legacy direct-call code, use `AtProtoServer.BuildChainedTypeInfoResolverJson
 AtProto defaults and chains the supplied resolver; it does not copy the supplied settings or converters. Reapply those
 settings to its result if needed, or use a `Create` callback instead. Later arbitrary resolver mutations can bypass the
 wrapper again. No API promises to intercept arbitrary mutations of mutable returned options.
+
+### Custom open Lexicon unions
+
+An open union can contain a future variant that is not registered in your application yet. To retain its `$type` and
+payload, have a concrete, deserializable union base implement `idunno.AtProto.Json.IOpenLexiconUnion`, and mark its
+readable and writable `ExtensionData` property with `[JsonExtensionData]`. Register known variants with the standard
+`[JsonDerivedType]` attribute. Include the base, variants, and enclosing records or collections in your generated
+context, and configure that context through the SDK's JSON options:
+
+```csharp
+using System.Collections.Generic;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using idunno.AtProto;
+using idunno.AtProto.Json;
+
+[JsonPolymorphic]
+[JsonDerivedType(typeof(ImageAttachment), "example.record#image")]
+public record Attachment : IOpenLexiconUnion
+{
+    [JsonExtensionData]
+    public IDictionary<string, JsonElement>? ExtensionData { get; set; }
+}
+
+public record ImageAttachment : Attachment
+{
+    public string? Alt { get; set; }
+}
+
+[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
+[JsonSerializable(typeof(Attachment))]
+[JsonSerializable(typeof(ImageAttachment))]
+internal partial class AppJsonContext : JsonSerializerContext;
+```
+
+```csharp
+JsonSerializerOptions options = AtProtoJsonSerializerOptions.Create(configured =>
+    configured.TypeInfoResolverChain.Insert(0, AppJsonContext.Default));
+
+Attachment? attachment = JsonSerializer.Deserialize<Attachment>(
+    """{"$type":"example.record#future","data":{"count":1}}""", options);
+string json = JsonSerializer.Serialize(attachment, options);
+// json retains "$type" and the nested "data" object.
+```
+
+The base must be able to deserialize the future variant's shape: any required base fields remain required. An unknown
+variant fails rather than silently losing its discriminator if the selected contract lacks readable and writable
+extension data. The marker alone does not install the SDK adapter; plain `JsonSerializerOptions` or a context used
+directly do not provide this behavior. If using reference preservation with async-enumerable writes, configure matching
+`CreateReadOptions` and `CreateWriteOptions` instances as described above.
 
 ### Configuring the agent for source generation
 

@@ -180,5 +180,12 @@ public sealed record ViewRecord : View
     /// Gets the <see cref="DateTimeOffset"/> the record was indexed on.
     /// </summary>
     [JsonInclude]
+    [JsonRequired]
     public DateTimeOffset IndexedAt { get; init; }
+
+    /// <summary>
+    /// Gets the timestamp when the current version of the record was indexed, if it has been edited.
+    /// </summary>
+    [JsonInclude]
+    public DateTimeOffset? EditedAt { get; init; }
 }

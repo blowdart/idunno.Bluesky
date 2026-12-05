@@ -13,13 +13,14 @@ public partial class BlueskyAgent
     /// <summary>
     /// Gets curated Atmosphere Explore content with optional viewer-specific state.
     /// </summary>
-    /// <param name="languages">The preferred languages, currently ignored by the service.</param>
-    /// <param name="countryCode">The optional ISO 3166-1 country code.</param>
-    /// <param name="regionCode">The optional ISO 3166-2 region code.</param>
+    /// <param name="languages">The preferred languages for article and photo gallery recommendations. The service ignores these when algorithmic recommendations are disabled.</param>
+    /// <param name="countryCode">The optional ISO 3166-1 country code, sent in the <c>x-atproto-bsky-geo-country</c> request header.</param>
+    /// <param name="regionCode">The optional ISO 3166-2 region code, sent in the <c>x-atproto-bsky-geo-region</c> request header.</param>
     /// <param name="subscribedLabelers">The optional labeler identifiers.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The curated Explore content result.</returns>
     /// <exception cref="ArgumentNullException">A language entry is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException">The country or region code contains characters, such as carriage returns or line feeds, that cannot appear in an HTTP header value.</exception>
     [Experimental("BSKYUnspecced", UrlFormat = "https://bluesky.idunno.dev/docs/unspecced.html")]
     public async Task<AtProtoHttpResult<AtmosphereExploreTab>> GetAtmosphereExploreTab(
         IEnumerable<string>? languages = null,

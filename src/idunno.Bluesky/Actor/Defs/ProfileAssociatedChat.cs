@@ -16,12 +16,50 @@ public record ProfileAssociatedChat
     /// Creates an instance of <see cref="ProfileAssociatedChat"/>
     /// </summary>
     /// <param name="allowIncoming">Value indicating type of chats that will be allowed.</param>
-    public ProfileAssociatedChat(AllowIncomingChat allowIncoming) => AllowIncoming = allowIncoming;
+    /// <exception cref="System.Text.Json.JsonException"><paramref name="allowIncoming"/> is <see cref="AllowIncomingChat.Unknown"/>.</exception>
+    public ProfileAssociatedChat(AllowIncomingChat allowIncoming) => AllowIncomingValue = AllowIncomingChatConverter.ToWireValue(allowIncoming);
 
     /// <summary>
-    /// Gets a flag indicating the rules for incoming chats.
+    /// Creates an instance of <see cref="ProfileAssociatedChat"/> for JSON deserialization.
     /// </summary>
-    public AllowIncomingChat AllowIncoming { get; init; }
+    /// <remarks>
+    /// <para>The placeholder <see cref="AllowIncomingValue"/> is always replaced, because the JSON property is required.</para>
+    /// </remarks>
+    [JsonConstructor]
+    internal ProfileAssociatedChat() => AllowIncomingValue = string.Empty;
+
+    /// <summary>
+    /// Gets the rules for incoming chats.
+    /// </summary>
+    /// <exception cref="System.Text.Json.JsonException">The value being set is <see cref="AllowIncomingChat.Unknown"/>. Set <see cref="AllowIncomingValue"/> to retain a service-defined value.</exception>
+    /// <remarks>
+    /// <para>This is a projection of <see cref="AllowIncomingValue"/>. Values this library does not recognize are returned as
+    /// <see cref="AllowIncomingChat.Unknown"/>, while the original string is kept in <see cref="AllowIncomingValue"/> and written back unchanged.</para>
+    /// </remarks>
+    [JsonIgnore]
+    // .NET 8/9 source generation still binds ignored init-only members as constructor parameters.
+    [JsonPropertyName("allowIncomingProjection")]
+    public AllowIncomingChat AllowIncoming
+    {
+        get => AllowIncomingChatConverter.FromWireValue(AllowIncomingValue);
+        init => AllowIncomingValue = AllowIncomingChatConverter.ToWireValue(value);
+    }
+
+    /// <summary>
+    /// Gets the service-defined wire value for the incoming chat rules, retaining values this library does not recognize.
+    /// </summary>
+    /// <exception cref="ArgumentNullException">The value being set is <see langword="null"/>.</exception>
+    [JsonRequired]
+    [JsonPropertyName("allowIncoming")]
+    public string AllowIncomingValue
+    {
+        get;
+        init
+        {
+            ArgumentNullException.ThrowIfNull(value);
+            field = value;
+        }
+    }
 
     /// <summary>
     /// Gets the optional group invitation policy.
@@ -57,7 +95,8 @@ public enum AllowIncomingChat
     /// The chat configuration is one this library does not recognize.
     /// </summary>
     /// <remarks>
-    /// <para>This value only ever comes from the service, and cannot be serialized.</para>
+    /// <para>This value only ever comes from the service and cannot be serialized on its own; the original string is kept in
+    /// <see cref="ProfileAssociatedChat.AllowIncomingValue"/>.</para>
     /// </remarks>
     Unknown = 3
 }

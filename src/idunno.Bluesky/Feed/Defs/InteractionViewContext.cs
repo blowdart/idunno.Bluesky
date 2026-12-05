@@ -24,7 +24,7 @@ public enum InteractionViewContext
     Thread,
 
     /// <summary>
-    /// The view context is not one this library recognizes. It cannot be sent to a service.
+    /// The view context is not one this library recognizes. Supply its raw value through <see cref="Interaction.ViewContextValue"/> to send it.
     /// </summary>
     Unknown
 }

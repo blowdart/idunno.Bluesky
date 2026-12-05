@@ -52,7 +52,14 @@ internal sealed class RepoStatusConverter : JsonConverter<RepoStatus>
     {
         ArgumentNullException.ThrowIfNull(writer);
 
-        string status = value switch
+        writer.WriteStringValue(ToWireValue(value));
+    }
+
+    /// <summary>Maps a known repository status to its wire value.</summary>
+    /// <param name="value">The repository status.</param>
+    /// <returns>The wire value.</returns>
+    /// <exception cref="JsonException">The status has no known wire value.</exception>
+    internal static string ToWireValue(RepoStatus value) => value switch
         {
             RepoStatus.Takendown => "takendown",
             RepoStatus.Suspended => "suspended",
@@ -63,7 +70,4 @@ internal sealed class RepoStatusConverter : JsonConverter<RepoStatus>
             _ => throw new JsonException(
                 $"{nameof(RepoStatus)}.{nameof(RepoStatus.Unknown)} cannot be serialized. It only exists to carry a value this library does not recognize.")
         };
-
-        writer.WriteStringValue(status);
-    }
 }

@@ -60,6 +60,7 @@ public record Repost : BlueskyTimestampedRecord
     /// Gets the <see cref="StrongReference"/> to the post to be reposted.
     /// </summary>
     [JsonInclude]
+    [JsonRequired]
     public StrongReference Subject { get; init; }
 
     /// <summary>

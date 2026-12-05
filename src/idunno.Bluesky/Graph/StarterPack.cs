@@ -6,6 +6,7 @@ using System.Text.Json.Serialization;
 using idunno.AtProto;
 using idunno.Bluesky.Feed;
 using idunno.Bluesky.Record;
+using idunno.Bluesky.RichText;
 
 namespace idunno.Bluesky.Graph;
 
@@ -108,6 +109,12 @@ public partial record StarterPack : BlueskyTimestampedRecord
             _description = value;
         }
     }
+
+    /// <summary>
+    /// Gets any rich text facets applied to <see cref="Description"/>.
+    /// </summary>
+    [JsonInclude]
+    public IReadOnlyList<Facet>? DescriptionFacets { get; init; }
 
     /// <summary>
     /// Gets the <see cref="AtUri"/> of the starter pack.

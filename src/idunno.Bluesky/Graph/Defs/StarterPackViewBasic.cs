@@ -1,6 +1,7 @@
 // Copyright (c) Barry Dorrans. All rights reserved.
 // Licensed under the MIT License.
 
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 using idunno.AtProto;
@@ -35,9 +36,9 @@ public record StarterPackViewBasic : View
         Cid cid,
         StarterPack record,
         ProfileViewBasic creator,
-        int listItemCount,
-        int joinedWeekCount,
-        int joinedAllTimeCount,
+        int? listItemCount,
+        int? joinedWeekCount,
+        int? joinedAllTimeCount,
         IReadOnlyCollection<Label>? labels,
         DateTimeOffset indexedAt)
     {
@@ -49,7 +50,7 @@ public record StarterPackViewBasic : View
         Uri = uri;
         Cid = cid;
 
-        Record = record;
+        Record = JsonSerializer.SerializeToElement(record, SourceGenerationContext.Default.GraphStarterPack);
         Creator = creator;
         ListItemCount = listItemCount;
         JoinedWeekCount = joinedWeekCount;
@@ -64,6 +65,33 @@ public record StarterPackViewBasic : View
             Labels = new List<Label>().AsReadOnly();
         }
 
+        IndexedAt = indexedAt;
+    }
+
+    [JsonConstructor]
+    internal StarterPackViewBasic(
+        AtUri uri,
+        Cid cid,
+        JsonElement record,
+        ProfileViewBasic creator,
+        int? listItemCount,
+        int? joinedWeekCount,
+        int? joinedAllTimeCount,
+        IReadOnlyCollection<Label>? labels,
+        DateTimeOffset indexedAt)
+    {
+        ArgumentNullException.ThrowIfNull(uri);
+        ArgumentNullException.ThrowIfNull(cid);
+        ArgumentNullException.ThrowIfNull(creator);
+
+        Uri = uri;
+        Cid = cid;
+        Record = record;
+        Creator = creator;
+        ListItemCount = listItemCount;
+        JoinedWeekCount = joinedWeekCount;
+        JoinedAllTimeCount = joinedAllTimeCount;
+        Labels = labels is null ? [] : new List<Label>(labels).AsReadOnly();
         IndexedAt = indexedAt;
     }
 
@@ -91,7 +119,7 @@ public record StarterPackViewBasic : View
     /// Gets the record for the starter pack.
     /// </summary>
     [JsonRequired]
-    public StarterPack Record { get; init; }
+    public JsonElement Record { get; init; }
 
     /// <summary>
     /// Gets the <see cref="ProfileViewBasic"/> of the list creator.
@@ -102,17 +130,17 @@ public record StarterPackViewBasic : View
     /// <summary>
     /// Gets the number of items in the starter pack.
     /// </summary>
-    public int ListItemCount { get; init; }
+    public int? ListItemCount { get; init; }
 
     /// <summary>
     /// Gets the number of users that joined in the last week using the starter pack.
     /// </summary>
-    public int JoinedWeekCount { get; init; }
+    public int? JoinedWeekCount { get; init; }
 
     /// <summary>
     /// Gets the number of users that joined using the starter pack.
     /// </summary>
-    public int JoinedAllTimeCount { get; init; }
+    public int? JoinedAllTimeCount { get; init; }
 
     /// <summary>
     /// Gets a readonly collection of <see cref="Label"/>s applied to the starer pack view.

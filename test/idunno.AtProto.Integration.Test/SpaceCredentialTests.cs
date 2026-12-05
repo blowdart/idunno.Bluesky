@@ -1497,6 +1497,9 @@ public class SpaceCredentialTests
 
     [Theory]
     [InlineData("""{"repos":[null]}""", true)]
+    [InlineData("""{"repos":[42]}""", false)]
+    [InlineData("""{"repos":[{"repo":"did:plc:unknown"}]}""", false)]
+    [InlineData("""{"repos":[{"$type":null}]}""", false)]
     [InlineData("""{"repos":[{"$type":"com.atproto.space.defs#repoRemoved","repo":null,"spaceRev":"3k4duaz5vfs2b"}]}""", false)]
     public async Task ListWritersRejectsInvalidUpdates(string body, bool throws)
     {
@@ -1516,12 +1519,12 @@ public class SpaceCredentialTests
     }
 
     [Fact]
-    public async Task ListWritersSkipsUnknownUpdateTypes()
+    public async Task ListWritersPreservesUnknownUpdateTypes()
     {
         using SpaceTestServer fixture = new()
         {
             WriterListing = """
-                {"repos":[{"$type":"com.atproto.space.defs#futureUpdate"},{"repo":"did:plc:unknown"},{"$type":"com.atproto.space.defs#repoRemoved","repo":"did:plc:writer","spaceRev":"3k4duaz5vfs2b"}],"cursor":"next"}
+                {"repos":[{"$type":"com.atproto.space.defs#futureUpdate","repo":"did:plc:unknown"},{"$type":"com.atproto.space.defs#repoRemoved","repo":"did:plc:writer","spaceRev":"3k4duaz5vfs2b"}],"cursor":"next"}
                 """
         };
         using AtProtoAgent reader = fixture.CreateAgent(false);
@@ -1538,6 +1541,80 @@ public class SpaceCredentialTests
         Assert.IsType<SpaceRepoRemoved>(update);
         Assert.Equal(new Did("did:plc:writer"), update.Repo);
         Assert.Equal("next", result.Result.Cursor);
+        SpaceWriterPage page = Assert.IsType<SpaceWriterPage>(result.Result);
+        Assert.True(page.HasUnknownUpdates);
+        Assert.Equal(2, page.RawUpdates.Count);
+        Assert.Equal("com.atproto.space.defs#futureUpdate", page.RawUpdates[0].GetProperty("$type").GetString());
+        Assert.Equal("did:plc:unknown", page.RawUpdates[0].GetProperty("repo").GetString());
+        Assert.Equal("com.atproto.space.defs#repoRemoved", page.RawUpdates[1].GetProperty("$type").GetString());
+    }
+
+    [Fact]
+    public async Task SpaceSessionAllRecordsRejectsUnknownWriterUpdatesBeforeFetchingSnapshots()
+    {
+        using SpaceTestServer fixture = new()
+        {
+            WriterListing = """
+                {"repos":[{"$type":"com.atproto.space.defs#repoWrite","repo":"did:plc:writer","repoRev":"3k4duaz5vfs2b","data":{"$bytes":"AQID"},"spaceRev":"3k4duaz5vfs2b"}],"cursor":"next"}
+                """,
+            NextWriterListing = """{"repos":[{"$type":"com.atproto.space.defs#futureUpdate"}]}"""
+        };
+        using AtProtoAgent agent = fixture.CreateAgent(false);
+        await using SpaceSession session = agent.BeginSpaceSession(s_space);
+
+        await Assert.ThrowsAsync<InvalidDataException>(async () =>
+        {
+            await foreach (AtProtoHttpResult<SpaceAllRecordsItem> _ in session.AllRecordsAsync(cancellationToken: TestContext.Current.CancellationToken))
+            {
+                Assert.Fail("Unknown writer updates must stop snapshot reads.");
+            }
+        });
+        Assert.Equal(2, fixture.WriterListRequests);
+        Assert.Empty(fixture.SyncKeyShares);
+    }
+
+    [Fact]
+    public void WriterPageResponseRoundTripsUnknownEntriesInOrder()
+    {
+        const string json = """
+            {"repos":[{"$type":"com.atproto.space.defs#futureUpdate","payload":{"x":1}},{"$type":"com.atproto.space.defs#repoRemoved","repo":"did:plc:writer","spaceRev":"3k4duaz5vfs2b"}],"cursor":"next"}
+            """;
+        ListSpaceWritersResponse response = JsonSerializer.Deserialize<ListSpaceWritersResponse>(json, AtProtoServer.AtProtoJsonSerializerOptions)!;
+        using JsonDocument result = JsonDocument.Parse(JsonSerializer.Serialize(response, AtProtoServer.AtProtoJsonSerializerOptions));
+
+        Assert.Equal(2, result.RootElement.GetProperty("repos").GetArrayLength());
+        Assert.Equal(1, result.RootElement.GetProperty("repos")[0].GetProperty("payload").GetProperty("x").GetInt32());
+        Assert.Equal("com.atproto.space.defs#repoRemoved", result.RootElement.GetProperty("repos")[1].GetProperty("$type").GetString());
+        Assert.Equal("next", result.RootElement.GetProperty("cursor").GetString());
+    }
+
+#if NET10_0_OR_GREATER
+    [Theory]
+    [InlineData("""{"repos":[],"repos":[]}""")]
+    [InlineData("""{"repos":[{"$type":"com.example.future","payload":{"x":1,"x":2}}]}""")]
+    public void WriterPageRejectsDuplicatesWhenDisabled(string json)
+    {
+        JsonSerializerOptions options = new(AtProtoServer.AtProtoJsonSerializerOptions) { AllowDuplicateProperties = false };
+        Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<ListSpaceWritersResponse>(json, options));
+    }
+#endif
+
+    [Fact]
+    public async Task ListWritersCountsUnknownUpdatesAgainstThePageLimit()
+    {
+        using SpaceTestServer fixture = new()
+        {
+            WriterListing = """{"repos":[{"$type":"com.atproto.space.defs#futureUpdate"},{"$type":"com.atproto.space.defs#futureUpdate"}]}"""
+        };
+        using AtProtoAgent reader = fixture.CreateAgent(false);
+        using SpaceCredential credential = Assert.IsType<SpaceCredential>(
+            (await reader.AuthorizeSpaceSync(s_space, cancellationToken: TestContext.Current.CancellationToken)).Result);
+
+        await Assert.ThrowsAsync<InvalidDataException>(() => reader.ListSpaceWriters(
+            s_space,
+            credential,
+            limit: 1,
+            cancellationToken: TestContext.Current.CancellationToken));
     }
 
     [Theory]
@@ -1960,6 +2037,7 @@ public class SpaceCredentialTests
         internal string? ListingMutation { get; init; }
         internal JsonElement? ListingCapture { get; init; }
         internal string? WriterListing { get; init; }
+        internal string? NextWriterListing { get; init; }
         internal string? BlobListing { get; init; }
         internal byte[]? BlobBytes { get; init; }
         internal string? SyncMutation { get; init; }
@@ -2140,7 +2218,7 @@ public class SpaceCredentialTests
                 LastCursor = context.Request.Query["cursor"].ToString();
                 LastWriterLimit = context.Request.Query["limit"].ToString();
                 WriterListRequests++;
-                await context.Response.WriteAsync(WriterListing ?? """
+                await context.Response.WriteAsync((WriterListRequests > 1 ? NextWriterListing : null) ?? WriterListing ?? """
                     {"repos":[{"$type":"com.atproto.space.defs#repoWrite","repo":"did:plc:writer","repoRev":"3k4duaz5vfs2b","data":{"$bytes":"AQID"},"spaceRev":"3k4duaz5vfs2b"},{"$type":"com.atproto.space.defs#repoRemoved","repo":"did:plc:user","spaceRev":"3k4duaz5vfs2c"}],"cursor":"next"}
                     """);
                 return;

@@ -13,7 +13,7 @@ namespace idunno.Bluesky.Chat;
 public sealed record EditGroupSystemMessage : SystemMessage
 {
     [JsonConstructor]
-    internal EditGroupSystemMessage(string oldName, string newName)
+    internal EditGroupSystemMessage(string? oldName = null, string? newName = null)
     {
         OldName = oldName;
         NewName = newName;
@@ -22,12 +22,12 @@ public sealed record EditGroupSystemMessage : SystemMessage
     /// <summary>
     /// Gets the old name of the group conversation.
     /// </summary>
-    [JsonRequired]
-    public string OldName { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? OldName { get; init; }
 
     /// <summary>
     /// Gets the new name of the group conversation.
     /// </summary>
-    [JsonRequired]
-    public string NewName { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? NewName { get; init; }
 }

@@ -10,13 +10,31 @@ namespace idunno.AtProto.Labels;
 /// <summary>
 /// Preserves the original strings and optional field presence used to sign a label.
 /// </summary>
-internal sealed class LabelConverter : JsonConverter<Label>
+public sealed class LabelConverter : JsonConverter<Label>
 {
     private static readonly string[] s_fields = ["ver", "src", "uri", "cid", "val", "neg", "cts", "exp", "sig"];
 
-    /// <inheritdoc/>
+    /// <summary>
+    /// Initializes a new instance of the <see cref="LabelConverter"/> class.
+    /// </summary>
+    public LabelConverter()
+    {
+    }
+
+    /// <summary>
+    /// Reads a label while preserving the original timestamp, CID, signature and optional-field values.
+    /// </summary>
+    /// <param name="reader">The JSON reader positioned at the label.</param>
+    /// <param name="typeToConvert">The type being converted.</param>
+    /// <param name="options">The serializer options in use.</param>
+    /// <returns>The label represented by the JSON value.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="typeToConvert"/> or <paramref name="options"/> is <see langword="null"/>.</exception>
+    /// <exception cref="JsonException">The JSON value is not a valid label.</exception>
     public override Label Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
     {
+        ArgumentNullException.ThrowIfNull(typeToConvert);
+        ArgumentNullException.ThrowIfNull(options);
+
         using JsonDocument document = JsonDocument.ParseValue(ref reader);
         if (document.RootElement.ValueKind != JsonValueKind.Object)
         {
@@ -72,9 +90,19 @@ internal sealed class LabelConverter : JsonConverter<Label>
         }
     }
 
-    /// <inheritdoc/>
+    /// <summary>
+    /// Writes a label using its preserved wire values.
+    /// </summary>
+    /// <param name="writer">The JSON writer.</param>
+    /// <param name="value">The label to write.</param>
+    /// <param name="options">The serializer options in use.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="writer"/>, <paramref name="value"/> or <paramref name="options"/> is <see langword="null"/>.</exception>
     public override void Write(Utf8JsonWriter writer, Label value, JsonSerializerOptions options)
     {
+        ArgumentNullException.ThrowIfNull(writer);
+        ArgumentNullException.ThrowIfNull(value);
+        ArgumentNullException.ThrowIfNull(options);
+
         writer.WriteStartObject();
         if (value.Version.HasValue)
         {

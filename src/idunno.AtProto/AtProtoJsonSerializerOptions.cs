@@ -3,6 +3,7 @@
 
 using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
 
 namespace idunno.AtProto;
@@ -13,6 +14,9 @@ namespace idunno.AtProto;
 /// <remarks>
 /// <para>Unknown JSON properties, including names beginning with <c>$</c>, are retained in extension data when the
 /// selected contract supports it, and otherwise ignored. Type discriminator and required property validation are unchanged.</para>
+/// <para>Properties whose value is <see langword="null"/> are omitted when writing, except where a Lexicon requires an
+/// explicitly nullable property. Set <see cref="JsonSerializerOptions.DefaultIgnoreCondition"/> in a
+/// <see cref="Create(Action{JsonSerializerOptions})"/> callback to change the default.</para>
 /// <para>When reference handling is enabled and async-enumerable values are serialized, use <see cref="CreateReadOptions"/>
 /// for deserialization and <see cref="CreateWriteOptions"/> for serialization so each direction can use its own cached contracts.</para>
 /// </remarks>
@@ -25,6 +29,10 @@ public static class AtProtoJsonSerializerOptions
     internal static JsonSerializerOptions CreateMutableOptions() => new(JsonSerializerOptions.Web)
     {
         AllowOutOfOrderMetadataProperties = true,
+        // Lexicon permits null only for properties declared nullable; an unset optional property must be omitted.
+        // The SDK's source-generation contexts declare WhenWritingNull, but a context's generation options apply only
+        // when that context's own Options instance is used. Combined resolvers take the setting from these options.
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
         TypeInfoResolver = SourceGenerationTypeInfoResolver,
     };
 

@@ -98,7 +98,7 @@ public partial record Generator : IValidatableObject, IRecordValidatable
             DescriptionFacets = value.DescriptionFacets is null ? null : Array.AsReadOnly(value.DescriptionFacets.Select(Post.DeserializeUnvalidatedFacet).ToArray()),
             Avatar = value.Avatar,
             AcceptsInteractions = value.AcceptsInteractions,
-            ContentMode = value.ContentMode,
+            ContentModeValue = value.ContentModeValue,
             Labels = value.Labels,
             ExtensionData = RecordJson.CopyExtensionData(value.ExtensionData)
         };
@@ -165,7 +165,13 @@ public partial record Generator : IValidatableObject, IRecordValidatable
 
         public bool? AcceptsInteractions { get; init; }
 
-        public GeneratorContentMode? ContentMode { get; init; }
+        /// <summary>
+        /// Gets the raw content mode wire value. It is read as a string, not as <see cref="GeneratorContentMode"/>, so that a
+        /// value this library does not recognize is carried into <see cref="Generator.ContentModeValue"/> unchanged instead
+        /// of being projected to <see cref="GeneratorContentMode.Unknown"/>, which cannot be assigned or written back.
+        /// </summary>
+        [JsonPropertyName("contentMode")]
+        public string? ContentModeValue { get; init; }
 
         public SelfLabels? Labels { get; init; }
     }

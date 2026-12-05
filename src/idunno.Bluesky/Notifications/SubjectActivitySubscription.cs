@@ -1,6 +1,8 @@
 // Copyright (c) Barry Dorrans. All rights reserved.
 // Licensed under the MIT License.
 
+using System.Text.Json.Serialization;
+
 using idunno.AtProto;
 
 namespace idunno.Bluesky.Notifications;
@@ -18,6 +20,6 @@ namespace idunno.Bluesky.Notifications;
 ///     so it is <see langword="null"/> when a server omits it from a response.
 ///   </para>
 /// </remarks>
-public sealed record SubjectActivitySubscription(Did Subject, ActivitySubscription? ActivitySubscription)
+public sealed record SubjectActivitySubscription([property: JsonRequired] Did Subject, ActivitySubscription? ActivitySubscription)
 {
 }

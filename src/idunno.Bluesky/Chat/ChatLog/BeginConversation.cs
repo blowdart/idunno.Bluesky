@@ -13,12 +13,13 @@ namespace idunno.Bluesky.Chat;
 public sealed record BeginConversation : LogBase
 {
     /// <summary>
-    /// Constructs a new instance of <see cref="BeginConversation"/>.
+    /// Initializes a new instance of the <see cref="BeginConversation"/> class.
     /// </summary>
     /// <param name="conversationId">The conversation identifier.</param>
     /// <param name="revision">The conversation revision.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="conversationId"/> or <paramref name="revision"/> is <see langword="null"/>.</exception>
     [JsonConstructor]
-    internal BeginConversation(string conversationId, string revision) : base(conversationId, revision)
+    public BeginConversation(string conversationId, string revision) : base(conversationId, revision)
     {
     }
 }

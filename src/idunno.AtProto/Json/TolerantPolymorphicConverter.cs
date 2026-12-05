@@ -17,7 +17,7 @@ using idunno.AtProto.Repo;
 namespace idunno.AtProto.Json;
 
 /// <summary>
-/// Adapts polymorphic JSON contracts to tolerate unknown dollar-prefixed properties.
+/// Adapts polymorphic JSON reads to preserve unknown metadata and open-union variants.
 /// </summary>
 /// <remarks>
 /// <para>AT Protocol records can contain client extensions such as <c>$via</c>. System.Text.Json rejects
@@ -25,16 +25,24 @@ namespace idunno.AtProto.Json;
 /// This factory wraps object and collection roots, temporarily renaming unknown metadata properties on
 /// polymorphic contracts when extension data is available and omitting them otherwise.</para>
 /// <para>Normalization follows the selected concrete contract through nested objects and collections.
-/// Discriminators, declared properties, and opaque JSON values remain unchanged, leaving type dispatch
-/// and value validation to the original serializer. Deserialization callbacks restore extension names
-/// on their owning objects before existing callbacks run.</para>
+/// Known discriminators, declared properties, and opaque JSON values remain unchanged, leaving known-type
+/// dispatch and value validation to the original serializer. Deserialization callbacks restore extension
+/// names on their owning objects before existing callbacks run.</para>
 /// <para>Reference-preserving options normalize the complete root before delegating to one built-in
 /// serializer operation, retaining shared references across nested objects and collections.</para>
+/// <para>For bases marked <see cref="IOpenLexiconUnion"/>, an unrecognized <c>$type</c> is temporarily
+/// renamed so the built-in serializer places it in extension data instead of consuming it as a
+/// discriminator. The deserialization callback restores the original <c>$type</c> name. This is
+/// custom preprocessing; it does not replace the ordinary <c>JsonDerivedType</c> registrations used
+/// for known variants. See <c>devnotes/lexicon-open-unions.md</c> before changing this behavior.</para>
 /// <para>The implementation uses resolver-provided contracts, including source-generated metadata,
 /// rather than constructing closed generic converters at runtime. Payloads requiring no normalization
 /// bypass the document and rewritten-buffer allocations. For payloads that need rewriting, the reader
 /// first discovers whether work is necessary, a contract-aware pass reserves collision-free aliases,
-/// and a writer pass changes only the properties that System.Text.Json would otherwise reject.</para>
+/// and a writer pass rewrites extension-property names, including an unknown open-union discriminator.</para>
+/// <para>Resolver snapshotting and converter-shell creation also inspect non-public System.Text.Json
+/// implementation details whose members are explicitly preserved for trimming. Changes to these paths
+/// require validation against the supported runtimes and an actual Native AOT publish.</para>
 /// </remarks>
 internal sealed class TolerantPolymorphicConverter(
     IJsonTypeInfoResolver resolver,
@@ -79,7 +87,7 @@ internal sealed class TolerantPolymorphicConverter(
         JsonSerializerOptions result = new(options);
         IJsonTypeInfoResolver resolver = result.TypeInfoResolver
             ?? throw new InvalidOperationException("The configured JSON options do not have a type-info resolver.");
-        result.TypeInfoResolver = resolver.WithAddedModifier(AdaptOptionalRepositoryRecordCid);
+        result.TypeInfoResolver = resolver.WithAddedModifier(AdaptWireContracts);
         result.MakeReadOnly();
         return result;
     }
@@ -769,7 +777,7 @@ internal sealed class TolerantPolymorphicConverter(
 
         private static JsonTypeInfo ApplyCustomConverterPolymorphismWorkaround(JsonTypeInfo info)
         {
-            TolerantPolymorphicConverter.AdaptOptionalRepositoryRecordCid(info);
+            TolerantPolymorphicConverter.AdaptWireContracts(info);
 
             // A custom converter cannot also expose built-in polymorphism metadata. Keep it on the
             // underlying contract; the tolerant wrapper performs dispatch using that original contract.
@@ -783,6 +791,32 @@ internal sealed class TolerantPolymorphicConverter(
             return info;
         }
 
+    }
+
+    /// <summary>Applies SDK-specific serialization rules to the resolved contract.</summary>
+    /// <param name="info">The contract to adapt.</param>
+    private static void AdaptWireContracts(JsonTypeInfo info)
+    {
+        AdaptOptionalRepositoryRecordCid(info);
+
+        if (info.Kind != JsonTypeInfoKind.Object || !typeof(IConditionalJsonProperties).IsAssignableFrom(info.Type))
+        {
+            return;
+        }
+
+        foreach (JsonPropertyInfo property in info.Properties)
+        {
+            if (property.IsExtensionData || property.Name is not ("convoId" or "rev"))
+            {
+                continue;
+            }
+
+            string name = property.Name;
+            Func<object, object?, bool>? shouldSerialize = property.ShouldSerialize;
+            property.ShouldSerialize = (value, propertyValue) =>
+                ((IConditionalJsonProperties)value).ShouldWriteJsonProperty(name) &&
+                (shouldSerialize?.Invoke(value, propertyValue) ?? true);
+        }
     }
 
     /// <summary>Adapts repository-record contracts so absent CIDs are read safely and omitted when writing.</summary>
@@ -833,6 +867,34 @@ internal sealed class TolerantPolymorphicConverter(
                 (shouldSerialize?.Invoke(value, propertyValue) ?? true);
         }
     }
+
+#if NET10_0_OR_GREATER
+    /// <summary>Rejects duplicate names throughout a JSON value when duplicate properties are disabled.</summary>
+    /// <param name="element">The value to inspect.</param>
+    /// <exception cref="JsonException">An object contains a duplicate property.</exception>
+    internal static void ValidateNoDuplicateProperties(JsonElement element)
+    {
+        if (element.ValueKind == JsonValueKind.Object)
+        {
+            HashSet<string> propertyNames = [with(StringComparer.Ordinal)];
+            foreach (JsonProperty property in element.EnumerateObject())
+            {
+                if (!propertyNames.Add(property.Name))
+                {
+                    throw new JsonException($"Duplicate JSON property '{property.Name}'.");
+                }
+                ValidateNoDuplicateProperties(property.Value);
+            }
+        }
+        else if (element.ValueKind == JsonValueKind.Array)
+        {
+            foreach (JsonElement item in element.EnumerateArray())
+            {
+                ValidateNoDuplicateProperties(item);
+            }
+        }
+    }
+#endif
 
     /// <summary>Determines whether <paramref name="type"/> is a repository-record type.</summary>
     /// <param name="type">The type to check.</param>
@@ -972,6 +1034,16 @@ internal sealed class TolerantPolymorphicConverter(
                             RestoreNames<JsonNode?>(jsonObject, state.RenamedNames);
                         }
                         snapshot.MergeInto(data);
+                        if (value is IOpenLexiconUnionMetadataPolicy { DiscardUnknownMetadata: true } &&
+                            value is IOpenLexiconUnion { ExtensionData: { } extensionData })
+                        {
+                            // Existing known gate rules dropped unrecognized metadata; future variants
+                            // use the base contract and must keep the original $type and payload.
+                            foreach (string name in extensionData.Keys.Where(name => name.StartsWith('$')).ToArray())
+                            {
+                                extensionData.Remove(name);
+                            }
+                        }
                         callback?.Invoke(value);
                     };
                 })
@@ -980,33 +1052,6 @@ internal sealed class TolerantPolymorphicConverter(
 
             return JsonSerializer.Deserialize(buffer.WrittenSpan, readOptions.GetTypeInfo(type));
         }
-
-#if NET10_0_OR_GREATER
-        private static void ValidateNoDuplicateProperties(JsonElement element)
-        {
-            if (element.ValueKind == JsonValueKind.Object)
-            {
-                HashSet<string> propertyNames = [with(StringComparer.Ordinal)];
-                foreach (JsonProperty property in element.EnumerateObject())
-                {
-                    if (!propertyNames.Add(property.Name))
-                    {
-                        throw new JsonException($"Duplicate JSON property '{property.Name}'.");
-                    }
-                    // Validate recursively because the temporary DOM path would otherwise bypass
-                    // System.Text.Json's configured duplicate-property rejection at every depth.
-                    ValidateNoDuplicateProperties(property.Value);
-                }
-            }
-            else if (element.ValueKind == JsonValueKind.Array)
-            {
-                foreach (JsonElement item in element.EnumerateArray())
-                {
-                    ValidateNoDuplicateProperties(item);
-                }
-            }
-        }
-#endif
 
         private sealed class NormalizationState
         {
@@ -1234,6 +1279,34 @@ internal sealed class TolerantPolymorphicConverter(
         }
 #endif
 
+        /// <summary>
+        /// Ensures a future union variant can retain its discriminator and payload.
+        /// </summary>
+        private static void EnsureOpenUnionExtensionData(JsonTypeInfo info)
+        {
+            JsonPropertyInfo? extensionData = info.Kind == JsonTypeInfoKind.Object
+                ? info.Properties.FirstOrDefault(static property => property.IsExtensionData)
+                : null;
+            if (extensionData?.Get is null || extensionData.Set is null)
+            {
+                throw new JsonException($"Open union '{info.Type}' must have readable and writable JSON extension data to retain unknown variants.");
+            }
+        }
+
+        /// <summary>
+        /// Identifies a concrete, self-discriminating contract that inherits an open-union marker.
+        /// </summary>
+        private static bool AllowsUndiscriminatedConcreteContract(JsonTypeInfo info, JsonPolymorphismOptions polymorphism)
+        {
+            // A derived DTO can register itself to emit $type when written directly, yet be
+            // referenced as a concrete object in a different Lexicon field where $type is optional.
+            // The marker is inherited from its union base; that base still requires a discriminator.
+            return info.Type.BaseType is Type baseType &&
+                typeof(IOpenLexiconUnion).IsAssignableFrom(baseType) &&
+                polymorphism.DerivedTypes.Count == 1 &&
+                polymorphism.DerivedTypes[0].DerivedType == info.Type;
+        }
+
         // Most payloads need no rewriting. Scan a reader copy without allocating property names or a DOM.
         private bool NeedsNormalization(ref Utf8JsonReader reader, JsonTypeInfo info)
         {
@@ -1245,13 +1318,24 @@ internal sealed class TolerantPolymorphicConverter(
             {
                 // Resolve the concrete contract before testing its kind; interface contracts can
                 // select a collection whose `$values` envelope needs recursive normalization.
+                bool openUnion = typeof(IOpenLexiconUnion).IsAssignableFrom(info.Type);
+                bool hasDiscriminator = false;
+                bool knownDiscriminator = false;
+                bool hasReference = false;
                 Utf8JsonReader discriminatorReader = reader;
                 while (discriminatorReader.Read() && discriminatorReader.TokenType != JsonTokenType.EndObject)
                 {
                     bool isDiscriminator = discriminatorReader.ValueTextEquals(polymorphicContract.TypeDiscriminatorPropertyName);
+                    hasReference |= discriminatorReader.ValueTextEquals("$ref");
                     discriminatorReader.Read();
                     if (isDiscriminator)
                     {
+                        hasDiscriminator = true;
+                        if (openUnion && discriminatorReader.TokenType != JsonTokenType.String)
+                        {
+                            throw new JsonException("An open Lexicon union must have a string $type discriminator.");
+                        }
+
                         foreach (JsonDerivedType derived in polymorphicContract.DerivedTypes)
                         {
                             if ((derived.TypeDiscriminator is string text &&
@@ -1262,12 +1346,27 @@ internal sealed class TolerantPolymorphicConverter(
                                     discriminatorReader.TryGetInt32(out int value) && value == number))
                             {
                                 info = underlyingOptions.GetTypeInfo(derived.DerivedType);
+                                knownDiscriminator = true;
                                 break;
                             }
                         }
                         break;
                     }
                     SkipValue(ref discriminatorReader);
+                }
+
+                if (openUnion && !hasDiscriminator &&
+                    !AllowsUndiscriminatedConcreteContract(info, polymorphicContract) &&
+                    !(hasReference && PreservesReferences(underlyingOptions)))
+                {
+                    throw new JsonException("An open Lexicon union must have a string $type discriminator.");
+                }
+                if (openUnion && hasDiscriminator && !knownDiscriminator)
+                {
+                    EnsureOpenUnionExtensionData(info);
+                    // The serializer would consume an unknown $type before extension data can see it.
+                    // The writer pass aliases it so the built-in serializer can materialize the base.
+                    return true;
                 }
             }
 
@@ -1630,8 +1729,44 @@ internal sealed class TolerantPolymorphicConverter(
             bool normalized = false;
             info = UnwrapNullable(info, underlyingOptions);
             JsonPolymorphismOptions? polymorphicContract = info.PolymorphismOptions;
-            if (element.ValueKind == JsonValueKind.Object &&
-                TryGetDerivedTypeInfo(element, info) is JsonTypeInfo derivedInfo)
+            bool openUnion = polymorphicContract is not null && typeof(IOpenLexiconUnion).IsAssignableFrom(info.Type);
+            JsonTypeInfo? derivedInfo = element.ValueKind == JsonValueKind.Object
+                ? TryGetDerivedTypeInfo(element, info)
+                : null;
+            bool preserveUnknownDiscriminator = false;
+            if (openUnion && element.ValueKind == JsonValueKind.Object)
+            {
+                if (element.TryGetProperty(polymorphicContract!.TypeDiscriminatorPropertyName, out JsonElement openDiscriminator))
+                {
+                    if (openDiscriminator.ValueKind != JsonValueKind.String)
+                    {
+                        throw new JsonException("An open Lexicon union must have a string $type discriminator.");
+                    }
+                    preserveUnknownDiscriminator = derivedInfo is null;
+                }
+                else if (!AllowsUndiscriminatedConcreteContract(info, polymorphicContract) &&
+                    !(PreservesReferences(underlyingOptions) && element.TryGetProperty("$ref", out _)))
+                {
+                    throw new JsonException("An open Lexicon union must have a string $type discriminator.");
+                }
+
+                if (preserveUnknownDiscriminator)
+                {
+                    // The initial scan may have stopped at an earlier sibling, so validate every
+                    // unknown union again while walking the complete payload.
+                    EnsureOpenUnionExtensionData(info);
+                    HashSet<string> names = [with(StringComparer.Ordinal)];
+                    foreach (string name in element.EnumerateObject().Select(property => property.Name))
+                    {
+                        if (names.Contains(name))
+                        {
+                            throw new JsonException($"The union value contains a duplicate property: {name}.");
+                        }
+                        names.Add(name);
+                    }
+                }
+            }
+            if (derivedInfo is not null)
             {
                 info = derivedInfo;
             }
@@ -1787,7 +1922,7 @@ internal sealed class TolerantPolymorphicConverter(
                 // StartsWith character only checks don't work with Culture parameters.
                 bool unknownMetadata = (polymorphism is not null || PreservesReferences(underlyingOptions)) &&
                     property.Name.StartsWith('$') &&
-                    property.Name != polymorphism?.TypeDiscriminatorPropertyName &&
+                    (property.Name != polymorphism?.TypeDiscriminatorPropertyName || preserveUnknownDiscriminator) &&
                     contract is null && !ignoredProperty &&
                     !(PreservesReferences(underlyingOptions) && property.Name is "$id" or "$ref" or "$values");
                 #pragma warning restore CA1307
@@ -1805,7 +1940,7 @@ internal sealed class TolerantPolymorphicConverter(
                 bool extensionDataProperty = hasExtensionData &&
                     contract is null &&
                     !ignoredProperty &&
-                    property.Name != polymorphism?.TypeDiscriminatorPropertyName &&
+                    (property.Name != polymorphism?.TypeDiscriminatorPropertyName || preserveUnknownDiscriminator) &&
                     !(PreservesReferences(underlyingOptions) && property.Name is "$id" or "$ref" or "$values");
                 // Extension-data values need an ordinary temporary name to get past polymorphic
                 // metadata validation. Declared, ignored, discriminator and reference names stay as-is.

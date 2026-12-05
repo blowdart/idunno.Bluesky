@@ -106,14 +106,19 @@ public static partial class BlueskyServer
                 throw new ArgumentNullException(nameof(interactions), "An interaction cannot be null.");
             }
 
-            if (interaction.Event == InteractionEvent.Unknown)
+            if (interaction.Event == InteractionEvent.Unknown && interaction.EventValue is null)
             {
                 throw new ArgumentException($"An interaction with an event of {nameof(InteractionEvent)}.{nameof(InteractionEvent.Unknown)} cannot be sent.", nameof(interactions));
             }
 
-            if (interaction.ViewContext == InteractionViewContext.Unknown)
+            if (interaction.ViewContext == InteractionViewContext.Unknown && interaction.ViewContextValue is null)
             {
                 throw new ArgumentException($"An interaction with a view context of {nameof(InteractionViewContext)}.{nameof(InteractionViewContext.Unknown)} cannot be sent.", nameof(interactions));
+            }
+
+            if (interaction.ViewContextValue is not null && Encoding.UTF8.GetByteCount(interaction.ViewContextValue) > Interaction.MaximumViewContextLength)
+            {
+                throw new ArgumentException($"An interaction's {nameof(Interaction.ViewContextValue)} cannot be longer than {Interaction.MaximumViewContextLength} UTF-8 bytes.", nameof(interactions));
             }
 
             if (interaction.FeedContext is not null && Encoding.UTF8.GetByteCount(interaction.FeedContext) > Interaction.MaximumFeedContextLength)

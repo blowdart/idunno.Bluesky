@@ -25,10 +25,12 @@ public sealed class SpaceRepoOp
 
     /// <summary>Gets the new record CID, or <see langword="null"/> when the operation deletes the record.</summary>
     [JsonRequired]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public required Cid? Cid { get; init; }
 
     /// <summary>Gets the replaced record CID, or <see langword="null"/> when the operation creates a record.</summary>
     [JsonRequired]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public required Cid? Prev { get; init; }
 
     /// <summary>Gets the optional record value when the response includes values.</summary>

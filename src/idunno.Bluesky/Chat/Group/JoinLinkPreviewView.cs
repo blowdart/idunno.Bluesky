@@ -12,8 +12,22 @@ namespace idunno.Bluesky.Chat.Group;
 /// </summary>
 public sealed record JoinLinkPreviewView : JoinLinkPreviewViewBase
 {
+    /// <summary>
+    /// Initializes a new instance of the <see cref="JoinLinkPreviewView"/> class.
+    /// </summary>
+    /// <param name="conversationId">The conversation identifier.</param>
+    /// <param name="code">The join link code.</param>
+    /// <param name="name">The group conversation name.</param>
+    /// <param name="owner">The group conversation owner.</param>
+    /// <param name="memberCount">The current member count.</param>
+    /// <param name="memberLimit">The member limit.</param>
+    /// <param name="requireApproval"><see langword="true"/> to require approval to join; otherwise, <see langword="false"/>.</param>
+    /// <param name="joinRule">The join rule.</param>
+    /// <param name="conversation">The optional conversation view.</param>
+    /// <param name="viewer">The optional viewer state.</param>
+    /// <exception cref="ArgumentNullException">A required reference argument is <see langword="null"/>.</exception>
     [JsonConstructor]
-    internal JoinLinkPreviewView(
+    public JoinLinkPreviewView(
         string conversationId,
         string code,
         string name,
@@ -25,6 +39,12 @@ public sealed record JoinLinkPreviewView : JoinLinkPreviewViewBase
         ConversationView? conversation,
         JoinLinkViewerState? viewer)
     {
+        ArgumentNullException.ThrowIfNull(conversationId);
+        ArgumentNullException.ThrowIfNull(code);
+        ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(owner);
+        ArgumentNullException.ThrowIfNull(joinRule);
+
         ConversationId = conversationId;
         Code = code;
         Name = name;

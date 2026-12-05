@@ -47,6 +47,7 @@ public partial class BlueskyAgent
     /// <exception cref="ArgumentNullException"><paramref name="link"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentOutOfRangeException">The profile already contains ten links.</exception>
     /// <exception cref="AuthenticationRequiredException">The agent is not authenticated.</exception>
+    /// <exception cref="InvalidDataException">The create-record response does not include a strong reference.</exception>
     /// <remarks>
     /// <para>The link record is created before updating the profile record. If the profile update fails, the link record may remain in the repository without being shown on the profile.</para>
     /// </remarks>
@@ -94,9 +95,12 @@ public partial class BlueskyAgent
             return createResponse;
         }
 
+        StrongReference strongReference = createResponse.Result.StrongReference
+            ?? throw new InvalidDataException("The create-record response did not include a strong reference.");
+
         profile.Links = profile.Links is null
-            ? [createResponse.Result.StrongReference]
-            : profile.Links.Append(createResponse.Result.StrongReference).ToArray();
+            ? [strongReference]
+            : profile.Links.Append(strongReference).ToArray();
 
         AtProtoHttpResult<PutRecordResult> updateResponse =
             await UpdateProfile(profileResponse.Result, cancellationToken).ConfigureAwait(false);

@@ -16,13 +16,14 @@ namespace idunno.Bluesky.Chat;
 public sealed record ReadMessage : MessageLogBase
 {
     /// <summary>
-    /// Constructs a new instance of <see cref="ReadMessage"/>.
+    /// Initializes a new instance of the <see cref="ReadMessage"/> class.
     /// </summary>
     /// <param name="conversationId">The conversation identifier.</param>
     /// <param name="revision">The conversation revision.</param>
-    /// <param name="message">A <see cref="MessageViewBase">view</see> over the message the log entry refers to.</param>
+    /// <param name="message">The message associated with the log entry.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="conversationId"/>, <paramref name="revision"/> or <paramref name="message"/> is <see langword="null"/>.</exception>
     [JsonConstructor]
-    internal ReadMessage(string conversationId, string revision, MessageViewBase message) : base(conversationId, revision, message)
+    public ReadMessage(string conversationId, string revision, MessageViewBase message) : base(conversationId, revision, message)
     {
     }
 }

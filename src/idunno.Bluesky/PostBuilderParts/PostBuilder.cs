@@ -801,6 +801,7 @@ public sealed partial class PostBuilder : IEquatable<PostBuilder>
                 if (value is null)
                 {
                     _threadGateRules = null;
+                    _disableReplies = false;
                 }
                 else
                 {
@@ -810,6 +811,7 @@ public sealed partial class PostBuilder : IEquatable<PostBuilder>
                     }
 
                     _threadGateRules = [.. value];
+                    _disableReplies = value.Count == 0;
                 }
             }
         }
@@ -841,13 +843,13 @@ public sealed partial class PostBuilder : IEquatable<PostBuilder>
 
                 _disableReplies = value;
 
-                if (_postGateRules != null)
+                if (value)
                 {
-                    _postGateRules.Clear();
+                    _threadGateRules = [];
                 }
-                else
+                else if (_threadGateRules is { Count: 0 })
                 {
-                    _postGateRules = [];
+                    _threadGateRules = null;
                 }
             }
         }
@@ -869,19 +871,7 @@ public sealed partial class PostBuilder : IEquatable<PostBuilder>
                 if (field)
                 {
 
-                    bool needToAddToRules = true;
-
-                    if (_postGateRules != null)
-                    {
-                        foreach (var _ in from PostGateRule rule in _postGateRules
-                                          where rule is DisableEmbeddingRule
-                                          select new { })
-                        {
-                            needToAddToRules = false;
-                        }
-                    }
-
-                    if (needToAddToRules)
+                    if (_postGateRules is null || !_postGateRules.Exists(rule => rule is DisableEmbeddingRule))
                     {
                         _postGateRules ??= [];
                         _postGateRules.Add(new DisableEmbeddingRule());
@@ -891,12 +881,7 @@ public sealed partial class PostBuilder : IEquatable<PostBuilder>
                 {
                     if (_postGateRules != null)
                     {
-                        foreach (PostGateRule? rule in from PostGateRule rule in _postGateRules
-                                                       where rule is DisableEmbeddingRule
-                                                       select rule)
-                        {
-                            _postGateRules.Remove(rule);
-                        }
+                        _postGateRules.RemoveAll(rule => rule is DisableEmbeddingRule);
 
                         if (_postGateRules.Count == 0)
                         {
@@ -979,7 +964,7 @@ public sealed partial class PostBuilder : IEquatable<PostBuilder>
                 if (value is null)
                 {
                     _postGateRules = null;
-                    _disableReplies = false;
+                    DisableEmbedding = false;
                 }
                 else
                 {
@@ -989,12 +974,7 @@ public sealed partial class PostBuilder : IEquatable<PostBuilder>
                     }
 
                     _postGateRules = [.. value];
-                    foreach (var _ in from PostGateRule rule in _postGateRules
-                                      where rule is DisableEmbeddingRule
-                                      select new { })
-                    {
-                        _disableReplies = true;
-                    }
+                    DisableEmbedding = _postGateRules.Exists(rule => rule is DisableEmbeddingRule);
                 }
             }
         }
@@ -1016,21 +996,6 @@ public sealed partial class PostBuilder : IEquatable<PostBuilder>
         }
 
         return this;
-    }
-
-    /// <summary>
-    /// Embeds the specified <see cref="EmbeddedBase" /> in the post.
-    /// </summary>
-    /// <param name="embeddedRecord">The record to embed.</param>
-    /// <exception cref="ArgumentNullException">Thrown when <paramref name="embeddedRecord"/> is <see langword="null"/>.</exception>
-    /// <remarks>
-    /// <para>Use <see cref="WithEmbed(EmbeddedBase)"/> to configure the embed fluently.</para>
-    /// </remarks>
-    [Obsolete("Use WithEmbed instead.")]
-    [SuppressMessage("Major Code Smell", "S1133", Justification = "Retained for source compatibility.")]
-    public void EmbedRecord(EmbeddedBase embeddedRecord)
-    {
-        WithEmbed(embeddedRecord);
     }
 
     /// <summary>
@@ -1079,23 +1044,6 @@ public sealed partial class PostBuilder : IEquatable<PostBuilder>
     }
 
     /// <summary>
-    /// Extracts facets from the post text, if any.
-    /// </summary>
-    /// <param name="facetExtractor">The facet extractor to use.</param>
-    /// <param name="cancellationToken">A cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
-    /// <exception cref="ArgumentNullException">Thrown when <paramref name="facetExtractor"/> is <see langword="null"/>.</exception>
-    /// <remarks>
-    /// <para>Use <see cref="ExtractFacetsAsync(IFacetExtractor, CancellationToken)"/> to extract facets fluently.</para>
-    /// <para>If this instance of <see cref="PostBuilder"/> already has <see cref="Facet"/>s extraction will not run.</para>
-    /// </remarks>
-    [Obsolete("Use ExtractFacetsAsync instead.")]
-    [SuppressMessage("Major Code Smell", "S1133", Justification = "Retained for source compatibility.")]
-    public Task ExtractFacets(IFacetExtractor facetExtractor, CancellationToken cancellationToken)
-    {
-        return ExtractFacetsAsync(facetExtractor, cancellationToken);
-    }
-
-    /// <summary>
     /// Sets the post <paramref name="text"/> for this instance
     /// </summary>
     /// <param name="text">The text to set for the post.</param>
@@ -1133,44 +1081,6 @@ public sealed partial class PostBuilder : IEquatable<PostBuilder>
     }
 
     /// <summary>
-    /// Sets the post to be a reply to the post specified by the <paramref name="postReference"/>.
-    /// </summary>
-    /// <param name="postReference">The <see cref="StrongReference"/> to set as the reply target.</param>
-    /// <param name="agent">The <see cref="BlueskyAgent"/> to use for retrieving reply references.</param>
-    /// <param name="cancellationToken">A cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
-    /// <returns>A reference to this instance after the operation has completed.</returns>
-    /// <exception cref="ArgumentNullException">Thrown when <paramref name="postReference"/> or <paramref name="agent"/> is <see langword="null"/>.</exception>
-    /// <exception cref="BlueskyException">Thrown when the reply references for <paramref name="postReference"/> could not be retrieved.</exception>
-    /// <remarks>
-    /// <para>
-    ///   This method makes a network request through <paramref name="agent"/> to retrieve the reply references.
-    ///   Prefer calling <see cref="BlueskyAgent.GetReplyReferences(StrongReference, CancellationToken)"/> explicitly
-    ///   and checking the returned <see cref="AtProtoHttpResult{T}.Succeeded"/> before passing its
-    ///   <see cref="AtProtoHttpResult{T}.Result"/> to <see cref="ReplyTo(ReplyReferences)"/>.
-    /// </para>
-    /// </remarks>
-    [Obsolete("This method makes a network request. Call BlueskyAgent.GetReplyReferences(postReference, cancellationToken), check Succeeded, and pass its Result to ReplyTo(ReplyReferences) instead.")]
-    [SuppressMessage("Major Code Smell", "S1133", Justification = "Retained for source compatibility.")]
-    public async Task<PostBuilder> ReplyTo(StrongReference postReference, BlueskyAgent agent, CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(postReference);
-        ArgumentNullException.ThrowIfNull(agent);
-
-        AtProtoHttpResult<ReplyReferences> replyReferences = await agent.GetReplyReferences(postReference, cancellationToken).ConfigureAwait(false);
-
-        if (replyReferences.Succeeded)
-        {
-            InReplyTo = replyReferences.Result;
-        }
-        else
-        {
-            throw new BlueskyException("Failed to get reply references for the provided post reference.");
-        }
-
-        return this;
-    }
-
-    /// <summary>
     /// Applies the user's interaction preferences to this instance.
     /// </summary>
     /// <param name="interactionPreferences">The user's interaction preferences.</param>
@@ -1193,21 +1103,6 @@ public sealed partial class PostBuilder : IEquatable<PostBuilder>
         }
 
         return this;
-    }
-
-    /// <summary>
-    /// Applies the user's interaction preferences to this instance.
-    /// </summary>
-    /// <param name="interactionPreferences">The user's interaction preferences.</param>
-    /// <exception cref="ArgumentNullException">Thrown when <paramref name="interactionPreferences"/> is <see langword="null"/>.</exception>
-    /// <remarks>
-    /// <para>Use <see cref="WithInteractionPreferences(PostInteractionSettingsPreferences)"/> to configure interaction preferences fluently.</para>
-    /// </remarks>
-    [Obsolete("Use WithInteractionPreferences instead.")]
-    [SuppressMessage("Major Code Smell", "S1133", Justification = "Retained for source compatibility.")]
-    public void ApplyInteractionPreferences(PostInteractionSettingsPreferences interactionPreferences)
-    {
-        WithInteractionPreferences(interactionPreferences);
     }
 
     /// <summary>
@@ -1274,23 +1169,6 @@ public sealed partial class PostBuilder : IEquatable<PostBuilder>
 
         _post.SetSelfLabels(labels);
         return this;
-    }
-
-    /// <summary>
-    /// Sets the self labels for the post to the values specified in <paramref name="labels"/>.
-    /// </summary>
-    /// <param name="labels">The self label values to set.</param>
-    /// <returns>This instance of <see cref="PostBuilder"/>.</returns>
-    /// <exception cref="ArgumentNullException">Thrown when <paramref name="labels"/> is <see langword="null"/>.</exception>
-    /// <remarks>
-    /// <para>Use <see cref="SetSelfLabels(PostSelfLabels)"/> instead.</para>
-    /// </remarks>
-    [Obsolete("Use SetSelfLabels instead.")]
-    [SuppressMessage("Major Code Smell", "S1133", Justification = "Retained for source compatibility.")]
-    public PostBuilder Label(PostSelfLabels labels)
-    {
-        ArgumentNullException.ThrowIfNull(labels);
-        return SetSelfLabels(labels);
     }
 
     /// <summary>

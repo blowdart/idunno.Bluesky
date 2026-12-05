@@ -1,7 +1,6 @@
 // Copyright (c) Barry Dorrans. All rights reserved.
 // Licensed under the MIT License.
 
-using System.Diagnostics.CodeAnalysis;
 using System.Text.Json.Serialization;
 
 using idunno.AtProto;
@@ -30,11 +29,7 @@ internal record JobStatusWireFormat
         Error = error;
         Message = message;
         FailureCode = failureCode;
-
-        if (progress is not null)
-        {
-            Progress = progress;
-        }
+        Progress = progress;
     }
 
     [JsonInclude]
@@ -45,9 +40,16 @@ internal record JobStatusWireFormat
     [JsonRequired]
     public Did Did { get; init; }
 
-    [NotNull]
+    /// <summary>
+    /// Gets the progress of the job, as a percentage, if the service supplied it.
+    /// </summary>
+    /// <remarks>
+    /// <para><c>progress</c> is optional in <c>app.bsky.video.defs#jobStatus</c>. It is kept as <see langword="null"/>
+    /// when omitted so that serializing the wire format does not invent a value of <c>0</c>.</para>
+    /// </remarks>
     [JsonInclude]
-    public int? Progress { get; init; } = 0;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? Progress { get; init; }
 
     [JsonInclude]
     public Blob? Blob { get; init; }

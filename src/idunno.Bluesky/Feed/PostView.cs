@@ -22,22 +22,46 @@ namespace idunno.Bluesky.Feed;
 /// </remarks>
 public sealed record PostView : PostViewBase
 {
+    /// <summary>
+    /// Initializes a new instance of the <see cref="PostView"/> class.
+    /// </summary>
+    /// <param name="uri">The post URI.</param>
+    /// <param name="cid">The post content identifier.</param>
+    /// <param name="author">The post author.</param>
+    /// <param name="replyCount">The reply count, if available.</param>
+    /// <param name="repostCount">The repost count, if available.</param>
+    /// <param name="likeCount">The like count, if available.</param>
+    /// <param name="quoteCount">The quote count, if available.</param>
+    /// <param name="bookmarkCount">The bookmark count, if available.</param>
+    /// <param name="threadGate">The thread gate, if available.</param>
+    /// <param name="indexedAt">The date and time the post was indexed.</param>
+    /// <param name="viewer">The viewer's relationship with the post, if available.</param>
+    /// <param name="labels">The labels applied to the post, if available.</param>
+    /// <param name="embed">The embedded media, if available.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="uri"/>, <paramref name="cid"/> or <paramref name="author"/> is <see langword="null"/>.</exception>
+    /// <remarks>
+    /// <para>Set the required <see cref="RecordValue"/> property when constructing a view in application code.</para>
+    /// </remarks>
     [JsonConstructor]
-    internal PostView(
+    public PostView(
         AtUri uri,
         Cid cid,
         ProfileViewBasic author,
-        int replyCount,
-        int repostCount,
-        int likeCount,
-        int quoteCount,
-        int bookmarkCount,
+        int? replyCount,
+        int? repostCount,
+        int? likeCount,
+        int? quoteCount,
+        int? bookmarkCount,
         ThreadGateView? threadGate,
         DateTimeOffset indexedAt,
         ViewerState? viewer,
         IReadOnlyCollection<Label>? labels,
         EmbeddedView? embed)
     {
+        ArgumentNullException.ThrowIfNull(uri);
+        ArgumentNullException.ThrowIfNull(cid);
+        ArgumentNullException.ThrowIfNull(author);
+
         Uri = uri;
         Cid = cid;
         StrongReference = new StrongReference(uri, cid);
@@ -91,12 +115,13 @@ public sealed record PostView : PostViewBase
     /// <remarks>
     /// <para>The lexicon declares the record as <c>unknown</c>. Post views hold posts in practice, so the record is read
     /// through the polymorphic <see cref="BlueskyRecord"/> contract to keep feed decoding fast. A record whose <c>$type</c> this
-    /// library does not recognize, or that has no <c>$type</c>, is returned as a base <see cref="BlueskyRecord"/> whose
-    /// <see cref="AtProto.Repo.AtProtoRecord.ExtensionData"/> holds its properties; its <c>$type</c> is not preserved.</para>
+    /// library does not recognize is returned as an <see cref="UnknownBlueskyRecord"/> that preserves its <c>$type</c> and properties.
+    /// A record without a <c>$type</c> is returned as a base <see cref="BlueskyRecord"/>.</para>
     /// </remarks>
     [JsonInclude]
     [JsonRequired]
     [JsonPropertyName("record")]
+    [JsonConverter(typeof(Json.BlueskyRecordValueConverter))]
     public required BlueskyRecord RecordValue { get; init; }
 
     /// <summary>
@@ -125,31 +150,31 @@ public sealed record PostView : PostViewBase
     /// The number of replies to this post.
     /// </summary>
     [JsonInclude]
-    public int ReplyCount { get; init; }
+    public int? ReplyCount { get; init; }
 
     /// <summary>
     /// The number of times this post has been reposted.
     /// </summary>
     [JsonInclude]
-    public int RepostCount { get; init; }
+    public int? RepostCount { get; init; }
 
     /// <summary>
     /// The number of likes this post has.
     /// </summary>
     [JsonInclude]
-    public int LikeCount { get; init; }
+    public int? LikeCount { get; init; }
 
     /// <summary>
     /// The number of quotes this post has.
     /// </summary>
     [JsonInclude]
-    public int QuoteCount { get; init; }
+    public int? QuoteCount { get; init; }
 
     /// <summary>
     /// The number of times the post has been bookmarked.
     /// </summary>
     [JsonInclude]
-    public int BookmarkCount { get; init; }
+    public int? BookmarkCount { get; init; }
 
     /// <summary>
     /// The number of times the post has been viewed, if the server supplied it.
@@ -159,6 +184,12 @@ public sealed record PostView : PostViewBase
     /// </remarks>
     [JsonInclude]
     public int? ViewCount { get; init; }
+
+    /// <summary>
+    /// Gets the time the version of the post in this view was indexed after an edit.
+    /// </summary>
+    [JsonInclude]
+    public DateTimeOffset? EditedAt { get; init; }
 
     /// <summary>
     /// The date and time the post was indexed at.

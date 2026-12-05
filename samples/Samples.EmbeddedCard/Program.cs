@@ -106,12 +106,12 @@ public sealed class Program
 
             if (postBuilderResult.Succeeded)
             {
-                await agent.DeletePost(postBuilderResult.Result.StrongReference, cancellationToken: cancellationToken);
+                await agent.DeletePost(Helpers.GetRequiredStrongReference(postBuilderResult.Result), cancellationToken: cancellationToken);
             }
 
             if (postResult.Succeeded)
             {
-                await agent.DeletePost(postResult.Result.StrongReference, cancellationToken: cancellationToken);
+                await agent.DeletePost(Helpers.GetRequiredStrongReference(postResult.Result), cancellationToken: cancellationToken);
             }
         }
         return;

@@ -33,7 +33,8 @@ public class UnfilteredReaderNullEntryTests
             "cid": "bafyreib2rxk3rh6kzwq6y7ug4eqhfhpqaqzqvuflstfpvgkzjt7b5yfkzy",
             "creator": { "did": "did:plc:test", "handle": "test.invalid" },
             "name": "Test",
-            "purpose": "app.bsky.graph.defs#curatelist"
+            "purpose": "app.bsky.graph.defs#curatelist",
+            "indexedAt": "2024-01-01T00:00:00.000Z"
         }
         """;
 

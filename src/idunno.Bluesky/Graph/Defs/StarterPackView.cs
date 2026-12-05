@@ -1,6 +1,9 @@
 // Copyright (c) Barry Dorrans. All rights reserved.
 // Licensed under the MIT License.
 
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
 using idunno.AtProto;
 using idunno.AtProto.Labels;
 using idunno.Bluesky.Actor;
@@ -70,6 +73,51 @@ public sealed record StarterPackView : StarterPackViewBasic
             Feeds = new List<GeneratorView>().AsReadOnly();
         }
 
+    }
+
+    /// <summary>
+    /// Initializes a new instance from the serialized record value and view properties.
+    /// </summary>
+    /// <param name="uri">The starter pack URI.</param>
+    /// <param name="cid">The starter pack content identifier.</param>
+    /// <param name="record">The serialized starter pack record.</param>
+    /// <param name="creator">The starter pack creator.</param>
+    /// <param name="listItemCount">The number of list items.</param>
+    /// <param name="joinedWeekCount">The number of recent joins.</param>
+    /// <param name="joinedAllTimeCount">The total number of joins.</param>
+    /// <param name="labels">Labels applied to the starter pack.</param>
+    /// <param name="indexedAt">The indexing timestamp.</param>
+    /// <param name="list">The list view.</param>
+    /// <param name="listItemsSample">A sample of list items.</param>
+    /// <param name="feeds">Feed views included in the starter pack.</param>
+    [JsonConstructor]
+    internal StarterPackView(
+        AtUri uri,
+        Cid cid,
+        JsonElement record,
+        ProfileViewBasic creator,
+        int? listItemCount,
+        int? joinedWeekCount,
+        int? joinedAllTimeCount,
+        IReadOnlyCollection<Label>? labels,
+        DateTimeOffset indexedAt,
+        ListViewBasic list,
+        IReadOnlyCollection<ListItemView>? listItemsSample,
+        IReadOnlyCollection<GeneratorView>? feeds) : base(uri, cid, record, creator, listItemCount, joinedWeekCount, joinedAllTimeCount, labels, indexedAt)
+    {
+        List = list;
+
+        if (listItemsSample is not null)
+        {
+            ArgumentOutOfRangeException.ThrowIfGreaterThan(listItemsSample.Count, 12);
+            ListItemsSample = new List<ListItemView>(listItemsSample).AsReadOnly();
+        }
+        else
+        {
+            ListItemsSample = [];
+        }
+
+        Feeds = feeds is null ? [] : new List<GeneratorView>(feeds).AsReadOnly();
     }
 
     /// <summary>

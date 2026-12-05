@@ -52,6 +52,7 @@ public record Like : BlueskyTimestampedRecord
     /// Gets the <see cref="StrongReference"/> to the record to be reposted.
     /// </summary>
     [JsonInclude]
+    [JsonRequired]
     public StrongReference Subject { get; init; }
 
     /// <summary>

@@ -4,6 +4,7 @@
 using System.Diagnostics;
 
 using idunno.AtProto;
+using idunno.AtProto.Repo;
 using idunno.Bluesky;
 
 using Microsoft.Extensions.Logging;
@@ -94,20 +95,21 @@ public sealed class Program
             var testPostResult = await agent.Post("Test post, for bookmarking", cancellationToken: cancellationToken);
             testPostResult.EnsureSucceeded();
 
-            var createBookmarkResult = await agent.CreateBookmark(testPostResult.Result.StrongReference, cancellationToken: cancellationToken);
+            StrongReference testPost = Helpers.GetRequiredStrongReference(testPostResult.Result);
+            var createBookmarkResult = await agent.CreateBookmark(testPost, cancellationToken: cancellationToken);
             createBookmarkResult.EnsureSucceeded();
             Debugger.Break();
 
-            var getPostResult = await agent.GetPost(testPostResult.Result.StrongReference.Uri, cancellationToken: cancellationToken);
+            var getPostResult = await agent.GetPost(testPost.Uri, cancellationToken: cancellationToken);
             getPostResult.EnsureSucceeded();
             Console.WriteLine($"Test post has been bookmarked {getPostResult.Result.BookmarkCount} time(s).");
             Debugger.Break();
 
-            var deleteBookmarkResult = await agent.DeleteBookmark(testPostResult.Result.StrongReference.Uri, cancellationToken: cancellationToken);
+            var deleteBookmarkResult = await agent.DeleteBookmark(testPost.Uri, cancellationToken: cancellationToken);
             createBookmarkResult.EnsureSucceeded();
             Debugger.Break();
 
-            getPostResult = await agent.GetPost(testPostResult.Result.StrongReference.Uri, cancellationToken: cancellationToken);
+            getPostResult = await agent.GetPost(testPost.Uri, cancellationToken: cancellationToken);
             getPostResult.EnsureSucceeded();
             Console.WriteLine($"Test post has been bookmarked {getPostResult.Result.BookmarkCount} time(s).");
             Debugger.Break();

@@ -268,6 +268,25 @@ public class JetstreamHardeningTests
         Assert.DoesNotContain("$type", json, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData("takendown", AccountStatus.Takendown)]
+    [InlineData("future-status", AccountStatus.Unknown)]
+    public void AccountEventsPreserveOpenStatusValues(string status, AccountStatus expected)
+    {
+        string json = $$$"""
+            {"did":"{{{TestDid}}}","time_us":1725911162329308,"kind":"account","account":{"did":"{{{TestDid}}}","seq":1,"active":false,"status":"{{{status}}}"}}
+            """;
+        AtJetstreamAccountEvent accountEvent = JsonSerializer.Deserialize(json, SourceGenerationContext.Default.AtJetstreamAccountEvent)!;
+
+        Assert.Equal(expected, accountEvent.Account.Status);
+        Assert.Equal(status, accountEvent.Account.StatusValue);
+        string serialized = JsonSerializer.Serialize(accountEvent, SourceGenerationContext.Default.AtJetstreamAccountEvent);
+        using JsonDocument document = JsonDocument.Parse(serialized);
+        Assert.Equal(status, document.RootElement.GetProperty("account").GetProperty("status").GetString());
+        Assert.Equal("suspended", (accountEvent.Account with { Status = AccountStatus.Suspended }).StatusValue);
+        Assert.Equal(status, accountEvent.Account.StatusValue);
+    }
+
     [Fact]
     public void AnIdentityDoesNotSerializeATypeDiscriminatorTheJetstreamDoesNotUse()
     {

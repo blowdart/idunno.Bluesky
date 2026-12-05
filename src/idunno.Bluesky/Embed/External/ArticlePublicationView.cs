@@ -51,6 +51,14 @@ public record ArticlePublicationView : Bluesky.View
     } = null!;
 
     /// <summary>
+    /// Gets the identifier of the provider that supplied this view, if any.
+    /// </summary>
+    /// <remarks>
+    /// <para>The lexicon limits this value to 128 characters. The value is reported by the server and is not validated on read.</para>
+    /// </remarks>
+    public string? ProviderId { get; init; }
+
+    /// <summary>
     /// Gets the date and time when the publication was created, if available.
     /// </summary>
     public DateTimeOffset? CreatedAt { get; init; }
@@ -104,6 +112,11 @@ public record ArticlePublicationView : Bluesky.View
     /// Gets the publication theme, if available.
     /// </summary>
     public ArticlePublicationTheme? Theme { get; init; }
+
+    /// <summary>
+    /// Gets the state of the publication as it relates to the requesting account, if available.
+    /// </summary>
+    public ArticlePublicationViewerState? Viewer { get; init; }
 
     /// <summary>
     /// Gets the number of subscribers, if available.

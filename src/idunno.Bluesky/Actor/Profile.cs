@@ -132,14 +132,7 @@ public partial record Profile : BlueskyRecord
         JoinedViaStarterPack = joinedViaStarterPack;
         PinnedPost = pinnedPost;
 
-        if (labels is not null)
-        {
-            Labels = labels;
-        }
-        else
-        {
-            Labels = new SelfLabels();
-        }
+        Labels = labels;
 
         CreatedAt = createdAt;
     }
@@ -289,10 +282,24 @@ public partial record Profile : BlueskyRecord
     /// </summary>
     /// <remarks>
     /// <para>Profile self labels can only be one or more of the known <see href="https://docs.bsky.app/docs/advanced-guides/moderation#global-label-values">global values</see>.</para>
+    /// <para>The value is <see langword="null"/> when the profile has no <c>labels</c> property, so a profile without labels
+    /// round-trips without gaining an empty labels object. Setting <see cref="Bot"/> or <see cref="DiscourageShowingToLoggedOutUsers"/>
+    /// to <see langword="true"/> creates the label collection when it is absent.</para>
     /// </remarks>
-    [NotNull]
     [JsonInclude]
-    public SelfLabels? Labels { get; init; }
+    [SuppressMessage("Major Code Smell", "S2292:Trivial properties should be auto-implemented", Justification = "The backing field is created on demand by the Bot and DiscourageShowingToLoggedOutUsers setters, which cannot assign an init-only property.")]
+    public SelfLabels? Labels
+    {
+        get => _labels;
+        init => _labels = value;
+    }
+
+    /// <summary>
+    /// Backing store for <see cref="Labels"/>. It is a mutable field so the <see cref="Bot"/> and
+    /// <see cref="DiscourageShowingToLoggedOutUsers"/> setters can create the collection on first use while
+    /// <see cref="Labels"/> itself stays init-only.
+    /// </summary>
+    private SelfLabels? _labels;
 
     /// <summary>
     /// Gets or sets a flag indicating whether applications should be discouraged from showing this profile and this
@@ -303,18 +310,19 @@ public partial record Profile : BlueskyRecord
     {
         get
         {
-            return Labels.Contains(SelfLabelValues.DiscourageShowingToLoggedOutUser);
+            return _labels is not null && _labels.Contains(SelfLabelValues.DiscourageShowingToLoggedOutUser);
         }
 
         set
         {
             if (value)
             {
-                Labels.AddLabel(SelfLabelValues.DiscourageShowingToLoggedOutUser);
+                _labels ??= new SelfLabels();
+                _labels.AddLabel(SelfLabelValues.DiscourageShowingToLoggedOutUser);
             }
             else
             {
-                Labels.RemoveLabel(SelfLabelValues.DiscourageShowingToLoggedOutUser);
+                _labels?.RemoveLabel(SelfLabelValues.DiscourageShowingToLoggedOutUser);
             }
         }
     }
@@ -327,18 +335,19 @@ public partial record Profile : BlueskyRecord
     {
         get
         {
-            return Labels.Contains(SelfLabelValues.Bot);
+            return _labels is not null && _labels.Contains(SelfLabelValues.Bot);
         }
 
         set
         {
             if (value)
             {
-                Labels.AddLabel(SelfLabelValues.Bot);
+                _labels ??= new SelfLabels();
+                _labels.AddLabel(SelfLabelValues.Bot);
             }
             else
             {
-                Labels.RemoveLabel(SelfLabelValues.Bot);
+                _labels?.RemoveLabel(SelfLabelValues.Bot);
             }
         }
     }

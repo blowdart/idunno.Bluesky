@@ -84,7 +84,7 @@ public enum InteractionEvent
     InteractionUnspecced,
 
     /// <summary>
-    /// The event is not one this library recognizes. It cannot be sent to a service.
+    /// The event is not one this library recognizes. Supply its raw value through <see cref="Interaction.EventValue"/> to send it.
     /// </summary>
     Unknown
 }
