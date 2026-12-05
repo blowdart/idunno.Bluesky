@@ -380,7 +380,7 @@ public static partial class BlueskyServer
         }
         if (includePins is not null)
         {
-            queryStringBuilder.Append(CultureInfo.InvariantCulture, $"&includePins={includePins}");
+            queryStringBuilder.Append(CultureInfo.InvariantCulture, $"&includePins={(includePins.Value ? "true" : "false")}");
         }
         string queryString = queryStringBuilder.ToString();
 
