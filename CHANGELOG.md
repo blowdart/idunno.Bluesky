@@ -144,6 +144,7 @@
 * Honor `AllowDuplicateProperties` in custom converters, and consistently retain the last duplicate property in unknown Bluesky-union and record values when duplicates are allowed.
 * Added optional-authentication `getFeedSkeleton` and `sendInteractions` feed-generator APIs, including typed skeleton reasons, preserved discriminators for unknown future reasons, feed contexts and interaction events.
 * Preserved unknown variants and their discriminators for open feed, embed, graph and chat unions, including thread and post gate rules, in reads and write round trips.
+* Preserved unrecognized labeler-service views in `GetUserSubscribedLabelerServices()` results, and consistently return the documented labeler-view collection wrappers for empty results.
 * Added the experimental `getAtmosphereExploreArticleRecommendations` API for the Atmosphere Explore article skeleton.
 * Added the lexicon's optional `bskyPostRef` and `viewBskyPost` values to Atmosphere Explore article and livestream items as `BlueskyPostReference` and `BlueskyPost`, and the optional application `Profile` to `AtmosphereAppCard`.
 * Added `FeedFilter.PostsAndRepliesOnly`, lowercase `includePins` query values, and the lexicon's `posts_with_replies` default for `GetAuthorFeed`.

@@ -26,6 +26,17 @@ public class DuplicatePropertyPolicyTests
         { typeof(IGalleryViewItem), """{"$type":"future","value":1,"value":2,"nested":{"x":1,"x":2}}""" }
     };
 
+    public static TheoryData<Type, string> OpenUnionNestedDuplicateJson => new()
+    {
+        { typeof(ConfigRegionRule), """{"$type":"future","nested":{"x":1,"x":2}}""" },
+        { typeof(Preference), """{"$type":"future","nested":{"x":1,"x":2}}""" },
+        { typeof(MessageViewBase), """{"$type":"future","nested":{"x":1,"x":2}}""" },
+        { typeof(FacetFeature), """{"$type":"future","nested":{"x":1,"x":2}}""" },
+        { typeof(SkeletonReason), """{"$type":"future","nested":{"x":1,"x":2}}""" },
+        { typeof(IGalleryItem), """{"$type":"future","nested":{"x":1,"x":2}}""" },
+        { typeof(IGalleryViewItem), """{"$type":"future","nested":{"x":1,"x":2}}""" }
+    };
+
     [Theory]
     [MemberData(nameof(OpenUnionJson))]
     public void UnknownOpenUnionVariantsKeepLastDuplicateValues(Type type, string json)
@@ -44,6 +55,15 @@ public class DuplicatePropertyPolicyTests
     [Theory]
     [MemberData(nameof(OpenUnionJson))]
     public void UnknownOpenUnionVariantsRejectDuplicatesWhenDisabled(Type type, string json)
+    {
+        JsonSerializerOptions options = BlueskyJsonSerializerOptions.Create(configured => configured.AllowDuplicateProperties = false);
+
+        Assert.Throws<JsonException>(() => JsonSerializer.Deserialize(json, type, options));
+    }
+
+    [Theory]
+    [MemberData(nameof(OpenUnionNestedDuplicateJson))]
+    public void UnknownOpenUnionVariantsRejectNestedDuplicatesWhenDisabled(Type type, string json)
     {
         JsonSerializerOptions options = BlueskyJsonSerializerOptions.Create(configured => configured.AllowDuplicateProperties = false);
 

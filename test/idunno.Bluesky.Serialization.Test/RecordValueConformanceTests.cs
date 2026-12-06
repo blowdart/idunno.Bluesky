@@ -79,13 +79,14 @@ public class RecordValueConformanceTests
     }
 
 #if NET10_0_OR_GREATER
-    [Fact]
-    public void UnknownRecordValuesRejectDuplicatesWhenDisabled()
+    [Theory]
+    [InlineData("""{"$type":"com.example.unknown","answer":1,"answer":2}""")]
+    [InlineData("""{"$type":"com.example.unknown","nested":{"value":1,"value":2}}""")]
+    public void UnknownRecordValuesRejectDuplicatesWhenDisabled(string record)
     {
-        const string json = """{"$type":"com.example.unknown","answer":1,"answer":2}""";
         JsonSerializerOptions options = BlueskyJsonSerializerOptions.Create(configured => configured.AllowDuplicateProperties = false);
 
-        Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<PostView>(PostViewJson(json), options));
+        Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<PostView>(PostViewJson(record), options));
     }
 #endif
 

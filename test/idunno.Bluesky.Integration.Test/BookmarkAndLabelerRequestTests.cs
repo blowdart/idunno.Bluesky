@@ -115,12 +115,52 @@ public class BookmarkAndLabelerRequestTests
         Assert.True(result.Succeeded);
         Assert.Contains("dids=", queryString, StringComparison.Ordinal);
         Assert.Equal(1, enumerations);
+        Assert.IsType<LabelerViewCollection>(result.Result);
 
         IEnumerable<Did> CountingDids()
         {
             enumerations++;
             yield return new Did("did:plc:ar7c4by46qjdydhdevvrndac");
         }
+    }
+
+    [Fact]
+    public async Task GetUserSubscribedLabelerServicesPreservesUnknownViews()
+    {
+        const string preferencesResponse =
+            """{"preferences":[{"$type":"app.bsky.actor.defs#labelersPref","labelers":[{"did":"did:plc:ar7c4by46qjdydhdevvrndac"}]}]}""";
+        const string servicesResponse =
+            """{"views":[{"$type":"com.example.future#labelerView","answer":42}]}""";
+
+        using TestServer testServer = TestServerBuilder.CreateServer(
+            TestServerBuilder.DefaultUri,
+            async context =>
+            {
+                string responseBody = context.Request.Path.Value switch
+                {
+                    "/xrpc/app.bsky.actor.getPreferences" => preferencesResponse,
+                    "/xrpc/app.bsky.labeler.getServices" => servicesResponse,
+                    _ => string.Empty
+                };
+
+                context.Response.StatusCode = responseBody.Length > 0
+                    ? (int)HttpStatusCode.OK
+                    : (int)HttpStatusCode.NotFound;
+                context.Response.ContentType = "application/json";
+                await context.Response.WriteAsync(responseBody, TestContext.Current.CancellationToken);
+            });
+
+        BlueskyAgent agent = CreateAgent(testServer);
+
+        AtProtoHttpResult<ICollection<LabelerViewDetailed>> result =
+            await agent.GetUserSubscribedLabelerServices(TestContext.Current.CancellationToken);
+
+        Assert.True(result.Succeeded);
+        LabelerViewDetailedCollection collection = Assert.IsType<LabelerViewDetailedCollection>(result.Result);
+        Assert.Empty(collection);
+        View unknownView = Assert.Single(collection.UnknownViews);
+        Assert.Equal("com.example.future#labelerView", unknownView.ExtensionData!["$type"].GetString());
+        Assert.Equal(42, unknownView.ExtensionData["answer"].GetInt32());
     }
 
     [Theory]

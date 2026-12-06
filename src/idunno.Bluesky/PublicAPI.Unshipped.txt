@@ -6,6 +6,7 @@ static readonly idunno.Bluesky.Maximum.AtmosphereRecordViews -> int
 static readonly idunno.Bluesky.Maximum.AtmosphereAppCategoryLengthInBytes -> int
 idunno.Bluesky.Json.BlueskyRecordValueConverter
 idunno.Bluesky.Labeler.LabelerViewCollection
+idunno.Bluesky.Labeler.LabelerViewDetailedCollection
 idunno.Bluesky.Json.FacetFeatureConverter
 idunno.Bluesky.Json.MessageViewBaseConverter
 idunno.Bluesky.Json.MessageViewConverter
@@ -701,6 +702,7 @@ idunno.Bluesky.Feed.BlockedAuthor.ActorViewer.init -> void
 [BSKYUnspecced]static idunno.Bluesky.BlueskyServer.GetAtmosphereApps(string? category, System.Uri! service, idunno.AtProto.Authentication.AccessCredentials? accessCredentials, System.Net.Http.HttpClient! httpClient, System.Func<idunno.AtProto.Authentication.AtProtoCredential!, System.Threading.CancellationToken, System.Threading.Tasks.Task!>? onCredentialsUpdated = null, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null, System.Collections.Generic.IEnumerable<idunno.AtProto.Did!>? subscribedLabelers = null, int maximumResponseSize = 33554432, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<System.Collections.Generic.IReadOnlyCollection<idunno.Bluesky.Unspecced.AtmosphereApp!>!>!>!
 idunno.Bluesky.Json.MessageViewBaseConverter.MessageViewBaseConverter() -> void
 idunno.Bluesky.Labeler.LabelerViewCollection.UnknownViews.get -> System.Collections.Generic.IReadOnlyList<idunno.Bluesky.View!>!
+idunno.Bluesky.Labeler.LabelerViewDetailedCollection.UnknownViews.get -> System.Collections.Generic.IReadOnlyList<idunno.Bluesky.View!>!
 override idunno.Bluesky.Json.MessageViewBaseConverter.Read(ref System.Text.Json.Utf8JsonReader reader, System.Type! typeToConvert, System.Text.Json.JsonSerializerOptions! options) -> idunno.Bluesky.Chat.MessageViewBase?
 override idunno.Bluesky.Json.FacetFeatureConverter.Read(ref System.Text.Json.Utf8JsonReader reader, System.Type! typeToConvert, System.Text.Json.JsonSerializerOptions! options) -> idunno.Bluesky.RichText.FacetFeature?
 override idunno.Bluesky.Json.BlueskyRecordValueConverter.Read(ref System.Text.Json.Utf8JsonReader reader, System.Type! typeToConvert, System.Text.Json.JsonSerializerOptions! options) -> idunno.Bluesky.Record.BlueskyRecord?

@@ -54,7 +54,7 @@ public partial class BlueskyAgent
         if (subscribedLabelers.Count == 0)
         {
             return new AtProtoHttpResult<ICollection<LabelerView>>(
-                result: [],
+                result: new LabelerViewCollection([], []),
                 statusCode: userPreferencesResult.StatusCode,
                 httpResponseHeaders: userPreferencesResult.HttpResponseHeaders,
                 atErrorDetail: userPreferencesResult.AtErrorDetail,

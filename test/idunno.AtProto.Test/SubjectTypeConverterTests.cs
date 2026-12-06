@@ -35,6 +35,14 @@ public class SubjectTypeConverterTests
         { typeof(UnknownSpacePolicy), """{"$type":"com.example.future","value":1,"value":2,"nested":{"x":1,"x":2}}""" }
     };
 
+    public static TheoryData<Type, string> UnknownUnionNestedDuplicateValues => new()
+    {
+        { typeof(SubjectType), """{"$type":"com.example.future","nested":{"x":1,"x":2}}""" },
+        { typeof(SelfLabels), """{"$type":"com.example.future","nested":{"x":1,"x":2}}""" },
+        { typeof(SpacePolicy), """{"$type":"com.example.future","nested":{"x":1,"x":2}}""" },
+        { typeof(UnknownSpacePolicy), """{"$type":"com.example.future","nested":{"x":1,"x":2}}""" }
+    };
+
     [Theory]
     [MemberData(nameof(UnknownUnionValues))]
     public void UnknownUnionValuesKeepLastDuplicateProperties(Type type, string json)
@@ -77,6 +85,15 @@ public class SubjectTypeConverterTests
     [Theory]
     [MemberData(nameof(UnknownUnionValues))]
     public void UnknownUnionValuesRejectDuplicatesWhenDisabled(Type type, string json)
+    {
+        JsonSerializerOptions options = AtProtoJsonSerializerOptions.Create(configured => configured.AllowDuplicateProperties = false);
+
+        Assert.Throws<JsonException>(() => JsonSerializer.Deserialize(json, type, options));
+    }
+
+    [Theory]
+    [MemberData(nameof(UnknownUnionNestedDuplicateValues))]
+    public void UnknownUnionValuesRejectNestedDuplicatesWhenDisabled(Type type, string json)
     {
         JsonSerializerOptions options = AtProtoJsonSerializerOptions.Create(configured => configured.AllowDuplicateProperties = false);
 

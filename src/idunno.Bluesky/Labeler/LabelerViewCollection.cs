@@ -18,7 +18,7 @@ namespace idunno.Bluesky.Labeler;
 /// entries are kept in <see cref="UnknownViews"/>: each is a <see cref="View"/> whose
 /// <see cref="View.ExtensionData"/> holds the original <c>$type</c> and fields, so it can be inspected or serialized
 /// back unchanged.</para>
-/// <para>The API methods return this type through <see cref="ICollection{T}"/> for compatibility; cast the result to
+/// <para>The <c>GetLabelerServices</c> APIs return this type through <see cref="ICollection{T}"/> for compatibility; cast the result to
 /// <see cref="LabelerViewCollection"/> to read <see cref="UnknownViews"/>.</para>
 /// </remarks>
 public sealed class LabelerViewCollection : Collection<LabelerView>
