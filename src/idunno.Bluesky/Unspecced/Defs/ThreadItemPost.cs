@@ -14,8 +14,20 @@ namespace idunno.Bluesky.Unspecced;
 /// </summary>
 public sealed record ThreadItemPost : ThreadItemValue
 {
+    /// <summary>
+    /// Initializes a new instance of the <see cref="ThreadItemPost"/> class.
+    /// </summary>
+    /// <param name="post">The post view.</param>
+    /// <param name="moreParents">The indicator that more parents exist.</param>
+    /// <param name="moreReplies">The estimated number of additional replies.</param>
+    /// <param name="opThread">The indicator that the post is part of the author's contiguous thread.</param>
+    /// <param name="opThreadPostIndex">The position in that thread, if available.</param>
+    /// <param name="opThreadPostCount">The number of posts in that thread, if available.</param>
+    /// <param name="hiddenByThreadGate">The indicator that the thread gate hides this reply.</param>
+    /// <param name="mutedByViewer">The indicator that the viewer has muted the author.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="post"/> is <see langword="null"/>.</exception>
     [JsonConstructor]
-    internal ThreadItemPost(
+    public ThreadItemPost(
         PostView post,
         bool moreParents,
         int moreReplies,
@@ -25,6 +37,8 @@ public sealed record ThreadItemPost : ThreadItemValue
         bool hiddenByThreadGate,
         bool mutedByViewer)
     {
+        ArgumentNullException.ThrowIfNull(post);
+
         Post = post;
         MoreParents = moreParents;
         MoreReplies = moreReplies;

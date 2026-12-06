@@ -29,8 +29,8 @@ public partial class BlueskyAgent
     /// <param name="excludeUrls">If provided, exclude posts with links pointing to any of these <see cref="Uri"/>.</param>
     /// <param name="excludeEmbeddedAtUris">If provided, exclude posts with embed any of the provided <see cref="AtUri"/>.</param>
     /// <param name="excludeHashTags">If provided, exclude posts with tagged with any of these hashtags. Do not include the hash (#) prefix.</param>
-    /// <param name="since">If provided, include posts indexed at or after this timestamp. </param>
-    /// <param name="until">If provided, include posts indexed before this timestamp.</param>
+    /// <param name="since">Optional date or datetime string; include posts indexed at or after this value.</param>
+    /// <param name="until">Optional date or datetime string; include posts indexed before this value.</param>
     /// <param name="allTime">Optional flag indicating whether to search the full index instead of the recent-post window.</param>
     /// <param name="languages">If provided, include posts whose language matches any of these language codes.</param>
     /// <param name="excludeLanguages">If provided, exclude posts whose language matches any of these language codes.</param>
@@ -52,7 +52,7 @@ public partial class BlueskyAgent
         string? cursor = null,
         int? limit = null,
         string? query = null,
-        SortOrder? sort = null,
+        string? sort = null,
         ICollection<AtIdentifier>? authors = null,
         ICollection<AtIdentifier>? mentions = null,
         ICollection<string>? domains = null,
@@ -65,8 +65,8 @@ public partial class BlueskyAgent
         ICollection<Uri>? excludeUrls = null,
         ICollection<AtUri>? excludeEmbeddedAtUris = null,
         ICollection<string>? excludeHashTags = null,
-        DateTimeOffset? since = null,
-        DateTimeOffset? until = null,
+        string? since = null,
+        string? until = null,
         bool? allTime = null,
         ICollection<string>? languages = null,
         ICollection<string>? excludeLanguages = null,

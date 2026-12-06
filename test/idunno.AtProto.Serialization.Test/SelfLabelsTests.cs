@@ -128,4 +128,90 @@ public class SelfLabelsTests
         Assert.True(selfLabels.Contains("selfLabel"));
         Assert.True(selfLabels.Contains("selfLabel2"));
     }
+
+    private const string UnknownVariantJson = """{"$type":"com.example.labels#other","tags":[{"name":"a","weight":1}]}""";
+
+    [Fact]
+    public void UnknownVariantIsRetainedAndWrittenBackUnchanged()
+    {
+        SelfLabels? selfLabels = JsonSerializer.Deserialize<SelfLabels>(UnknownVariantJson, AtProtoServer.AtProtoJsonSerializerOptions);
+
+        Assert.NotNull(selfLabels);
+        Assert.True(selfLabels.IsUnknownVariant);
+        Assert.Equal("com.example.labels#other", selfLabels.UnknownTypeDiscriminator);
+        Assert.Empty(selfLabels.Values);
+        Assert.False(selfLabels.Contains("a"));
+        Assert.Equal(UnknownVariantJson, JsonSerializer.Serialize(selfLabels, AtProtoServer.AtProtoJsonSerializerOptions));
+    }
+
+    [Fact]
+    public void UnknownVariantCannotBeModified()
+    {
+        SelfLabels selfLabels = JsonSerializer.Deserialize<SelfLabels>(UnknownVariantJson, AtProtoServer.AtProtoJsonSerializerOptions)!;
+
+        Assert.Throws<InvalidOperationException>(() => selfLabels.AddLabel("label"));
+        Assert.Throws<InvalidOperationException>(() => selfLabels.AddLabel(new SelfLabel("label")));
+        Assert.Throws<InvalidOperationException>(() => selfLabels.RemoveLabel("label"));
+        Assert.Throws<InvalidOperationException>(() => selfLabels.Values = [new SelfLabel("label")]);
+    }
+
+    [Fact]
+    public void UnknownVariantsAreEqualOnlyWhenTheirJsonMatches()
+    {
+        SelfLabels first = JsonSerializer.Deserialize<SelfLabels>(UnknownVariantJson, AtProtoServer.AtProtoJsonSerializerOptions)!;
+        SelfLabels second = JsonSerializer.Deserialize<SelfLabels>(UnknownVariantJson, AtProtoServer.AtProtoJsonSerializerOptions)!;
+        SelfLabels different = JsonSerializer.Deserialize<SelfLabels>("""{"$type":"com.example.labels#other","tags":[]}""", AtProtoServer.AtProtoJsonSerializerOptions)!;
+
+        Assert.Equal(first, second);
+        Assert.Equal(first.GetHashCode(), second.GetHashCode());
+        Assert.NotEqual(first, different);
+        Assert.NotEqual(first, new SelfLabels());
+        Assert.NotEqual(new SelfLabels(), first);
+    }
+
+    [Fact]
+    public void KnownLabelsWithoutADiscriminatorAreStillRead()
+    {
+        SelfLabels? selfLabels = JsonSerializer.Deserialize<SelfLabels>("""{"values":[{"val":"label"}]}""", AtProtoServer.AtProtoJsonSerializerOptions);
+
+        Assert.NotNull(selfLabels);
+        Assert.False(selfLabels.IsUnknownVariant);
+        Assert.True(selfLabels.Contains("label"));
+    }
+
+    [Theory]
+    [InlineData("""[]""")]
+    [InlineData("""{"$type":1,"values":[]}""")]
+    [InlineData("""{"$type":"com.atproto.label.defs#selfLabels"}""")]
+    [InlineData("""{"$type":"com.atproto.label.defs#selfLabels","values":{}}""")]
+    [InlineData("""{"$type":"com.atproto.label.defs#selfLabels","values":[null]}""")]
+    [InlineData("""{"$type":"com.atproto.label.defs#selfLabels","values":[{}]}""")]
+    [InlineData("""{"$type":"com.atproto.label.defs#selfLabels","values":[{"val":"1"},{"val":"2"},{"val":"3"},{"val":"4"},{"val":"5"},{"val":"6"},{"val":"7"},{"val":"8"},{"val":"9"},{"val":"10"},{"val":"11"}]}""")]
+    public void InvalidSelfLabelsAreRejected(string json)
+    {
+        Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<SelfLabels>(json, AtProtoServer.AtProtoJsonSerializerOptions));
+    }
+
+    [Fact]
+    public void OverlongLabelValueIsRejectedAsInvalidJson()
+    {
+        string json = $$"""{"$type":"com.atproto.label.defs#selfLabels","values":[{"val":"{{new string('a', 129)}}"}]}""";
+
+        JsonException exception = Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<SelfLabels>(json, AtProtoServer.AtProtoJsonSerializerOptions));
+        Assert.IsType<ArgumentOutOfRangeException>(exception.InnerException);
+    }
+
+    [Fact]
+    public void ReferencePreservingOptionsWriteLabelsInlineAndRejectReferenceMetadata()
+    {
+        JsonSerializerOptions options = new(AtProtoServer.AtProtoJsonSerializerOptions)
+        {
+            ReferenceHandler = System.Text.Json.Serialization.ReferenceHandler.Preserve
+        };
+
+        Assert.Equal(
+            "{\"$type\":\"com.atproto.label.defs#selfLabels\",\"values\":[{\"val\":\"label\"}]}",
+            JsonSerializer.Serialize(new SelfLabels(new SelfLabel("label")), options));
+        Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<SelfLabels>("""{"$id":"1","$type":"com.example.labels#other"}""", options));
+    }
 }

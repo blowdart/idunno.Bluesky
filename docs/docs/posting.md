@@ -463,9 +463,7 @@ postBuilder.WithEmbed(embeddedExternal);
 var postResult = await agent.Post(postBuilder, cancellationToken: cancellationToken);
 ```
 
-To build a reply from an existing `ReplyReferences`, pass them to `ReplyTo(ReplyReferences)`. The
-`ReplyTo(StrongReference, BlueskyAgent, CancellationToken)` builder overload performs a network request to retrieve those references
-and is obsolete. Retrieve them explicitly with `BlueskyAgent.GetReplyReferences()`, check that the returned
+To build a reply, retrieve the references with `BlueskyAgent.GetReplyReferences()`, check that the returned
 `AtProtoHttpResult<ReplyReferences>.Succeeded` is `true`, then pass its `Result` to `ReplyTo`:
 
 ```c#

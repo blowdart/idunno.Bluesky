@@ -14,15 +14,22 @@ namespace idunno.Bluesky.Feed;
 /// <remarks>
 /// <para>
 /// A feed generator normally returns a <see cref="SkeletonReasonRepost"/> or a <see cref="SkeletonReasonPin"/>.
-/// A reason whose <c>$type</c> this library does not recognize is returned as an instance of this base type,
-/// with its properties available in <see cref="ExtensionData"/>.
+/// A reason whose <c>$type</c> this library does not recognize is returned as an instance of this base type;
+/// its discriminator is available in <see cref="RecordType"/> and its other properties are available in <see cref="ExtensionData"/>.
 /// </para>
+/// <para>This converter is public so consumer-owned source-generation contexts can construct it. Configure those contexts
+/// with <see cref="BlueskyJsonSerializerOptions.Create(Action{JsonSerializerOptions})"/> so the SDK's generated contracts
+/// remain available for the known reason variants.</para>
 /// </remarks>
-[JsonPolymorphic(IgnoreUnrecognizedTypeDiscriminators = true, UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FallBackToNearestAncestor)]
-[JsonDerivedType(typeof(SkeletonReasonRepost), typeDiscriminator: "app.bsky.feed.defs#skeletonReasonRepost")]
-[JsonDerivedType(typeof(SkeletonReasonPin), typeDiscriminator: "app.bsky.feed.defs#skeletonReasonPin")]
+[JsonConverter(typeof(SkeletonReasonConverter))]
 public record SkeletonReason
 {
+    /// <summary>
+    /// Gets the discriminator for an unrecognized reason.
+    /// </summary>
+    [JsonIgnore]
+    public string? RecordType { get; internal set; }
+
     /// <summary>
     /// Gets or sets a dictionary of keys and element data that do not map to any strongly typed properties.
     /// </summary>

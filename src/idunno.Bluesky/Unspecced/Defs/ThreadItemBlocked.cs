@@ -14,9 +14,16 @@ namespace idunno.Bluesky.Unspecced;
 /// </summary>
 public sealed record ThreadItemBlocked : ThreadItemValue
 {
+    /// <summary>
+    /// Initializes a new instance of the <see cref="ThreadItemBlocked"/> class.
+    /// </summary>
+    /// <param name="author">The blocked author.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="author"/> is <see langword="null"/>.</exception>
     [JsonConstructor]
-    internal ThreadItemBlocked(BlockedAuthor author)
+    public ThreadItemBlocked(BlockedAuthor author)
     {
+        ArgumentNullException.ThrowIfNull(author);
+
         Author = author;
     }
 

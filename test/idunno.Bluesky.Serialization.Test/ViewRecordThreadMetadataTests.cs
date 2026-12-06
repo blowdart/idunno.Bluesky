@@ -11,12 +11,13 @@ namespace idunno.Bluesky.Serialization.Test;
 public class ViewRecordThreadMetadataTests
 {
     [Theory]
-    [InlineData("", null, null)]
-    [InlineData(",\"opThreadPostIndex\":2,\"opThreadPostCount\":4", 2, 4)]
-    [InlineData(",\"opThreadPostIndex\":1", 1, null)]
-    [InlineData(",\"opThreadPostCount\":4", null, 4)]
-    [InlineData(",\"opThreadPostIndex\":0,\"opThreadPostCount\":-1", 0, -1)]
-    public void SyntheticEmbeddedRecordPreservesOptionalThreadMetadata(string metadata, int? index, int? count)
+    [InlineData("", null, null, null)]
+    [InlineData(",\"opThreadPostIndex\":2,\"opThreadPostCount\":4", 2, 4, null)]
+    [InlineData(",\"opThreadPostIndex\":1", 1, null, null)]
+    [InlineData(",\"opThreadPostCount\":4", null, 4, null)]
+    [InlineData(",\"opThreadPostIndex\":0,\"opThreadPostCount\":-1", 0, -1, null)]
+    [InlineData(",\"editedAt\":\"2026-01-02T00:00:00Z\"", null, null, "2026-01-02T00:00:00Z")]
+    public void SyntheticEmbeddedRecordPreservesOptionalThreadMetadata(string metadata, int? index, int? count, string? editedAt)
     {
         string json = $$"""
             {
@@ -44,6 +45,7 @@ public class ViewRecordThreadMetadataTests
 
         Assert.Equal(index, record.OpThreadPostIndex);
         Assert.Equal(count, record.OpThreadPostCount);
+        Assert.Equal(editedAt is null ? null : DateTimeOffset.Parse(editedAt), record.EditedAt);
 
         string serialized = JsonSerializer.Serialize<EmbeddedView>(embedded, BlueskyServer.BlueskyJsonSerializerOptions);
         EmbeddedView? roundTripped = JsonSerializer.Deserialize<EmbeddedView>(serialized, BlueskyServer.BlueskyJsonSerializerOptions);
@@ -51,5 +53,6 @@ public class ViewRecordThreadMetadataTests
 
         Assert.Equal(index, roundTrippedRecord.OpThreadPostIndex);
         Assert.Equal(count, roundTrippedRecord.OpThreadPostCount);
+        Assert.Equal(record.EditedAt, roundTrippedRecord.EditedAt);
     }
 }

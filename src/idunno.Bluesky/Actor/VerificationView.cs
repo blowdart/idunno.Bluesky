@@ -12,8 +12,18 @@ namespace idunno.Bluesky.Actor;
 /// </summary>
 public sealed record VerificationView
 {
+    /// <summary>
+    /// Initializes a new instance of the <see cref="VerificationView"/> class.
+    /// </summary>
+    /// <param name="issuer">The identifier of the actor who issued the verification.</param>
+    /// <param name="uri">The URI of the verification record.</param>
+    /// <param name="isValid"><see langword="true"/> if the verification passes validation; otherwise, <see langword="false"/>.</param>
+    /// <param name="createdAt">The time the verification was created.</param>
+    /// <param name="issuerDisplayName">The optional display name of the issuer.</param>
+    /// <param name="issuerHandle">The optional handle of the issuer.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="issuer"/> or <paramref name="uri"/> is <see langword="null"/>.</exception>
     [JsonConstructor]
-    internal VerificationView(
+    public VerificationView(
         Did issuer,
         AtUri uri,
         bool isValid,
@@ -21,6 +31,9 @@ public sealed record VerificationView
         string? issuerDisplayName,
         Handle? issuerHandle)
     {
+        ArgumentNullException.ThrowIfNull(issuer);
+        ArgumentNullException.ThrowIfNull(uri);
+
         Issuer = issuer;
         Uri = uri;
         IsValid = isValid;

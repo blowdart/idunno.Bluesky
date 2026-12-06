@@ -1,3 +1,1 @@
 #nullable enable
-idunno.Bluesky.Labeler.MySqlLabelStorageExtensions
-static idunno.Bluesky.Labeler.MySqlLabelStorageExtensions.AddMySqlLabelStorage(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, string! connectionString) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!

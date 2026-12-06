@@ -34,10 +34,12 @@ public sealed record NonFilterablePreference
     /// <summary>
     /// Gets or sets a flag indicating whether the notification type should be shown in the user's notifications list.
     /// </summary>
+    [JsonRequired]
     public bool List { get; set; }
 
     /// <summary>
     /// Gets or sets a flag indicating whether the notification type should be pushed.
     /// </summary>
+    [JsonRequired]
     public bool Push { get; set; }
 }

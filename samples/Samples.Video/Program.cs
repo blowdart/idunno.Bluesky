@@ -182,7 +182,7 @@ public sealed class Program
                 postResult.EnsureSucceeded();
                 Debugger.Break();
 
-                await agent.DeletePost(postResult.Result.StrongReference, cancellationToken: cancellationToken);
+                await agent.DeletePost(Helpers.GetRequiredStrongReference(postResult.Result), cancellationToken: cancellationToken);
             }
 
             {
@@ -236,7 +236,7 @@ public sealed class Program
                 postResult.EnsureSucceeded();
                 Debugger.Break();
 
-                await agent.DeletePost(postResult.Result.StrongReference, cancellationToken: cancellationToken);
+                await agent.DeletePost(Helpers.GetRequiredStrongReference(postResult.Result), cancellationToken: cancellationToken);
             }
         }
         return;

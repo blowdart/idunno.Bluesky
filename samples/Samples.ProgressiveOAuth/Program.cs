@@ -151,7 +151,7 @@ internal static class Program
                     return;
                 }
 
-                createdPost = retry.Result.StrongReference;
+                createdPost = Helpers.GetRequiredStrongReference(retry.Result);
                 Console.WriteLine($"Post created successfully after scope upgrade: {createdPost.Uri}");
             }
         }

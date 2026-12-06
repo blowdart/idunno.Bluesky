@@ -13,8 +13,12 @@ namespace idunno.Bluesky.Feed;
 /// <summary>
 /// An interaction with a feed item, reported back to the feed generator that served it.
 /// </summary>
+[JsonConverter(typeof(InteractionConverter))]
 public sealed record Interaction
 {
+    private bool _unknownEventSpecified;
+    private bool _unknownViewContextSpecified;
+
     /// <summary>
     /// The maximum length, in UTF-8 bytes, of <see cref="FeedContext"/>.
     /// </summary>
@@ -26,6 +30,11 @@ public sealed record Interaction
     public const int MaximumRequestIdLength = 100;
 
     /// <summary>
+    /// The maximum length, in UTF-8 bytes, of <see cref="ViewContextValue"/>.
+    /// </summary>
+    public const int MaximumViewContextLength = 64;
+
+    /// <summary>
     /// Creates a new instance of <see cref="Interaction"/>.
     /// </summary>
     /// <param name="item">The <see cref="AtUri"/> of the feed item the interaction was with.</param>
@@ -34,7 +43,6 @@ public sealed record Interaction
     /// <param name="payload">Additional application-defined data for the interaction.</param>
     /// <param name="feedContext">The <see cref="SkeletonFeedPost.FeedContext"/> the feed generator supplied for the item.</param>
     /// <param name="requestId">The <see cref="FeedSkeleton.RequestId"/> of the request which returned the item.</param>
-    [JsonConstructor]
     public Interaction(
         AtUri? item = null,
         InteractionEvent? @event = null,
@@ -60,14 +68,48 @@ public sealed record Interaction
     /// <summary>
     /// Gets the kind of interaction.
     /// </summary>
+    [JsonIgnore]
+    public InteractionEvent? Event
+    {
+        get => _unknownEventSpecified && EventValue is null
+            ? InteractionEvent.Unknown
+            : InteractionEventConverter.Parse(EventValue);
+        init
+        {
+            _unknownEventSpecified = value == InteractionEvent.Unknown;
+            EventValue = InteractionEventConverter.ToLexiconValue(value);
+        }
+    }
+
+    /// <summary>
+    /// Gets the raw Lexicon event value, including values not yet recognized by this library.
+    /// </summary>
     [JsonInclude]
-    public InteractionEvent? Event { get; init; }
+    [JsonPropertyName("event")]
+    public string? EventValue { get; init; }
 
     /// <summary>
     /// Gets the view in which the interaction occurred.
     /// </summary>
+    [JsonIgnore]
+    public InteractionViewContext? ViewContext
+    {
+        get => _unknownViewContextSpecified && ViewContextValue is null
+            ? InteractionViewContext.Unknown
+            : InteractionViewContextConverter.Parse(ViewContextValue);
+        init
+        {
+            _unknownViewContextSpecified = value == InteractionViewContext.Unknown;
+            ViewContextValue = InteractionViewContextConverter.ToLexiconValue(value);
+        }
+    }
+
+    /// <summary>
+    /// Gets the raw Lexicon view context value, including values not yet recognized by this library.
+    /// </summary>
     [JsonInclude]
-    public InteractionViewContext? ViewContext { get; init; }
+    [JsonPropertyName("viewContext")]
+    public string? ViewContextValue { get; init; }
 
     /// <summary>
     /// Gets additional application-defined data for the interaction.
@@ -93,4 +135,5 @@ public sealed record Interaction
     [JsonInclude]
     [JsonPropertyName("reqId")]
     public string? RequestId { get; init; }
+
 }

@@ -1,6 +1,7 @@
 // Copyright (c) Barry Dorrans. All rights reserved.
 // Licensed under the MIT License.
 
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace idunno.Bluesky.Embed.Gallery;
@@ -8,8 +9,10 @@ namespace idunno.Bluesky.Embed.Gallery;
 /// <summary>
 /// Encapsulates image properties returned in a gallery <see cref="View"/>.
 /// </summary>
-public record ViewImage
+public record ViewImage : IGalleryViewItem
 {
+    internal const string Discriminator = "app.bsky.embed.gallery#viewImage";
+
     /// <summary>
     /// Creates a new instance of <see cref="ViewImage"/>
     /// </summary>
@@ -61,4 +64,17 @@ public record ViewImage
     /// </summary>
     [JsonRequired]
     public AspectRatio AspectRatio { get; init; }
+
+    /// <summary>
+    /// Gets the Lexicon discriminator identifying this gallery image.
+    /// </summary>
+    [JsonPropertyName("$type")]
+    public string TypeDiscriminator => Discriminator;
+
+    /// <summary>
+    /// Gets or sets properties not yet represented by this model.
+    /// </summary>
+    [JsonExtensionData]
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2227:Collection properties should be read only", Justification = "Must be writable for JSON deserialization.")]
+    public IDictionary<string, JsonElement>? ExtensionData { get; set; }
 }

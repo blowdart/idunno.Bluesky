@@ -21,26 +21,32 @@ internal sealed class InteractionViewContextConverter : JsonConverter<Interactio
             throw new JsonException($"Expected a string when reading an {nameof(InteractionViewContext)}, found {reader.TokenType}.");
         }
 
-        return reader.GetString() switch
-        {
-            "feed" => InteractionViewContext.Feed,
-            "thread" => InteractionViewContext.Thread,
-            _ => InteractionViewContext.Unknown
-        };
+        return Parse(reader.GetString()) ?? InteractionViewContext.Unknown;
     }
+
+    internal static InteractionViewContext? Parse(string? value) => value switch
+    {
+        null => null,
+        "feed" => InteractionViewContext.Feed,
+        "thread" => InteractionViewContext.Thread,
+        _ => InteractionViewContext.Unknown
+    };
+
+    internal static string? ToLexiconValue(InteractionViewContext? value) => value switch
+    {
+        null or InteractionViewContext.Unknown => null,
+        InteractionViewContext.Feed => "feed",
+        InteractionViewContext.Thread => "thread",
+        _ => throw new JsonException($"The {nameof(InteractionViewContext)} value '{value}' is not supported.")
+    };
 
     /// <inheritdoc/>
     public override void Write(Utf8JsonWriter writer, InteractionViewContext value, JsonSerializerOptions options)
     {
         ArgumentNullException.ThrowIfNull(writer);
 
-        string token = value switch
-        {
-            InteractionViewContext.Feed => "feed",
-            InteractionViewContext.Thread => "thread",
-            _ => throw new JsonException(
-                $"{nameof(InteractionViewContext)}.{value} cannot be serialized. {nameof(InteractionViewContext.Unknown)} only exists to carry a value this library does not recognize.")
-        };
+        string token = ToLexiconValue(value) ?? throw new JsonException(
+            $"{nameof(InteractionViewContext)}.{value} cannot be serialized. {nameof(InteractionViewContext.Unknown)} only exists to carry a value this library does not recognize.");
 
         writer.WriteStringValue(token);
     }

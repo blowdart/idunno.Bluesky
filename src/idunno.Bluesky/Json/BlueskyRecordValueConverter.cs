@@ -4,6 +4,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
+using idunno.AtProto.Json;
 using idunno.Bluesky.Record;
 
 namespace idunno.Bluesky.Json;
@@ -17,10 +18,20 @@ namespace idunno.Bluesky.Json;
 /// When that happens this converter returns an <see cref="UnknownBlueskyRecord"/> holding the original JSON instead.</para>
 /// <para>A record without a <c>$type</c> is read as a base <see cref="BlueskyRecord"/>.</para>
 /// <para>Each record read through this converter starts a nested deserialization, which allocates several kilobytes.
-/// Apply it only where records of other types are expected, not to properties on hot feed paths that almost always hold posts.</para>
+/// Feed post views use it despite that cost to preserve unrecognized record types.</para>
+/// <para>Consumer-owned source-generation contexts can use this converter because it is public. Configure the context
+/// through <see cref="BlueskyJsonSerializerOptions.Create(Action{JsonSerializerOptions})"/> so the SDK's generated
+/// contracts remain available for the nested Bluesky record.</para>
 /// </remarks>
-internal sealed class BlueskyRecordValueConverter : JsonConverter<BlueskyRecord>
+public sealed class BlueskyRecordValueConverter : JsonConverter<BlueskyRecord>
 {
+    /// <summary>
+    /// Initializes a new instance of the <see cref="BlueskyRecordValueConverter"/> class.
+    /// </summary>
+    public BlueskyRecordValueConverter()
+    {
+    }
+
     /// <summary>
     /// Reads a record, returning an <see cref="UnknownBlueskyRecord"/> when its <c>$type</c> is not recognized.
     /// </summary>
@@ -28,25 +39,74 @@ internal sealed class BlueskyRecordValueConverter : JsonConverter<BlueskyRecord>
     /// <param name="typeToConvert">The type to convert.</param>
     /// <param name="options">The serializer options in use.</param>
     /// <returns>The record that was read.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="options"/> is <see langword="null"/>.</exception>
     /// <exception cref="JsonException">Thrown when the JSON is not an object.</exception>
     public override BlueskyRecord? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
     {
+        ArgumentNullException.ThrowIfNull(options);
+
         if (reader.TokenType != JsonTokenType.StartObject)
         {
             throw new JsonException("A record must be a JSON object.");
         }
+
+        Utf8JsonReader originalReader = reader;
         bool hasDiscriminator = TryPeekDiscriminator(reader, out Utf8JsonReader discriminatorReader);
 
-        BlueskyRecord? record = (BlueskyRecord?)JsonSerializer.Deserialize(ref reader, options.GetTypeInfo(typeof(BlueskyRecord)));
+        BlueskyRecord? record;
+
+        try
+        {
+            record = (BlueskyRecord?)JsonSerializer.Deserialize(ref reader, options.GetTypeInfo(typeof(BlueskyRecord)));
+        }
+        catch (Exception exception) when (hasDiscriminator &&
+                                          discriminatorReader.TokenType == JsonTokenType.String &&
+                                          exception is JsonException or ArgumentException)
+        {
+            using JsonDocument document = JsonDocument.ParseValue(ref originalReader);
+            reader = originalReader;
+            JsonElement element = InlineUnionConverterSupport.ApplyDuplicatePropertyPolicy(document.RootElement, options);
+            return CreateUnknownRecord(element);
+        }
 
         // Every recognized discriminator maps to a derived type, so an exact BlueskyRecord means the
         // polymorphic contract fell back to the base type and the record type would otherwise be lost.
         if (hasDiscriminator && record is not null && record.GetType() == typeof(BlueskyRecord) && discriminatorReader.TokenType == JsonTokenType.String)
         {
-            return new UnknownBlueskyRecord(discriminatorReader.GetString()!, record.ExtensionData);
+            using JsonDocument document = JsonDocument.ParseValue(ref originalReader);
+            reader = originalReader;
+            JsonElement element = InlineUnionConverterSupport.ApplyDuplicatePropertyPolicy(document.RootElement, options);
+            return CreateUnknownRecord(element);
         }
 
         return record;
+    }
+
+    /// <summary>
+    /// Creates an unknown record from a JSON object whose discriminator could not be deserialized as a known record.
+    /// </summary>
+    /// <param name="value">The original record JSON.</param>
+    /// <returns>An unknown record preserving all properties.</returns>
+    private static UnknownBlueskyRecord CreateUnknownRecord(JsonElement value)
+    {
+        if (!value.TryGetProperty("$type", out JsonElement discriminator) ||
+            discriminator.ValueKind != JsonValueKind.String ||
+            discriminator.GetString() is not string recordType)
+        {
+            throw new JsonException("An unknown record must have a string $type discriminator.");
+        }
+
+        Dictionary<string, JsonElement> properties = [];
+
+        foreach (JsonProperty property in value.EnumerateObject())
+        {
+            if (property.Name != "$type")
+            {
+                properties[property.Name] = property.Value.Clone();
+            }
+        }
+
+        return new UnknownBlueskyRecord(recordType, properties);
     }
 
     /// <summary>
@@ -81,16 +141,19 @@ internal sealed class BlueskyRecordValueConverter : JsonConverter<BlueskyRecord>
         return false;
     }
 
+
     /// <summary>
     /// Writes a record, writing an <see cref="UnknownBlueskyRecord"/> back as the JSON it was read from.
     /// </summary>
     /// <param name="writer">The writer to write to.</param>
     /// <param name="value">The record to write.</param>
     /// <param name="options">The serializer options in use.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="writer"/>, <paramref name="value"/> or <paramref name="options"/> is <see langword="null"/>.</exception>
     public override void Write(Utf8JsonWriter writer, BlueskyRecord value, JsonSerializerOptions options)
     {
         ArgumentNullException.ThrowIfNull(writer);
         ArgumentNullException.ThrowIfNull(value);
+        ArgumentNullException.ThrowIfNull(options);
 
         if (value is UnknownBlueskyRecord unknownRecord)
         {

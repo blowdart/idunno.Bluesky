@@ -527,7 +527,8 @@ public sealed class SpaceSession : IAsyncDisposable
     /// <exception cref="AuthenticationRequiredException">The agent is no longer authenticated as the account that created this session.</exception>
     /// <exception cref="InvalidDataException">The service returned an invalid writer list.</exception>
     /// <remarks>
-    /// <para>The listing is not response-MAC authenticated and does not prove completeness or freshness.</para>
+    /// <para>The result is a <see cref="SpaceWriterPage"/> whose raw entries include unrecognized updates.
+    /// The listing is not response-MAC authenticated and does not prove completeness or freshness.</para>
     /// </remarks>
     public async Task<AtProtoHttpResult<PagedReadOnlyCollection<SpaceWriterUpdate>>> ListWriters(
         int? limit = null,
@@ -597,12 +598,14 @@ public sealed class SpaceSession : IAsyncDisposable
     /// <exception cref="AuthenticationRequiredException">The agent is no longer authenticated as the account that created this session.</exception>
     /// <exception cref="SpaceMacException">A repository snapshot commit fails authentication.</exception>
     /// <exception cref="SpaceRepoVerificationException">A repository snapshot fails integrity verification.</exception>
+    /// <exception cref="InvalidDataException">A writer page contains an update this SDK cannot interpret.</exception>
     /// <remarks>
     /// <para>The latest writer update for each repository determines whether it is included. Repositories that are
     /// missing, taken down, suspended or deactivated are skipped. Other unsuccessful HTTP responses are yielded as a
     /// failed result and end enumeration. Each repository is completely verified before its records are yielded, but
     /// this method does not validate records against a space schema. The writer listing is not authenticated, so the
-    /// enumeration does not prove that it includes every current writer.</para>
+    /// enumeration does not prove that it includes every current writer. An unrecognized writer update stops enumeration
+    /// before any snapshots are fetched, because it may supersede a recognized update.</para>
     /// </remarks>
     public IAsyncEnumerable<AtProtoHttpResult<SpaceAllRecordsItem>> AllRecordsAsync(
         int concurrency = 4,
@@ -632,6 +635,11 @@ public sealed class SpaceSession : IAsyncDisposable
             {
                 yield return CopyFailure<SpaceAllRecordsItem, PagedReadOnlyCollection<SpaceWriterUpdate>>(page);
                 yield break;
+            }
+
+            if (page.Result is SpaceWriterPage { HasUnknownUpdates: true })
+            {
+                throw new InvalidDataException("The writer listing contains an update this SDK cannot interpret.");
             }
 
             foreach (SpaceWriterUpdate update in page.Result)

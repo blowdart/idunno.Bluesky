@@ -1,6 +1,7 @@
 // Copyright (c) Barry Dorrans. All rights reserved.
 // Licensed under the MIT License.
 
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 using idunno.Bluesky.Record;
@@ -48,14 +49,20 @@ public record Declaration : BlueskyRecord
     public NotificationAllowedFrom? AllowSubscriptions
     {
         get => AllowSubscriptionsValue is null ? null : NotificationWireValues.ToNotificationAllowedFrom(AllowSubscriptionsValue);
-        set => AllowSubscriptionsValue = value is null ? null : NotificationWireValues.FromNotificationAllowedFrom(value.Value, nameof(value));
+        set => AllowSubscriptionsValue = NotificationWireValues.FromNotificationAllowedFrom(value ?? NotificationAllowedFrom.Followers, nameof(value));
     }
 
     /// <summary>
     /// Gets or sets the service-defined wire value for notification subscriptions.
     /// </summary>
+    /// <exception cref="JsonException">The value is <see langword="null"/>.</exception>
+    [JsonRequired]
     [JsonPropertyName("allowSubscriptions")]
-    public string? AllowSubscriptionsValue { get; set; }
+    public string? AllowSubscriptionsValue
+    {
+        get;
+        set => field = value ?? throw new JsonException("The subscription declaration must have a non-null allowSubscriptions value.");
+    }
 
 }
 

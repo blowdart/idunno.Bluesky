@@ -98,7 +98,18 @@ public sealed record CreateRecordResult
                     break;
             }
         }
+
     }
+
+    private CreateRecordResult(AtUri uri, Commit? commit)
+    {
+        Uri = uri;
+        Cid = null;
+        Commit = commit;
+        StrongReference = null;
+    }
+
+    internal static CreateRecordResult WithoutCid(AtUri uri, Commit? commit) => new(uri, commit);
 
     /// <summary>
     /// Gets the <see cref="AtUri"/> for the newly created record.
@@ -108,7 +119,8 @@ public sealed record CreateRecordResult
     /// <summary>
     /// Gets the <see cref="Cid"/> for the newly created record.
     /// </summary>
-    public Cid Cid { get; }
+    /// <value>The content identifier, or <see langword="null"/> when the server omitted the optional applyWrites results.</value>
+    public Cid? Cid { get; }
 
     /// <summary>
     /// Gets the <see cref="Commit"/> for the creation operation.
@@ -123,5 +135,6 @@ public sealed record CreateRecordResult
     /// <summary>
     /// Gets a <see cref="StrongReference"/> to the newly created record.
     /// </summary>
-    public StrongReference StrongReference { get; }
+    /// <value>A strong reference, or <see langword="null"/> when the server omitted the optional applyWrites results.</value>
+    public StrongReference? StrongReference { get; }
 }

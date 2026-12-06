@@ -1415,6 +1415,8 @@ public partial class BlueskyAgent
                     }
                 }
 
+                createRecordResult ??= CreateRecordResult.WithoutCid(postUri, response.Result.Commit);
+
                 return new AtProtoHttpResult<CreateRecordResult>(createRecordResult, response.StatusCode, response.HttpResponseHeaders, response.AtErrorDetail, response.RateLimit);
             }
             else

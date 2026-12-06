@@ -4,6 +4,8 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
+using idunno.AtProto.Json;
+
 namespace idunno.Bluesky.AgeAssurance;
 
 internal sealed class ConfigRegionRuleConverter : JsonConverter<ConfigRegionRule>
@@ -26,7 +28,7 @@ internal sealed class ConfigRegionRuleConverter : JsonConverter<ConfigRegionRule
     public override ConfigRegionRule? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
     {
         using JsonDocument document = JsonDocument.ParseValue(ref reader);
-        JsonElement element = document.RootElement;
+        JsonElement element = InlineUnionConverterSupport.ApplyDuplicatePropertyPolicy(document.RootElement, options);
         if (element.ValueKind != JsonValueKind.Object)
         {
             throw new JsonException("Expected an age-assurance rule object.");
@@ -41,7 +43,7 @@ internal sealed class ConfigRegionRuleConverter : JsonConverter<ConfigRegionRule
 
         return new ConfigRegionRule
         {
-            ExtensionData = element.EnumerateObject().ToDictionary(property => property.Name, property => property.Value.Clone())
+            ExtensionData = element.EnumerateObject().ToDictionary(property => property.Name, property => property.Value.Clone(), StringComparer.Ordinal)
         };
     }
 

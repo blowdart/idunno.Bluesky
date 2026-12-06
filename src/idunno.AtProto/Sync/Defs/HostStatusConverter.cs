@@ -28,7 +28,13 @@ internal sealed class HostStatusConverter : JsonConverter<HostStatus>
             throw new JsonException($"Expected a string when reading a {nameof(HostStatus)}, found {reader.TokenType}.");
         }
 
-        return reader.GetString() switch
+        return Parse(reader.GetString());
+    }
+
+    /// <summary>Maps a wire value to a known host status.</summary>
+    /// <param name="value">The status sent by the host.</param>
+    /// <returns>The known status, or <see cref="HostStatus.Unknown"/>.</returns>
+    internal static HostStatus Parse(string? value) => value switch
         {
             "active" => HostStatus.Active,
             "idle" => HostStatus.Idle,
@@ -37,14 +43,20 @@ internal sealed class HostStatusConverter : JsonConverter<HostStatus>
             "banned" => HostStatus.Banned,
             _ => HostStatus.Unknown
         };
-    }
 
     /// <inheritdoc/>
     public override void Write(Utf8JsonWriter writer, HostStatus value, JsonSerializerOptions options)
     {
         ArgumentNullException.ThrowIfNull(writer);
 
-        string status = value switch
+        writer.WriteStringValue(ToWireValue(value));
+    }
+
+    /// <summary>Maps a known host status to its wire value.</summary>
+    /// <param name="value">The host status.</param>
+    /// <returns>The wire value.</returns>
+    /// <exception cref="JsonException">The status has no known wire value.</exception>
+    internal static string ToWireValue(HostStatus value) => value switch
         {
             HostStatus.Active => "active",
             HostStatus.Idle => "idle",
@@ -54,7 +66,4 @@ internal sealed class HostStatusConverter : JsonConverter<HostStatus>
             _ => throw new JsonException(
                 $"{nameof(HostStatus)}.{nameof(HostStatus.Unknown)} cannot be serialized. It only exists to carry a value this library does not recognize.")
         };
-
-        writer.WriteStringValue(status);
-    }
 }

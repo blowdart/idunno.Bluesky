@@ -56,6 +56,7 @@ public record class Post : BlueskyTimestampedRecord, IValidatableObject, IRecord
     /// <remarks>
     /// <para><paramref name="text"/> may be empty regardless of whether <paramref name="embeddedRecord"/> is present. A <see langword="null"/> value is allowed when <paramref name="embeddedRecord"/> is present and is normalised to an empty string. Nonempty whitespace-only text is permitted and preserved unchanged.</para>
     /// </remarks>
+    [SuppressMessage("ApiDesign", "RS0027", Justification = "Retain the existing optional parameters when exposing the JSON constructor.")]
     public Post(
         string? text,
         DateTimeOffset createdAt,
@@ -88,17 +89,57 @@ public record class Post : BlueskyTimestampedRecord, IValidatableObject, IRecord
         Text = text ?? string.Empty;
     }
 
+    /// <summary>
+    /// Initializes a new instance of the <see cref="Post"/> class for JSON deserialization.
+    /// </summary>
+    /// <param name="createdAt">The date and time the post was created.</param>
+    /// <param name="textForJson">The required text for the post.</param>
+    /// <param name="facets">The post's facets, if any.</param>
+    /// <param name="langs">The languages used in the post, if any.</param>
+    /// <param name="embeddedRecord">The embedded record, if any.</param>
+    /// <param name="reply">The reply references, if any.</param>
+    /// <param name="labels">The self-labels, if any.</param>
+    /// <param name="tags">The tags, if any.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="textForJson"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException">A tag position is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The text or tags exceed their allowed limits.</exception>
+    /// <remarks>
+    /// <para>This constructor and <see cref="TextForJson"/> are public so a source-generated JSON
+    /// contract in an application assembly can construct a post. Application code can use the
+    /// other constructors instead. Unlike those constructors, the JSON representation requires
+    /// text even when the post has an embedded record.</para>
+    /// </remarks>
     [JsonConstructor]
-    internal Post(
+    public Post(
         DateTimeOffset createdAt,
-        string text,
+        string textForJson,
         ICollection<Facet>? facets,
         ICollection<string>? langs,
         EmbeddedBase? embeddedRecord,
         ReplyReferences? reply,
         SelfLabels? labels,
-        ICollection<string>? tags) : this(text, createdAt, facets, langs, embeddedRecord, reply, labels, tags)
+        ICollection<string>? tags) : this(
+            text: ValidateJsonText(textForJson),
+            createdAt: createdAt,
+            facets: facets,
+            langs: langs,
+            embeddedRecord: embeddedRecord,
+            reply: reply,
+            labels: labels,
+            tags: tags)
     {
+    }
+
+    /// <summary>
+    /// Ensures a deserialized post has text while preserving the public constructor's parameter name in exceptions.
+    /// </summary>
+    /// <param name="text">The post text.</param>
+    /// <returns>The non-null post text.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="text"/> is <see langword="null"/>.</exception>
+    private static string ValidateJsonText(string? text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        return text;
     }
 
     private Post(PostJsonValue record, EmbeddedBase? embeddedRecord, ICollection<Facet>? facets) : base(record.CreatedAt)
@@ -202,6 +243,7 @@ public record class Post : BlueskyTimestampedRecord, IValidatableObject, IRecord
     /// <remarks>
     /// <para><paramref name="text"/> may be empty regardless of whether <paramref name="embeddedRecord"/> is present, and may be <see langword="null"/> if <paramref name="embeddedRecord"/> is present. Nonempty whitespace-only text is permitted and preserved unchanged.</para>
     /// </remarks>
+    [SuppressMessage("ApiDesign", "RS0027", Justification = "Retain the existing optional parameters when exposing the JSON constructor.")]
     public Post(
         string? text,
         ICollection<Facet>? facets = null,
@@ -236,6 +278,7 @@ public record class Post : BlueskyTimestampedRecord, IValidatableObject, IRecord
     /// <param name="labels">A collection of <see cref="SelfLabels"/> to apply to the post, if any.</param>
     /// <param name="tags">A collection of tags to apply to the post, if any.</param>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="image"/> is <see langword="null"/>.</exception>
+    [SuppressMessage("ApiDesign", "RS0027", Justification = "Retain the existing optional parameters when exposing the JSON constructor.")]
     public Post(
         string? text,
         EmbeddedImage image,
@@ -265,6 +308,7 @@ public record class Post : BlueskyTimestampedRecord, IValidatableObject, IRecord
     /// <param name="labels">A collection of <see cref="SelfLabels"/> to apply to the post, if any.</param>
     /// <param name="tags">A collection of tags to apply to the post, if any.</param>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="image"/> is <see langword="null"/>.</exception>
+    [SuppressMessage("ApiDesign", "RS0027", Justification = "Retain the existing optional parameters when exposing the JSON constructor.")]
     public Post(
         string? text,
         DateTimeOffset createdAt,
@@ -297,6 +341,7 @@ public record class Post : BlueskyTimestampedRecord, IValidatableObject, IRecord
     /// <exception cref="ArgumentOutOfRangeException">Thrown when <paramref name="images"/> or empty, or contains more than the maximum allowed number of images.</exception>
     /// <exception cref="ArgumentException">Thrown when <paramref name="images"/> contains images without aspect ratios when more than the maximum allowed number of images are included.</exception>
     [SuppressMessage("Minor Code Smell", "S3267:Loops should be simplified with \"LINQ\" expressions", Justification = "Avoid linq in hot paths")]
+    [SuppressMessage("ApiDesign", "RS0027", Justification = "Retain the existing optional parameters when exposing the JSON constructor.")]
     public Post(
         string? text,
         ICollection<EmbeddedImage> images,
@@ -365,6 +410,7 @@ public record class Post : BlueskyTimestampedRecord, IValidatableObject, IRecord
     /// <param name="tags">A collection of tags to apply to the post, if any.</param>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="images"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentOutOfRangeException">Thrown when <paramref name="images"/> or empty, or contains more than the maximum allowed number of images.</exception>
+    [SuppressMessage("ApiDesign", "RS0027", Justification = "Retain the existing optional parameters when exposing the JSON constructor.")]
     public Post(
         string? text,
         DateTimeOffset createdAt,
@@ -400,6 +446,7 @@ public record class Post : BlueskyTimestampedRecord, IValidatableObject, IRecord
     /// <param name="labels">A collection of <see cref="SelfLabels"/> to apply to the post, if any.</param>
     /// <param name="tags">A collection of tags to apply to the post, if any.</param>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="video"/> is <see langword="null"/>.</exception>
+    [SuppressMessage("ApiDesign", "RS0027", Justification = "Retain the existing optional parameters when exposing the JSON constructor.")]
     public Post(
         string? text,
         EmbeddedVideo video,
@@ -429,6 +476,7 @@ public record class Post : BlueskyTimestampedRecord, IValidatableObject, IRecord
     /// <param name="labels">A collection of <see cref="SelfLabels"/> to apply to the post, if any.</param>
     /// <param name="tags">A collection of tags to apply to the post, if any.</param>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="video"/> is <see langword="null"/>.</exception>
+    [SuppressMessage("ApiDesign", "RS0027", Justification = "Retain the existing optional parameters when exposing the JSON constructor.")]
     public Post(
         string? text,
         DateTimeOffset createdAt,
@@ -460,6 +508,7 @@ public record class Post : BlueskyTimestampedRecord, IValidatableObject, IRecord
     /// <param name="tags">A collection of tags to apply to the post, if any.</param>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="gallery"/> is <see langword="null"/>.</exception>
     [SuppressMessage("ApiDesign", "RS0026:Do not add multiple public overloads with optional parameters", Justification = "Convenience constructors")]
+    [SuppressMessage("ApiDesign", "RS0027", Justification = "Retain the existing optional parameters when exposing the JSON constructor.")]
     public Post(
         string? text,
         DateTimeOffset createdAt,
@@ -490,6 +539,7 @@ public record class Post : BlueskyTimestampedRecord, IValidatableObject, IRecord
     /// <param name="tags">A collection of tags to apply to the post, if any.</param>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="gallery"/> is <see langword="null"/>.</exception>
     [SuppressMessage("ApiDesign", "RS0026:Do not add multiple public overloads with optional parameters", Justification = "Convenience constructors")]
+    [SuppressMessage("ApiDesign", "RS0027", Justification = "Retain the existing optional parameters when exposing the JSON constructor.")]
     public Post(
         string? text,
         EmbeddedGallery gallery,
@@ -927,12 +977,33 @@ public record class Post : BlueskyTimestampedRecord, IValidatableObject, IRecord
     /// <summary>
     /// Gets the text for the post. Embedded-only posts use an empty string.
     /// </summary>
-    [JsonInclude]
-    [JsonRequired]
+    [JsonIgnore]
     public string? Text
     {
         get => UnnormalizedText ?? string.Empty;
         internal set => UnnormalizedText = value;
+    }
+
+    /// <summary>
+    /// Gets or sets the required post text for JSON serialization.
+    /// </summary>
+    /// <exception cref="ArgumentNullException">The value is <see langword="null"/>.</exception>
+    /// <remarks>
+    /// <para>This property and <see cref="Text"/> share the same value. Use <see cref="Text"/> in
+    /// application code. The public setter lets an application-owned source-generated JSON
+    /// contract recognize the required <c>text</c> property; the JSON constructor binds to this
+    /// property and performs the same text validation as the other post constructors.</para>
+    /// </remarks>
+    [JsonPropertyName("text")]
+    [JsonRequired]
+    public string TextForJson
+    {
+        get => Text ?? string.Empty;
+        set
+        {
+            ArgumentNullException.ThrowIfNull(value);
+            Text = value;
+        }
     }
 
     internal string? UnnormalizedText { get; private set; }
@@ -940,21 +1011,18 @@ public record class Post : BlueskyTimestampedRecord, IValidatableObject, IRecord
     /// <summary>
     /// Gets a list of <see cref="Facet"/>s for the post, if any.
     /// </summary>
-    [JsonInclude]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ICollection<Facet>? Facets { get; internal set; }
 
     /// <summary>
     /// The <see cref="ReplyReferences"/>, if any, of the post this post is in reply to.
     /// </summary>
-    [JsonInclude]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ReplyReferences? Reply { get; internal set; }
 
     /// <summary>
     /// Gets the embedded record for the post, if any.
     /// </summary>
-    [JsonInclude]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     [JsonPropertyName("embed")]
     public EmbeddedBase? EmbeddedRecord { get; internal set; }
@@ -962,7 +1030,6 @@ public record class Post : BlueskyTimestampedRecord, IValidatableObject, IRecord
     /// <summary>
     /// Gets the collection of language strings, if any, that the post is written in.
     /// </summary>
-    [JsonInclude]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ICollection<string>? Langs { get; internal set; }
 
@@ -972,14 +1039,12 @@ public record class Post : BlueskyTimestampedRecord, IValidatableObject, IRecord
     /// <remarks>
     /// <para>Post self labels can only be one of the known <see href="https://docs.bsky.app/docs/advanced-guides/moderation#global-label-values">global values</see>.</para>
     /// </remarks>
-    [JsonInclude]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public SelfLabels? Labels { get; internal set; }
 
     /// <summary>
     /// Gets the collection of tags to apply to the post, if any.
     /// </summary>
-    [JsonInclude]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ICollection<string>? Tags { get; internal set; }
 

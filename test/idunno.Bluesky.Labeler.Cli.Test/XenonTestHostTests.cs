@@ -40,6 +40,26 @@ namespace idunno.Bluesky.Labeler.Cli.Test;
 /// <summary>Exercises the isolated host's persistent fixtures and actual request-boundary middleware.</summary>
 public partial class XenonTestHostTests
 {
+    [Fact]
+    public async Task LabelerViewFixtureDeserializesItsCustomDefinitions()
+    {
+        using LabelSigningKey key = LabelSigningKey.Generate(LabelSigningCurve.P256);
+        using HttpClient network = new(new NoNetworkHandler());
+        using HttpClient client = new(new Xenon.TestHost.FixtureHandler(key.ExportPublicKeyMultibase(), network));
+
+        AtProtoHttpResult<ICollection<LabelerView>> result = await BlueskyServer.GetLabelerServices(
+            dids: [WellKnownDistributedIdentifiers.BlueskyModerationLabeler],
+            getDetailedViews: true,
+            service: DefaultServiceUris.PublicAppViewUri,
+            accessCredentials: null,
+            httpClient: client,
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.True(result.Succeeded, result.AtErrorDetail?.ToString());
+        LabelerViewDetailed view = Assert.IsType<LabelerViewDetailed>(Assert.Single(result.Result));
+        Assert.Equal(4, view.Policies.LabelValueDefinitions.Count);
+    }
+
     [Theory]
     [InlineData("""{"policies":{"labelValues":["only-label"]}}""", false)]
     [InlineData("""{"policies":{"labelValues":["first","second"]}}""", true)]
@@ -1850,7 +1870,10 @@ public partial class XenonTestHostTests
                 Assert.Equal(blurred, html.Contains("data-sensitive-image=\"\" aria-hidden=\"true\"", StringComparison.Ordinal));
                 Assert.Contains("data:image/png;base64,", html, StringComparison.Ordinal);
                 Assert.Equal(caseId % 2 != 0, html.Contains("Current CID:", StringComparison.Ordinal));
-                Assert.Equal(caseId is 17 or 18 or 19 or 35 or 36, html.Contains("Some Bluesky content warnings could not be checked.", StringComparison.Ordinal));
+                Assert.True(
+                    (caseId is 17 or 18 or 19 or 35 or 36) ==
+                    html.Contains("Some Bluesky content warnings could not be checked.", StringComparison.Ordinal),
+                    $"Unexpected moderation availability state for case {caseId} at {path}.");
                 if (blurred)
                 {
                     Assert.True(html.IndexOf("class=\"media-warning-caption\"", StringComparison.Ordinal) >

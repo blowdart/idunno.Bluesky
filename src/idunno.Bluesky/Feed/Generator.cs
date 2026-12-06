@@ -19,6 +19,17 @@ namespace idunno.Bluesky.Feed;
 public partial record Generator : BlueskyRecord
 {
     /// <summary>
+    /// Initializes a new instance of the <see cref="Generator"/> class for JSON deserialization.
+    /// </summary>
+    /// <remarks>
+    /// <para>The serializer populates the required properties, whose presence is enforced by their JSON contracts.</para>
+    /// </remarks>
+    [JsonConstructor]
+    public Generator()
+    {
+    }
+
+    /// <summary>
     /// Gets the DID of the feed generator service.
     /// </summary>
     [JsonInclude]
@@ -63,10 +74,28 @@ public partial record Generator : BlueskyRecord
     public SelfLabels? Labels { get; init; }
 
     /// <summary>
-    /// Gets the content mode for the feed generator, if any.
+    /// Gets the content mode of the feed generator, if any.
+    /// </summary>
+    /// <exception cref="System.Text.Json.JsonException">The value being set is <see cref="GeneratorContentMode.Unknown"/>. Set <see cref="ContentModeValue"/> to retain a service-defined value.</exception>
+    /// <remarks>
+    /// <para>This is a projection of <see cref="ContentModeValue"/>. Values this library does not recognize are returned as
+    /// <see cref="GeneratorContentMode.Unknown"/>, while the original string is kept in <see cref="ContentModeValue"/> and written back unchanged.</para>
+    /// </remarks>
+    [JsonIgnore]
+    // .NET 8/9 source generation still binds ignored init-only members as constructor parameters.
+    [JsonPropertyName("contentModeProjection")]
+    public GeneratorContentMode? ContentMode
+    {
+        get => ContentModeValue is null ? null : GeneratorContentModeConverter.FromWireValue(ContentModeValue);
+        init => ContentModeValue = value is null ? null : GeneratorContentModeConverter.ToWireValue(value.Value);
+    }
+
+    /// <summary>
+    /// Gets the service-defined wire value for the content mode, if any, retaining values this library does not recognize.
     /// </summary>
     [JsonInclude]
-    public GeneratorContentMode? ContentMode { get; init; }
+    [JsonPropertyName("contentMode")]
+    public string? ContentModeValue { get; init; }
 
     /// <summary>
     /// Gets the date and time when the feed generator record was created.

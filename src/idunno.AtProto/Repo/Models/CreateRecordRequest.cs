@@ -18,7 +18,7 @@ internal sealed record CreateRecordRequest
     /// </summary>
     /// <param name="record">The record to create.</param>
     /// <param name="collection">The <see cref="Nsid"/> of the collection the record will be created in.</param>
-    /// <param name="repo">The <see cref="Did"/> of the repo the record will be created in. This would be the DID of the current authenticated user.</param>
+    /// <param name="repo">The <see cref="AtIdentifier"/> (DID or handle) of the repo the record will be created in, usually the DID of the current authenticated user.</param>
     /// <param name="validate">Gets a flag indicating what validation will be performed, if any.</param>
     /// <param name="rKey">The record key, if any, of the record to be created.</param>
     /// <param name="swapCommit">The <see cref="Cid"/>, if any, to compare and swap with.</param>
@@ -26,7 +26,7 @@ internal sealed record CreateRecordRequest
     public CreateRecordRequest(
         JsonNode record,
         Nsid collection,
-        Did repo,
+        AtIdentifier repo,
         bool? validate = true,
         RecordKey? rKey = null,
         Cid? swapCommit = null)
@@ -52,10 +52,10 @@ internal sealed record CreateRecordRequest
     public Nsid? Collection { get; init; }
 
     /// <summary>
-    /// Gets the <see cref="Did"/> of the repo the record will be created in. This would be the DID of the current authenticated user.
+    /// Gets the <see cref="AtIdentifier"/> (DID or handle) of the repo the record will be created in, usually the DID of the current authenticated user.
     /// </summary>
     [JsonRequired]
-    public Did Repo { get; init; }
+    public AtIdentifier Repo { get; init; }
 
     /// <summary>
     /// Gets the record key, if any, of the record to be created.

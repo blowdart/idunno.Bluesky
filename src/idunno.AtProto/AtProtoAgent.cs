@@ -600,7 +600,7 @@ public partial class AtProtoAgent : Agent
     /// </summary>
     /// <param name="operations"><para>A collection of write requests to apply.</para></param>
     /// <param name="jsonSerializerOptions"><para>The <see cref="JsonSerializerOptions"/> to use when serializing the record values within an create or update operation.</para></param>
-    /// <param name="repo"><para>The <see cref="AtProto.Did"/> of the repository to write to.</para></param>
+    /// <param name="repo"><para>The <see cref="AtIdentifier"/> (DID or handle) of the repository to write to.</para></param>
     /// <param name="validate">
     ///   <para>Sets a flag indicating what validation will be performed, if any.</para>
     ///   <para>A value of <see langword="true"/> requires lexicon schema validation of record data.</para>
@@ -630,7 +630,7 @@ public partial class AtProtoAgent : Agent
     public async Task<AtProtoHttpResult<ApplyWritesResults>> ApplyWrites(
         ICollection<WriteOperation> operations,
         JsonSerializerOptions jsonSerializerOptions,
-        Did repo,
+        AtIdentifier repo,
         bool? validate,
         Cid? cid = null,
         string? serviceProxy = null,

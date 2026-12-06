@@ -86,9 +86,9 @@ public class PlcLabelerIdentityTests
     public async Task PlcAuthorizationRequestRequiresAuthentication()
     {
         using BlueskyAgent agent = new();
+        Task<AtProtoHttpResult<EmptyResponse>> request = agent.RequestPlcOperationSignature(TestContext.Current.CancellationToken);
 
-        await Assert.ThrowsAsync<AuthenticationRequiredException>(() =>
-            agent.RequestPlcOperationSignature(TestContext.Current.CancellationToken));
+        await Assert.ThrowsAsync<AuthenticationRequiredException>(() => request);
     }
 
     [Theory]
@@ -486,6 +486,60 @@ public class PlcLabelerIdentityTests
         Assert.Equal("PlcStateChanged", result.Error!.Error);
         Assert.Null(result.SignedOperation);
         Assert.NotNull(result.RecoveryAction);
+    }
+
+    [Theory]
+    [InlineData("{}", true)]
+    [InlineData("""{"operation":null}""", true)]
+    [InlineData("""{"operation":[]}""", false)]
+    [InlineData("""{"operation":"invalid"}""", false)]
+    public async Task PlcIdentityUpdatePreservesMalformedSigningResponseExceptions(string response, bool missing)
+    {
+        using LabelSigningKey signingKey = LabelSigningKey.Generate(LabelSigningCurve.P256);
+        int signingRequests = 0;
+        int submissions = 0;
+        using TestServer server = TestServerBuilder.CreateServer(TestServerBuilder.DefaultUri, async context =>
+        {
+            context.Response.ContentType = "application/json";
+            if (context.Request.Path == $"/{s_did}/log/audit")
+            {
+                await WriteAuditLog(context);
+            }
+            else if (context.Request.Path == $"/{s_did}")
+            {
+                await context.Response.WriteAsync(
+                    $$"""{"id":"{{s_did}}","verificationMethod":[],"service":[]}""",
+                    TestContext.Current.CancellationToken);
+            }
+            else if (context.Request.Path == "/xrpc/com.atproto.identity.signPlcOperation")
+            {
+                signingRequests++;
+                await context.Response.WriteAsync(response, TestContext.Current.CancellationToken);
+            }
+            else
+            {
+                submissions++;
+                await context.Response.WriteAsync("{}", TestContext.Current.CancellationToken);
+            }
+        });
+        using BlueskyAgent agent = CreateAgent(server);
+
+        Task<PlcLabelerIdentityUpdateResult> Update() => agent.UpdatePlcLabelerIdentity(
+            signingKey,
+            s_endpoint,
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        if (missing)
+        {
+            await Assert.ThrowsAsync<InvalidDataException>(Update);
+        }
+        else
+        {
+            await Assert.ThrowsAsync<InvalidOperationException>(Update);
+        }
+
+        Assert.Equal(1, signingRequests);
+        Assert.Equal(0, submissions);
     }
 
     [Theory]

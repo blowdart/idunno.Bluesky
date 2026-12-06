@@ -20,6 +20,19 @@ namespace idunno.Bluesky.Embed.External;
 public record View
 {
     /// <summary>
+    /// Initializes a new instance of the <see cref="View"/> class.
+    /// </summary>
+    /// <remarks>
+    /// <para>Set <see cref="Uri"/>, <see cref="Title"/> and <see cref="Description"/> before using the
+    /// instance. This constructor allows source-generated JSON contracts in application assemblies
+    /// to initialize those required properties.</para>
+    /// </remarks>
+    [JsonConstructor]
+    public View()
+    {
+    }
+
+    /// <summary>
     /// Creates a new instance of <see cref="View"/>.
     /// </summary>
     /// <param name="uri">The external <paramref name="uri"/>.</param>
@@ -35,7 +48,6 @@ public record View
     /// <param name="associatedProfiles"> Profiles of the owners of the Atmosphere records that backed this view, if available.</param>
     /// <exception cref="ArgumentException">Thrown when <paramref name="uri"/> is <see langword="null" /> or whitespace.</exception>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="title"/> or <paramref name="description"/> is <see langword="null" />.</exception>
-    [JsonConstructor]
     [SuppressMessage("Design", "CA1054:URI-like parameters should not be strings", Justification = "The Bluesky web app can create records with illegal URIs, so a string is used to accommodate them.")]
     internal View(
         string uri,
@@ -70,27 +82,58 @@ public record View
     /// <summary>
     /// Gets the external uri, as a string.
     /// </summary>
+    /// <exception cref="InvalidOperationException">The URI has not been initialized.</exception>
+    /// <exception cref="ArgumentNullException">The value is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException">The value is empty or consists only of white-space characters.</exception>
     /// <remarks>
     /// <para>This property is a string to accommodate illegal URIs that the Bluesky web app can create, matching <see cref="Properties.Uri"/>. Validate the URI before using it.</para>
     /// </remarks>
     [JsonInclude]
     [JsonRequired]
     [SuppressMessage("Design", "CA1056:URI-like properties should not be strings", Justification = "The Bluesky web app can create records with illegal URIs, so this property is a string to accommodate those cases.")]
-    public string Uri { get; init; }
+    public string Uri
+    {
+        get => field ?? throw new InvalidOperationException("The external view URI has not been initialized.");
+        init
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(value);
+            field = value;
+        }
+    }
 
     /// <summary>
     /// The title for the external link.
     /// </summary>
+    /// <exception cref="InvalidOperationException">The title has not been initialized.</exception>
+    /// <exception cref="ArgumentNullException">The value is <see langword="null"/>.</exception>
     [JsonInclude]
     [JsonRequired]
-    public string Title { get; init; }
+    public string Title
+    {
+        get => field ?? throw new InvalidOperationException("The external view title has not been initialized.");
+        init
+        {
+            ArgumentNullException.ThrowIfNull(value);
+            field = value;
+        }
+    }
 
     /// <summary>
     /// The description of the external link.
     /// </summary>
+    /// <exception cref="InvalidOperationException">The description has not been initialized.</exception>
+    /// <exception cref="ArgumentNullException">The value is <see langword="null"/>.</exception>
     [JsonInclude]
     [JsonRequired]
-    public string Description { get; init; }
+    public string Description
+    {
+        get => field ?? throw new InvalidOperationException("The external view description has not been initialized.");
+        init
+        {
+            ArgumentNullException.ThrowIfNull(value);
+            field = value;
+        }
+    }
 
     /// <summary>
     /// The <see cref="Uri"/> to a thumbnail image for the external link.

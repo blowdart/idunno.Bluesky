@@ -4,14 +4,17 @@
 namespace idunno.AtProto.Labels;
 
 /// <summary>Validates declared label values and custom definitions at an explicit publication boundary.</summary>
-/// <remarks><para>This validator does not restrict tolerant deserialization of remote label definitions.</para></remarks>
+/// <remarks>
+/// <para>This validator does not restrict tolerant deserialization of remote label definitions or close the open
+/// <c>severity</c>, <c>blurs</c> and <c>defaultSetting</c> string vocabularies.</para>
+/// </remarks>
 public static class LabelPolicyValidator
 {
-    /// <summary>Validates unique label values, custom identifiers, behavior and localized definitions.</summary>
+    /// <summary>Validates unique label values, custom identifiers and localized definitions.</summary>
     /// <param name="labelValues">The declared global and custom label values.</param>
     /// <param name="definitions">The custom definitions belonging to these values.</param>
     /// <exception cref="ArgumentNullException">A required collection, definition or localized field is <see langword="null"/>.</exception>
-    /// <exception cref="ArgumentException">Values, identifiers, behavior or localized text violate publication constraints.</exception>
+    /// <exception cref="ArgumentException">Values, identifiers or localized text violate publication constraints.</exception>
     public static void Validate(IEnumerable<string> labelValues, IEnumerable<LabelValueDefinition> definitions)
     {
         ArgumentNullException.ThrowIfNull(labelValues);
@@ -40,13 +43,8 @@ public static class LabelPolicyValidator
                     nameof(definitions));
             }
 
-            if (definition.Severity is not ("inform" or "alert" or "none") ||
-                definition.Blurs is not ("content" or "media" or "none") ||
-                definition.DefaultSetting is not ("ignore" or "warn" or "hide"))
-            {
-                throw new ArgumentException("The label definition has an unsupported severity, blur behavior, or default setting.", nameof(definitions));
-            }
-
+            ArgumentNullException.ThrowIfNull(definition.Severity);
+            ArgumentNullException.ThrowIfNull(definition.Blurs);
             ArgumentNullException.ThrowIfNull(definition.Locales);
             if (definition.Locales.Count == 0)
             {

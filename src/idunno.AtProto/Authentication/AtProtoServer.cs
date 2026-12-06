@@ -52,10 +52,63 @@ public static partial class AtProtoServer
         "Trimming",
         "IL2026:Members annotated with 'RequiresUnreferencedCodeAttribute' require dynamic access otherwise can break functionality when trimming application code",
         Justification = "All types are preserved in the JsonSerializerOptions call to Post().")]
+    [SuppressMessage("ApiDesign", "RS0026:Do not add multiple public overloads with optional parameters", Justification = "The allowTakendown overload is required and positional, so calls to this shipped overload cannot become ambiguous.")]
     public static async Task<AtProtoHttpResult<Session>> CreateSession(
         string identifier,
         string password,
         string? authFactorToken,
+        Uri service,
+        HttpClient httpClient,
+        ILoggerFactory? loggerFactory = default,
+        int maximumResponseSize = AtProtoHttpClient.DefaultMaximumResponseSize,
+        CancellationToken cancellationToken = default) =>
+        await CreateSession(
+            identifier: identifier,
+            password: password,
+            authFactorToken: authFactorToken,
+            allowTakendown: false,
+            service: service,
+            httpClient: httpClient,
+            loggerFactory: loggerFactory,
+            maximumResponseSize: maximumResponseSize,
+            cancellationToken: cancellationToken).ConfigureAwait(false);
+
+    /// <summary>
+    /// Create an authenticated session on the specified <paramref name="service"/>, optionally allowing sessions for taken down accounts.
+    /// </summary>
+    /// <param name="identifier">The account identifier to authenticate with.</param>
+    /// <param name="password">The account identifier to authenticate with.</param>
+    /// <param name="authFactorToken">The multifactor authentication token to authenticate with.</param>
+    /// <param name="allowTakendown">
+    /// <see langword="true"/> to ask the service to return a narrowly scoped session for a taken down account, instead of failing with
+    /// an <c>AccountTakedown</c> error.
+    /// </param>
+    /// <param name="service">The service to authenticate against.</param>
+    /// <param name="httpClient">An <see cref="HttpClient"/> to use when making a request to the <paramref name="service"/>.</param>
+    /// <param name="loggerFactory">An instance of <see cref="ILoggerFactory"/> to use to create a logger.</param>
+    /// <param name="maximumResponseSize">The maximum number of bytes to read from the response body.</param>
+    /// <param name="cancellationToken">A cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
+    /// <returns>The task object representing the asynchronous operation.</returns>
+    /// <exception cref="ArgumentException">Throw if <paramref name="identifier"/> or <paramref name="password"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentNullException">Throw if <paramref name="service"/> or <paramref name="httpClient"/> is <see langword="null"/>.</exception>
+    /// <remarks>
+    /// <para>A session created for a taken down account has limited scope; most authenticated requests made with it will fail.
+    /// The returned session's status reports the account state.</para>
+    /// <para><paramref name="allowTakendown"/> is only sent when it is <see langword="true"/>.</para>
+    /// </remarks>
+    [UnconditionalSuppressMessage("AOT",
+        "IL3050:Calling members annotated with 'RequiresDynamicCodeAttribute' may break functionality when AOT compiling.",
+        Justification = "All types are preserved in the JsonSerializerOptions call to Post().")]
+    [UnconditionalSuppressMessage(
+        "Trimming",
+        "IL2026:Members annotated with 'RequiresUnreferencedCodeAttribute' require dynamic access otherwise can break functionality when trimming application code",
+        Justification = "All types are preserved in the JsonSerializerOptions call to Post().")]
+    [SuppressMessage("ApiDesign", "RS0026:Do not add multiple public overloads with optional parameters", Justification = "allowTakendown is required and positional, so calls to the shipped overload cannot become ambiguous.")]
+    public static async Task<AtProtoHttpResult<Session>> CreateSession(
+        string identifier,
+        string password,
+        string? authFactorToken,
+        bool allowTakendown,
         Uri service,
         HttpClient httpClient,
         ILoggerFactory? loggerFactory = default,
@@ -70,7 +123,13 @@ public static partial class AtProtoServer
 
         AtProtoHttpClient<CreateSessionResponse> request = new(loggerFactory) { MaximumResponseSize = maximumResponseSize };
 
-        CreateSessionRequest loginRequestRecord = new() { Identifier = identifier, Password = password, AuthFactorToken = authFactorToken };
+        CreateSessionRequest loginRequestRecord = new()
+        {
+            Identifier = identifier,
+            Password = password,
+            AuthFactorToken = authFactorToken,
+            AllowTakendown = allowTakendown ? true : null
+        };
 
         AtProtoHttpResult<CreateSessionResponse> createSessionResponse = await request.Post(
             service,

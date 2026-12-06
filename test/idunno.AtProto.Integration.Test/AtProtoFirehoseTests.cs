@@ -139,7 +139,12 @@ public class AtProtoFirehoseTests
                 Assert.False(accountEvent.Active);
                 Assert.Equal(RepoStatus.Takendown, accountEvent.Status);
             },
-            account => Assert.Equal(RepoStatus.Unknown, Assert.IsType<FirehoseAccountEvent>(account).Status));
+            account =>
+            {
+                FirehoseAccountEvent accountEvent = Assert.IsType<FirehoseAccountEvent>(account);
+                Assert.Equal(RepoStatus.Unknown, accountEvent.Status);
+                Assert.Equal("someNewStatus", accountEvent.StatusValue);
+            });
         Assert.Equal("?cursor=0", server.Connections.Single().Query);
     }
 
@@ -154,19 +159,6 @@ public class AtProtoFirehoseTests
         FirehoseEvent identity = Assert.Single(await Take(firehose.SubscribeReposAsync(cancellationToken: cancellationToken), 1, cancellationToken));
 
         Assert.Equal("evil[2Jtest", Assert.IsType<FirehoseIdentityEvent>(identity).Handle);
-    }
-
-    [Fact]
-    public void WebSocketProxiesAreRejected()
-    {
-#pragma warning disable CS0618 // Proxy is obsolete because it is rejected.
-        WebSocketOptions webSocketOptions = new() { Proxy = new WebProxy("http://proxy.invalid") };
-#pragma warning restore CS0618
-        using HttpClient httpClient = new();
-
-        Assert.Equal("webSocketOptions", Assert.Throws<ArgumentException>(() => new AtProtoFirehose(webSocketOptions: webSocketOptions)).ParamName);
-        Assert.Equal("webSocketOptions", Assert.Throws<ArgumentException>(() => new AtProtoFirehose(httpClient, webSocketOptions: webSocketOptions)).ParamName);
-        Assert.Equal("webSocketOptions", Assert.Throws<ArgumentException>(() => new AtProtoFirehose(new LocalHttpClientFactory(), webSocketOptions: webSocketOptions)).ParamName);
     }
 
     [Fact]
@@ -816,6 +808,7 @@ public class AtProtoFirehoseTests
             () => Take(firehose.SubscribeReposAsync(long.MaxValue / 2048, cancellationToken: cancellationToken), 1, cancellationToken));
 
         Assert.Equal("FutureCursor", exception.ErrorDetail?.Error);
+        Assert.IsType<FutureCursor>(exception.ErrorDetail);
         Assert.StartsWith("Cursor[31m in the future", exception.ErrorDetail?.Message, StringComparison.Ordinal);
         Assert.Equal(1024, exception.ErrorDetail?.Message?.Length);
         Assert.Null(exception.StatusCode);

@@ -10,10 +10,11 @@ namespace idunno.Bluesky.Feed.Model;
 internal sealed record GetSuggestedFeedsResponse
 {
     [JsonConstructor]
-    internal GetSuggestedFeedsResponse(ICollection<GeneratorView> feeds, string? cursor)
+    internal GetSuggestedFeedsResponse(ICollection<GeneratorView> feeds, string? cursor, string? recIdStr = null)
     {
         Feeds = feeds;
         Cursor = cursor;
+        RecIdStr = recIdStr;
     }
 
     [JsonInclude]
@@ -22,4 +23,7 @@ internal sealed record GetSuggestedFeedsResponse
 
     [JsonInclude]
     public string? Cursor { get; init; }
+
+    [JsonInclude]
+    public string? RecIdStr { get; init; }
 }

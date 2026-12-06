@@ -5,6 +5,10 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
 
+#if NET10_0_OR_GREATER
+using idunno.AtProto.Json;
+#endif
+
 namespace idunno.AtProto.Space.Models;
 
 /// <summary>Contains a space and repository for writer-management procedures.</summary>
@@ -16,9 +20,10 @@ internal sealed record SpaceWriterRequest(
 [JsonConverter(typeof(ListSpaceWritersResponseConverter))]
 internal sealed record ListSpaceWritersResponse(
     [property: JsonRequired] List<SpaceWriterUpdate?>? Repos,
-    string? Cursor);
+    string? Cursor,
+    List<JsonElement> RawRepos);
 
-/// <summary>Deserializes known writer updates while ignoring future update types.</summary>
+/// <summary>Deserializes known writer updates while retaining the original entries.</summary>
 internal sealed class ListSpaceWritersResponseConverter : JsonConverter<ListSpaceWritersResponse>
 {
     /// <summary>Reads a writer page and skips entries whose discriminator is not recognized.</summary>
@@ -33,6 +38,12 @@ internal sealed class ListSpaceWritersResponseConverter : JsonConverter<ListSpac
     {
         using JsonDocument document = JsonDocument.ParseValue(ref reader);
         JsonElement root = document.RootElement;
+#if NET10_0_OR_GREATER
+        if (!options.AllowDuplicateProperties)
+        {
+            TolerantPolymorphicConverter.ValidateNoDuplicateProperties(root);
+        }
+#endif
         if (root.ValueKind != JsonValueKind.Object ||
             !root.TryGetProperty("repos", out JsonElement reposElement) ||
             reposElement.ValueKind != JsonValueKind.Array)
@@ -41,8 +52,10 @@ internal sealed class ListSpaceWritersResponseConverter : JsonConverter<ListSpac
         }
 
         List<SpaceWriterUpdate?> repos = [];
+        List<JsonElement> rawRepos = [];
         foreach (JsonElement entry in reposElement.EnumerateArray())
         {
+            rawRepos.Add(entry.Clone());
             if (entry.ValueKind == JsonValueKind.Null)
             {
                 repos.Add(null);
@@ -53,7 +66,7 @@ internal sealed class ListSpaceWritersResponseConverter : JsonConverter<ListSpac
                 !entry.TryGetProperty("$type", out JsonElement typeElement) ||
                 typeElement.ValueKind != JsonValueKind.String)
             {
-                continue;
+                throw new JsonException("A writer update must be an object with a string $type discriminator.");
             }
 
             SpaceWriterUpdate? update = typeElement.GetString() switch
@@ -84,10 +97,10 @@ internal sealed class ListSpaceWritersResponseConverter : JsonConverter<ListSpac
             };
         }
 
-        return new ListSpaceWritersResponse(repos, cursor);
+        return new ListSpaceWritersResponse(repos, cursor, rawRepos);
     }
 
-    /// <summary>Writes a writer response using its known update types.</summary>
+    /// <summary>Writes a writer response using its original entries.</summary>
     /// <param name="writer">The JSON writer.</param>
     /// <param name="value">The response to write.</param>
     /// <param name="options">The serializer options.</param>
@@ -95,28 +108,13 @@ internal sealed class ListSpaceWritersResponseConverter : JsonConverter<ListSpac
     {
         writer.WriteStartObject();
         writer.WritePropertyName("repos");
-        if (value.Repos is null)
+        writer.WriteStartArray();
+        foreach (JsonElement entry in value.RawRepos)
         {
-            writer.WriteNullValue();
-        }
-        else
-        {
-            writer.WriteStartArray();
-            foreach (SpaceWriterUpdate? update in value.Repos)
-            {
-                if (update is null)
-                {
-                    writer.WriteNullValue();
-                }
-                else
-                {
-                    JsonSerializer.Serialize(writer, update, options.GetTypeInfo(update.GetType()));
-                }
-            }
-
-            writer.WriteEndArray();
+            entry.WriteTo(writer);
         }
 
+        writer.WriteEndArray();
         if (value.Cursor is not null)
         {
             writer.WriteString("cursor", value.Cursor);

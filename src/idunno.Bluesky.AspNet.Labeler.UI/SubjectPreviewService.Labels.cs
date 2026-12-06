@@ -152,7 +152,7 @@ internal sealed partial class SubjectPreviewService
                 {
                     foreach (LabelValueDefinition definition in service.Policies.LabelValueDefinitions)
                     {
-                        if ((definition.AdultOnly || definition.Blurs == "media") &&
+                        if ((definition.AdultOnly == true || definition.Blurs == "media") &&
                             active.Any(label => label.Value == definition.Identifier && MediaWarning(label.Value) is null))
                         {
                             warnings.Add(definition.Identifier + " (Bluesky moderation)");

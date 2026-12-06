@@ -17,7 +17,7 @@ internal sealed record NotificationResponse(
     [property: JsonRequired] ProfileView Author,
     [property: JsonRequired] string Reason,
     AtUri? ReasonSubject,
-    [property: JsonRequired] BlueskyRecord Record,
+    [property: JsonRequired, JsonConverter(typeof(Json.BlueskyRecordValueConverter))] BlueskyRecord Record,
     StarterPackViewBasic? StarterPack,
     [property: JsonRequired] bool IsRead,
     [property: JsonRequired] DateTimeOffset IndexedAt,

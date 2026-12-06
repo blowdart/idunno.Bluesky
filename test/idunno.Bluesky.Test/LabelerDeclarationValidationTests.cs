@@ -47,10 +47,9 @@ public class LabelerDeclarationValidationTests
     }
 
     [Theory]
-    [InlineData("severity")]
-    [InlineData("blurs")]
-    [InlineData("defaultSetting")]
     [InlineData("locales")]
+    [InlineData("severityNull")]
+    [InlineData("blursNull")]
     [InlineData("duplicateLocale")]
     [InlineData("language")]
     [InlineData("nameBytes")]
@@ -64,10 +63,9 @@ public class LabelerDeclarationValidationTests
         LabelValueDefinitionStrings locale = CreateLocale();
         definition = invalidField switch
         {
-            "severity" => definition with { Severity = "unsupported" },
-            "blurs" => definition with { Blurs = "unsupported" },
-            "defaultSetting" => definition with { DefaultSetting = "unsupported" },
             "locales" => definition with { Locales = [] },
+            "severityNull" => definition with { Severity = null! },
+            "blursNull" => definition with { Blurs = null! },
             "duplicateLocale" => definition with { Locales = [locale, locale with { Lang = "EN" }] },
             "language" => definition with { Locales = [locale with { Lang = " " }] },
             "nameBytes" => definition with { Locales = [locale with { Name = string.Concat(Enumerable.Repeat("a" + new string('\u0301', 320), 2)) }] },
@@ -79,6 +77,19 @@ public class LabelerDeclarationValidationTests
         };
 
         Assert.ThrowsAny<ArgumentException>(() => LabelerDeclarationValidator.Validate(CreateDeclaration(definition)));
+    }
+
+    [Fact]
+    public void PublishingPreservesUnrecognizedOpenLabelBehaviorValues()
+    {
+        LabelValueDefinition definition = CreateDefinition() with
+        {
+            Severity = "future-severity",
+            Blurs = "future-blur",
+            DefaultSetting = "future-setting"
+        };
+
+        LabelerDeclarationValidator.Validate(CreateDeclaration(definition));
     }
 
     [Fact]

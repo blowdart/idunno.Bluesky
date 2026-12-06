@@ -551,7 +551,8 @@ internal sealed class EventStreamReader
             throw ProtocolError(exception);
         }
 
-        AtErrorDetail detail = new(Sanitize(error), Sanitize(message));
+        AtErrorDetail unmappedDetail = new(Sanitize(error), Sanitize(message));
+        AtErrorDetail detail = AtProtoError.Map(unmappedDetail) ?? unmappedDetail;
         FirehoseLogger.ErrorFrameReceived(_logger, detail.Error, detail.Message);
 
         FirehoseConnectionException serverError = new(null, detail, null, null);

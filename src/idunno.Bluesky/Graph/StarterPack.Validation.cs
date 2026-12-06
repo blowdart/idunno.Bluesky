@@ -18,6 +18,7 @@ public partial record StarterPack : IValidatableObject, IRecordValidatable
     {
         _name = value.Name ?? throw new JsonException("A starter pack name is required.");
         _description = value.Description;
+        DescriptionFacets = value.DescriptionFacets is null ? null : Array.AsReadOnly(value.DescriptionFacets.Select(Post.DeserializeUnvalidatedFacet).ToArray());
         _list = value.List ?? throw new JsonException("A starter pack list is required.");
         Feeds = value.Feeds is null ? null : Array.AsReadOnly(value.Feeds.ToArray());
         UpdatedAt = value.UpdatedAt;
@@ -124,6 +125,7 @@ public partial record StarterPack : IValidatableObject, IRecordValidatable
 
         foreach (ValidationResult result in RecordValidation.Text(Name, nameof(Name), Maximum.StarterPackNameLengthInBytes, Maximum.StarterPackNameLengthInGraphemes)
             .Concat(RecordValidation.Text(Description, nameof(Description), Maximum.StarterPackDescriptionLengthInBytes, Maximum.StarterPackDescriptionLengthInGraphemes))
+            .Concat(RecordValidation.Collection(DescriptionFacets, nameof(DescriptionFacets), int.MaxValue))
             .Concat(RecordValidation.Collection(Feeds, nameof(Feeds), Maximum.FeedsInStarterPack)))
         {
             yield return result;
@@ -150,6 +152,8 @@ public partial record StarterPack : IValidatableObject, IRecordValidatable
         public DateTimeOffset CreatedAt { get; init; }
 
         public string? Description { get; init; }
+
+        public JsonElement[]? DescriptionFacets { get; init; }
 
         public DateTimeOffset? UpdatedAt { get; init; }
 

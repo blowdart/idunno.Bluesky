@@ -143,6 +143,20 @@ public class VerificationTests
     }
 
     [Fact]
+    public void VerificationStatePreservesUnrecognizedStatusStrings()
+    {
+        const string json = """{"verifications":[],"verifiedStatus":"","trustedVerifierStatus":"future"}""";
+        VerificationState? state = JsonSerializer.Deserialize<VerificationState>(json, BlueskyServer.BlueskyJsonSerializerOptions);
+
+        Assert.NotNull(state);
+        Assert.Equal(VerificationStatus.Unknown, state.VerifiedStatus);
+        Assert.Equal(VerificationStatus.Unknown, state.TrustedVerifierStatus);
+        using JsonDocument document = JsonDocument.Parse(JsonSerializer.Serialize(state, BlueskyServer.BlueskyJsonSerializerOptions));
+        Assert.Equal("", document.RootElement.GetProperty("verifiedStatus").GetString());
+        Assert.Equal("future", document.RootElement.GetProperty("trustedVerifierStatus").GetString());
+    }
+
+    [Fact]
     public void VerificationStateDeserializesCorrectlyWithoutSourceGeneratedJsonContext()
     {
         string json = """

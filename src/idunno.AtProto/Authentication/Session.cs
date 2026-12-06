@@ -1,6 +1,8 @@
 // Copyright (c) Barry Dorrans. All rights reserved.
 // Licensed under the MIT License.
 
+using System.Text.Json.Serialization;
+
 using idunno.AtProto.Authentication.Models;
 
 namespace idunno.AtProto.Authentication;
@@ -21,7 +23,7 @@ public record Session
 
         // Attempting to avoid the trimming errors with enum use
         // See https://github.com/dotnet/runtime/issues/114307
-        Status = ParseAccountStatus(createSessionResponse.Status);
+        StatusValue = createSessionResponse.Status;
 
         AccessJwt = createSessionResponse.AccessJwt;
         RefreshJwt = createSessionResponse.RefreshJwt;
@@ -39,7 +41,7 @@ public record Session
         DidDoc = getSessionResponse.DidDoc;
         Active = getSessionResponse.Active;
 
-        Status = ParseAccountStatus(getSessionResponse.Status);
+        StatusValue = getSessionResponse.Status;
 
         AccessJwt = accessCredentials.AccessJwt;
         RefreshJwt = accessCredentials.RefreshToken;
@@ -91,10 +93,22 @@ public record Session
     /// <summary>
     /// If <see cref="Active"/> is <see langword="false"/>, a possible reason the account is inactive.
     /// </summary>
+    /// <exception cref="System.Text.Json.JsonException">The value being set has no known wire representation.</exception>
     /// <remarks>
     /// <para>If <see cref="Active"/> and no status is supplied, then the host makes no claim for why the repository is no longer being hosted.</para>
+    /// <para>Unrecognized statuses are represented by <see cref="AccountStatus.Unknown"/> and retained in <see cref="StatusValue"/>.</para>
     /// </remarks>
-    public AccountStatus? Status { get; init; }
+    [JsonIgnore]
+    [JsonPropertyName("statusProjection")]
+    public AccountStatus? Status
+    {
+        get => ParseAccountStatus(StatusValue);
+        init => StatusValue = value is null ? null : AccountStatusConverter.ToWireValue(value.Value);
+    }
+
+    /// <summary>Gets the service's original account status, including unrecognized values.</summary>
+    [JsonPropertyName("status")]
+    public string? StatusValue { get; init; }
 
     /// <summary>
     /// The Access JWT for the session.

@@ -29,6 +29,7 @@ public sealed record KnownFollowers
     /// The count of known followers.
     /// </summary>
     [JsonInclude]
+    [JsonRequired]
     public int Count { get; init; }
 
     /// <summary>

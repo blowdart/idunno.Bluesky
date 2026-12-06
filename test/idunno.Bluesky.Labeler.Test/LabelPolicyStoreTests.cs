@@ -1175,7 +1175,6 @@ public class LabelPolicyStoreTests
     [InlineData("[null]")]
     [InlineData("[{}]")]
     [InlineData("""[{"identifier":"spam","severity":"inform","blurs":"none","defaultSetting":null,"locales":[{"lang":"en","name":"Spam","description":"Spam."}]}]""")]
-    [InlineData("""[{"identifier":"spam","severity":"unsupported","blurs":"none","locales":[{"lang":"en","name":"Spam","description":"Spam."}]}]""")]
     [InlineData("""[{"identifier":"!hide","severity":"inform","blurs":"none","locales":[{"lang":"en","name":"Hide","description":"Hide."}]}]""")]
     [InlineData("""[{"identifier":"spam","severity":"inform","blurs":"none","locales":[]}]""")]
     [InlineData("""[{"identifier":"spam","severity":"inform","blurs":"none","locales":[null]}]""")]
@@ -1184,6 +1183,24 @@ public class LabelPolicyStoreTests
     {
         Assert.ThrowsAny<ArgumentException>(() => Policy(json: Declaration.Replace(
             "\"labelValueDefinitions\":[]", "\"labelValueDefinitions\":" + definitions, StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public void DraftsPreserveUnrecognizedOpenLabelBehaviorValues()
+    {
+        const string definitions = """
+            [{"identifier":"spam","severity":"future-severity","blurs":"future-blur","defaultSetting":"future-setting",
+              "locales":[{"lang":"en","name":"Spam","description":"Spam."}]}]
+            """;
+
+        LabelPolicyDefinition policy = Policy(json: Declaration.Replace(
+            "\"labelValueDefinitions\":[]", "\"labelValueDefinitions\":" + definitions, StringComparison.Ordinal));
+
+        using JsonDocument document = JsonDocument.Parse(policy.DeclarationJson);
+        JsonElement definition = document.RootElement.GetProperty("policies").GetProperty("labelValueDefinitions")[0];
+        Assert.Equal("future-severity", definition.GetProperty("severity").GetString());
+        Assert.Equal("future-blur", definition.GetProperty("blurs").GetString());
+        Assert.Equal("future-setting", definition.GetProperty("defaultSetting").GetString());
     }
 
     [Fact]

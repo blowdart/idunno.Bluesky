@@ -13,13 +13,16 @@ namespace idunno.Bluesky.Chat;
 public abstract record MessageLogBase : LogBase
 {
     /// <summary>
-    /// Creates a new instance of <see cref="LogBase"/>.
+    /// Initializes a new instance of the <see cref="MessageLogBase"/> class.
     /// </summary>
     /// <param name="conversationId">The conversation identifier.</param>
     /// <param name="revision">The conversation revision.</param>
     /// <param name="message">A <see cref="MessageViewBase">view</see> over the message the log entry refers to.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="conversationId"/>, <paramref name="revision"/> or <paramref name="message"/> is <see langword="null"/>.</exception>
     private protected MessageLogBase(string conversationId, string revision, MessageViewBase message) : base(conversationId, revision)
     {
+        ArgumentNullException.ThrowIfNull(message);
+
         Message = message;
     }
 

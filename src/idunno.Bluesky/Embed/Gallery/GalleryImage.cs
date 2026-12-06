@@ -13,8 +13,17 @@ namespace idunno.Bluesky.Embed.Gallery;
 /// </summary>
 [JsonPolymorphic(IgnoreUnrecognizedTypeDiscriminators = false, UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
 [JsonDerivedType(typeof(GalleryImage), typeDiscriminator: "app.bsky.embed.gallery#image")]
-public record GalleryImage : IValidatableObject, IRecordValidatable
+public record GalleryImage : IValidatableObject, IRecordValidatable, IGalleryItem
 {
+    /// <summary>
+    /// Gets the Lexicon discriminator for a gallery image.
+    /// </summary>
+    /// <remarks>
+    /// <para>This property is not serialized; the polymorphism attributes on this type write <c>$type</c>.</para>
+    /// </remarks>
+    [JsonIgnore]
+    public string TypeDiscriminator => GalleryItemConverter.ImageDiscriminator;
+
     /// <summary>
     /// Creates a new instance of <see cref="Image"/>
     /// </summary>
