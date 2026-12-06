@@ -14,6 +14,8 @@ using Semver;
 // dotnet run .\.build\CoherenceChecks.cs -- --github-ref=refs/heads/version/v6.0.0 --github-ref-type=branch --github-workflow=prerelease
 // dotnet run .\.build\CoherenceChecks.cs -- --github-ref=refs/tags/v6.0.0 --github-ref-type=tag --github-workflow=release
 
+Console.OutputEncoding = System.Text.Encoding.UTF8;
+
 Option<string> directoryOption = new("--directory", "-d")
 {
     Description = "The directory to check coherence in. Defaults to the current working directory.",
