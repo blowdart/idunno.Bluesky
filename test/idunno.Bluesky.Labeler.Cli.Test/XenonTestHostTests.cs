@@ -877,7 +877,7 @@ public partial class XenonTestHostTests
                 Assert.Contains("Reporter</dt>", html, StringComparison.Ordinal);
                 Assert.Contains($"class=\"subject-icon fa-{(kind == "profile" ? "user" : "envelope")}\"", html, StringComparison.Ordinal);
                 Assert.DoesNotContain("Reported CID:", html, StringComparison.Ordinal);
-                Assert.Contains("The user has been verified by Bluesky. They may be high profile, take care in applying or removing labels.", html, StringComparison.Ordinal);
+                Assert.Contains("This account has a valid verification from a trusted verifier. Consider this context when applying or removing labels.", html, StringComparison.Ordinal);
                 Assert.Contains("class=\"verification-warning\"", html, StringComparison.Ordinal);
                 Assert.Contains("class=\"moderation-history\"", html, StringComparison.Ordinal);
             }
