@@ -189,7 +189,7 @@ internal static partial class Logger
 
     // Repo Operations logging
     [LoggerMessage(90, LogLevel.Debug, "CreateRecord succeeded, created {uri} {cid} in {collection} on {service}")]
-    internal static partial void CreateRecordSucceeded(ILogger logger, AtUri uri, Cid cid, Nsid collection, Uri service);
+    internal static partial void CreateRecordSucceeded(ILogger logger, AtUri uri, Cid? cid, Nsid collection, Uri service);
 
     [LoggerMessage(91, LogLevel.Error, "CreateRecord on {service} succeeded but the result was null")]
     internal static partial void CreateRecordSucceededButNullResult(ILogger logger, Uri service);
@@ -310,9 +310,6 @@ internal static partial class Logger
     [LoggerMessage(250, LogLevel.Debug, "Requesting {lxm} service token from {endpoint} for {audience} with a validity of {expires}")]
     internal static partial void RequestingServiceAuthToken(ILogger logger, Uri endpoint, Did audience, string expires, Nsid lxm);
 
-    [LoggerMessage(251, LogLevel.Debug, "Requesting {lxm} service token from {endpoint} for {audience} with no expiry override specified.")]
-    internal static partial void RequestingServiceAuthTokenNoExpirySpecified(ILogger logger, Uri endpoint, Did audience, Nsid lxm);
-
     [LoggerMessage(255, LogLevel.Debug, "Acquired service token for {audience}/{lxm} from {endpoint}, valid for {validity}")]
     internal static partial void ServiceAuthTokenAcquired(ILogger logger, Uri endpoint, Did audience, string validity, Nsid lxm);
 
@@ -391,6 +388,9 @@ internal static partial class Logger
 
     [LoggerMessage(607, LogLevel.Warning, "OAuth authorization server did not grant the requested scope {requestedScope}, it granted \"{grantedScopes}\", correlation {correlation}")]
     internal static partial void OAuthScopeNotGranted(ILogger logger, Guid correlation, string requestedScope, string grantedScopes);
+
+    [LoggerMessage(608, LogLevel.Warning, "Granted space scope authority {authority} may be misinterpreted when the server decodes percent escapes; space requests may fail, correlation {correlation}")]
+    internal static partial void OAuthSpaceScopeAuthorityEncoding(ILogger logger, string authority, Guid correlation);
 
     [LoggerMessage(610, LogLevel.Debug, "OAuthClient refresh called for token issued by {service} against authority {authority}")]
     internal static partial void OAuthClientRefreshCalled(ILogger logger, Uri service, Uri authority);

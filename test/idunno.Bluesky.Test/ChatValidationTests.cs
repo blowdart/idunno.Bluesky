@@ -11,11 +11,77 @@ namespace idunno.Bluesky.Test;
 [ExcludeFromCodeCoverage]
 public class ChatValidationTests
 {
+    [Theory]
+    [InlineData(null, "revision", "conversationId")]
+    [InlineData("conversation", null, "revision")]
+    public void ChatLogConstructorsRejectNullSharedFields(string? conversationId, string? revision, string parameter)
+    {
+        Assert.Throws<ArgumentNullException>(parameter, () => new AcceptConversation(conversationId!, revision!));
+    }
+
+    [Fact]
+    public void ChatLogConstructorsValidateVariantFields()
+    {
+        MessageViewBase message = new();
+
+        Assert.Throws<ArgumentNullException>("message", () => new DeleteMessage("", "", null!));
+        Assert.Throws<ArgumentNullException>("member", () => new ApproveJoinRequest("", "", null!));
+        Assert.Throws<ArgumentNullException>("reaction", () => new AddReaction("", "", message, null!));
+        Assert.Empty(new CreateMessage("", "", message).RelatedProfiles);
+    }
+
+    [Fact]
+    public void GroupConversationMemberRequiresARoleButAcceptsAnEmptyOne()
+    {
+        Assert.Throws<ArgumentNullException>("role", () => new Chat.Actor.GroupConversationMember(null, null!));
+        Chat.Actor.GroupConversationMember member = new(null, string.Empty);
+        Assert.Empty(member.Role);
+        Assert.Throws<ArgumentNullException>("value", () => member with { Role = null! });
+    }
+
+    [Theory]
+    [InlineData("add")]
+    [InlineData("remove")]
+    [InlineData("join")]
+    [InlineData("leave")]
+    [InlineData("lock")]
+    [InlineData("lock-permanently")]
+    [InlineData("unlock")]
+    public void ChatLogConstructorsValidateRequiredProfiles(string variant)
+    {
+        MessageViewBase message = new();
+        MessageRelatedProfilesLogBase Create(IReadOnlyCollection<Chat.Actor.ProfileViewBasic>? profiles) => variant switch
+        {
+            "add" => new AddMember("", "", message, profiles!),
+            "remove" => new RemoveMember("", "", message, profiles!),
+            "join" => new MemberJoin("", "", message, profiles!),
+            "leave" => new MemberLeave("", "", message, profiles!),
+            "lock" => new LockConversation("", "", message, profiles!),
+            "lock-permanently" => new LockConversationPermanently("", "", message, profiles!),
+            "unlock" => new UnlockConversation("", "", message, profiles!),
+            _ => throw new ArgumentOutOfRangeException(nameof(variant))
+        };
+
+        Assert.Throws<ArgumentNullException>("relatedProfiles", () => Create(null));
+        Assert.Throws<ArgumentException>(() => Create([null!]));
+        Assert.Empty(Create([]).RelatedProfiles);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void UnknownChatLogRequiredFieldsCannotBeInitializedToNull(bool conversationId)
+    {
+        Assert.Throws<ArgumentNullException>("value", () => conversationId
+            ? new LogBase { ConversationId = null! }
+            : new LogBase { Revision = null! });
+    }
+
     [Fact]
     public void MessageInputRejectsNullFacetsDuringConstructionAndInitialization()
     {
         Assert.Throws<ArgumentException>(() => new MessageInput("", [null!]));
-        Assert.Throws<ArgumentException>(() => new MessageInput("") { Facets = new List<Facet> { null! } });
+        Assert.Throws<ArgumentException>(() => new MessageInput("") { Facets = [null!] });
     }
 
     private static readonly Uri s_service = new("https://test.internal");
@@ -34,7 +100,7 @@ public class ChatValidationTests
     [InlineData(true)]
     public async Task GetJoinGroupLinkPreviewsRejectsInvalidCountsInAgentAndServer(bool aboveMaximum)
     {
-        string[] codes = Enumerable.Repeat(string.Empty, aboveMaximum ? Maximum.JoinLinkPreviewCodes + 1 : 0).ToArray();
+        string[] codes = [.. Enumerable.Repeat(string.Empty, aboveMaximum ? Maximum.JoinLinkPreviewCodes + 1 : 0)];
         using BlueskyAgent agent = new();
         using HttpClient httpClient = new();
 
@@ -126,7 +192,8 @@ public class ChatValidationTests
             embed: null,
             reactions: null,
             sender: new MessageViewSender(new Did("did:plc:sender")),
-            sentAt: DateTimeOffset.UtcNow) { Facets = facets, Reactions = reactions };
+            sentAt: DateTimeOffset.UtcNow)
+        { Facets = facets, Reactions = reactions };
 
         facets.Add(new Facet(new ByteSlice(6, 11), [new TagFacetFeature("other")]));
         reactions.Add(new ReactionView("\U0001F44E", new ReactionViewSender(new Did("did:plc:sender")), DateTimeOffset.UtcNow));
@@ -169,7 +236,8 @@ public class ChatValidationTests
             muted: false,
             unreadCount: 0,
             status: null,
-            kind: null) { Members = members };
+            kind: null)
+        { Members = members };
 
         members.Add(new Chat.Actor.ProfileViewBasic(new Did("did:plc:other"), new Handle("other.test"), null, null, null, null, null, null, null, null));
 
@@ -399,9 +467,15 @@ public class ChatValidationTests
         Assert.IsNotType<ArgumentOutOfRangeException>(exception);
     }
 
-    public static TheoryData<string, Func<Uri, AccessCredentials, HttpClient, CancellationToken, Task>> GroupServerCalls()
+    public static IEnumerable<TheoryDataRow<string>> GroupServerMethods() =>
+        GroupServerCalls().Keys.Select(name => new TheoryDataRow<string>(name));
+
+    /// <summary>
+    /// Builds the group endpoint calls selected by the serializable theory method names.
+    /// </summary>
+    private static Dictionary<string, Func<Uri, AccessCredentials, HttpClient, CancellationToken, Task>> GroupServerCalls()
     {
-        return new TheoryData<string, Func<Uri, AccessCredentials, HttpClient, CancellationToken, Task>>
+        return new Dictionary<string, Func<Uri, AccessCredentials, HttpClient, CancellationToken, Task>>
         {
             {
                 nameof(BlueskyServer.AddMembersToGroup),
@@ -482,37 +556,37 @@ public class ChatValidationTests
     }
 
     [Theory]
-    [MemberData(nameof(GroupServerCalls))]
-    public async Task GroupServerMethodsThrowWhenTheServiceIsNull(string name, Func<Uri, AccessCredentials, HttpClient, CancellationToken, Task> call)
+    [MemberData(nameof(GroupServerMethods))]
+    public async Task GroupServerMethodsThrowWhenTheServiceIsNull(string name)
     {
         using HttpClient httpClient = new();
 
         ArgumentNullException exception = await Assert.ThrowsAsync<ArgumentNullException>(
-            () => call(null!, CreateCredentials(), httpClient, TestContext.Current.CancellationToken));
+            () => GroupServerCalls()[name](null!, CreateCredentials(), httpClient, TestContext.Current.CancellationToken));
 
         Assert.Equal("service", exception.ParamName);
         Assert.NotEmpty(name);
     }
 
     [Theory]
-    [MemberData(nameof(GroupServerCalls))]
-    public async Task GroupServerMethodsThrowWhenTheCredentialsAreNull(string name, Func<Uri, AccessCredentials, HttpClient, CancellationToken, Task> call)
+    [MemberData(nameof(GroupServerMethods))]
+    public async Task GroupServerMethodsThrowWhenTheCredentialsAreNull(string name)
     {
         using HttpClient httpClient = new();
 
         ArgumentNullException exception = await Assert.ThrowsAsync<ArgumentNullException>(
-            () => call(s_service, null!, httpClient, TestContext.Current.CancellationToken));
+            () => GroupServerCalls()[name](s_service, null!, httpClient, TestContext.Current.CancellationToken));
 
         Assert.Equal("accessCredentials", exception.ParamName);
         Assert.NotEmpty(name);
     }
 
     [Theory]
-    [MemberData(nameof(GroupServerCalls))]
-    public async Task GroupServerMethodsThrowWhenTheHttpClientIsNull(string name, Func<Uri, AccessCredentials, HttpClient, CancellationToken, Task> call)
+    [MemberData(nameof(GroupServerMethods))]
+    public async Task GroupServerMethodsThrowWhenTheHttpClientIsNull(string name)
     {
         ArgumentNullException exception = await Assert.ThrowsAsync<ArgumentNullException>(
-            () => call(s_service, CreateCredentials(), null!, TestContext.Current.CancellationToken));
+            () => GroupServerCalls()[name](s_service, CreateCredentials(), null!, TestContext.Current.CancellationToken));
 
         Assert.Equal("httpClient", exception.ParamName);
         Assert.NotEmpty(name);

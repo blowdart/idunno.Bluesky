@@ -8,6 +8,8 @@ using System.CommandLine.Parsing;
 
 using Semver;
 
+Console.OutputEncoding = System.Text.Encoding.UTF8;
+
 Option<string> directoryOption = new("--directory", "-d")
 {
     Description = "The directory to check for CHANGELOG.md. Defaults to the current working directory.",

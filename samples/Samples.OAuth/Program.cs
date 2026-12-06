@@ -43,7 +43,6 @@ public sealed class Program
         // Change the log level in the ConfigureConsoleLogging() to enable logging
         using (ILoggerFactory? loggerFactory = Helpers.ConfigureConsoleLogging(LogLevel.Debug))
         using (var agent = new AtProtoAgent(
-            service: new Uri("https://api.bsky.app"),
             options: new AtProtoAgentOptions()
             {
                 LoggerFactory = loggerFactory,

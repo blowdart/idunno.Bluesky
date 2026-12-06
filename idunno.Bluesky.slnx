@@ -5,9 +5,11 @@
     <BuildType Name="Release" />
   </Configurations>
   <Folder Name="/.artifacts/">
-    <File Path=".artifacts/Start-MySqlContainer.ps1" />
-    <File Path=".artifacts/Start-PostgreSqlContainer.ps1" />
-    <File Path=".artifacts/Start-RedisContainer.ps1" />
+    <File Path=".artifacts/Start-MySqlAuthenticationContainer.ps1" />
+    <File Path=".artifacts/Start-MySqlLabelerContainer.ps1" />
+    <File Path=".artifacts/Start-PostgreSqlAuthenticationContainer.ps1" />
+    <File Path=".artifacts/Start-PostgreSqlLabelerContainer.ps1" />
+    <File Path=".artifacts/Start-RedisAuthenticationContainer.ps1" />
   </Folder>
   <Folder Name="/.assets/">
     <File Path=".assets/.gitkeep" />
@@ -29,6 +31,12 @@
     <File Path=".github/dependabot.yml" />
     <File Path=".github/pull_request_template.md" />
   </Folder>
+  <Folder Name="/.github/actions/build/">
+    <File Path=".github/actions/build/action.yml" />
+  </Folder>
+  <Folder Name="/.github/actions/test/">
+    <File Path=".github/actions/test/action.yml" />
+  </Folder>
   <Folder Name="/.github/ISSUE_TEMPLATE/">
     <File Path=".github/ISSUE_TEMPLATE/bug_report.md" />
     <File Path=".github/ISSUE_TEMPLATE/docs-issue.md" />
@@ -47,12 +55,15 @@
     <File Path=".github/workflows/actions-security-analysis.yml" />
     <File Path=".github/workflows/benchmarks.yml" />
     <File Path=".github/workflows/ci-build.yml" />
+    <File Path=".github/workflows/cleanup-labeler-prerelease-images.yml" />
     <File Path=".github/workflows/close-inactive-issues.yml" />
     <File Path=".github/workflows/codeql-analysis.yml" />
     <File Path=".github/workflows/dependency-review.yml" />
     <File Path=".github/workflows/generate-publish-docs.yml" />
+    <File Path=".github/workflows/lexicon.yml" />
     <File Path=".github/workflows/openssf-scorecard.yml" />
     <File Path=".github/workflows/prerelease.yml" />
+    <File Path=".github/workflows/publish-labeler-images.yml" />
     <File Path=".github/workflows/release.yml" />
   </Folder>
   <Folder Name="/.vscode/">
@@ -69,7 +80,9 @@
   </Folder>
   <Folder Name="/devnotes/">
     <File Path="devnotes/credential-lifecycle-and-locking.md" />
+    <File Path="devnotes/lexicon-open-unions.md" />
     <File Path="devnotes/prototyping-performance-improvements.md" />
+    <File Path="devnotes/trimming-illink-exception-handlers.md" />
     <File Path="devnotes/windows-oauth-sample-testing.md" />
   </Folder>
   <Folder Name="/docs/">
@@ -104,6 +117,7 @@
     <File Path="docs/docs/logging.md" />
     <File Path="docs/docs/metrics.md" />
     <File Path="docs/docs/notifications.md" />
+    <File Path="docs/docs/parsingAndValidatingRecords.md" />
     <File Path="docs/docs/posting.md" />
     <File Path="docs/docs/productionConfiguration.md" />
     <File Path="docs/docs/profileEditing.md" />
@@ -114,6 +128,7 @@
     <File Path="docs/docs/requestsAndResponses.md" />
     <File Path="docs/docs/savingAndRestoringAuthentication.md" />
     <File Path="docs/docs/sourceGeneration.md" />
+    <File Path="docs/docs/spaces.md" />
     <File Path="docs/docs/threadGatesAndPostGates.md" />
     <File Path="docs/docs/timeline.md" />
     <File Path="docs/docs/toc.yml" />
@@ -121,6 +136,19 @@
     <File Path="docs/docs/userPreferences.md" />
     <File Path="docs/docs/video.md" />
     <File Path="docs/docs/windowsOAuth.md" />
+  </Folder>
+  <Folder Name="/docs/docs/labeler/">
+    <File Path="docs/docs/labeler/administration.md" />
+    <File Path="docs/docs/labeler/agent.md" />
+    <File Path="docs/docs/labeler/cli.md" />
+    <File Path="docs/docs/labeler/deployment.md" />
+    <File Path="docs/docs/labeler/hosting.md" />
+    <File Path="docs/docs/labeler/issuance.md" />
+    <File Path="docs/docs/labeler/moderation.md" />
+    <File Path="docs/docs/labeler/overview.md" />
+    <File Path="docs/docs/labeler/persistence.md" />
+    <File Path="docs/docs/labeler/retirement.md" />
+    <File Path="docs/docs/labeler/ui.md" />
   </Folder>
   <Folder Name="/docs/docs/includes/">
     <File Path="docs/docs/includes/production-configuration.md" />
@@ -181,6 +209,15 @@
     <File Path="docs/docs/oauth/progressiveAuthorization.md" />
     <File Path="docs/docs/oauth/progressiveAuthorizationAspNet.md" />
   </Folder>
+  <Folder Name="/docs/docs/spaces/">
+    <File Path="docs/docs/spaces/access.md" />
+    <File Path="docs/docs/spaces/calendar.md" />
+    <File Path="docs/docs/spaces/data.md" />
+    <File Path="docs/docs/spaces/getting-started.md" />
+    <File Path="docs/docs/spaces/index.md" />
+    <File Path="docs/docs/spaces/migration.md" />
+    <File Path="docs/docs/spaces/sync.md" />
+  </Folder>
   <Folder Name="/docs/docs/tutorials/">
     <File Path="docs/docs/tutorials/blockingUsers.md" />
     <File Path="docs/docs/tutorials/creatingAPost.md" />
@@ -203,6 +240,13 @@
     <File Path="docs/docs/tutorials/code/lists.cs" />
     <File Path="docs/docs/tutorials/code/manageLists.cs" />
   </Folder>
+  <Folder Name="/lexicons/dev/idunno/labeler/issuance/">
+    <File Path="lexicons/dev/idunno/labeler/issuance/defs.json" />
+    <File Path="lexicons/dev/idunno/labeler/issuance/getAvailableLabels.json" />
+    <File Path="lexicons/dev/idunno/labeler/issuance/getOperationReceipt.json" />
+    <File Path="lexicons/dev/idunno/labeler/issuance/issueLabel.json" />
+    <File Path="lexicons/dev/idunno/labeler/issuance/negateLabel.json" />
+  </Folder>
   <Folder Name="/samples/">
     <File Path="samples/Directory.Build.Props" />
     <File Path="samples/readme.md" />
@@ -215,14 +259,6 @@
       <Build Solution="Release|*" Project="false" />
     </Project>
     <Project Path="samples/Samples.Bookmarks/Samples.Bookmarks.csproj">
-      <Build Solution="CodeQL|*" Project="false" />
-      <Build Solution="Release|*" Project="false" />
-    </Project>
-    <Project Path="samples/Samples.Bot/Samples.Bot.csproj">
-      <Build Solution="CodeQL|*" Project="false" />
-      <Build Solution="Release|*" Project="false" />
-    </Project>
-    <Project Path="samples/Samples.BotSdk/Samples.BotSdk.csproj">
       <Build Solution="CodeQL|*" Project="false" />
       <Build Solution="Release|*" Project="false" />
     </Project>
@@ -258,19 +294,15 @@
       <Build Solution="CodeQL|*" Project="false" />
       <Build Solution="Release|*" Project="false" />
     </Project>
-    <Project Path="samples/Samples.Firehose/Samples.Firehose.csproj">
-      <Build Solution="CodeQL|*" Project="false" />
-      <Build Solution="Release|*" Project="false" />
-    </Project>
     <Project Path="samples/Samples.Logging/Samples.Logging.csproj">
       <Build Solution="CodeQL|*" Project="false" />
       <Build Solution="Release|*" Project="false" />
     </Project>
-    <Project Path="samples/Samples.LoginDiscovery/Samples.LoginDiscovery.csproj">
+    <Project Path="samples/Samples.LabelerAgent/Samples.LabelerAgent.csproj">
       <Build Solution="CodeQL|*" Project="false" />
       <Build Solution="Release|*" Project="false" />
     </Project>
-    <Project Path="samples/Samples.ModerationLabels/Samples.ModerationLabels.csproj">
+    <Project Path="samples/Samples.LoginDiscovery/Samples.LoginDiscovery.csproj">
       <Build Solution="CodeQL|*" Project="false" />
       <Build Solution="Release|*" Project="false" />
     </Project>
@@ -328,6 +360,7 @@
     <File Path="regeneratePublicApiFiles.ps1" />
     <File Path="SECURITY.md" />
     <File Path="sleet.json" />
+    <File Path="test.ps1" />
     <File Path="testconfig.json" />
     <File Path="THIRD-PARTY-NOTICES.txt" />
     <File Path="ToDo.md" />
@@ -337,20 +370,58 @@
   <Folder Name="/src/">
     <File Path="src/.editorconfig" />
     <File Path="src/Directory.Build.props" />
+    <Project Path="src/idunno.AtProto.AspNet.Spaces/idunno.AtProto.AspNet.Spaces.csproj" />
     <Project Path="src/idunno.AtProto.OAuthCallback/idunno.AtProto.OAuthCallback.csproj" />
     <Project Path="src/idunno.AtProto.Types/idunno.AtProto.Types.csproj" />
     <Project Path="src/idunno.AtProto/idunno.AtProto.csproj" />
+    <Project Path="src/idunno.Bluesky/idunno.Bluesky.csproj" />
+  </Folder>
+  <Folder Name="/src/Authentication/">
     <Project Path="src/idunno.Bluesky.AspNet.Authentication.MySQL/idunno.Bluesky.AspNet.Authentication.MySQL.csproj" Id="2fe1e43a-b4ac-4aff-851e-83fc5d7c6b35" />
     <Project Path="src/idunno.Bluesky.AspNet.Authentication.PostgreSQL/idunno.Bluesky.AspNet.Authentication.PostgreSQL.csproj" />
     <Project Path="src/idunno.Bluesky.AspNet.Authentication.Redis/idunno.Bluesky.AspNet.Authentication.Redis.csproj" />
     <Project Path="src/idunno.Bluesky.AspNet.Authentication.SQLite/idunno.Bluesky.AspNet.Authentication.SQLite.csproj" />
     <Project Path="src/idunno.Bluesky.AspNet.Authentication.UI/idunno.Bluesky.AspNet.Authentication.UI.csproj" Id="3fc9d41e-099d-461b-92f6-30275b1d8b43" />
     <Project Path="src/idunno.Bluesky.AspNet.Authentication/idunno.Bluesky.AspNet.Authentication.csproj" />
+  </Folder>
+  <Folder Name="/src/BotSdk/">
     <Project Path="src/idunno.Bluesky.BotSdk/idunno.Bluesky.BotSdk.csproj" />
     <Project Path="src/idunno.Bluesky.BotSdk.MySQL/idunno.Bluesky.BotSdk.MySQL.csproj" />
     <Project Path="src/idunno.Bluesky.BotSdk.PostgreSQL/idunno.Bluesky.BotSdk.PostgreSQL.csproj" />
     <Project Path="src/idunno.Bluesky.BotSdk.SQLite/idunno.Bluesky.BotSdk.SQLite.csproj" />
-    <Project Path="src/idunno.Bluesky/idunno.Bluesky.csproj" />
+  </Folder>
+  <Folder Name="/src/Labeler/">
+    <Project Path="src/idunno.Bluesky.AspNet.Labeler/idunno.Bluesky.AspNet.Labeler.csproj" />
+    <Project Path="src/idunno.Bluesky.AspNet.Labeler.UI/idunno.Bluesky.AspNet.Labeler.UI.csproj" />
+    <Project Path="src/idunno.Bluesky.Labeler.MySQL/idunno.Bluesky.Labeler.MySQL.csproj" />
+    <Project Path="src/idunno.Bluesky.Labeler.PostgreSQL/idunno.Bluesky.Labeler.PostgreSQL.csproj" />
+    <Project Path="src/idunno.Bluesky.Labeler.SQLite/idunno.Bluesky.Labeler.SQLite.csproj" />
+    <Project Path="src/idunno.Bluesky.Labeler.Agent/idunno.Bluesky.Labeler.Agent.csproj" />
+    <Project Path="src/idunno.Bluesky.Labeler.Cli/idunno.Bluesky.Labeler.Cli.csproj" />
+    <Project Path="src/idunno.Bluesky.Labeler.Host/idunno.Bluesky.Labeler.Host.csproj" />
+    <Project Path="src/idunno.Bluesky.Labeler.Host.MySQL/idunno.Bluesky.Labeler.Host.MySQL.csproj" />
+    <Project Path="src/idunno.Bluesky.Labeler.Host.PostgreSQL/idunno.Bluesky.Labeler.Host.PostgreSQL.csproj" />
+    <Project Path="src/idunno.Bluesky.Labeler/idunno.Bluesky.Labeler.csproj" />
+  </Folder>
+  <Folder Name="/samples/Bots/">
+    <Project Path="samples/Samples.Bot/Samples.Bot.csproj">
+      <Build Solution="CodeQL|*" Project="false" />
+      <Build Solution="Release|*" Project="false" />
+    </Project>
+    <Project Path="samples/Samples.BotSdk/Samples.BotSdk.csproj">
+      <Build Solution="CodeQL|*" Project="false" />
+      <Build Solution="Release|*" Project="false" />
+    </Project>
+  </Folder>
+  <Folder Name="/samples/Firehose/">
+    <Project Path="samples/Samples.Firehose/Samples.Firehose.csproj">
+      <Build Solution="CodeQL|*" Project="false" />
+      <Build Solution="Release|*" Project="false" />
+    </Project>
+    <Project Path="samples/Samples.ModerationLabels/Samples.ModerationLabels.csproj">
+      <Build Solution="CodeQL|*" Project="false" />
+      <Build Solution="Release|*" Project="false" />
+    </Project>
   </Folder>
   <Folder Name="/samples/Jetstream/">
     <Project Path="samples/Samples.Jetstream/Samples.Jetstream.csproj">
@@ -384,6 +455,16 @@
       <Build Solution="Release|*" Project="false" />
     </Project>
   </Folder>
+  <Folder Name="/samples/Spaces/">
+    <Project Path="samples/Samples.AspNetCalendar/Samples.AspNetCalendar.csproj">
+      <Build Solution="CodeQL|*" Project="false" />
+      <Build Solution="Release|*" Project="false" />
+    </Project>
+    <Project Path="samples/Samples.Bulletin/Samples.Bulletin.csproj">
+      <Build Solution="CodeQL|*" Project="false" />
+      <Build Solution="Release|*" Project="false" />
+    </Project>
+  </Folder>
   <Folder Name="/samples/Web/">
     <Project Path="samples/Samples.AspNetAuthentication/Samples.AspNetAuthentication.csproj" Id="554b3183-d9b9-4d0b-a144-b69aa5b84d83">
       <Build Solution="CodeQL|*" Project="false" />
@@ -395,7 +476,7 @@
     </Project>
     <Project Path="samples/Samples.AspNetProgressiveAuthentication/Samples.AspNetProgressiveAuthentication.csproj">
       <Build Solution="CodeQL|*" Project="false" />
-      <Build Solution="Release|*" Project="true" />
+      <Build Solution="Release|*" Project="false" />
     </Project>
     <Project Path="samples/Samples.AspNetTunnelAuthentication/Samples.AspNetTunnelAuthentication.csproj">
       <Build Solution="CodeQL|*" Project="false" />
@@ -403,11 +484,11 @@
     </Project>
     <Project Path="samples/Samples.BlazorAuthentication/Samples.BlazorAuthentication.csproj">
       <Build Solution="CodeQL|*" Project="false" />
-      <Build Solution="Release|*" Project="true" />
+      <Build Solution="Release|*" Project="false" />
     </Project>
     <Project Path="samples/Samples.ReactBff/Samples.ReactBff.csproj">
       <Build Solution="CodeQL|*" Project="false" />
-      <Build Solution="Release|*" Project="true" />
+      <Build Solution="Release|*" Project="false" />
     </Project>
   </Folder>
   <Folder Name="/samples/Windows/">
@@ -419,19 +500,29 @@
   <Folder Name="/test/">
     <File Path="test/.editorconfig" />
     <File Path="test/Directory.Build.props" />
+    <Project Path="test/Samples.AspNetCalendar.Test/Samples.AspNetCalendar.Test.csproj">
+      <Build Solution="CodeQL|*" Project="false" />
+      <Build Solution="Release|*" Project="false" />
+    </Project>
     <Project Path="test/Samples.AspNetProgressiveAuthentication.Test/Samples.AspNetProgressiveAuthentication.Test.csproj">
       <Build Solution="CodeQL|*" Project="false" />
+      <Build Solution="Release|*" Project="false" />
     </Project>
     <Project Path="test/Samples.BlazorAuthentication.Test/Samples.BlazorAuthentication.Test.csproj">
       <Build Solution="CodeQL|*" Project="false" />
+      <Build Solution="Release|*" Project="false" />
     </Project>
     <Project Path="test/Samples.ReactBff.Test/Samples.ReactBff.Test.csproj">
       <Build Solution="CodeQL|*" Project="false" />
+      <Build Solution="Release|*" Project="false" />
     </Project>
     <Project Path="test/Samples.WinUIOAuth.Test/Samples.WinUIOAuth.Test.csproj">
       <Build Solution="CodeQL|*" Project="false" />
     </Project>
     <Project Path="test/idunno.AtProto.Integration.Test/idunno.AtProto.Integration.Test.csproj">
+      <Build Solution="CodeQL|*" Project="false" />
+    </Project>
+    <Project Path="test/idunno.AtProto.AspNet.Spaces.Test/idunno.AtProto.AspNet.Spaces.Test.csproj">
       <Build Solution="CodeQL|*" Project="false" />
     </Project>
     <Project Path="test/idunno.AtProto.OAuthCallback.Test/idunno.AtProto.OAuthCallback.Test.csproj">
@@ -452,16 +543,33 @@
     <Project Path="test/idunno.Bluesky.AspNet.Authentication.Test/idunno.Bluesky.AspNet.Authentication.Test.csproj">
       <Build Solution="CodeQL|*" Project="false" />
     </Project>
+    <Project Path="test/idunno.Bluesky.AspNet.Labeler.Integration.Test/idunno.Bluesky.AspNet.Labeler.Integration.Test.csproj">
+      <Build Solution="CodeQL|*" Project="false" />
+    </Project>
+    <Project Path="test/idunno.Bluesky.Labeler.Agent.Test/idunno.Bluesky.Labeler.Agent.Test.csproj">
+      <Build Solution="CodeQL|*" Project="false" />
+    </Project>
     <Project Path="test/idunno.Bluesky.BotSdk.Test/idunno.Bluesky.BotSdk.Test.csproj">
       <Build Solution="CodeQL|*" Project="false" />
     </Project>
     <Project Path="test/idunno.Bluesky.Integration.Test/idunno.Bluesky.Integration.Test.csproj">
       <Build Solution="CodeQL|*" Project="false" />
     </Project>
+    <Project Path="test/idunno.Bluesky.Labeler.Cli.Test/idunno.Bluesky.Labeler.Cli.Test.csproj">
+      <Build Solution="CodeQL|*" Project="false" />
+    </Project>
+    <Project Path="test/idunno.Bluesky.Labeler.Test/idunno.Bluesky.Labeler.Test.csproj">
+      <Build Solution="CodeQL|*" Project="false" />
+    </Project>
     <Project Path="test/idunno.Bluesky.Serialization.Test/idunno.Bluesky.Serialization.Test.csproj">
       <Build Solution="CodeQL|*" Project="false" />
     </Project>
     <Project Path="test/idunno.Bluesky.Test/idunno.Bluesky.Test.csproj">
+      <Build Solution="CodeQL|*" Project="false" />
+    </Project>
+  </Folder>
+  <Folder Name="/tools/">
+    <Project Path="tools/Xenon.TestHost/Xenon.TestHost.csproj">
       <Build Solution="CodeQL|*" Project="false" />
     </Project>
   </Folder>

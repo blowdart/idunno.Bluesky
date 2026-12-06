@@ -62,8 +62,13 @@ internal static class SigningKeyVerifier
 
         string methodId = $"{did}#{fragment}";
         VerificationMethod? verificationMethod = null;
-        foreach (VerificationMethod method in didDocument.VerificationMethods ?? [])
+        foreach (VerificationMethod? method in didDocument.VerificationMethods ?? [])
         {
+            if (method is null)
+            {
+                throw new InvalidDataException($"The DID document for '{did}' contains a null verification method.");
+            }
+
             if (method.Id == methodId)
             {
                 if (verificationMethod is not null)
@@ -82,10 +87,16 @@ internal static class SigningKeyVerifier
             throw new InvalidDataException($"The DID document for '{did}' has no usable #{fragment} verification key.");
         }
 
+        return ParseKey(verificationMethod.PublicKeyMultibase);
+    }
+
+    /// <summary>Decodes a supported public multikey and validates its compressed elliptic curve point.</summary>
+    internal static SigningKey ParseKey(string publicKeyMultibase)
+    {
         byte[] publicKeyBytes;
         try
         {
-            publicKeyBytes = SimpleBase.Multibase.Decode(verificationMethod.PublicKeyMultibase);
+            publicKeyBytes = SimpleBase.Multibase.Decode(publicKeyMultibase);
         }
         catch (Exception exception) when (exception is FormatException or ArgumentException)
         {
@@ -183,6 +194,45 @@ internal static class SigningKeyVerifier
 /// <param name="y">The y coordinate of the public point.</param>
 internal sealed class SigningKey(string curveOid, byte[] x, byte[] y)
 {
+    /// <summary>
+    /// Gets the JOSE algorithm corresponding to this key's curve.
+    /// </summary>
+    internal string JwtAlgorithm => curveOid == "1.3.132.0.10" ? "ES256K" : "ES256";
+
+    /// <summary>
+    /// Creates a P-256 key agreement provider for this validated public point.
+    /// </summary>
+    /// <returns>A public-only key agreement provider owned by the caller.</returns>
+    /// <exception cref="InvalidDataException">The key is not a P-256 key.</exception>
+    internal ECDiffieHellman CreateKeyAgreement()
+    {
+        if (JwtAlgorithm != "ES256")
+        {
+            throw new InvalidDataException("A space KEM key must use P-256.");
+        }
+
+        return ECDiffieHellman.Create(new ECParameters
+        {
+            Curve = ECCurve.NamedCurves.nistP256,
+            Q = new ECPoint { X = x, Y = y }
+        });
+    }
+
+    /// <summary>
+    /// Verifies a label signature, including the protocol's low-S requirement.
+    /// </summary>
+    internal void VerifyLabel(ReadOnlySpan<byte> signedData, ReadOnlySpan<byte> signature)
+    {
+        BigInteger order = SigningCurve.GetOrder(curveOid);
+        if (signature.Length != 64 ||
+            new BigInteger(signature[32..], isUnsigned: true, isBigEndian: true) > order / 2)
+        {
+            throw new InvalidDataException("The label signature is not a compact low-S signature.");
+        }
+
+        Verify(signedData, signature, "label");
+    }
+
     /// <summary>
     /// Verifies <paramref name="signature"/> over <paramref name="signedData"/>.
     /// </summary>

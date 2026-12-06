@@ -1,6 +1,7 @@
 // Copyright (c) Barry Dorrans. All rights reserved.
 // Licensed under the MIT License.
 
+using System.ComponentModel.DataAnnotations;
 using System.Diagnostics.CodeAnalysis;
 using System.Text.Json.Serialization;
 
@@ -12,9 +13,15 @@ namespace idunno.Bluesky.Embed;
 /// An assortment of media embedded in a Bluesky record (eg, a post).
 /// </summary>
 [System.Diagnostics.CodeAnalysis.SuppressMessage("Naming", "CA1710:Identifiers should have correct suffix", Justification = "Matches Bluesky lexicon")]
-public record EmbeddedGallery : EmbeddedMediaBase
+public record EmbeddedGallery : EmbeddedMediaBase, IValidatableObject, IRecordValidatable
 {
-    private List<GalleryImage> _items;
+    /// <summary>
+    /// The gallery's items in wire order, including any preserved <see cref="UnknownGalleryItem"/> values.
+    /// </summary>
+    /// <remarks>
+    /// <para>Known <see cref="GalleryImage"/> items and unknown variants share one list so that reading and re-writing a gallery keeps the original order.</para>
+    /// </remarks>
+    private List<IGalleryItem> _items;
 
     /// <summary>
     /// Creates a new instance of the <see cref="EmbeddedGallery"/> class.
@@ -94,7 +101,7 @@ public record EmbeddedGallery : EmbeddedMediaBase
             throw new ArgumentException($"Items collection cannot contain more than {Maximum.GalleryItems} items.", nameof(items));
         }
 
-        List<GalleryImage> galleryItems = new(items.Count);
+        List<GalleryImage> galleryItems = [with(items.Count)];
 
         foreach (EmbeddedImage? item in items)
         {
@@ -121,7 +128,7 @@ public record EmbeddedGallery : EmbeddedMediaBase
             galleryItems.Add(new GalleryImage(item.Image, item.AltText, item.AspectRatio));
         }
 
-        _items = galleryItems;
+        _items = [.. galleryItems];
     }
 
     /// <summary>
@@ -131,14 +138,41 @@ public record EmbeddedGallery : EmbeddedMediaBase
     /// <remarks>
     /// <para>The collection is read-only. Use <see cref="Add(GalleryImage)"/>, <see cref="Remove(GalleryImage)"/> and <see cref="Clear()"/> to change its contents,
     /// so that the gallery's authoring limits are applied.</para>
+    /// <para>The gallery <c>items</c> union is open. This property returns only the recognized <see cref="GalleryImage"/> items, as a snapshot;
+    /// use <see cref="ItemsForJson"/> to see every item, including any <see cref="UnknownGalleryItem"/> preserved from a newer Lexicon revision.
+    /// Setting this property replaces every item, including unknown ones.</para>
     /// </remarks>
-    [JsonInclude]
-    [JsonRequired]
+    [JsonIgnore]
     public IReadOnlyList<GalleryImage> Items
+    {
+        get => [.. _items.OfType<GalleryImage>()];
+
+        internal set
+        {
+            ArgumentNullException.ThrowIfNull(value);
+
+            _items = [.. value];
+        }
+    }
+
+    /// <summary>
+    /// Gets or sets every item in the gallery, in wire order, including unrecognized variants.
+    /// </summary>
+    /// <exception cref="ArgumentNullException">Thrown when the value being set is <see langword="null" />.</exception>
+    /// <remarks>
+    /// <para>This property carries the Lexicon <c>items</c> wire name. The union is open: recognized items are <see cref="GalleryImage"/> values and
+    /// any other variant is an <see cref="UnknownGalleryItem"/>, so reading and re-writing a record keeps items added by a later Lexicon revision.</para>
+    /// <para>It is a public, settable property because a consumer's source-generated context cannot call an internal setter in this assembly.
+    /// Setting it does not apply the authoring limits that <see cref="Add(GalleryImage)"/> enforces; use <see cref="Validate(ValidationContext)"/>
+    /// to check the Lexicon limits. See <c>devnotes/lexicon-open-unions.md</c>.</para>
+    /// </remarks>
+    [JsonPropertyName("items")]
+    [JsonRequired]
+    public IReadOnlyList<IGalleryItem> ItemsForJson
     {
         get => _items;
 
-        internal set
+        set
         {
             ArgumentNullException.ThrowIfNull(value);
 
@@ -151,6 +185,48 @@ public record EmbeddedGallery : EmbeddedMediaBase
     /// </summary>
     [JsonIgnore]
     public int Count => _items.Count;
+
+    /// <summary>
+    /// Validates the embedded gallery items and their count.
+    /// </summary>
+    /// <param name="validationContext">The context in which the validation is performed.</param>
+    /// <returns>A collection of validation errors, or an empty collection when the gallery is valid.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="validationContext"/> is <see langword="null"/>.</exception>
+    public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+    {
+        ArgumentNullException.ThrowIfNull(validationContext);
+
+        return ValidateGallery();
+    }
+
+    IEnumerable<ValidationResult> IRecordValidatable.ValidateRecord()
+    {
+        return ValidateGallery();
+    }
+
+    private IEnumerable<ValidationResult> ValidateGallery()
+    {
+        // The lexicon's schema ceiling is twenty; Maximum.GalleryItems applies its recommended ten-item authoring limit.
+        if (_items.Count > 20)
+        {
+            yield return new ValidationResult(
+                "An embedded gallery cannot contain more than 20 items.",
+                [nameof(Items)]);
+        }
+
+        for (int index = 0; index < _items.Count; index++)
+        {
+            if (_items[index] is not GalleryImage image)
+            {
+                continue;
+            }
+
+            foreach (ValidationResult result in RecordValidation.Nested(image, $"{nameof(Items)}[{index}]"))
+            {
+                yield return result;
+            }
+        }
+    }
 
     /// <summary>
     /// Adds an <see cref="GalleryImage"/> item to the gallery.
@@ -188,7 +264,14 @@ public record EmbeddedGallery : EmbeddedMediaBase
     /// </summary>
     /// <param name="array">The destination array.</param>
     /// <param name="arrayIndex">The zero-based index in the array at which copying begins.</param>
-    public void CopyTo(GalleryImage[] array, int arrayIndex) => _items.CopyTo(array, arrayIndex);
+    /// <remarks>
+    /// <para>Only recognized <see cref="GalleryImage"/> items are copied; preserved unknown items are available from <see cref="ItemsForJson"/>.</para>
+    /// </remarks>
+    public void CopyTo(GalleryImage[] array, int arrayIndex)
+    {
+        List<GalleryImage> knownItems = [.. _items.OfType<GalleryImage>()];
+        knownItems.CopyTo(array, arrayIndex);
+    }
 
     /// <summary>
     /// Removes a specific <see cref="GalleryImage"/> item from the gallery.
@@ -235,7 +318,7 @@ public record EmbeddedGallery : EmbeddedMediaBase
             return false;
         }
 
-        return base.Equals(other) && CollectionComparison.SequenceEquals(Items, other.Items);
+        return base.Equals(other) && CollectionComparison.SequenceEquals(_items, other._items);
     }
 
     /// <summary>
@@ -254,7 +337,7 @@ public record EmbeddedGallery : EmbeddedMediaBase
         HashCode hashCode = new();
 
         hashCode.Add(base.GetHashCode());
-        CollectionComparison.AddSequence(ref hashCode, Items);
+        CollectionComparison.AddSequence(ref hashCode, _items);
 
         return hashCode.ToHashCode();
     }

@@ -5,6 +5,7 @@ using System.Buffers;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
+using idunno.AtProto.Json;
 using idunno.Bluesky.Actor;
 
 namespace idunno.Bluesky.Json;
@@ -43,8 +44,8 @@ internal sealed class PreferenceConverter : JsonConverter<Preference>
     /// <param name="typeToConvert">The type to check.</param>
     /// <returns><see langword="true"/> if <paramref name="typeToConvert"/> is <see cref="Preference"/>, otherwise <see langword="false"/>.</returns>
     /// <remarks>
-    /// Only the <see cref="Preference"/> base type is handled. Derived preferences are serialized by their own
-    /// contract, which is what stops the calls this converter makes to <see cref="JsonSerializer"/> re-entering it.
+    /// <para>Only the <see cref="Preference"/> base type is handled. Derived preferences are serialized by their own
+    /// contract, which is what stops the calls this converter makes to <see cref="JsonSerializer"/> re-entering it.</para>
     /// </remarks>
     public override bool CanConvert(Type typeToConvert) => typeToConvert == typeof(Preference);
 
@@ -66,7 +67,7 @@ internal sealed class PreferenceConverter : JsonConverter<Preference>
         }
 
         using JsonDocument document = JsonDocument.ParseValue(ref reader);
-        JsonElement element = document.RootElement;
+        JsonElement element = InlineUnionConverterSupport.ApplyDuplicatePropertyPolicy(document.RootElement, options);
 
         if (element.ValueKind != JsonValueKind.Object)
         {
@@ -191,8 +192,8 @@ internal sealed class PreferenceConverter : JsonConverter<Preference>
     /// Gets the preference types this converter can map to a type discriminator, keyed by that discriminator.
     /// </summary>
     /// <remarks>
-    /// Exposed so that tests can assert every type deriving from <see cref="Preference"/> is mapped. A type that is
-    /// missing from the map is treated as an unrecognized preference and loses its properties when written.
+    /// <para>Exposed so that tests can assert every type deriving from <see cref="Preference"/> is mapped. A type that is
+    /// missing from the map is treated as an unrecognized preference and loses its properties when written.</para>
     /// </remarks>
     internal static IReadOnlyDictionary<string, Type> DiscriminatorToType => s_discriminatorToType;
 }

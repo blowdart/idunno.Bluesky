@@ -90,6 +90,14 @@ jobs:
         node-version: '22.x'
         package-manager-cache: false
 
+    - name: 'Cache NuGet packages'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.nuget/packages
+        key: ${{ runner.os }}-nuget-build-${{ hashFiles('global.json', 'nuget.config', 'Directory.Packages.props', 'Directory.Build.props', '**/*.csproj') }}
+        restore-keys: |
+          ${{ runner.os }}-nuget-build-
+
     - name: 'Report SDK versions'
       run : dotnet --info
 
@@ -110,7 +118,22 @@ jobs:
 
     - name: 'Build'
       id: build
-      run: dotnet build --configuration Debug '-bl:build.{}.binlog'
+      uses: $/.github/actions/build
+      with:
+        configuration: Debug
+        arguments: -bl:build.{}.binlog -p:EmitCompilerGeneratedFiles=true
+
+    - name: Upload Failed Build Diagnostics
+      if: ${{ !cancelled() && steps.build.outcome == 'failure' }}
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: failed-build-diagnostics
+        path: |
+          build.*.binlog
+          samples/Samples.AspNetAuthentication/obj/**/generated/Microsoft.CodeAnalysis.Razor.Compiler/**/*.cs
+          samples/Samples.AspNetProgressiveAuthentication/obj/**/generated/Microsoft.CodeAnalysis.Razor.Compiler/**/*.cs
+        if-no-files-found: warn
+        retention-days: 5
 
     - name: Upload Build Artifacts
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -124,41 +147,20 @@ jobs:
           build.*.binlog
         retention-days: 5
 
-    - name: 'Test frontend'
-      working-directory: samples/Samples.ReactBff/ClientApp
-      run: npm test -- --reporter=default --reporter=github-actions --reporter=junit --outputFile.junit="${TEST_RESULTS}/react-bff.junit.xml"
-
     - name: 'Test'
       id: test
-      shell: bash
-      run: >-
-        dotnet test --no-build --no-restore '-bl:test.{}.binlog'
-        --results-directory "${TEST_RESULTS}" --coverlet --report-xunit-junit
-        --filter-not-class '*AllocationBudgetTests'
-        'idunno.Bluesky.BotSdk.Test.RelationalProviderTests'
-        'idunno.Bluesky.BotSdk.Test.ActionStorageTests'
-
-    - name: 'Test database providers'
-      if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+      uses: $/.github/actions/test
       env:
-        BOTSDK_TEST_POSTGRESQL_CONNECTION: Host=127.0.0.1;Port=${{ job.services.postgres.ports['5432'] }};Database=botsdk_test;Username=postgres;Password=botsdk-ci-only
-        BOTSDK_TEST_MYSQL_CONNECTION: Server=127.0.0.1;Port=${{ job.services.mysql.ports['3306'] }};User ID=root;Password=botsdk-ci-only
-      shell: bash
-      run: |
-        status=0
-        for framework in net8.0 net9.0 net10.0; do
-          # Each framework must run at least the current 29 cases for each of the three providers.
-          if dotnet "test/idunno.Bluesky.BotSdk.Test/bin/Debug/${framework}/idunno.Bluesky.BotSdk.Test.dll" \
-            --filter-class idunno.Bluesky.BotSdk.Test.RelationalProviderTests idunno.Bluesky.BotSdk.Test.ActionStorageTests \
-            --fail-skips on --minimum-expected-tests 87 \
-            --results-directory "${TEST_RESULTS}" --coverlet --report-xunit-junit; then
-            echo "${framework}: all database provider tests passed"
-          else
-            status=1
-          fi
-        done
-        exit "${status}"
-
+        LABELER_TEST_POSTGRESQL_CONNECTION: "Host=127.0.0.1;Port=${{ job.services.postgres.ports['5432'] }};Database=botsdk_test;Username=postgres;Password=botsdk-ci-only;GSS Encryption Mode=Disable"
+        LABELER_TEST_MYSQL_CONNECTION: "Server=127.0.0.1;Port=${{ job.services.mysql.ports['3306'] }};User ID=root;Password=botsdk-ci-only"
+        BOTSDK_TEST_POSTGRESQL_CONNECTION: "Host=127.0.0.1;Port=${{ job.services.postgres.ports['5432'] }};Database=botsdk_test;Username=postgres;Password=botsdk-ci-only"
+        BOTSDK_TEST_MYSQL_CONNECTION: "Server=127.0.0.1;Port=${{ job.services.mysql.ports['3306'] }};User ID=root;Password=botsdk-ci-only"
+      with:
+        configuration: Debug
+        arguments: -bl:test.{}.binlog --max-parallel-test-modules 4 --max-threads 4 --results-directory ${{ env.TEST_RESULTS }} --coverlet --report-xunit-junit
+        provider-arguments: --results-directory ${{ env.TEST_RESULTS }} --coverlet --report-xunit-junit
+        excluded-classes: '*AllocationBudgetTests'
+        frontend-arguments: --reporter=default --reporter=github-actions --reporter=junit --outputFile.junit=${{ env.TEST_RESULTS }}/react-bff.junit.xml
     - name: 'Allocation budgets'
       id: allocations
       if: ${{ !cancelled() && steps.build.outcome == 'success' }}
@@ -241,6 +243,56 @@ jobs:
           ${{ env.TEST_RESULTS }}/coverage.cobertura.*.xml
         retention-days: 5
 
+  format:
+    name: Format verification
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+    - name: 'Harden Runner'
+      uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+      with:
+        egress-policy: audit
+
+    - name: 'Checkout'
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        fetch-depth: 0 # avoid shallow clone so nbgv can do its work.
+        persist-credentials: false
+
+    - name: 'Setup .NET SDK'
+      uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+      with:
+        dotnet-version: | 
+          8.0.x
+          9.0.x
+          10.0.x
+          11.0.x
+
+    - name: 'Setup Node'
+      uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      with:
+        node-version: '22.x'
+        package-manager-cache: false
+
+    - name: 'Cache NuGet packages'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.nuget/packages
+        key: ${{ runner.os }}-nuget-build-${{ hashFiles('global.json', 'nuget.config', 'Directory.Packages.props', 'Directory.Build.props', '**/*.csproj') }}
+        restore-keys: |
+          ${{ runner.os }}-nuget-build-
+
+    - name: 'Restore'
+      run: dotnet restore idunno.Bluesky.slnx
+
+    # Runs in parallel with the build and test job, which is the pre-commit gate's sequential equivalent.
+    - name: 'Verify style'
+      run: dotnet format style idunno.Bluesky.slnx --no-restore --severity info --verify-no-changes
+
+    - name: 'Verify analyzers'
+      run: dotnet format analyzers idunno.Bluesky.slnx --no-restore --severity info --verify-no-changes
+
   trimming:
     name: Trimming and AOT
     runs-on: ubuntu-latest
@@ -280,7 +332,33 @@ jobs:
 
     # Native AOT needs a platform linker, which the .NET SDK does not carry.
     - name: 'Install native AOT prerequisites'
-      run: sudo apt-get update && sudo apt-get install --yes clang zlib1g-dev
+      shell: bash
+      run: |
+        . /etc/os-release
+        if [[ "$ID" != "ubuntu" || -z "${VERSION_CODENAME:-}" ]]; then
+          echo "::error::Native AOT prerequisites require an Ubuntu runner with a known release codename."
+          exit 1
+        fi
+
+        # Use the signed Ubuntu archives even if the runner's default sources are unavailable.
+        sources="$RUNNER_TEMP/native-aot-ubuntu.sources"
+        cat > "$sources" <<EOF
+        Types: deb
+        URIs: https://archive.ubuntu.com/ubuntu
+        Suites: ${VERSION_CODENAME} ${VERSION_CODENAME}-updates
+        Components: main universe
+        Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
+
+        Types: deb
+        URIs: https://security.ubuntu.com/ubuntu
+        Suites: ${VERSION_CODENAME}-security
+        Components: main universe
+        Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
+        EOF
+
+        apt_options=(-o "Dir::Etc::sourcelist=$sources" -o "Dir::Etc::sourceparts=-")
+        sudo apt-get "${apt_options[@]}" -o APT::Update::Error-Mode=any update
+        sudo apt-get "${apt_options[@]}" install --yes clang zlib1g-dev
 
     # Whole-assembly analysis covers every package which claims trimming and AOT compatibility. Offline smoke
     # binaries are then run from project references and locally packed NuGet packages, without credentials or

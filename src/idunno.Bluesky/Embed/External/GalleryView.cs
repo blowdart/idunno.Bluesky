@@ -52,6 +52,14 @@ public record GalleryView : Bluesky.View
     } = null!;
 
     /// <summary>
+    /// Gets the identifier of the provider that supplied this view, if any.
+    /// </summary>
+    /// <remarks>
+    /// <para>The lexicon limits this value to 128 characters. The value is reported by the server and is not validated on read.</para>
+    /// </remarks>
+    public string? ProviderId { get; init; }
+
+    /// <summary>
     /// Gets the date and time when the gallery was created, if available.
     /// </summary>
     public DateTimeOffset? CreatedAt { get; init; }
@@ -100,7 +108,20 @@ public record GalleryView : Bluesky.View
     {
         get;
         init => field = ExternalViewCollection.CopyUnion(value, nameof(Items));
-    } = Array.Empty<JsonElement>();
+    } = [];
+
+    /// <summary>
+    /// Gets the number of photos in the gallery, if available.
+    /// </summary>
+    /// <remarks>
+    /// <para>This may be larger than the number of entries in <see cref="Items"/>, which can be a subset of the gallery.</para>
+    /// </remarks>
+    public int? PhotoCount { get; init; }
+
+    /// <summary>
+    /// Gets the state of the gallery as it relates to the requesting account, if available.
+    /// </summary>
+    public GalleryViewerState? Viewer { get; init; }
 
     /// <summary>
     /// Gets the number of likes, if available.

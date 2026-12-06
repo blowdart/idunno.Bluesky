@@ -5,7 +5,6 @@ using System.Formats.Cbor;
 using System.Globalization;
 
 using idunno.AtProto.Repo;
-using idunno.AtProto.Sync;
 
 namespace idunno.AtProto.Firehose;
 
@@ -107,7 +106,7 @@ internal sealed class RepoEventDecoder(FirehoseOptions options, FirehoseSignatur
             fields.GetDid("did"),
             fields.GetDateTime("time"),
             fields.GetBoolean("active"),
-            status is null ? null : RepoStatusConverter.Parse(status));
+            status);
     }
 
     private async Task<FirehoseEvent> DecodeSyncAsync(long sequence, CborFields fields, CancellationToken cancellationToken)

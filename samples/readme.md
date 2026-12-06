@@ -26,6 +26,7 @@ If you use a Bluesky app password you don't need to worry about authorization co
 * `Samples.BlazorAuthentication` - an Interactive Server Blazor Web App with circuit session validation, server-side credential refresh, and the Bluesky authentication UI for login, logout, timeline retrieval, claims and profile editing. See its [readme](Samples.BlazorAuthentication/readme.md).
 * `Samples.Bot` - a sample showing a simple bot posting on a scheduled time.
 * `Samples.BotSdk` - a sample showing how to build a durable bot with `idunno.Bluesky.BotSdk` using the in-memory provider, listening to live posts and simulating "🫘" replies when a post contains "#beans". Developer mode is enabled by default. See its [readme](Samples.BotSdk/readme.md).
+* `Samples.Bulletin` - a Spaces sample that lists existing posts on your Bulletin board, creates a timestamped post and deletes it when you press Enter.
 * `Samples.DirectMessages` - a sample showing how to use the conversation APIs.
 * `Samples.EmbeddedCard` - a sample showing how to embed an Open Graph card in a post.
 * `Samples.Feed` - a sample showing how to page through a feed.
@@ -47,6 +48,17 @@ If you use a Bluesky app password you don't need to worry about authorization co
 * `Samples.WinUIOAuth` - a packaged Windows-only WinUI 3 sample with native OAuth callbacks and a read-only signed-in profile. Open the main solution; see [deployment and debugging](../docs/docs/windowsOAuth.md). Non-Windows hosts build an empty placeholder without Windows dependencies. It does not read console environment credentials.
 
 * `Samples.BulkDelete` - an implementation of a bulk delete application, which allows you to specify the date/time before which your posts, likes etc. will be deleted.
+
+## Bulletin Spaces sample
+
+Create an [alpha PDS account](https://atproto.com/blog/atproto-spaces-alpha#a-hosted-pds-for-experimenting) and open [Bulletin](https://bulletin.my/) to create a board first. Then run:
+
+```powershell
+dotnet run --project samples\Samples.Bulletin -- --handle your-alpha-handle
+```
+
+Sign in and approve access in your browser. The sample requests permission to read your board and create and delete Bulletin posts. It obtains a space credential, discovers the board's writers and lists their posts, following every page of both listings. Each existing post is printed as its record URI and JSON value. The listings are not authenticated snapshots and do not render Bulletin's layout or apply its removal records. The credential is disposed after listing; a listing failure stops the sample before it creates anything. It then creates a post with the local date and time, and deletes that same post when you press Enter. The post is visible to people who can access your board. If the program is interrupted or deletion fails, check the printed post reference and remove it manually.
+The reference authorization server may not handle accounts whose DIDs contain percent escapes in space scopes.
 
 ## ASP.NET OAuth client metadata
 

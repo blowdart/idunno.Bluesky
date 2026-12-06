@@ -14,7 +14,7 @@ DTOs are built from the AtProto and Bluesky [lexicon]https://github.com/bluesky-
 * Run a single test project: `dotnet test --project test/idunno.Bluesky.Test/idunno.Bluesky.Test.csproj`.
 * Run a single test class: `dotnet test --project test/idunno.Bluesky.Test/idunno.Bluesky.Test.csproj --filter-class idunno.Bluesky.Test.PostBuilderTests`. Use `--filter-method` with a fully qualified method name for a single test.
 * Tests multi-target `net8.0;net9.0;net10.0`. Restrict to one framework with `-f net10.0` to iterate faster.
-* Linting is not a separate step: analyzers (SonarAnalyzer, PublicApiAnalyzers, documentation analyzers) run during `dotnet build`, and `<TreatWarningsAsErrors>` is on, so a clean build is the lint gate.
+* Build analyzers (SonarAnalyzer, PublicApiAnalyzers, documentation analyzers) run during `dotnet build`, and `<TreatWarningsAsErrors>` is on. The pre-commit gate also requires separate informational-severity style and analyzer checks; a clean build alone does not establish that informational diagnostics are clean.
 * **CI builds `Debug`, not `Release`.** Some analyzers, notably the documentation analyzers (`CSENSE*`), only run in `Debug`, so a clean `Release` build proves nothing about CI.
 * **Never trust an incremental build as a pre-commit gate.** If you have just built an individual project, a subsequent solution build reuses that result and silently skips its analyzers. Pass `--no-incremental`.
 * **Windows toolchain discovery.** Do not assume build tools are on `PATH` or installed on `C:`. Before concluding that a toolchain is unavailable, inspect Visual Studio's registered installation locations and search other mounted drives for its environment scripts (such as `vcvars64.bat`) or required executables.
@@ -53,12 +53,40 @@ Report new findings, previously missed findings, and older findings that remain 
 
 ## Pre-commit gate
 
-Before *every* commit, run both of these from the repository root and require both to be clean:
+### Disposable database prerequisites
 
-1. `dotnet build idunno.Bluesky.slnx -c Debug --no-incremental` — must report 0 warnings and 0 errors.
-2. `dotnet test` — every test in every test project must pass.
+Before **every full test run**, provision fresh, disposable PostgreSQL 17 and MySQL 8.4 Docker containers. Do not start the suite with missing database configuration and rediscover the same prerequisite failures.
 
-Do not commit on the strength of a single project build, a `Release` build, an incremental build, or a filtered test run. Those are for iterating; this gate is what CI actually checks. If either step fails, fix it before committing rather than pushing and waiting for CI to tell you.
+Use `pwsh -File ./test.ps1` for the local gate. By default it runs a fast incremental Debug build without analyzers
+(shared compilation on), provisions the databases, verifies authenticated access from the runner, runs every test
+project on net10.0 only with default test parallelism (`-AllFrameworks` runs every framework), records timings/logs and cleans up. Use `pwsh -File ./test.ps1 -Full`
+for the clean, analyzer-enabled build on every framework that matches CI; run it before committing, because the fast build does not run
+the code, documentation or spelling analyzers.
+
+* Set `LABELER_TEST_POSTGRESQL_CONNECTION` and `LABELER_TEST_MYSQL_CONNECTION` in the test process to administrative connections on those disposable servers. The labeler fixtures create and drop their own databases; never point them at a live labeler database or reuse production containers, credentials, or volumes.
+* Use unique test-container names, generated temporary passwords, disposable storage, and loopback-only published ports. Verify authenticated database connections through the published ports from the test runner before launching the full suite; a running container or an in-container readiness probe alone is insufficient.
+* Do not set `DOTNET_PROCESSOR_COUNT` or throttle `dotnet test` concurrency locally; the default module and xUnit parallelism is used. Labeler fixtures use bounded pools keyed by unique per-test databases and clear only their own pool before dropping the database. Do not disable pooling, clear all pools, change machine-wide TCP settings or weaken fixture isolation to work around resource exhaustion.
+* Record the elapsed time and preserve the complete test log and database diagnostics. In a `finally` block, remove only the containers and disposable storage created for that run, including when tests fail. Do not report the commit gate as passed unless every required test passes.
+
+These database prerequisites also apply to targeted runs that include PostgreSQL or MySQL labeler conformance tests.
+
+Before *every* commit, run all of these from the repository root and require every step to be clean:
+
+1. `dotnet build idunno.Bluesky.slnx -c Debug --no-incremental` — must report 0 warnings and 0 errors. This is the only step that restores and builds.
+2. `dotnet test --no-build --no-restore` — every test in every test project must pass.
+3. `dotnet format style idunno.Bluesky.slnx --no-restore --severity info --verify-no-changes` — must exit 0 with no outstanding style diagnostics.
+4. `dotnet format analyzers idunno.Bluesky.slnx --no-restore --severity info --verify-no-changes` — must exit 0 with no outstanding analyzer diagnostics.
+
+`test.ps1` covers the build and full-suite steps; run both `dotnet format` checks separately afterward. `dotnet format` has no `--no-build` option, so `--no-restore` is as far as it can skip.
+Run the checks sequentially, not in parallel with each other or other build/test commands: concurrent workspace
+loading can contend over generated files and produce misleading diagnostics. `--verify-no-changes` must remain
+enabled so verification does not edit files. If workspace-loading warnings appear, rerun the affected check with
+`--verbosity diagnostic` and investigate them before treating the result as conclusive.
+
+Do not commit on the strength of a single project build, a `Release` build, an incremental build, a filtered test run, or a clean build without the informational checks. Those are for iterating; the full gate includes CI's build/test validation and the additional informational checks. If any step fails, fix it before committing rather than pushing and waiting for CI to tell you.
+
+The build/test gate does not replace separate CI validation: run `trimTest.ps1` when changing package inventories,
+trimming/AOT surfaces or their analysis projects. Validate changed Linux-only behavior on Linux; a Windows skip is not evidence that it works.
 
 ## Architecture
 
@@ -94,6 +122,11 @@ Each lexicon record must also declare its own `[JsonPolymorphic]` and `[JsonDeri
 * **Follow the lexicon.** Build parameters, outputs and errors from the lexicon JSON. List the lexicon's named errors in the
   method's `<remarks>`. Reuse an existing type when its shape matches the lexicon output (e.g. `Repo.Commit` for `{ cid, rev }`)
   rather than creating a duplicate.
+* **Typed errors.** Map each lexicon-declared error for an implemented endpoint to an `AtErrorDetail` subclass. Reuse an
+  existing mapped error where appropriate; otherwise add a typed error and register it with the appropriate mapper:
+  `AtProtoError.Map`, `BlueskyError.Map`, or a package-specific mapper (create one if needed). Wire new mappers into the
+  relevant client's mapper chain without dropping common mappings, preserve error details and leave unknown errors unchanged.
+  Add mapper tests for each error's concrete type.
 * **Open string enums.** A lexicon string with `knownValues` becomes a C# enum with a trailing `Unknown` member and a hand-written
   `JsonConverter` that maps unrecognised values to `Unknown` (see `AccountStatus` / `HostStatus`). Do not rely on
   `JsonStringEnumConverter`.
@@ -119,7 +152,7 @@ Each lexicon record must also declare its own `[JsonPolymorphic]` and `[JsonDeri
   Public `record` types also generate `Equals`, `GetHashCode`, `ToString`, `<Clone>$`, `==` and `!=`. All of these must be listed
   in `PublicAPI.Unshipped.txt`, alongside the properties and their `init` accessors.
 * **Add new doc files to the solution.** When you create a documentation file under `docs/`, add a `<File Path="..." />` entry for it to the matching `<Folder>` in `idunno.Bluesky.slnx`, keeping entries in alphabetical order, and add it to the relevant `toc.yml`.
-* **Update the changelog.** Record user-visible additions/changes/removals under the unreleased section of `CHANGELOG.md`, grouped by package (`### idunno.AtProto`, `### idunno.Bluesky`, ...).
+* **Update the changelog.** Record user-visible changes to established packages under the unreleased section of `CHANGELOG.md`, grouped by package. For a package or project first introduced in the current unreleased version, keep its entry as a concise feature list: describe its capabilities, consolidate related work, and do not add per-revision fixes, changes, or breaking-change entries. Once the package has shipped, document subsequent user-visible changes in the normal release-note sections.
 * **Third-party notices.** Whenever a dependency is added, removed, upgraded, or changes license, update `THIRD-PARTY-NOTICES.txt` for the affected distributed component. Keep dependency listings version-free and preserve any copyright or license text required for third-party code bundled in the repository.
 * **Targeting & trimming.** Trimming/AOT (`IsTrimmable`, `IsAotCompatible`) is enabled for net9.0+ only (net8.0 is excluded). Keep new code trimming-safe.
 * **Strong naming / InternalsVisibleTo.** Assemblies are strong-named (`key.snk`). Internal members are exposed to matching test projects via `InternalsVisibleTo` in the csproj, so internal types are testable.
@@ -130,12 +163,17 @@ Each lexicon record must also declare its own `[JsonPolymorphic]` and `[JsonDeri
 
 * Target the latest C# language version (currently C# 13); do not use preview language features.
 * Apply the formatting in `.editorconfig`. Use file-scoped namespaces and single-line `using` directives.
+* Follow IDE0007/IDE0008 and the repository's `csharp_style_var_*` settings. Prefer explicit types; do not use `var` where the configured rules prefer a declared type.
+* When a parameter or argument list wraps across lines, put each parameter or argument on its own line, including the first. Apply this to declarations, constructors and calls.
+* Use named arguments when calling methods or constructors with four or more parameters, including optional parameters, so long calls are understandable without consulting their declarations. Expanded `params` elements remain positional when they cannot be named individually.
+* Document private and internal classes and methods as well as public APIs. Explain their purpose and important invariants, not merely what their names already say.
 * Put the opening brace of a block on its own new line; keep a method's final `return` on its own line.
 * Prefer pattern matching and switch expressions. Use `nameof` instead of string literals for member names.
 * Use `?.` where applicable (e.g. `scope?.Dispose()`) and `ObjectDisposedException.ThrowIf` for disposal guards.
-* Prefer primary constructors where possible (e.g. `PagedCidCollection(IList<Cid> list, string? cursor = null) : ReadOnlyCollection<Cid>(list)`),
+* Follow IDE0290: prefer primary constructors where possible (e.g. `PagedCidCollection(IList<Cid> list, string? cursor = null) : ReadOnlyCollection<Cid>(list)`),
   and positional records for internal response models (e.g. `internal sealed record ListReposResponse([property: JsonRequired] List<HostedRepository> Repos, string? Cursor);`).
-  Keep an explicit constructor when it needs different accessibility from the type (such as an `internal` constructor on a public type) or validates its arguments.
+  Simple argument validation can remain in field or property initializers and is not, by itself, a reason to avoid a primary constructor.
+  Keep an explicit constructor when it needs different accessibility from the type (such as an `internal` constructor on a public type), or when cross-argument validation or multi-step initialization is clearer in a constructor body.
 * Every public API needs XML doc comments following the guidance in [`docs.instructions.md`](instructions/docs.instructions.md), which is applied automatically to `*.cs` files.
 
 ### Nullable reference types
@@ -161,15 +199,16 @@ Before considering a change complete, identify the assumptions and invariants it
 * Prefer a single `[Theory]` with `[InlineData]`/`[MemberData]` over many near-duplicate `[Fact]` methods.
 * Test projects are split by purpose: `*.Test` (unit), `*.Serialization.Test` (JSON (de)serialization, often against captured responses), and `*.Integration.Test` (uses `TestServerBuilder` to stand up a mock server).
 * Add endpoint tests to the matching `*.Integration.Test` project, using `TestServerBuilder`. Assert the request path and query
-  parameters, a successful response, and each lexicon error surfacing through `AtErrorDetail`. A test that asserts on
+  parameters, a successful response, and the expected typed `AtErrorDetail` for each lexicon error. A test that asserts on
   `Content-Length` must set it explicitly, because `TestServer` does not send it by default.
 * Any code you commit must build cleanly and keep related tests passing. Actually run the build and the affected tests to confirm — don't assume a fix works.
 
 ## Checkin conventions
 
-* Run the pre-commit gate above (full `Debug` `--no-incremental` solution build plus the whole test suite) and require it to be clean before committing. Never commit on the strength of a partial or incremental build.
+* Run the pre-commit gate above (full `Debug` `--no-incremental` solution build, whole test suite, and sequential informational style/analyzer verification) and require it to be clean before committing. Never commit on the strength of a partial or incremental build.
 * **Branch naming.** When the branch-creation mechanism supports slash-separated names, name new work branches `wip/{github-username}/{short-kebab-case-subject}` (for example, `wip/blowdart/add-feed-filter`). Determine the username from the authenticated GitHub account; do not guess it. Keep the subject concise and descriptive. If the mechanism requires a different format, follow its constraints; do not use raw Git commands or other workarounds to force the requested format.
 * Do not make verbose commit messages. Use the imperative mood and keep it short (e.g., "Add X", "Fix Y", "Update Z").
 * Never commit directly to `main`. Use a feature branch and open a pull request. The PR description should summarize the change, link to any relevant issues, and note any breaking changes.
 * Never create unsigned commits. All commits must be signed with a GPG key or SSH key.
 * If commit signing fails because the configured signer (including 1Password) requires interaction or returns an error, stop and report the error. Do not retry, change signing methods or configuration, or delegate a retry. Wait for explicit user instructions in the active session; if the user instructs you to try again, resume the signing attempt. Do not work around signing failures or commit unsigned.
+* **Verifying signatures.** Trusted signing keys are listed in `.ssh-allowed-signers` (see `.ssh-allowed-signers.md`). Verify with a per-command override and make no global or repository git configuration changes: `git -c gpg.ssh.allowedSignersFile=.ssh-allowed-signers log -1 --format='%h %G? %GS' <rev>`. `G` is a good signature from a trusted key, `U` is a good signature from a key that is not listed, and `N` is normally no signature. Without an allowed-signers file some git versions also report `N` together with a `gpg.ssh.allowedSignersFile` error, so check the commit's `gpgsig` header (`git cat-file -p <rev>`) before concluding that a commit is unsigned.

@@ -1,6 +1,8 @@
 // Copyright (c) Barry Dorrans. All rights reserved.
 // Licensed under the MIT License.
 
+using System.ComponentModel.DataAnnotations;
+
 using idunno.AtProto;
 using idunno.AtProto.Labels;
 using idunno.AtProto.Repo;
@@ -15,6 +17,63 @@ namespace idunno.Bluesky.Test;
 [ExcludeFromCodeCoverage]
 public class PostBuilderTests
 {
+    [Theory]
+    [InlineData(null, false, 1)]
+    [InlineData(null, true, 2)]
+    [InlineData("Valid post", false, 0)]
+    [InlineData("Valid post", true, 1)]
+    [InlineData(" ", false, 0)]
+    public void ValidatePreservesExistingValidationRules(string? text, bool hasLabels, int expectedErrorCount)
+    {
+        PostBuilder builder = new(text);
+        if (hasLabels)
+        {
+            builder.SetSelfLabels(new PostSelfLabels(new SelfLabels(new SelfLabel(SelfLabelValues.Nudity))));
+        }
+
+        string[] expectedErrors = [.. builder.ValidationErrors()];
+#pragma warning disable CA1859 // Exercise validation through the DataAnnotations interface, not just the concrete builder.
+        IValidatableObject validatable = builder;
+#pragma warning restore CA1859
+        ValidationResult[] results = [.. validatable.Validate(new ValidationContext(builder))];
+        List<ValidationResult> annotationResults = [];
+
+        Assert.Equal(expectedErrorCount, results.Length);
+        Assert.Equal(expectedErrors, results.Select(result => result.ErrorMessage));
+        Assert.All(results, result => Assert.Empty(result.MemberNames));
+        Assert.Equal(expectedErrorCount == 0, builder.IsValid());
+        Assert.Equal(builder.IsValid(), Validator.TryValidateObject(builder, new ValidationContext(builder), annotationResults, validateAllProperties: true));
+        Assert.Equal(expectedErrors, annotationResults.Select(result => result.ErrorMessage));
+    }
+
+    [Fact]
+    public void ValidateCapturesBuilderStateBeforeEnumeration()
+    {
+        PostBuilder builder = new(text: null);
+        IEnumerable<ValidationResult> invalidResults = builder.Validate(new ValidationContext(builder));
+
+        builder.WithText("Valid post");
+        IEnumerable<ValidationResult> validResults = builder.Validate(new ValidationContext(builder));
+
+        Assert.Empty(validResults);
+        Assert.Single(invalidResults);
+        Assert.Single(invalidResults);
+        Assert.True(builder.IsValid());
+
+        builder.SetSelfLabels(new PostSelfLabels(new SelfLabels(new SelfLabel(SelfLabelValues.Nudity))));
+
+        Assert.Empty(validResults);
+        Assert.False(builder.IsValid());
+    }
+
+    [Fact]
+    public void ValidateRejectsNullContextImmediately()
+    {
+        PostBuilder builder = new("Valid post");
+
+        Assert.Throws<ArgumentNullException>(() => builder.Validate(null!));
+    }
+
     [Fact]
     public void FluentEmbedAndInteractionPreferencesMethodsReturnTheBuilder()
     {
@@ -57,9 +116,11 @@ public class PostBuilderTests
     [Fact]
     public void ToPostShouldCaptureGateRulesAtomicallyWithThePost()
     {
-        PostBuilder postBuilder = new PostBuilder("Test post");
-        postBuilder.ThreadGateRules = [new FollowerRule()];
-        postBuilder.PostGateRules = [new DisableEmbeddingRule()];
+        PostBuilder postBuilder = new("Test post")
+        {
+            ThreadGateRules = [new FollowerRule()],
+            PostGateRules = [new DisableEmbeddingRule()]
+        };
 
         Post post = postBuilder.ToPost(out List<ThreadGateRule>? threadGateRules, out List<PostGateRule>? postGateRules);
 
@@ -76,9 +137,11 @@ public class PostBuilderTests
     [Fact]
     public void ToPostShouldReturnCopiesOfTheGateRulesRatherThanTheBuildersOwnLists()
     {
-        PostBuilder postBuilder = new PostBuilder("Test post");
-        postBuilder.ThreadGateRules = [new FollowerRule()];
-        postBuilder.PostGateRules = [new DisableEmbeddingRule()];
+        PostBuilder postBuilder = new("Test post")
+        {
+            ThreadGateRules = [new FollowerRule()],
+            PostGateRules = [new DisableEmbeddingRule()]
+        };
 
         _ = postBuilder.ToPost(out List<ThreadGateRule>? threadGateRules, out List<PostGateRule>? postGateRules);
 
@@ -97,7 +160,7 @@ public class PostBuilderTests
     [Fact]
     public void ToPostShouldReturnNullGateRulesWhenNoneAreConfigured()
     {
-        PostBuilder postBuilder = new PostBuilder("Test post");
+        PostBuilder postBuilder = new("Test post");
 
         _ = postBuilder.ToPost(out List<ThreadGateRule>? threadGateRules, out List<PostGateRule>? postGateRules);
 
@@ -106,9 +169,47 @@ public class PostBuilderTests
     }
 
     [Fact]
+    public void DisableRepliesUsesAnEmptyThreadGateWithoutChangingPostGateRules()
+    {
+        PostBuilder builder = new("Test post")
+        {
+            PostGateRules = [new DisableEmbeddingRule()],
+            DisableReplies = true
+        };
+
+        _ = builder.ToPost(out List<ThreadGateRule>? threadGateRules, out List<PostGateRule>? postGateRules);
+
+        Assert.Empty(threadGateRules!);
+        Assert.IsType<DisableEmbeddingRule>(Assert.Single(postGateRules!));
+    }
+
+    [Fact]
+    public void SettingPostGateRulesDoesNotChangeReplyRestrictionState()
+    {
+        PostBuilder builder = new("Test post")
+        {
+            PostGateRules = [new DisableEmbeddingRule()]
+        };
+
+        Assert.False(builder.DisableReplies);
+    }
+
+    [Fact]
+    public void DisablingEmbeddingRemovesEveryDisableRuleWithoutMutatingDuringEnumeration()
+    {
+        PostBuilder builder = new("Test post")
+        {
+            PostGateRules = [new DisableEmbeddingRule(), new DisableEmbeddingRule()],
+            DisableEmbedding = false
+        };
+
+        Assert.Null(builder.PostGateRules);
+    }
+
+    [Fact]
     public async Task ExtractFacetsShouldNotApplyFacetsWhenTheTextChangesDuringExtraction()
     {
-        PostBuilder postBuilder = new PostBuilder("Hello #world");
+        PostBuilder postBuilder = new("Hello #world");
 
         // Facet indexes are byte offsets into the text they were extracted from, so facets
         // extracted from text that has since been replaced must be discarded.
@@ -123,7 +224,7 @@ public class PostBuilderTests
     [Fact]
     public async Task ExtractFacetsShouldApplyFacetsWhenTheTextIsUnchanged()
     {
-        PostBuilder postBuilder = new PostBuilder("Hello #world");
+        PostBuilder postBuilder = new("Hello #world");
 
         MutatingFacetExtractor extractor = new(postBuilder, null);
 
@@ -178,8 +279,8 @@ public class PostBuilderTests
         Post postRecord = builder.ToPost();
 
         Assert.NotNull(postRecord.Langs);
-        Assert.Single(postRecord.Langs);
-        Assert.Equal(expected, postRecord.Langs.ElementAt(0));
+        string item = Assert.Single(postRecord.Langs);
+        Assert.Equal(expected, item);
     }
 
     [Fact]
@@ -190,8 +291,8 @@ public class PostBuilderTests
         var builder = new PostBuilder("hello", lang: expected);
 
         Assert.NotNull(builder.Langs);
-        Assert.Single(builder.Langs);
-        Assert.Equal(expected, builder.Langs.ElementAt(0));
+        string item = Assert.Single(builder.Langs);
+        Assert.Equal(expected, item);
     }
 
     [Fact]
@@ -443,8 +544,8 @@ public class PostBuilderTests
         var post = postBuilder.ToPost();
 
         Assert.NotNull(post.EmbeddedRecord);
-        Assert.IsType<EmbeddedRecord>(post.EmbeddedRecord);
-        var embeddedRecord = post.EmbeddedRecord as EmbeddedRecord;
+        EmbeddedRecord typed = Assert.IsType<EmbeddedRecord>(post.EmbeddedRecord);
+        EmbeddedRecord embeddedRecord = typed;
         Assert.NotNull(embeddedRecord);
         Assert.Equal(quotedPost.Uri, embeddedRecord.Record.Uri);
         Assert.Equal(quotedPost.Cid, embeddedRecord.Record.Cid);
@@ -453,8 +554,8 @@ public class PostBuilderTests
 
         post = postBuilder.ToPost();
         Assert.NotNull(post.EmbeddedRecord);
-        Assert.IsType<EmbeddedRecord>(post.EmbeddedRecord);
-        embeddedRecord = post.EmbeddedRecord as EmbeddedRecord;
+        EmbeddedRecord typed_2 = Assert.IsType<EmbeddedRecord>(post.EmbeddedRecord);
+        embeddedRecord = typed_2;
         Assert.NotNull(embeddedRecord);
         Assert.Equal(quotedPost.Uri, embeddedRecord.Record.Uri);
         Assert.Equal(quotedPost.Cid, embeddedRecord.Record.Cid);
@@ -476,8 +577,8 @@ public class PostBuilderTests
 
         var post = postBuilder.ToPost();
         Assert.NotNull(post.EmbeddedRecord);
-        Assert.IsType<EmbeddedRecord>(post.EmbeddedRecord);
-        var embeddedRecord = post.EmbeddedRecord as EmbeddedRecord;
+        EmbeddedRecord typed = Assert.IsType<EmbeddedRecord>(post.EmbeddedRecord);
+        EmbeddedRecord embeddedRecord = typed;
         Assert.NotNull(embeddedRecord);
         Assert.Equal(quotedPost.Uri, embeddedRecord.Record.Uri);
         Assert.Equal(quotedPost.Cid, embeddedRecord.Record.Cid);
@@ -491,8 +592,8 @@ public class PostBuilderTests
         post = postBuilder.ToPost();
 
         Assert.NotNull(post.EmbeddedRecord);
-        Assert.IsType<EmbeddedRecord>(post.EmbeddedRecord);
-        embeddedRecord = post.EmbeddedRecord as EmbeddedRecord;
+        EmbeddedRecord typed_2 = Assert.IsType<EmbeddedRecord>(post.EmbeddedRecord);
+        embeddedRecord = typed_2;
         Assert.NotNull(embeddedRecord);
         Assert.Equal(quotedPost.Uri, embeddedRecord.Record.Uri);
         Assert.Equal(quotedPost.Cid, embeddedRecord.Record.Cid);
@@ -506,8 +607,8 @@ public class PostBuilderTests
         post = postBuilder.ToPost();
 
         Assert.NotNull(post.EmbeddedRecord);
-        Assert.IsType<EmbeddedRecord>(post.EmbeddedRecord);
-        embeddedRecord = post.EmbeddedRecord as EmbeddedRecord;
+        EmbeddedRecord typed_3 = Assert.IsType<EmbeddedRecord>(post.EmbeddedRecord);
+        embeddedRecord = typed_3;
         Assert.NotNull(embeddedRecord);
         Assert.Equal(quotedPost.Uri, embeddedRecord.Record.Uri);
         Assert.Equal(quotedPost.Cid, embeddedRecord.Record.Cid);
@@ -522,8 +623,8 @@ public class PostBuilderTests
         post = postBuilder.ToPost();
 
         Assert.NotNull(post.EmbeddedRecord);
-        Assert.IsType<EmbeddedRecord>(post.EmbeddedRecord);
-        embeddedRecord = post.EmbeddedRecord as EmbeddedRecord;
+        EmbeddedRecord typed_4 = Assert.IsType<EmbeddedRecord>(post.EmbeddedRecord);
+        embeddedRecord = typed_4;
         Assert.NotNull(embeddedRecord);
         Assert.Equal(quotedPost.Uri, embeddedRecord.Record.Uri);
         Assert.Equal(quotedPost.Cid, embeddedRecord.Record.Cid);
@@ -538,8 +639,8 @@ public class PostBuilderTests
         post = postBuilder.ToPost();
 
         Assert.NotNull(post.EmbeddedRecord);
-        Assert.IsType<EmbeddedRecord>(post.EmbeddedRecord);
-        embeddedRecord = post.EmbeddedRecord as EmbeddedRecord;
+        EmbeddedRecord typed_5 = Assert.IsType<EmbeddedRecord>(post.EmbeddedRecord);
+        embeddedRecord = typed_5;
         Assert.NotNull(embeddedRecord);
         Assert.Equal(quotedPost.Uri, embeddedRecord.Record.Uri);
         Assert.Equal(quotedPost.Cid, embeddedRecord.Record.Cid);
@@ -859,26 +960,6 @@ public class PostBuilderTests
         });
 
         Assert.Equal(originalQuote, postBuilder.QuotePost);
-    }
-
-    [Fact]
-    public void ObsoleteStaticAddReplacesAnExistingQuoteForCompatibility()
-    {
-        PostBuilder postBuilder = new("Replace quote");
-        StrongReference originalQuote = new(
-            "at://did:plc:hfgp6pj3akhqxntgqwramlbg/app.bsky.feed.post/3mo6lfpduzs27",
-            "bafyreidy5bwjjqxh6v3mvlnbrmpn37qce5r7ggdvbfqq7yszm5uq2qbhyu");
-        StrongReference replacementQuote = new(
-            "at://did:plc:hfgp6pj3akhqxntgqwramlbg/app.bsky.feed.post/3mo6lfpduzs28",
-            "bafyreidy5bwjjqxh6v3mvlnbrmpn37qce5r7ggdvbfqq7yszm5uq2qbhyu");
-        postBuilder.Quote(originalQuote);
-
-#pragma warning disable CS0618 // Verify the obsolete static overload retains its original behavior.
-        PostBuilder result = PostBuilder.Add(postBuilder, replacementQuote);
-#pragma warning restore CS0618
-
-        Assert.Same(postBuilder, result);
-        Assert.Equal(replacementQuote, postBuilder.QuotePost);
     }
 
     [Fact]

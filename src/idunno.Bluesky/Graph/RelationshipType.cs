@@ -5,6 +5,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
+using idunno.AtProto.Json;
 using idunno.AtProto.Repo;
 
 namespace idunno.Bluesky.Graph;
@@ -12,10 +13,11 @@ namespace idunno.Bluesky.Graph;
 /// <summary>
 /// Base record for relationship types between two actors.
 /// </summary>
+// Unknown relationship variants retain their discriminator; see devnotes/lexicon-open-unions.md.
 [JsonPolymorphic(IgnoreUnrecognizedTypeDiscriminators = true, UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FallBackToNearestAncestor)]
 [JsonDerivedType(typeof(Relationship), typeDiscriminator: "app.bsky.graph.defs#relationship")]
 [JsonDerivedType(typeof(NotFoundActor), typeDiscriminator: "app.bsky.graph.defs#notFoundActor")]
-public record RelationshipType : AtProtoObject
+public record RelationshipType : AtProtoObject, IOpenLexiconUnion
 {
     /// <summary>
     /// A list of keys and element data that do not map to any strongly typed properties.

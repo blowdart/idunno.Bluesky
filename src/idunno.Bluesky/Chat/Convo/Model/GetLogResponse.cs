@@ -22,5 +22,6 @@ internal sealed record GetLogResponse
 
     [JsonInclude]
     [JsonRequired]
+    [JsonConverter(typeof(Json.ChatLogEntriesConverter))]
     public ICollection<LogBase> Logs { get; set; }
 }

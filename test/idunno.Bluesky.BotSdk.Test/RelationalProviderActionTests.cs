@@ -15,16 +15,13 @@ using Xunit;
 
 namespace idunno.Bluesky.BotSdk.Test;
 
-public sealed partial class RelationalProviderTests
+public abstract partial class RelationalProviderTests
 {
     /// <summary>Records a dry-run outcome without making a remote call, including reads.</summary>
-    /// <param name="provider">The provider under test.</param>
-    [Theory]
-    [InlineData("Sqlite")]
-    [MySqlData]
-    [PostgreSqlData]
-    public async Task DeveloperModeNeverPosts(string provider)
+    [Fact]
+    public async Task DeveloperModeNeverPosts()
     {
+        string provider = RequireProvider();
         await using Store store = await Store.CreateAsync(provider);
         BotAction work = TestRecords.Work();
         await store.Database.HandleAsync(11, [work], null, CancellationToken.None);
@@ -45,13 +42,10 @@ public sealed partial class RelationalProviderTests
     }
 
     /// <summary>Reconciles an accepted reply after losing its response without creating a duplicate.</summary>
-    /// <param name="provider">The provider under test.</param>
-    [Theory]
-    [InlineData("Sqlite")]
-    [MySqlData]
-    [PostgreSqlData]
-    public async Task ReconcilesUnknownWriteOutcome(string provider)
+    [Fact]
+    public async Task ReconcilesUnknownWriteOutcome()
     {
+        string provider = RequireProvider();
         await using Store store = await Store.CreateAsync(provider);
         store.Options.DeveloperMode = false;
         BotAction work = TestRecords.Work();
@@ -69,7 +63,8 @@ public sealed partial class RelationalProviderTests
         await Assert.ThrowsAsync<HttpRequestException>(() => dispatcher.SendAsync(work, remote, CancellationToken.None));
         Assert.StartsWith("0 actions completed since ", statistics.Summary);
 
-        BotAction uncertain = (await store.Database.NextWorkAsync(CancellationToken.None))!;
+        await store.SetRetryReadyAsync();
+        BotAction uncertain = Assert.IsType<BotAction>(await store.Database.NextWorkAsync(CancellationToken.None));
         Assert.Equal("uncertain", uncertain.Status);
         await dispatcher.SendAsync(uncertain, remote, CancellationToken.None);
         Assert.Equal(1, remote.Writes);
@@ -80,13 +75,10 @@ public sealed partial class RelationalProviderTests
     }
 
     /// <summary>Retries a confirmed missing uncertain reply with its original key, timestamp, and content.</summary>
-    /// <param name="provider">The provider under test.</param>
-    [Theory]
-    [InlineData("Sqlite")]
-    [MySqlData]
-    [PostgreSqlData]
-    public async Task RetriesMissingUncertainRecordWithSameKey(string provider)
+    [Fact]
+    public async Task RetriesMissingUncertainRecordWithSameKey()
     {
+        string provider = RequireProvider();
         await using Store store = await Store.CreateAsync(provider);
         store.Options.DeveloperMode = false;
         BotAction work = TestRecords.Work();
@@ -109,13 +101,10 @@ public sealed partial class RelationalProviderTests
     }
 
     /// <summary>Reconciles uncertain sends before honoring a later source deletion.</summary>
-    /// <param name="provider">The provider under test.</param>
-    [Theory]
-    [InlineData("Sqlite")]
-    [MySqlData]
-    [PostgreSqlData]
-    public async Task ReconcilesBeforeApplyingDeletion(string provider)
+    [Fact]
+    public async Task ReconcilesBeforeApplyingDeletion()
     {
+        string provider = RequireProvider();
         await using Store store = await Store.CreateAsync(provider);
         store.Options.DeveloperMode = false;
         BotAction work = TestRecords.Work();
@@ -141,13 +130,10 @@ public sealed partial class RelationalProviderTests
     }
 
     /// <summary>Prevents writes to a thread after its root post has been deleted.</summary>
-    /// <param name="provider">The provider under test.</param>
-    [Theory]
-    [InlineData("Sqlite")]
-    [MySqlData]
-    [PostgreSqlData]
-    public async Task DoesNotReplyToDeletedRoot(string provider)
+    [Fact]
+    public async Task DoesNotReplyToDeletedRoot()
     {
+        string provider = RequireProvider();
         await using Store store = await Store.CreateAsync(provider);
         store.Options.DeveloperMode = false;
         StrongReference root = new(
@@ -160,7 +146,14 @@ public sealed partial class RelationalProviderTests
         await store.SetRetryReadyAsync();
         await store.Database.HandleAsync(12, [], null, CancellationToken.None, root.Uri.ToString());
 
-        BotAction deleted = (await store.Database.NextWorkAsync(CancellationToken.None))!;
+        BotAction? deleted = await store.Database.NextWorkAsync(CancellationToken.None);
+        if (deleted is null && provider == "MySql")
+        {
+            long pending = await store.CountAsync("reply_work WHERE status IN ('pending','uncertain')");
+            long future = await store.CountAsync("reply_work WHERE next_retry > TIMESTAMPDIFF(MICROSECOND, '1970-01-01', UTC_TIMESTAMP(6))");
+            Assert.Fail($"No eligible work: pending rows={pending}; rows with a future retry deadline={future}.");
+        }
+        Assert.NotNull(deleted);
         Assert.True(deleted.TargetDeleted);
         Assert.Equal(0, await store.Database.MarkAttemptAsync(deleted, CancellationToken.None));
 
@@ -178,13 +171,10 @@ public sealed partial class RelationalProviderTests
     }
 
     /// <summary>Records confirmed reply restrictions as terminal outcomes without attempting a write.</summary>
-    /// <param name="provider">The provider under test.</param>
-    [Theory]
-    [InlineData("Sqlite")]
-    [MySqlData]
-    [PostgreSqlData]
-    public async Task DoesNotBypassReplyRestrictions(string provider)
+    [Fact]
+    public async Task DoesNotBypassReplyRestrictions()
     {
+        string provider = RequireProvider();
         await using Store store = await Store.CreateAsync(provider);
         store.Options.DeveloperMode = false;
         BotAction work = TestRecords.Work();
@@ -204,13 +194,10 @@ public sealed partial class RelationalProviderTests
     }
 
     /// <summary>Leaves an uncertain action untouched when its fixed key contains a different record.</summary>
-    /// <param name="provider">The provider under test.</param>
-    [Theory]
-    [InlineData("Sqlite")]
-    [MySqlData]
-    [PostgreSqlData]
-    public async Task DoesNotOverwriteMismatchedReply(string provider)
+    [Fact]
+    public async Task DoesNotOverwriteMismatchedReply()
     {
+        string provider = RequireProvider();
         await using Store store = await Store.CreateAsync(provider);
         store.Options.DeveloperMode = false;
         BotAction work = TestRecords.Work();

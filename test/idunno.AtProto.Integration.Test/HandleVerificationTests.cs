@@ -142,32 +142,6 @@ public class HandleVerificationTests
     }
 
     [Fact]
-    public async Task TheObsoleteResolutionClassForwardsToIdentityResolution()
-    {
-        Handle expectedHandle = new(TestServerBuilder.DefaultDomainName);
-
-        using TestDns dns = TestDns.WithNoTextRecords();
-        using TestServer testServer = CreateServer(DidDocumentDeclaring($"at://{TestServerBuilder.DefaultDomainName}"), Did);
-        using HttpClient httpClient = testServer.CreateClient();
-
-#pragma warning disable CS0618 // Type or member is obsolete
-        Handle handle = await Resolution.ResolveVerifiedHandle(
-            new Did(Did),
-            httpClient: httpClient,
-            cancellationToken: TestContext.Current.CancellationToken);
-
-        bool verified = await Resolution.VerifyHandle(
-            expectedHandle,
-            new Did(Did),
-            httpClient: httpClient,
-            cancellationToken: TestContext.Current.CancellationToken);
-#pragma warning restore CS0618 // Type or member is obsolete
-
-        Assert.Equal(expectedHandle, handle);
-        Assert.True(verified);
-    }
-
-    [Fact]
     public async Task ResolveVerifiedHandleOnlyResolvesTheClaimedHandle()
     {
         using TestDns dns = TestDns.WithNoTextRecords();

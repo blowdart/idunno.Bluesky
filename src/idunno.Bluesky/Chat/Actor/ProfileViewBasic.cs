@@ -16,20 +16,38 @@ namespace idunno.Bluesky.Chat.Actor;
 [DebuggerDisplay("{DebuggerDisplay,nq}")]
 public sealed record ProfileViewBasic : View
 {
+    /// <summary>
+    /// Initializes a new instance of the <see cref="ProfileViewBasic"/> class.
+    /// </summary>
+    /// <param name="did">The actor's decentralized identifier.</param>
+    /// <param name="handle">The actor's handle.</param>
+    /// <param name="avatar">The optional avatar URI.</param>
+    /// <param name="displayName">The optional display name.</param>
+    /// <param name="associated">The optional associated profile information.</param>
+    /// <param name="viewer">The optional viewer relationship information.</param>
+    /// <param name="labels">The optional labels applied to the actor.</param>
+    /// <param name="createdAt">The optional account creation time.</param>
+    /// <param name="verification">The optional verification state.</param>
+    /// <param name="kind">The optional kind of conversation member.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="did"/> or <paramref name="handle"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException"><paramref name="labels"/> contains a <see langword="null"/> entry.</exception>
     [JsonConstructor]
-    internal ProfileViewBasic(
+    public ProfileViewBasic(
         Did did,
         Handle handle,
-        Uri? avatar,
-        string? displayName,
-        ProfileAssociated? associated,
-        ViewerState? viewer,
-        IReadOnlyCollection<Label>? labels,
-        DateTimeOffset? createdAt,
-        VerificationState? verification,
-        MemberKind? kind)
-     : base()
+        Uri? avatar = null,
+        string? displayName = null,
+        ProfileAssociated? associated = null,
+        ViewerState? viewer = null,
+        IReadOnlyCollection<Label>? labels = null,
+        DateTimeOffset? createdAt = null,
+        VerificationState? verification = null,
+        MemberKind? kind = null)
+        : base()
     {
+        ArgumentNullException.ThrowIfNull(did);
+        ArgumentNullException.ThrowIfNull(handle);
+
         Did = did;
         Handle = handle;
         Avatar = avatar;
@@ -86,11 +104,9 @@ public sealed record ProfileViewBasic : View
     /// </remarks>
     public IReadOnlyCollection<Label> Labels
     {
-        get => _labels;
-        init => _labels = value is null ? [] : ChatCollection.Copy(value);
-    }
-
-    private readonly IReadOnlyCollection<Label> _labels = [];
+        get;
+        init => field = value is null ? [] : ChatCollection.Copy(value);
+    } = [];
 
     /// <summary>
     /// Gets the date and time the actor was created at, if any

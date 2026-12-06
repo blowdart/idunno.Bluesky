@@ -13,13 +13,14 @@ namespace idunno.Bluesky.Chat;
 public sealed record DeleteMessage : MessageLogBase
 {
     /// <summary>
-    /// Constructs a new instance of <see cref="DeleteMessage"/>.
+    /// Initializes a new instance of the <see cref="DeleteMessage"/> class.
     /// </summary>
-    /// <param name="id">The conversation identifier.</param>
+    /// <param name="conversationId">The conversation identifier.</param>
     /// <param name="revision">The conversation revision.</param>
-    /// <param name="message">A <see cref="MessageViewBase">view</see> over the message the log entry refers to.</param>
+    /// <param name="message">The message associated with the log entry.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="conversationId"/>, <paramref name="revision"/> or <paramref name="message"/> is <see langword="null"/>.</exception>
     [JsonConstructor]
-    internal DeleteMessage(string id, string revision, MessageViewBase message) : base(id, revision, message)
+    public DeleteMessage(string conversationId, string revision, MessageViewBase message) : base(conversationId, revision, message)
     {
     }
 }

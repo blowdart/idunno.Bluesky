@@ -19,4 +19,9 @@ public sealed class SuggestedFeeds : PagedViewReadOnlyCollection<GeneratorView>
     internal SuggestedFeeds(ICollection<GeneratorView> collection, string? cursor = null) : this([.. collection], cursor)
     {
     }
+
+    /// <summary>
+    /// Gets the optional identifier for the recommendation which produced this collection.
+    /// </summary>
+    public string? RecommendationId { get; internal init; }
 }

@@ -48,5 +48,19 @@ public sealed record HostDescription : Repo.AtProtoObject
     /// <summary>
     /// Gets the status of the upstream host, if any.
     /// </summary>
-    public HostStatus? Status { get; init; }
+    /// <exception cref="System.Text.Json.JsonException">The value being set has no known wire representation.</exception>
+    /// <remarks>
+    /// <para>Unrecognized values are represented by <see cref="HostStatus.Unknown"/>; their original strings are available in <see cref="StatusValue"/>.</para>
+    /// </remarks>
+    [JsonIgnore]
+    [JsonPropertyName("statusProjection")]
+    public HostStatus? Status
+    {
+        get => StatusValue is null ? null : HostStatusConverter.Parse(StatusValue);
+        init => StatusValue = value is null ? null : HostStatusConverter.ToWireValue(value.Value);
+    }
+
+    /// <summary>Gets the upstream host's original status, including unrecognized values.</summary>
+    [JsonPropertyName("status")]
+    public string? StatusValue { get; init; }
 }

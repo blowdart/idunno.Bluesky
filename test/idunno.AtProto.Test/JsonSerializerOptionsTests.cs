@@ -7,6 +7,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
 
+using idunno.AtProto.Json;
 using idunno.AtProto.Moderation;
 using idunno.AtProto.Repo;
 
@@ -22,12 +23,120 @@ public class JsonSerializerOptionsTests
         {"uri":"at://did:plc:ec72yg6n2sydzjvtovvdlxrk/app.bsky.feed.post/3kzmmwnqk2s2b","cid":"bafyreid27zk7lbis4zw5fz4podbvbs4fc5ivwji3dmrwa6zggnj4bnd57u","$type":"com.atproto.repo.strongRef"}
         """;
 
-    public static TheoryData<string> OptionsSurfaces => new()
-    {
+    public static TheoryData<string> OptionsSurfaces =>
+    [
         nameof(AtProtoJsonSerializerOptions.Options),
         nameof(AtProtoServer.AtProtoJsonSerializerOptions),
         nameof(AtProtoServer.DefaultJsonSerializerOptionsWithNoTypeResolution),
-    };
+    ];
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void CustomOpenUnionPreservesKnownAndUnknownVariants(bool known, bool preserveReferences)
+    {
+        void Configure(JsonSerializerOptions configured)
+        {
+            configured.TypeInfoResolver = TolerantTestContext.Default;
+            configured.ReferenceHandler = preserveReferences ? ReferenceHandler.Preserve : null;
+        }
+
+        JsonSerializerOptions readOptions = AtProtoJsonSerializerOptions.CreateReadOptions(Configure);
+        JsonSerializerOptions writeOptions = AtProtoJsonSerializerOptions.CreateWriteOptions(Configure);
+        string json = known
+            ? """{"$type":"example.union#known","label":"known"}"""
+            : """{"nested":{"items":[1,null]},"$type":"example.union#future"}""";
+        CustomOpenUnion value = Assert.IsType<CustomOpenUnion>(
+            JsonSerializer.Deserialize<CustomOpenUnion>(json, readOptions), exactMatch: false);
+        if (known)
+        {
+            Assert.Equal("known", Assert.IsType<CustomKnownUnion>(value).Label);
+        }
+        else
+        {
+            Assert.IsType<CustomOpenUnion>(value);
+            Assert.Equal("example.union#future", value.ExtensionData!["$type"].GetString());
+            Assert.Equal("[1,null]", value.ExtensionData["nested"].GetProperty("items").GetRawText());
+        }
+
+        CustomUnionEnvelope envelope = new() { First = value, Second = value };
+        string encoded = JsonSerializer.Serialize(envelope, writeOptions);
+        CustomUnionEnvelope result = Assert.IsType<CustomUnionEnvelope>(
+            JsonSerializer.Deserialize<CustomUnionEnvelope>(encoded, readOptions));
+        Assert.NotNull(result.First);
+        Assert.IsType(known ? typeof(CustomKnownUnion) : typeof(CustomOpenUnion), result.First);
+        if (preserveReferences)
+        {
+            Assert.Same(result.First, result.Second);
+        }
+        else
+        {
+            Assert.NotSame(result.First, result.Second);
+        }
+        if (!known)
+        {
+            Assert.Equal("example.union#future", result.First.ExtensionData!["$type"].GetString());
+            Assert.Equal("[1,null]", result.First.ExtensionData["nested"].GetProperty("items").GetRawText());
+        }
+    }
+
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("""{"$type":null}""")]
+    [InlineData("""{"$type":1}""")]
+    public void CustomOpenUnionRequiresAStringDiscriminator(string json)
+    {
+        JsonSerializerOptions options = AtProtoJsonSerializerOptions.Create(configured =>
+            configured.TypeInfoResolver = TolerantTestContext.Default);
+
+        Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<CustomOpenUnion>(json, options));
+    }
+
+    [Fact]
+    public void CustomOpenUnionWorksWithAgentJsonOptions()
+    {
+        JsonOptions configured = new();
+        configured.JsonSerializerOptions.TypeInfoResolverChain.Insert(0, TolerantTestContext.Default);
+        using AtProtoAgent agent = new(new Uri("https://offline.invalid"), new AtProtoAgentOptions { HttpJsonOptions = configured });
+
+        CustomOpenUnion result = Assert.IsType<CustomOpenUnion>(JsonSerializer.Deserialize<CustomOpenUnion>(
+            """{"$type":"example.union#future","value":1}""",
+            agent.JsonOptions.JsonSerializerOptions));
+
+        Assert.Equal("example.union#future", result.ExtensionData!["$type"].GetString());
+        Assert.Equal(1, result.ExtensionData["value"].GetInt32());
+    }
+
+    [Fact]
+    public void CustomOpenUnionWithoutExtensionDataRejectsUnknownVariants()
+    {
+        JsonSerializerOptions options = AtProtoJsonSerializerOptions.Create(configured =>
+            configured.TypeInfoResolver = TolerantTestContext.Default);
+
+        JsonException exception = Assert.Throws<JsonException>(() =>
+            JsonSerializer.Deserialize<CustomUnionWithoutExtension>(
+                """{"$type":"example.union#future","value":1}""", options));
+
+        Assert.Contains("readable and writable JSON extension data", exception.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void CustomOpenUnionWithoutExtensionDataIsRejectedAfterAnEarlierNormalizedSibling()
+    {
+        JsonSerializerOptions options = AtProtoJsonSerializerOptions.Create(configured =>
+            configured.TypeInfoResolver = TolerantTestContext.Default);
+        const string json = """
+            {"first":{"$type":"example.union#known","$via":"extension"},
+             "second":{"$type":"example.union#future","value":1}}
+            """;
+
+        JsonException exception = Assert.Throws<JsonException>(() =>
+            JsonSerializer.Deserialize<CustomMixedUnionEnvelope>(json, options));
+
+        Assert.Contains("readable and writable JSON extension data", exception.Message, StringComparison.Ordinal);
+    }
 
     [Theory]
     [MemberData(nameof(OptionsSurfaces))]
@@ -42,6 +151,34 @@ public class JsonSerializerOptionsTests
         };
 
         Assert.True(options.AllowOutOfOrderMetadataProperties);
+    }
+
+    public static TheoryData<string> PublicOptionsSurfaces =>
+    [
+        nameof(AtProtoJsonSerializerOptions.Default),
+        nameof(AtProtoJsonSerializerOptions.Options),
+        nameof(AtProtoJsonSerializerOptions.Create),
+        nameof(AtProtoJsonSerializerOptions.CreateWriteOptions),
+    ];
+
+    [Theory]
+    [MemberData(nameof(PublicOptionsSurfaces))]
+    public void PublicOptionsSurfaceOmitsUnsetOptionalProperties(string surface)
+    {
+        JsonSerializerOptions options = surface switch
+        {
+            nameof(AtProtoJsonSerializerOptions.Default) => AtProtoJsonSerializerOptions.Default,
+            nameof(AtProtoJsonSerializerOptions.Options) => AtProtoJsonSerializerOptions.Options,
+            nameof(AtProtoJsonSerializerOptions.Create) => AtProtoJsonSerializerOptions.Create(_ => { }),
+            nameof(AtProtoJsonSerializerOptions.CreateWriteOptions) => AtProtoJsonSerializerOptions.CreateWriteOptions(_ => { }),
+            _ => throw new InvalidOperationException($"Unknown surface {surface}."),
+        };
+
+        string json = JsonSerializer.Serialize(
+            new Space.MemberSpacePolicy { PublicRead = true },
+            options.GetTypeInfo(typeof(Space.MemberSpacePolicy)));
+
+        Assert.Equal("""{"$type":"com.atproto.memberspace.policy","publicRead":true}""", json);
     }
 
     [Fact]
@@ -346,7 +483,7 @@ public class JsonSerializerOptionsTests
         {
             supplied.JsonSerializerOptions.TypeInfoResolverChain.Insert(0, TolerantTestContext.Default);
         }
-        var resolver = supplied.JsonSerializerOptions.TypeInfoResolver;
+        IJsonTypeInfoResolver? resolver = supplied.JsonSerializerOptions.TypeInfoResolver;
         int converters = supplied.JsonSerializerOptions.Converters.Count;
         using AtProtoAgent agent = builder
             ? agentBuilder.Build()
@@ -442,6 +579,8 @@ public class JsonSerializerOptionsTests
     public void PropertyConvertersPreserveNullHandling(string json)
     {
         JsonSerializerOptions options = AtProtoJsonSerializerOptions.Options;
+        // These assertions cover the serializer's write-nulls policy; the SDK default omits nulls.
+        options.DefaultIgnoreCondition = JsonIgnoreCondition.Never;
         options.TypeInfoResolverChain.Add(TolerantTestContext.Default);
         PropertyRecord record = Assert.IsType<PropertyRecord>(JsonSerializer.Deserialize<PropertyRecordBase>(json, options));
         Assert.Null(record.Reference);
@@ -456,7 +595,11 @@ public class JsonSerializerOptionsTests
     public void TypeAttachedReferenceConvertersPreserveNullSentinelsAndDefaultNullPolicy(bool normalizeOuter)
     {
         JsonSerializerOptions options = AtProtoJsonSerializerOptions.Create(mutable =>
-            mutable.TypeInfoResolver = TolerantTestContext.Default);
+        {
+            mutable.TypeInfoResolver = TolerantTestContext.Default;
+            // These assertions cover the serializer's write-nulls policy; the SDK default omits nulls.
+            mutable.DefaultIgnoreCondition = JsonIgnoreCondition.Never;
+        });
         string metadata = normalizeOuter ? "\"$via\":\"outer\"," : "";
         string sentinelJson = $$"""{"$type":"test.nullSentinel",{{metadata}}"value":null}""";
         SentinelNullRecord sentinel = Assert.IsType<SentinelNullRecord>(
@@ -480,7 +623,11 @@ public class JsonSerializerOptionsTests
     public void TypeAttachedReferenceConvertersPreserveNullRejection(bool normalizeOuter)
     {
         JsonSerializerOptions options = AtProtoJsonSerializerOptions.Create(mutable =>
-            mutable.TypeInfoResolver = TolerantTestContext.Default);
+        {
+            mutable.TypeInfoResolver = TolerantTestContext.Default;
+            // These assertions cover the serializer's write-nulls policy; the SDK default omits nulls.
+            mutable.DefaultIgnoreCondition = JsonIgnoreCondition.Never;
+        });
         string metadata = normalizeOuter ? "\"$via\":\"outer\"," : "";
         string json = $$"""{"$type":"test.nullRejected",{{metadata}}"value":null}""";
         Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<NullPolicyRecordBase>(json, options));
@@ -569,11 +716,11 @@ public class JsonSerializerOptionsTests
         Assert.Equal("extension", nested.ExtensionData!["$via"].GetString());
     }
 
-    public static TheoryData<string> SharedOptionsSurfaces => new()
-    {
+    public static TheoryData<string> SharedOptionsSurfaces =>
+    [
         nameof(AtProtoJsonSerializerOptions.Default),
         nameof(AtProtoServer.AtProtoJsonSerializerOptions),
-    };
+    ];
 
     [Theory]
     [MemberData(nameof(SharedOptionsSurfaces))]
@@ -714,10 +861,10 @@ public class JsonSerializerOptionsTests
         JsonSerializerOptions options = AtProtoJsonSerializerOptions.Create(mutable =>
             mutable.TypeInfoResolver = TolerantTestContext.Default);
 
-        PolymorphicListContract values = Assert.IsAssignableFrom<PolymorphicListContract>(
-            JsonSerializer.Deserialize<PolymorphicListContract>(json, options));
+        PolymorphicListContract values = Assert.IsType<PolymorphicListContract>(
+            JsonSerializer.Deserialize<PolymorphicListContract>(json, options), exactMatch: false);
 
-        Assert.Equal([1, 2], Assert.IsAssignableFrom<IList<int>>(values));
+        Assert.Equal([1, 2], Assert.IsType<IList<int>>(values, exactMatch: false));
     }
 
     [Theory]
@@ -978,10 +1125,13 @@ public class JsonSerializerOptionsTests
             mutable.TypeInfoResolver = TolerantTestContext.Default;
             mutable.ReferenceHandler = ReferenceHandler.Preserve;
         });
-        NestedCustomRecord shared = new() { Value = "shared" };
-        shared.ExtensionData = new()
+        NestedCustomRecord shared = new()
         {
-            ["$via"] = JsonSerializer.SerializeToElement("extension")
+            Value = "shared",
+            ExtensionData = new()
+            {
+                ["$via"] = JsonSerializer.SerializeToElement("extension")
+            }
         };
         CollectionRecord record = new();
         record.Records.Add(shared);
@@ -1584,10 +1734,16 @@ public class JsonSerializerOptionsTests
         {
             mutable.TypeInfoResolver = TolerantTestContext.Default;
             mutable.ReferenceHandler = ReferenceHandler.IgnoreCycles;
+            // These assertions cover the serializer's write-nulls policy; the SDK default omits nulls.
+            mutable.DefaultIgnoreCondition = JsonIgnoreCondition.Never;
         });
         List<CycleNodeBase> nodes = [];
-        CycleNode node = new() { Value = "node", Parent = nodes };
-        node.ExtensionData = new() { ["$via"] = JsonSerializer.SerializeToElement("extension") };
+        CycleNode node = new()
+        {
+            Value = "node",
+            Parent = nodes,
+            ExtensionData = new() { ["$via"] = JsonSerializer.SerializeToElement("extension") }
+        };
         nodes.Add(node);
 
         string json = JsonSerializer.Serialize(nodes, options);
@@ -1673,6 +1829,43 @@ internal sealed class CustomCompositeTypeInfoResolver : IJsonTypeInfoResolver
         return null;
     }
 }
+
+[JsonPolymorphic]
+[JsonDerivedType(typeof(CustomKnownUnion), "example.union#known")]
+internal record CustomOpenUnion : IOpenLexiconUnion
+{
+    [JsonExtensionData]
+    public IDictionary<string, JsonElement>? ExtensionData { get; set; }
+}
+
+internal sealed record CustomKnownUnion : CustomOpenUnion
+{
+    public string? Label { get; set; }
+}
+
+internal sealed class CustomUnionEnvelope
+{
+    public CustomOpenUnion? First { get; set; }
+
+    public CustomOpenUnion? Second { get; set; }
+}
+
+internal sealed class CustomMixedUnionEnvelope
+{
+    public CustomOpenUnion? First { get; set; }
+
+    public CustomUnionWithoutExtension? Second { get; set; }
+}
+
+[JsonPolymorphic]
+[JsonDerivedType(typeof(CustomKnownUnionWithoutExtension), "example.union#known")]
+internal record CustomUnionWithoutExtension : IOpenLexiconUnion
+{
+    [JsonIgnore]
+    public IDictionary<string, JsonElement>? ExtensionData { get; set; }
+}
+
+internal sealed record CustomKnownUnionWithoutExtension : CustomUnionWithoutExtension;
 
 internal sealed class IgnoredPayload;
 
@@ -2025,7 +2218,7 @@ internal abstract class AliasComparerRecordBase;
 internal sealed class AliasComparerRecord : AliasComparerRecordBase
 {
     [JsonExtensionData]
-    public AliasComparerExtensionData ExtensionData { get; set; } = new();
+    public AliasComparerExtensionData ExtensionData { get; set; } = [];
 }
 
 internal sealed class AliasComparerExtensionData : Dictionary<string, JsonElement>
@@ -2323,6 +2516,10 @@ internal sealed class RejectedNullConverter : JsonConverter<RejectedNullValue>
 }
 
 [JsonSourceGenerationOptions(GenerationMode = JsonSourceGenerationMode.Metadata)]
+[JsonSerializable(typeof(CustomOpenUnion))]
+[JsonSerializable(typeof(CustomUnionEnvelope))]
+[JsonSerializable(typeof(CustomMixedUnionEnvelope))]
+[JsonSerializable(typeof(CustomUnionWithoutExtension))]
 [JsonSerializable(typeof(LateBoundRecordBase))]
 [JsonSerializable(typeof(LateBoundRecord))]
 [JsonSerializable(typeof(CustomStructRecordBase))]

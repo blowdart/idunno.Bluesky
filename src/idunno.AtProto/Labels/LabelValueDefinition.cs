@@ -1,6 +1,8 @@
 // Copyright (c) Barry Dorrans. All rights reserved.
 // Licensed under the MIT License.
 
+using System.Text.Json.Serialization;
+
 namespace idunno.AtProto.Labels;
 
 /// <summary>
@@ -40,16 +42,24 @@ public sealed record LabelValueDefinition
     /// <summary>
     /// Gets the default setting for the label, if any.
     /// </summary>
-    public string DefaultSetting { get; init; } = "warn";
+    public string DefaultSetting
+    {
+        get;
+        init => field = value ?? "warn";
+    } = "warn";
 
     /// <summary>
     /// Gets a flag indicating if the user needs to have adult content enabled to configure the label.
     /// </summary>
-    public bool AdultOnly { get; init; }
+    public bool? AdultOnly { get; init; }
 
     /// <summary>
     /// A collection of strings which describe the label in the UI, localized into a specific language.
     /// </summary>
+    /// <remarks>
+    /// <para>The Lexicon requires <c>locales</c>, so JSON that omits it fails deserialization. It may be empty.</para>
+    /// </remarks>
+    [JsonRequired]
     public ICollection<LabelValueDefinitionStrings> Locales { get; init; } = [];
 }
 

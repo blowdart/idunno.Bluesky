@@ -3,6 +3,7 @@
 
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
+using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -11,6 +12,8 @@ using idunno.AtProto.Authentication;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.AspNetCore.WebUtilities;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Testing;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
 
@@ -30,6 +33,182 @@ public class OAuthLoginResponseTests
     private static readonly Uri s_returnUri = new("https://client.test/callback");
 
     private static readonly string s_signingKeyJson = CreatePublicSigningKeyJson();
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PublicClientsRetryNonceChallengesWithoutAddingClientAssertions(bool restoreState)
+    {
+        LoginTestServer server = new() { ChallengeNonce = true };
+        OAuthClient client = CreateClient(server);
+        await client.BuildOAuth2LoginUri(
+            service: s_service,
+            authority: s_authority,
+            returnUri: s_returnUri,
+            cancellationToken: TestContext.Current.CancellationToken);
+        OAuthLoginState state = client.State!;
+        DPoPAccessCredentials? credentials = restoreState
+            ? await CreateClient(server).ProcessOAuth2Response(state, CallbackData(state.State), TestContext.Current.CancellationToken)
+            : await client.ProcessOAuth2LoginResponse(CallbackData(state.State), cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.NotNull(credentials);
+        Assert.Empty(server.ParClientAssertion!);
+        Assert.Empty(server.TokenClientAssertion!);
+        DPoPAccessCredentials? refreshed = await CreateClient(server).RefreshCredentials(
+            refreshCredential: new DPoPRefreshCredential(credentials),
+            authority: s_authority,
+            cancellationToken: TestContext.Current.CancellationToken);
+        Assert.NotNull(refreshed);
+        Assert.Empty(server.TokenClientAssertion!);
+    }
+
+    [Fact]
+    public async Task LoginResourceRequestsAndRefreshKeepNoncesAtTheirDestinationOrigins()
+    {
+        Uri service = new("https://pds.other.test:8443");
+        LoginTestServer server = new();
+        OAuthClient client = CreateClient(server);
+        await client.BuildOAuth2LoginUri(
+            service: service,
+            authority: s_authority,
+            returnUri: s_returnUri,
+            cancellationToken: TestContext.Current.CancellationToken);
+        OAuthLoginState state = OAuthLoginState.FromJson(client.State!.ToJson())!;
+        Assert.Equal("par-success-nonce", state.DPoPNonces[s_authority.GetLeftPart(UriPartial.Authority)]);
+
+        DPoPAccessCredentials? credentials = await CreateClient(server).ProcessOAuth2Response(
+            state,
+            CallbackData(state.State),
+            TestContext.Current.CancellationToken);
+        Assert.NotNull(credentials);
+        Assert.Equal("par-success-nonce", Assert.Single(server.TokenNonces));
+        using HttpClient httpClient = server.TestServer.CreateClient();
+        AtProtoHttpClient<string> resourceClient = new();
+        AtProtoHttpResult<string> resource = await resourceClient.Get(
+            service: service,
+            endpoint: "/resource",
+            credentials: credentials,
+            httpClient: httpClient,
+            cancellationToken: TestContext.Current.CancellationToken);
+        Assert.True(resource.Succeeded);
+        Assert.Equal([null, "pds-nonce"], server.ResourceNonces);
+
+        DPoPAccessCredentials restored = new(
+            service: service,
+            accessJwt: credentials.AccessJwt,
+            refreshToken: credentials.RefreshToken,
+            dPoPProofKey: credentials.DPoPProofKey,
+            dPoPNonce: credentials.DPoPNonce)
+        {
+            DPoPNonces = credentials.DPoPNonces
+        };
+        server.IssuedNonce = "refresh-success-nonce";
+        DPoPAccessCredentials? refreshed = await CreateClient(server).RefreshCredentials(
+            refreshCredential: new DPoPRefreshCredential(restored),
+            authority: s_authority,
+            cancellationToken: TestContext.Current.CancellationToken);
+        Assert.NotNull(refreshed);
+        Assert.Equal("serverIssuedNonce", server.TokenNonces[^1]);
+        Assert.Equal("refresh-success-nonce", refreshed.DPoPNonces[s_authority.GetLeftPart(UriPartial.Authority)]);
+        Assert.Equal("pds-rotated-nonce", refreshed.DPoPNonces[service.GetLeftPart(UriPartial.Authority)]);
+
+        resource = await resourceClient.Get(
+            service: service,
+            endpoint: "/resource",
+            credentials: refreshed,
+            httpClient: httpClient,
+            cancellationToken: TestContext.Current.CancellationToken);
+        Assert.True(resource.Succeeded);
+        Assert.Equal("pds-rotated-nonce", server.ResourceNonces[^1]);
+        Assert.Equal("refresh-success-nonce", refreshed.DPoPNonces[s_authority.GetLeftPart(UriPartial.Authority)]);
+        DPoPAccessCredentials? refreshedAgain = await CreateClient(server).RefreshCredentials(
+            refreshCredential: new DPoPRefreshCredential(refreshed),
+            authority: s_authority,
+            cancellationToken: TestContext.Current.CancellationToken);
+        Assert.NotNull(refreshedAgain);
+        Assert.Equal("refresh-success-nonce", server.TokenNonces[^1]);
+    }
+
+    [Theory]
+    [InlineData("""["ES256"]""", "ES256")]
+    [InlineData("""["PS256"]""", "PS256")]
+    [InlineData("""["RS256"]""", "RS256")]
+    [InlineData("""["PS256","ES256"]""", "ES256")]
+    public async Task NewLoginsNegotiateProofAlgorithmsAndKeepTheKeyAfterStateRestorationAndRefresh(string advertised, string expected)
+    {
+        LoginTestServer server = new() { DPoPAlgorithms = advertised };
+        OAuthClient client = CreateClient(server);
+        await client.BuildOAuth2LoginUri(
+            service: s_service,
+            authority: s_authority,
+            returnUri: s_returnUri,
+            cancellationToken: TestContext.Current.CancellationToken);
+        OAuthLoginState state = OAuthLoginState.FromJson(client.State!.ToJson())!;
+        Assert.Equal(expected, new JsonWebKey(state.ProofKey).Alg);
+
+        server.DPoPAlgorithms = """["unsupported"]""";
+        DPoPAccessCredentials? credentials = await CreateClient(server).ProcessOAuth2Response(
+            state,
+            CallbackData(state.State),
+            TestContext.Current.CancellationToken);
+        Assert.NotNull(credentials);
+        Assert.Equal(expected, server.TokenProofAlgorithm);
+        Assert.Equal(state.ProofKey, credentials.DPoPProofKey);
+        DPoPAccessCredentials? refreshed = await CreateClient(server).RefreshCredentials(
+            refreshCredential: new DPoPRefreshCredential(credentials),
+            authority: s_authority,
+            cancellationToken: TestContext.Current.CancellationToken);
+        Assert.NotNull(refreshed);
+        Assert.Equal(state.ProofKey, refreshed.DPoPProofKey);
+        Assert.Equal(expected, server.TokenProofAlgorithm);
+    }
+
+    [Theory]
+    [InlineData("""[]""")]
+    [InlineData("""["none","HS256","ES384"]""")]
+    [InlineData("""["es256"]""")]
+    public async Task NewLoginsFailExplicitlyWhenNoProofAlgorithmOverlaps(string advertised)
+    {
+        LoginTestServer server = new() { DPoPAlgorithms = advertised };
+        OAuthClient client = CreateClient(server);
+        await Assert.ThrowsAsync<OAuthException>(() => client.BuildOAuth2LoginUri(
+            service: s_service,
+            authority: s_authority,
+            returnUri: s_returnUri,
+            cancellationToken: TestContext.Current.CancellationToken));
+        Assert.Null(client.State);
+        Assert.Null(server.RequestedClientId);
+    }
+
+    [Theory]
+    [InlineData("""["ES256"]""", true)]
+    [InlineData("""["RS256","ES256"]""", true)]
+    [InlineData("""["RS256"]""", false)]
+    [InlineData("""[]""", false)]
+    public async Task ConfidentialLoginsRequireASupportedConfiguredSigningAlgorithm(string algorithms, bool compatible)
+    {
+        LoginTestServer server = new() { ClientSigningAlgorithms = algorithms };
+        OAuthOptions options = new(ClientId, s_returnUri) { ClientSigningKey = OAuthClientSigningKey.Generate("active") };
+        OAuthClient client = CreateClient(server, options);
+        if (!compatible)
+        {
+            await Assert.ThrowsAsync<OAuthException>(() => client.BuildOAuth2LoginUri(
+                service: s_service,
+                authority: s_authority,
+                returnUri: s_returnUri,
+                cancellationToken: TestContext.Current.CancellationToken));
+            Assert.Null(server.ParClientAssertion);
+            return;
+        }
+
+        await client.BuildOAuth2LoginUri(
+            service: s_service,
+            authority: s_authority,
+            returnUri: s_returnUri,
+            cancellationToken: TestContext.Current.CancellationToken);
+        Assert.Equal("active", new JsonWebToken(server.ParClientAssertion!).Kid);
+        Assert.Equal("active", client.State!.ClientSigningKeyId);
+    }
 
     [Theory]
     [InlineData(false, false)]
@@ -264,6 +443,43 @@ public class OAuthLoginResponseTests
         Assert.Equal(server.RequestedClientId, server.RefreshRequestedClientId);
     }
 
+    [Fact]
+    public async Task LoginAndRefreshWarnForAnAffectedGrantedSpaceAuthority()
+    {
+        const string accountDid = "did:web:localhost%3A8080";
+        const string granted = "atproto space:my.bulletin.board?authority=did:web:localhost%3A8080&skey=self&action=read_self";
+        using FakeLoggerProvider provider = new();
+        using ILoggerFactory loggerFactory = LoggerFactory.Create(builder => builder.AddProvider(provider));
+        LoginTestServer server = new() { TokenSubject = accountDid, ResponseScope = granted };
+        OAuthOptions options = new(ClientId, s_returnUri)
+        {
+            Scopes = ["atproto", "space:my.bulletin.board?skey=self&action=read_self"]
+        };
+        OAuthClient client = CreateClient(server, options, loggerFactory);
+
+        await client.BuildOAuth2LoginUri(
+            service: s_service,
+            authority: s_authority,
+            returnUri: s_returnUri,
+            cancellationToken: TestContext.Current.CancellationToken);
+        OAuthLoginState state = client.State!;
+        DPoPAccessCredentials? credentials = await client.ProcessOAuth2LoginResponse(
+            CallbackData(state.State),
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.NotNull(credentials);
+        Assert.Equal(accountDid, credentials.Did.ToString());
+        Assert.Single(provider.Collector.GetSnapshot(), record => record.Id.Id == 608 && record.Level == LogLevel.Warning);
+
+        DPoPAccessCredentials? refreshed = await client.RefreshCredentials(
+            new DPoPRefreshCredential(credentials),
+            s_authority,
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.NotNull(refreshed);
+        Assert.Equal(2, provider.Collector.GetSnapshot().Count(record => record.Id.Id == 608 && record.Level == LogLevel.Warning));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -311,6 +527,138 @@ public class OAuthLoginResponseTests
         Assert.NotNull(refreshed);
         Assert.Equal("active", refreshed.ClientSigningKeyId);
         Assert.Equal("active", new JsonWebToken(server.TokenClientAssertion!).Kid);
+    }
+
+    [Theory]
+    [InlineData("atproto transition:generic", true)]
+    [InlineData("transition:generic", false)]
+    public async Task RefreshValidatesTheTokenResponseScopeWhenTheAccessTokenHasNoScopeClaim(string responseScope, bool accepted)
+    {
+        LoginTestServer server = new() { OmitJwtScope = true };
+        OAuthClient client = CreateClient(server);
+        DPoPAccessCredentials credentials = new(
+            s_service,
+            CreateAccessJwt(new Did(AccountDid)),
+            "refreshToken",
+            JwtBuilder.CreateProofKey(),
+            "nonce")
+        {
+            OAuthClientId = ClientId,
+            RequestedScope = "atproto"
+        };
+        server.ResponseScope = responseScope;
+
+        Task<DPoPAccessCredentials?> refresh = client.RefreshCredentials(
+            new DPoPRefreshCredential(credentials),
+            s_authority,
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        if (accepted)
+        {
+            Assert.NotNull(await refresh);
+        }
+        else
+        {
+            await Assert.ThrowsAsync<OAuthException>(() => refresh);
+        }
+    }
+
+    [Theory]
+    [InlineData(true, "atproto transition:generic", true)]
+    [InlineData(true, "transition:generic", false)]
+    [InlineData(false, "", false)]
+    [InlineData(false, "transition:generic", false)]
+    public async Task RefreshAfterNonceRetryValidatesTheFinalResponseScopeBeforeTheJwtScopeClaim(
+        bool omitJwtScope,
+        string responseScope,
+        bool accepted)
+    {
+        LoginTestServer server = new() { ChallengeNonce = true, OmitJwtScope = omitJwtScope, ResponseScope = responseScope };
+        using ECDsa key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        OAuthOptions options = new(ClientId, s_returnUri)
+        {
+            ClientSigningKey = OAuthClientSigningKey.FromPem(key.ExportPkcs8PrivateKeyPem(), "active")
+        };
+        DPoPAccessCredentials credentials = new(
+            s_service,
+            CreateAccessJwt(new Did(AccountDid)),
+            "refreshToken",
+            JwtBuilder.CreateProofKey(),
+            "nonce")
+        {
+            OAuthClientId = ClientId,
+            RequestedScope = "atproto"
+        };
+
+        Task<DPoPAccessCredentials?> refresh = CreateClient(server, options).RefreshCredentials(
+            new DPoPRefreshCredential(credentials),
+            s_authority,
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        if (accepted)
+        {
+            Assert.NotNull(await refresh);
+        }
+        else
+        {
+            await Assert.ThrowsAsync<OAuthException>(() => refresh);
+        }
+
+        Assert.Equal(["refresh_token", "refresh_token"], server.AssertionOperations);
+    }
+
+    [Theory]
+    [InlineData("text/plain", true, "atproto", true)]
+    [InlineData(null, true, "atproto", true)]
+    [InlineData("application/json; charset=utf-8", true, "atproto", true)]
+    [InlineData("text/plain", false, "transition:generic", false)]
+    [InlineData(null, false, "transition:generic", false)]
+    [InlineData("text/plain", false, "", false)]
+    public async Task RefreshValidatesTheResponseScopeRegardlessOfTheTokenResponseContentType(
+        string? contentType,
+        bool omitJwtScope,
+        string responseScope,
+        bool accepted)
+    {
+        LoginTestServer server = new()
+        {
+            OmitJwtScope = omitJwtScope,
+            ResponseScope = responseScope,
+            TokenResponseContentType = contentType
+        };
+
+        Task<DPoPAccessCredentials?> refresh = CreateClient(server).RefreshCredentials(
+            CreateRefreshCredential(),
+            s_authority,
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        if (accepted)
+        {
+            Assert.NotNull(await refresh);
+        }
+        else
+        {
+            await Assert.ThrowsAsync<OAuthException>(() => refresh);
+        }
+    }
+
+    [Fact]
+    public async Task RefreshDoesNotReuseTheScopeCapturedByAnEarlierRefresh()
+    {
+        LoginTestServer server = new() { OmitJwtScope = true, ResponseScope = "atproto" };
+        OAuthClient client = CreateClient(server);
+
+        Assert.NotNull(await client.RefreshCredentials(
+            CreateRefreshCredential(),
+            s_authority,
+            cancellationToken: TestContext.Current.CancellationToken));
+
+        server.OmitResponseScope = true;
+
+        await Assert.ThrowsAsync<OAuthException>(() => client.RefreshCredentials(
+            CreateRefreshCredential(),
+            s_authority,
+            cancellationToken: TestContext.Current.CancellationToken));
     }
 
     [Theory]
@@ -737,7 +1085,7 @@ public class OAuthLoginResponseTests
         foreach (string field in new[]
         {
             "_loginGeneration", "_authorizeState", "_expectedAuthority", "_expectedService", "_proofKey",
-            "_stateExtraProperties", "_loginClientId", "_loginRequestedScope", "_loginSigningKeyId"
+            "_stateExtraProperties", "_loginClientId", "_loginRequestedScope", "_loginSigningKeyId", "_loginNonces"
         })
         {
             Assert.Null(GetPrivateField(client, field));
@@ -754,10 +1102,25 @@ public class OAuthLoginResponseTests
         }
     }
 
-    private static OAuthClient CreateClient(LoginTestServer server, OAuthOptions? options = null) =>
+    /// <summary>
+    /// Creates a refresh credential for the test account whose original request asked for the <c>atproto</c> scope.
+    /// </summary>
+    private static DPoPRefreshCredential CreateRefreshCredential() =>
+        new(new DPoPAccessCredentials(
+            s_service,
+            CreateAccessJwt(new Did(AccountDid)),
+            "refreshToken",
+            JwtBuilder.CreateProofKey(),
+            "nonce")
+        {
+            OAuthClientId = ClientId,
+            RequestedScope = "atproto"
+        });
+
+    private static OAuthClient CreateClient(LoginTestServer server, OAuthOptions? options = null, ILoggerFactory? loggerFactory = null) =>
         new(httpClientConfigurator: httpClient => httpClient,
             innerHandlerFactory: server.TestServer.CreateHandler,
-            loggerFactory: null,
+            loggerFactory: loggerFactory,
             options: options ?? new OAuthOptions(ClientId, s_returnUri));
 
     private static string CreateAccessJwt(Did did) =>
@@ -792,7 +1155,11 @@ public class OAuthLoginResponseTests
     private sealed class LoginTestServer
     {
         private readonly List<string> _tokenRequestProofKeyThumbprints = [];
+#if NET9_0_OR_GREATER
+        private readonly Lock _lock = new();
+#else
         private readonly object _lock = new();
+#endif
 
         internal LoginTestServer()
         {
@@ -806,7 +1173,38 @@ public class OAuthLoginResponseTests
         /// </summary>
         internal bool IssueBearerToken { get; set; }
 
+        internal string DPoPAlgorithms { get; set; } = """["ES256","PS256","RS256"]""";
+
+        internal string ClientSigningAlgorithms { get; set; } = """["ES256"]""";
+
+        internal string? TokenProofAlgorithm { get; private set; }
+
+        internal List<string?> TokenNonces { get; } = [];
+
+        internal List<string?> ResourceNonces { get; } = [];
+
+        internal string IssuedNonce { get; set; } = "serverIssuedNonce";
+
         internal bool ChallengeNonce { get; set; }
+
+        internal bool OmitJwtScope { get; set; }
+
+        internal string ResponseScope { get; set; } = "atproto";
+
+        /// <summary>
+        /// Gets or sets the subject DID issued in access tokens.
+        /// </summary>
+        internal string TokenSubject { get; set; } = AccountDid;
+
+        /// <summary>
+        /// Gets or sets a value indicating whether the token response omits its top level <c>scope</c> member.
+        /// </summary>
+        internal bool OmitResponseScope { get; set; }
+
+        /// <summary>
+        /// Gets or sets the <c>Content-Type</c> of successful token responses; <see langword="null"/> sends none.
+        /// </summary>
+        internal string? TokenResponseContentType { get; set; } = "application/json";
 
         internal bool GateTokenRequests { get; set; }
 
@@ -881,6 +1279,8 @@ public class OAuthLoginResponseTests
                           "end_session_endpoint": "https://{{DomainName}}/logout",
                           "jwks_uri": "https://{{DomainName}}/jwks",
                           "response_types_supported": [ "code" ],
+                          "dpop_signing_alg_values_supported": {{DPoPAlgorithms}},
+                          "token_endpoint_auth_signing_alg_values_supported": {{ClientSigningAlgorithms}},
                           "grant_types_supported": [ "authorization_code", "refresh_token" ],
                           "code_challenge_methods_supported": [ "S256" ]
                         }
@@ -905,6 +1305,7 @@ public class OAuthLoginResponseTests
                     }
 
                     response.StatusCode = StatusCodes.Status201Created;
+                    response.Headers["DPoP-Nonce"] = "par-success-nonce";
                     response.ContentType = "application/json";
                     await response.WriteAsync("""{"request_uri":"urn:ietf:params:oauth:request_uri:test","expires_in":90}""");
                     return;
@@ -930,6 +1331,9 @@ public class OAuthLoginResponseTests
                     }
 
                     RecordProofKey(request);
+                    TokenProofAlgorithm = new JsonWebToken(request.Headers["DPoP"].ToString()).Alg;
+                    JsonWebToken tokenProof = new(request.Headers["DPoP"].ToString());
+                    TokenNonces.Add(tokenProof.TryGetClaim("nonce", out Claim? tokenNonce) ? tokenNonce.Value : null);
                     IFormCollection tokenForm = await request.ReadFormAsync();
                     TokenClientAssertion = tokenForm["client_assertion"].ToString();
                     TokenRedirectUri = tokenForm["redirect_uri"].ToString();
@@ -949,17 +1353,34 @@ public class OAuthLoginResponseTests
                         TokenRequestedClientId = tokenForm["client_id"].ToString();
                     }
 
-                    response.Headers["DPoP-Nonce"] = "serverIssuedNonce";
-                    response.ContentType = "application/json";
+                    string scopeMember = OmitResponseScope ? string.Empty : $",\n  \"scope\": \"{ResponseScope}\"";
+                    response.Headers["DPoP-Nonce"] = IssuedNonce;
+                    response.ContentType = TokenResponseContentType;
                     await response.WriteAsync($$"""
                         {
-                          "access_token": "{{CreateAccessJwt(new Did(AccountDid))}}",
+                          "access_token": "{{(OmitJwtScope ? JwtBuilder.CreateJwt(new Did(TokenSubject), issuer: Authority, audience: ServerDid) : CreateAccessJwt(new Did(TokenSubject)))}}",
                           "token_type": "{{(IssueBearerToken ? "Bearer" : "DPoP")}}",
                           "expires_in": 900,
-                          "refresh_token": "refreshToken",
-                          "scope": "atproto"
+                          "refresh_token": "refreshToken"{{scopeMember}}
                         }
                         """);
+                    return;
+
+                case "/resource":
+                    JsonWebToken resourceProof = new(request.Headers["DPoP"].ToString());
+                    string? resourceNonce = resourceProof.TryGetClaim("nonce", out Claim? nonceClaim) ? nonceClaim.Value : null;
+                    ResourceNonces.Add(resourceNonce);
+                    response.ContentType = "application/json";
+                    if (resourceNonce is not ("pds-nonce" or "pds-rotated-nonce"))
+                    {
+                        response.StatusCode = StatusCodes.Status401Unauthorized;
+                        response.Headers["DPoP-Nonce"] = "pds-nonce";
+                        await response.WriteAsync("""{"error":"use_dpop_nonce"}""");
+                        return;
+                    }
+
+                    response.Headers["DPoP-Nonce"] = "pds-rotated-nonce";
+                    await response.WriteAsync("{}");
                     return;
 
                 case "/xrpc/com.atproto.server.describeServer":
@@ -975,9 +1396,12 @@ public class OAuthLoginResponseTests
 
         private async Task<bool> ChallengeOrRejectAssertion(HttpContext context, string assertion, string operation)
         {
-            string jti = new JsonWebToken(assertion).Id;
-            bool reused = AssertionJtis.Contains(jti, StringComparer.Ordinal);
-            AssertionJtis.Add(jti);
+            string? jti = string.IsNullOrEmpty(assertion) ? null : new JsonWebToken(assertion).Id;
+            bool reused = jti is not null && AssertionJtis.Contains(jti, StringComparer.Ordinal);
+            if (jti is not null)
+            {
+                AssertionJtis.Add(jti);
+            }
             AssertionOperations.Add(operation);
             string nonce = $"{operation}-nonce";
             JsonWebToken proof = new(context.Request.Headers["DPoP"].ToString());

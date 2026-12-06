@@ -9,13 +9,15 @@ namespace idunno.Bluesky.Json;
 
 internal static class DiscriminatedJson
 {
-    internal static object? Deserialize(JsonElement element, JsonTypeInfo typeInfo)
+    internal static object? Deserialize(JsonElement element, JsonTypeInfo typeInfo, bool discardDollarPrefixedProperties = false)
     {
         ArrayBufferWriter<byte> buffer = new();
         using (Utf8JsonWriter writer = new(buffer))
         {
             writer.WriteStartObject();
-            foreach (JsonProperty property in element.EnumerateObject().Where(property => !property.NameEquals("$type")))
+            foreach (JsonProperty property in element.EnumerateObject().Where(property =>
+                !property.NameEquals("$type") &&
+                (!discardDollarPrefixedProperties || !property.Name.StartsWith('$'))))
             {
                 property.WriteTo(writer);
             }

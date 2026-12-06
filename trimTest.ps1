@@ -11,7 +11,7 @@
     * Offline execution of trimmed and Native AOT binaries which call public, unauthenticated AT Protocol and Bluesky APIs.
     * The same offline smoke test against locally packed NuGet packages.
 
-    The Razor Pages UI package is explicitly excluded because ASP.NET Core Razor Pages do not support trimming or Native AOT.
+    The Razor Pages UI packages are explicitly excluded because ASP.NET Core Razor Pages do not support trimming or Native AOT.
 
 .PARAMETER Rid
     The runtime identifier to publish for. Defaults to the runtime identifier of the machine running the script.
@@ -79,6 +79,7 @@ $analysisProjects = @(
 $supportedProjects = @(
     'src/idunno.AtProto.Types/idunno.AtProto.Types.csproj',
     'src/idunno.AtProto/idunno.AtProto.csproj',
+    'src/idunno.AtProto.AspNet.Spaces/idunno.AtProto.AspNet.Spaces.csproj',
     'src/idunno.AtProto.OAuthCallback/idunno.AtProto.OAuthCallback.csproj',
     'src/idunno.Bluesky/idunno.Bluesky.csproj',
     'src/idunno.Bluesky.AspNet.Authentication/idunno.Bluesky.AspNet.Authentication.csproj',
@@ -86,15 +87,31 @@ $supportedProjects = @(
     'src/idunno.Bluesky.AspNet.Authentication.PostgreSQL/idunno.Bluesky.AspNet.Authentication.PostgreSQL.csproj',
     'src/idunno.Bluesky.AspNet.Authentication.Redis/idunno.Bluesky.AspNet.Authentication.Redis.csproj',
     'src/idunno.Bluesky.AspNet.Authentication.SQLite/idunno.Bluesky.AspNet.Authentication.SQLite.csproj',
+    'src/idunno.Bluesky.AspNet.Labeler/idunno.Bluesky.AspNet.Labeler.csproj',
     'src/idunno.Bluesky.BotSdk/idunno.Bluesky.BotSdk.csproj',
     'src/idunno.Bluesky.BotSdk.MySQL/idunno.Bluesky.BotSdk.MySQL.csproj',
     'src/idunno.Bluesky.BotSdk.PostgreSQL/idunno.Bluesky.BotSdk.PostgreSQL.csproj',
-    'src/idunno.Bluesky.BotSdk.SQLite/idunno.Bluesky.BotSdk.SQLite.csproj'
+    'src/idunno.Bluesky.BotSdk.SQLite/idunno.Bluesky.BotSdk.SQLite.csproj',
+    'src/idunno.Bluesky.Labeler/idunno.Bluesky.Labeler.csproj',
+    'src/idunno.Bluesky.Labeler.Agent/idunno.Bluesky.Labeler.Agent.csproj',
+    'src/idunno.Bluesky.Labeler.MySQL/idunno.Bluesky.Labeler.MySQL.csproj',
+    'src/idunno.Bluesky.Labeler.PostgreSQL/idunno.Bluesky.Labeler.PostgreSQL.csproj',
+    'src/idunno.Bluesky.Labeler.SQLite/idunno.Bluesky.Labeler.SQLite.csproj'
 )
 
 $excludedProjects = @{
     'src/idunno.Bluesky.AspNet.Authentication.UI/idunno.Bluesky.AspNet.Authentication.UI.csproj' =
         'Razor Pages do not support trimming or Native AOT.'
+    'src/idunno.Bluesky.AspNet.Labeler.UI/idunno.Bluesky.AspNet.Labeler.UI.csproj' =
+        'Razor Pages do not support trimming or Native AOT.'
+    'src/idunno.Bluesky.Labeler.Cli/idunno.Bluesky.Labeler.Cli.csproj' =
+        'The standalone administration CLI is not currently part of the supported trimming or Native AOT library surface.'
+    'src/idunno.Bluesky.Labeler.Host/idunno.Bluesky.Labeler.Host.csproj' =
+        'The canonical ASP.NET Core host explicitly disables trimming and Native AOT and is not part of the supported library surface.'
+    'src/idunno.Bluesky.Labeler.Host.MySQL/idunno.Bluesky.Labeler.Host.MySQL.csproj' =
+        'The canonical MySQL application includes Razor Pages and explicitly disables trimming and Native AOT.'
+    'src/idunno.Bluesky.Labeler.Host.PostgreSQL/idunno.Bluesky.Labeler.Host.PostgreSQL.csproj' =
+        'The canonical PostgreSQL application includes Razor Pages and explicitly disables trimming and Native AOT.'
 }
 
 if ([string]::IsNullOrWhiteSpace($Rid))
@@ -137,6 +154,7 @@ $escapedPackageFeedPath = [System.Security.SecurityElement]::Escape($packageFeed
     <packageSource key="trimming-packages">
       <package pattern="idunno.AtProto" />
       <package pattern="idunno.AtProto.Types" />
+      <package pattern="idunno.AtProto.AspNet.Spaces" />
       <package pattern="idunno.AtProto.OAuthCallback" />
       <package pattern="idunno.Bluesky" />
       <package pattern="idunno.Bluesky.AspNet.Authentication" />
@@ -144,10 +162,16 @@ $escapedPackageFeedPath = [System.Security.SecurityElement]::Escape($packageFeed
       <package pattern="idunno.Bluesky.AspNet.Authentication.PostgreSQL" />
       <package pattern="idunno.Bluesky.AspNet.Authentication.Redis" />
       <package pattern="idunno.Bluesky.AspNet.Authentication.SQLite" />
+      <package pattern="idunno.Bluesky.AspNet.Labeler" />
       <package pattern="idunno.Bluesky.BotSdk" />
       <package pattern="idunno.Bluesky.BotSdk.MySQL" />
       <package pattern="idunno.Bluesky.BotSdk.PostgreSQL" />
       <package pattern="idunno.Bluesky.BotSdk.SQLite" />
+      <package pattern="idunno.Bluesky.Labeler" />
+      <package pattern="idunno.Bluesky.Labeler.Agent" />
+      <package pattern="idunno.Bluesky.Labeler.MySQL" />
+      <package pattern="idunno.Bluesky.Labeler.PostgreSQL" />
+      <package pattern="idunno.Bluesky.Labeler.SQLite" />
     </packageSource>
     <packageSource key="nuget.org">
       <package pattern="*" />

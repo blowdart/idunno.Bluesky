@@ -19,11 +19,11 @@ public record EmbeddedVideoView : EmbeddedView
     /// <param name="playlistUri">The <see cref="Uri"/> for the playlist of the video.</param>
     /// <param name="thumbnailUri">The <see cref="Uri"/> for the video thumbnail.</param>
     /// <param name="altText">The alt text description of the video, for accessibility.</param>
-    /// <param name="presentation">An optional hint to the client about how to present the video.</param>
     /// <param name="aspectRatio">An optional aspect ratio for the video.</param>
+    /// <param name="presentation">An optional hint to the client about how to present the video.</param>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="cid"/> or <paramref name="playlistUri"/> is <see langword="null" />.</exception>
     [JsonConstructor]
-    internal EmbeddedVideoView(Cid cid, Uri playlistUri, Uri? thumbnailUri, string? altText, AspectRatio? aspectRatio, string? presentation)
+    public EmbeddedVideoView(Cid cid, Uri playlistUri, Uri? thumbnailUri, string? altText, AspectRatio? aspectRatio, string? presentation)
     {
         ArgumentNullException.ThrowIfNull(cid);
         ArgumentNullException.ThrowIfNull(playlistUri);

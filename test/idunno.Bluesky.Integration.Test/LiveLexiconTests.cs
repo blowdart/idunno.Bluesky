@@ -6,7 +6,12 @@ using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 
 using idunno.AtProto;
+using idunno.Bluesky.Actor;
+using idunno.Bluesky.Embed;
 using idunno.Bluesky.Embed.External;
+using idunno.Bluesky.Feed;
+using idunno.Bluesky.Graph;
+using idunno.Bluesky.Notifications;
 using idunno.Bluesky.Unspecced;
 
 namespace idunno.Bluesky.Integration.Test;
@@ -35,7 +40,7 @@ public class LiveLexiconTests
     public async Task PublicHydrationEndpointDeserializesThroughTheSdk()
     {
         using BlueskyAgent agent = new();
-        var result = await agent.GetEmbedExternalViewResponse(
+        AtProtoHttpResult<EmbeddedExternalViewResponse> result = await agent.GetEmbedExternalViewResponse(
             new Uri("https://blog.aster.place/3mwqgs7dp2s2a"),
             new AtUri("at://did:plc:ifn645rwvsuolxg7o3w7ouo4/site.standard.document/3mwqgs7dp2s2a"),
             cancellationToken: TestContext.Current.CancellationToken);
@@ -49,7 +54,7 @@ public class LiveLexiconTests
     public async Task PublicListFeedExposesStartCursor()
     {
         using BlueskyAgent agent = new();
-        var result = await agent.GetListFeed(
+        AtProtoHttpResult<PagedViewReadOnlyCollection<FeedViewPost>> result = await agent.GetListFeed(
             new AtUri("at://did:plc:v7gngzva22rilmcp6fiypowf/app.bsky.graph.list/3lbcrdr5d452n"),
             limit: 2, cancellationToken: TestContext.Current.CancellationToken);
 
@@ -62,7 +67,7 @@ public class LiveLexiconTests
     {
         using BlueskyAgent agent = new();
 #pragma warning disable BSKYUnspecced
-        var result = await agent.GetSuggestedStarterPacksWithRecommendation(
+        AtProtoHttpResult<RecommendationReadOnlyCollection<StarterPackView>> result = await agent.GetSuggestedStarterPacksWithRecommendation(
             limit: 1, cancellationToken: TestContext.Current.CancellationToken);
 #pragma warning restore BSKYUnspecced
 
@@ -70,11 +75,61 @@ public class LiveLexiconTests
         Assert.NotEmpty(result.Result);
     }
 
+    [Theory(Explicit = true)]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task UnspeccedSuggestedFeedsPreserveLiveRecommendation(bool authenticate)
+    {
+        using SuggestedFeedsResponseCapture capture = new();
+        using BlueskyAgent agent = new(capture);
+        if (authenticate)
+        {
+            string? handle = Environment.GetEnvironmentVariable("_BlueskyHandle");
+            string? password = Environment.GetEnvironmentVariable("_BlueskyPassword");
+            Assert.False(string.IsNullOrWhiteSpace(handle), "Set _BlueskyHandle to run this explicit test.");
+            Assert.False(string.IsNullOrWhiteSpace(password), "Set _BlueskyPassword to run this explicit test.");
+
+            AtProtoHttpResult<bool> login = await agent.Login(handle, password, cancellationToken: TestContext.Current.CancellationToken);
+            Assert.True(login.Succeeded, $"Login returned HTTP {(int)login.StatusCode}.");
+        }
+
+#pragma warning disable BSKYUnspecced
+        AtProtoHttpResult<RecommendationReadOnlyCollection<GeneratorView>> result =
+            await agent.GetSuggestedFeedsWithRecommendation(limit: 5, cancellationToken: TestContext.Current.CancellationToken);
+#pragma warning restore BSKYUnspecced
+
+        Assert.True(result.Succeeded, $"Suggested feeds returned HTTP {(int)result.StatusCode}.");
+        Assert.True(capture.Captured);
+        Assert.Equal(authenticate, capture.AuthenticatedRequest);
+        Assert.Equal(capture.FeedCount, result.Result.Count);
+        Assert.Equal(capture.RecommendationId, result.Result.RecommendationId);
+    }
+
+    [Fact(Explicit = true)]
+    public async Task AuthenticatedNotificationsAcceptAnUnrecognizedReason()
+    {
+        string? handle = Environment.GetEnvironmentVariable("_BlueskyHandle");
+        string? password = Environment.GetEnvironmentVariable("_BlueskyPassword");
+        Assert.False(string.IsNullOrWhiteSpace(handle), "Set _BlueskyHandle to run this explicit test.");
+        Assert.False(string.IsNullOrWhiteSpace(password), "Set _BlueskyPassword to run this explicit test.");
+
+        using BlueskyAgent agent = new();
+        AtProtoHttpResult<bool> login = await agent.Login(handle, password, cancellationToken: TestContext.Current.CancellationToken);
+        Assert.True(login.Succeeded, $"Login returned HTTP {(int)login.StatusCode}.");
+
+        AtProtoHttpResult<NotificationCollection> result = await agent.ListNotifications(
+            reasonValues: ["lexicon-audit-future-reason"],
+            limit: 1,
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.True(result.Succeeded, $"List notifications returned HTTP {(int)result.StatusCode}.");
+    }
+
     [Fact(Explicit = true)]
     public async Task PublicProfileEndpointDeserializesThroughTheSdk()
     {
         using BlueskyAgent agent = new();
-        var result = await agent.GetProfile(new Handle("bsky.app"), cancellationToken: TestContext.Current.CancellationToken);
+        AtProtoHttpResult<ProfileViewDetailed> result = await agent.GetProfile(new Handle("bsky.app"), cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.True(result.Succeeded, $"Profile returned {result.StatusCode}: {result.AtErrorDetail}");
         Assert.Equal("bsky.app", result.Result.Handle.ToString());
@@ -90,13 +145,13 @@ public class LiveLexiconTests
 
         using TimelineResponseCapture capture = new();
         using BlueskyAgent agent = new(capture);
-        var login = await agent.Login(handle, password, cancellationToken: TestContext.Current.CancellationToken);
+        AtProtoHttpResult<bool> login = await agent.Login(handle, password, cancellationToken: TestContext.Current.CancellationToken);
         Assert.True(login.Succeeded, $"Login returned HTTP {(int)login.StatusCode}.");
 
         string? cursor = null;
         for (int page = 0; page < 2; page++)
         {
-            var result = await agent.GetTimeline(
+            AtProtoHttpResult<Timeline> result = await agent.GetTimeline(
                 limit: 2, cursor: cursor, cancellationToken: TestContext.Current.CancellationToken);
 
             Assert.True(result.Succeeded, $"Timeline returned HTTP {(int)result.StatusCode}.");
@@ -136,6 +191,35 @@ public class LiveLexiconTests
                 StartCursor = root.TryGetProperty("startCursor", out JsonElement startCursor) ? startCursor.GetString() : null;
                 Cursor = root.TryGetProperty("cursor", out JsonElement cursor) ? cursor.GetString() : null;
                 FeedCount = root.GetProperty("feed").GetArrayLength();
+            }
+
+            return response;
+        }
+    }
+
+    private sealed class SuggestedFeedsResponseCapture() : DelegatingHandler(new HttpClientHandler()), IHttpClientFactory
+    {
+        internal bool Captured { get; private set; }
+
+        internal bool AuthenticatedRequest { get; private set; }
+
+        internal int FeedCount { get; private set; }
+
+        internal string? RecommendationId { get; private set; }
+
+        public HttpClient CreateClient(string name) => new(this, disposeHandler: false);
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            HttpResponseMessage response = await base.SendAsync(request, cancellationToken);
+            if (request.RequestUri?.AbsolutePath is "/xrpc/app.bsky.unspecced.getSuggestedFeeds" && response.IsSuccessStatusCode)
+            {
+                using JsonDocument document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken));
+                JsonElement root = document.RootElement;
+                FeedCount = root.GetProperty("feeds").EnumerateArray().Count(feed => feed.ValueKind is not JsonValueKind.Null);
+                RecommendationId = root.TryGetProperty("recIdStr", out JsonElement id) ? id.GetString() : null;
+                AuthenticatedRequest = request.Headers.Authorization is not null;
+                Captured = true;
             }
 
             return response;

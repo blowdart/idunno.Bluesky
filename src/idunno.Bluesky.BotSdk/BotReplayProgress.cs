@@ -14,12 +14,30 @@ namespace idunno.Bluesky.BotSdk;
 /// </remarks>
 public sealed class BotReplayProgress
 {
+#if NET9_0_OR_GREATER
+    private readonly Lock _gate = new();
+#else
     private readonly object _gate = new();
-    private ReplayProgressSnapshot _snapshot;
+#endif
     private CancellationToken? _ownershipPeriod;
+    private readonly TimeProvider _time;
+    private long? _observedTimestamp;
 
-    internal BotReplayProgress()
+    /// <summary>Initializes a new instance of the <see cref="BotReplayProgress"/> class.</summary>
+    /// <param name="time">The observation clock, or <see langword="null"/> for the system clock.</param>
+    internal BotReplayProgress(TimeProvider? time = null)
     {
+        _time = time ?? TimeProvider.System;
+    }
+
+    /// <summary>Gets the monotonic timestamp of the last handled event, when known.</summary>
+    /// <returns>The timestamp, or <see langword="null"/> before an event is observed.</returns>
+    internal long? GetObservedTimestamp()
+    {
+        lock (_gate)
+        {
+            return _observedTimestamp;
+        }
     }
 
     /// <summary>Gets an immutable, atomic copy of the last handled-event observation.</summary>
@@ -30,9 +48,11 @@ public sealed class BotReplayProgress
         {
             lock (_gate)
             {
-                return _snapshot;
+                return field;
             }
         }
+
+        private set;
     }
 
     internal void BeginOwnership(CancellationToken ownershipPeriod)
@@ -42,7 +62,8 @@ public sealed class BotReplayProgress
             if (_ownershipPeriod != ownershipPeriod)
             {
                 _ownershipPeriod = ownershipPeriod;
-                _snapshot = default;
+                Snapshot = default;
+                _observedTimestamp = null;
             }
         }
     }
@@ -51,7 +72,8 @@ public sealed class BotReplayProgress
     {
         lock (_gate)
         {
-            _snapshot = new(sequence, witnessedAt, observedAt);
+            Snapshot = new(sequence, witnessedAt, observedAt);
+            _observedTimestamp = _time.GetTimestamp();
         }
     }
 }

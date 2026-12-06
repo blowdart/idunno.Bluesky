@@ -60,6 +60,24 @@ items:
       - name: Production Configuration
         href: productionConfiguration.md
 
+  - name: Spaces
+    href: spaces/index.md
+    items:
+      - name: Overview and concepts
+        href: spaces/index.md
+      - name: Getting started in .NET
+        href: spaces/getting-started.md
+      - name: Data and records
+        href: spaces/data.md
+      - name: Access and authentication
+        href: spaces/access.md
+      - name: Shared ASP.NET calendar
+        href: spaces/calendar.md
+      - name: Synchronization
+        href: spaces/sync.md
+      - name: Migration and archives
+        href: spaces/migration.md
+
   - name: Advanced Topics
     items:
       - name: Configuration
@@ -105,6 +123,8 @@ items:
 
   - name: Writing Bots
     items:
+      - name: Parsing and validating records
+        href: parsingAndValidatingRecords.md
       - name: Simple bots
         items:
           - name: Writing a scheduled post bot
@@ -119,6 +139,30 @@ items:
             href: bots/customBotActions.md
           - name: Writing a followers-only reply bot
             href: bots/followersOnlyReplyBot.md
+      - name: Writing a labeler
+        items:
+          - name: What is a labeller?
+            href: labeler/overview.md
+          - name: Persistence
+            href: labeler/persistence.md
+          - name: Issuing and withdrawing labels
+            href: labeler/issuance.md
+          - name: Hosting public label distribution
+            href: labeler/hosting.md
+          - name: Administrative authentication and teams
+            href: labeler/administration.md
+          - name: Remote labeler client for bots
+            href: labeler/agent.md
+          - name: Administration CLI
+            href: labeler/cli.md
+          - name: Optional Xenon moderation
+            href: labeler/moderation.md
+          - name: Xenon moderation web UI
+            href: labeler/ui.md
+          - name: Safe retirement and local cleanup
+            href: labeler/retirement.md
+          - name: Standalone deployment and updates
+            href: labeler/deployment.md
 
   - name: Jetstream
     items:

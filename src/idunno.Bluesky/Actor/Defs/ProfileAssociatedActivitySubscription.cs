@@ -1,6 +1,8 @@
 // Copyright (c) Barry Dorrans. All rights reserved.
 // Licensed under the MIT License.
 
+using System.Text.Json.Serialization;
+
 #pragma warning disable IDE0130 // Namespace does not match folder structure
 namespace idunno.Bluesky.Actor;
 #pragma warning restore IDE0130 // Namespace does not match folder structure
@@ -9,7 +11,7 @@ namespace idunno.Bluesky.Actor;
 /// Metadata associated with an actor's activity subscription preferences.
 /// </summary>
 /// <param name="AllowSubscriptions">Value indicating the actor's subscription preferences. Known values are defined in <see cref="AllowSubscriptionsKnownValues"/>.</param>
-public sealed record ProfileAssociatedActivitySubscription(string AllowSubscriptions)
+public sealed record ProfileAssociatedActivitySubscription([property: JsonRequired] string AllowSubscriptions)
 {
 }
 

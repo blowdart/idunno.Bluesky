@@ -1,5 +1,7 @@
 # API Endpoint Implementation Status
 
+A check mark indicates SDK implementation, not availability on every service. Some AppViews return `MethodNotImplemented` for post versions or the recommendation skeleton endpoints.
+
 ## Bluesky Endpoints
 
 | Group | Endpoint | Class / Method | Status |
@@ -36,16 +38,19 @@
 | | [app.bsky.feed.getFeed](https://endpoints.bsky.app/#bluesky-app/tag/appbskyfeed/GET/xrpc/app.bsky.feed.getFeed) | `BlueskyAgent.GetFeed()` | ✔ |
 | | [app.bsky.feed.getFeedGenerator](https://endpoints.bsky.app/#bluesky-app/tag/appbskyfeed/GET/xrpc/app.bsky.feed.getFeedGenerator) | `BlueskyAgent.GetFeedGenerator()` | ✔ |
 | | [app.bsky.feed.getFeedGenerators](https://endpoints.bsky.app/#bluesky-app/tag/appbskyfeed/GET/xrpc/app.bsky.feed.getFeedGenerators) | `BlueskyAgent.GetFeedGenerators()` | ✔ |
-| | [app.bsky.feed.getFeedSkeleton](https://endpoints.bsky.app/#bluesky-app/tag/appbskyfeed/GET/xrpc/app.bsky.feed.getFeedSkeleton) | N/A - not for clients | ❌ |
+| | [app.bsky.feed.getFeedSkeleton](https://github.com/bluesky-social/bsky/blob/fe2ebbed667cc71e7c5acb832e717201570d801b/lexicons/app/bsky/feed/getFeedSkeleton.json) | `BlueskyAgent.GetFeedSkeleton()` | ✔ |
 | | [app.bsky.feed.getLikes](https://endpoints.bsky.app/#bluesky-app/tag/appbskyfeed/GET/xrpc/app.bsky.feed.getLikes) | `BlueskyAgent.GetLikes()` | ✔ |
 | | [app.bsky.feed.getListFeed](https://endpoints.bsky.app/#bluesky-app/tag/appbskyfeed/GET/xrpc/app.bsky.feed.getListFeed) | `BlueskyAgent.GetListFeed()` | ✔ |
 | | [app.bsky.feed.getPostThread](https://endpoints.bsky.app/#bluesky-app/tag/appbskyfeed/GET/xrpc/app.bsky.feed.getPostThread) | `BlueskyAgent.GetPostThread()` | ✔ |
+| | [app.bsky.feed.getPostVersions](https://github.com/bluesky-social/bsky/blob/2310874c7d20d3eb4735d0e22c6f434d347a58f5/lexicons/app/bsky/feed/getPostVersions.json) | `BlueskyAgent.GetPostVersions()` | ✔ |
 | | [app.bsky.feed.getPosts](https://endpoints.bsky.app/#bluesky-app/tag/appbskyfeed/GET/xrpc/app.bsky.feed.getPosts) | `BlueskyAgent.GetPosts()` | ✔ |
 | | [app.bsky.feed.getQuotes](https://endpoints.bsky.app/#bluesky-app/tag/appbskyfeed/GET/xrpc/app.bsky.feed.getQuotes) | `BlueskyAgent.GetQuotes()` | ✔ |
 | | [app.bsky.feed.getRepostedBy](https://endpoints.bsky.app/#bluesky-app/tag/appbskyfeed/GET/xrpc/app.bsky.feed.getRepostedBy) | `BlueskyAgent.GetRepostedBy()` | ✔ |
 | | [app.bsky.feed.getSuggestedFeeds](https://endpoints.bsky.app/#bluesky-app/tag/appbskyfeed/GET/xrpc/app.bsky.feed.getSuggestedFeeds) | `BlueskyAgent.GetSuggestedFeeds()` | ✔ |
 | | [app.bsky.feed.getTimeline](https://endpoints.bsky.app/#bluesky-app/tag/appbskyfeed/GET/xrpc/app.bsky.feed.getTimeline) | `BlueskyAgent.GetTimeline()` | ✔ |
 | | [app.bsky.feed.searchPosts](https://endpoints.bsky.app/#bluesky-app/tag/appbskyfeed/GET/xrpc/app.bsky.feed.searchPosts) | `BlueskyAgent.SearchPosts()` | ✔ |
+| | [app.bsky.feed.searchPostsV2](https://github.com/bluesky-social/bsky/blob/2310874c7d20d3eb4735d0e22c6f434d347a58f5/lexicons/app/bsky/feed/searchPostsV2.json) | `BlueskyAgent.SearchPostsV2()` | ✔ |
+| | [app.bsky.feed.sendInteractions](https://github.com/bluesky-social/bsky/blob/fe2ebbed667cc71e7c5acb832e717201570d801b/lexicons/app/bsky/feed/sendInteractions.json) | `BlueskyAgent.SendInteractions()` | ✔ |
 | **Graph** | [app.bsky.graph.getActorStarterPacks](https://endpoints.bsky.app/#bluesky-app/tag/appbskygraph/GET/xrpc/app.bsky.graph.getActorStarterPacks) | `BlueskyAgent.GetActorStarterPacks()` | ✔ |
 | | [app.bsky.graph.getBlocks](https://endpoints.bsky.app/#bluesky-app/tag/appbskygraph/GET/xrpc/app.bsky.graph.getBlocks) | `BlueskyAgent.GetBlocks()` | ✔ |
 | | [app.bsky.graph.getFollowers](https://endpoints.bsky.app/#bluesky-app/tag/appbskygraph/GET/xrpc/app.bsky.graph.getFollowers) | `BlueskyAgent.GetFollowers()` | ✔ |
@@ -66,10 +71,11 @@
 | | [app.bsky.graph.muteActorList](https://endpoints.bsky.app/#bluesky-app/tag/appbskygraph/POST/xrpc/app.bsky.graph.muteActorList) | `BlueskyAgent.MuteActorList()` | ✔ |
 | | [app.bsky.graph.muteThread](https://endpoints.bsky.app/#bluesky-app/tag/appbskygraph/POST/xrpc/app.bsky.graph.muteThread) | `BlueskyAgent.MuteThread()` | ✔ |
 | | [app.bsky.graph.searchStarterPacks](https://endpoints.bsky.app/#bluesky-app/tag/appbskygraph/GET/xrpc/app.bsky.graph.searchStarterPacks) | `BlueskyAgent.SearchStarterPacks()` | ✔ |
+| | [app.bsky.graph.searchStarterPacksV2](https://github.com/bluesky-social/bsky/blob/2310874c7d20d3eb4735d0e22c6f434d347a58f5/lexicons/app/bsky/graph/searchStarterPacksV2.json) | `BlueskyAgent.SearchStarterPacksV2()` | ✔ |
 | | [app.bsky.graph.unmuteActor](https://endpoints.bsky.app/#bluesky-app/tag/appbskygraph/POST/xrpc/app.bsky.graph.unmuteActor) | `BlueskyAgent.Unmute()` | ✔ |
 | | [app.bsky.graph.unmuteActorList](https://endpoints.bsky.app/#bluesky-app/tag/appbskygraph/POST/xrpc/app.bsky.graph.unmuteActorList) | `BlueskyAgent.UnmuteActorList()` | ✔ |
 | | [app.bsky.graph.unmuteThread](https://endpoints.bsky.app/#bluesky-app/tag/appbskygraph/POST/xrpc/app.bsky.graph.unmuteThread) | `BlueskyAgent.UnmuteThread()` | ✔ |
-| **Labelers** | [app.bsky.labeler.getServices](https://endpoints.bsky.app/#bluesky-app/tag/appbskylabeler/GET/xrpc/app.bsky.labeler.getServices) | `BlueskyAgent.GetLabelerServices()` | ✔ |
+| **Labelers** | [app.bsky.labeler.getServices](https://endpoints.bsky.app/#bluesky-app/tag/appbskylabeler/GET/xrpc/app.bsky.labeler.getServices) | `BlueskyAgent.GetLabelerServices()`; AppView-owned, not a labeler hosting endpoint | ✔ |
 | **Notifications** | [app.bsky.notifications.getPreferences](https://endpoints.bsky.app/#bluesky-app/tag/appbskynotification/GET/xrpc/app.bsky.notification.getPreferences) | `BlueskyAgent.GetNotificationPreferences()` | ✔ |
 | | [app.bsky.notification.getUnreadCount](https://endpoints.bsky.app/#bluesky-app/tag/appbskynotification/GET/xrpc/app.bsky.notification.getUnreadCount) | `BlueskyAgent.GetNotificationUnreadCount()` | ✔ |
 | | [app.bsky.notification.listActivitySubscriptions](https://endpoints.bsky.app/#bluesky-app/tag/appbskynotification/GET/xrpc/app.bsky.notification.listActivitySubscriptions) | `BlueskyAgent.ListActivitySubscriptions()` | ✔ |
@@ -78,15 +84,18 @@
 | | [app.bsky.notifications.putPreferencesV2](https://endpoints.bsky.app/#bluesky-app/tag/appbskynotification/POST/xrpc/app.bsky.notification.putPreferencesV2) | `BlueskyAgent.SetNotificationPreferences()` | ✔ |
 | | [app.bsky.notification.updateSeen](https://endpoints.bsky.app/#bluesky-app/tag/appbskynotification/POST/xrpc/app.bsky.notification.updateSeen) | `BlueskyAgent.UpdateNotificationSeenAt()` | ✔ |
 | **Unspecced** | app.bsky.unspecced.getAgeAssuranceState | `BlueskyAgent.GetAgeAssuranceState()` | ✔ |
+| | [app.bsky.unspecced.getAtmosphereExploreArticleRecommendations](https://github.com/bluesky-social/bsky/blob/fe2ebbed667cc71e7c5acb832e717201570d801b/lexicons/app/bsky/unspecced/getAtmosphereExploreArticleRecommendations.json) | `BlueskyAgent.GetAtmosphereExploreArticleRecommendations()` | ✔ |
 | | [app.bsky.unspecced.getAtmosphereExploreTab](https://github.com/bluesky-social/atproto/blob/main/lexicons-overrides/app/bsky/unspecced/getAtmosphereExploreTab.json) | `BlueskyAgent.GetAtmosphereExploreTab()` | ✔ |
 | | app.bsky.unspecced.getConfig | | ❌ |
+| | [app.bsky.unspecced.getOnboardingSuggestedStarterPacks](https://github.com/bluesky-social/bsky/blob/main/lexicons/app/bsky/unspecced/getOnboardingSuggestedStarterPacks.json) | `BlueskyAgent.GetOnboardingSuggestedStarterPacks()` | ✔ |
+| | [app.bsky.unspecced.getOnboardingSuggestedStarterPacksSkeleton](https://github.com/bluesky-social/bsky/blob/main/lexicons/app/bsky/unspecced/getOnboardingSuggestedStarterPacksSkeleton.json) | `BlueskyAgent.GetOnboardingSuggestedStarterPacksSkeleton()` | ✔ |
 | | app.bsky.unspecced.getPopularFeedGenerators | `BlueskyAgent.GetPopularFeedGenerators()` | ✔ |
 | | app.bsky.unspecced.getPostThreadOtherV2 | `BlueskyAgent.GetPostThreadOtherV2()` | ✔ |
 | | app.bsky.unspecced.getPostThreadV2 | `BlueskyAgent.GetPostThreadV2()` | ✔ |
-| | ~~app.bsky.unspecced.getSuggestedFeeds~~<br />[Promoted to a feed API](https://docs.bsky.app/docs/api/app-bsky-feed-get-suggested-feeds) | `BlueskyAgent.GetSuggestedFeeds()` | ❌ |
-| | app.bsky.unspecced.getSuggestedFeedsSkeleton | | ❌ |
+| | [app.bsky.unspecced.getSuggestedFeeds](https://github.com/bluesky-social/atproto/blob/9318bf15b89c4a4c8a070c7e5034d796383cff94/lexicons-overrides/app/bsky/unspecced/getSuggestedFeeds.json) | `BlueskyAgent.GetSuggestedFeedsWithRecommendation()` | ✔ |
+| | [app.bsky.unspecced.getSuggestedFeedsSkeleton](https://github.com/bluesky-social/bsky/blob/main/lexicons/app/bsky/unspecced/getSuggestedFeedsSkeleton.json) | `BlueskyAgent.GetSuggestedFeedsSkeleton()` | ✔ |
 | | app.bsky.unspecced.getSuggestedStarterPacks | `BlueskyAgent.GetSuggestedStarterPacks()` / `GetSuggestedStarterPacksWithRecommendation()` | ✔ |
-| | app.bsky.unspecced.getSuggestedStarterPacksSkeleton | | ❌ |
+| | [app.bsky.unspecced.getSuggestedStarterPacksSkeleton](https://github.com/bluesky-social/bsky/blob/main/lexicons/app/bsky/unspecced/getSuggestedStarterPacksSkeleton.json) | `BlueskyAgent.GetSuggestedStarterPacksSkeleton()` | ✔ |
 | | app.bsky.unspecced.getSuggestedUsers | `BlueskyAgent.GetSuggestedUsers()` | ✔ |
 | | app.bsky.unspecced.getSuggestedUsersSkeleton | | ❌ |
 | | app.bsky.unspecced.getSuggestionsSkeleton | | ❌ |
@@ -158,9 +167,36 @@
 | Group        | Endpoint                                                     | Class / Method                | Status |
 | ------------ | ------------------------------------------------------------ | ----------------------------- | ------ |
 | **Identity** | * _Uses DNS and `.well-known/` endpoint resolution not the API  | `AtProtoAgent.ResolveHandle()` | ✔ |
-| **Labels**   | [com.atproto.label.queryLabels](https://endpoints.bsky.app/#bluesky-app/tag/comatprotolabel/GET/xrpc/com.atproto.label.queryLabels) | `AtProtoAgent.QueryLabels()` | ✔ |
-| | [com.atproto.label.subscribeLabels](https://github.com/bluesky-social/atproto/blob/main/lexicons/com/atproto/label/subscribeLabels.json) | `AtProtoFirehose.SubscribeLabelsAsync()` | ✔ |
-| **Moderation**   | [com.atproto.moderation.createReport](https://endpoints.bsky.app/#bluesky-app/tag/comatprotomoderation/POST/xrpc/com.atproto.moderation.createReport) | `AtProtoAgent.CreateModerationReport()` | ✔ |
+| | [com.atproto.identity.requestPlcOperationSignature](https://github.com/bluesky-social/atproto/blob/main/lexicons/com/atproto/identity/requestPlcOperationSignature.json) | `AtProtoAgent.RequestPlcOperationSignature()` | ✔ |
+| | [com.atproto.identity.signPlcOperation](https://github.com/bluesky-social/atproto/blob/main/lexicons/com/atproto/identity/signPlcOperation.json) | `AtProtoAgent.SignPlcOperation()` | ✔ |
+| | [com.atproto.identity.submitPlcOperation](https://github.com/bluesky-social/atproto/blob/main/lexicons/com/atproto/identity/submitPlcOperation.json) | `AtProtoAgent.SubmitPlcOperation()` | ✔ |
+| **Labels**   | [com.atproto.label.queryLabels](https://github.com/bluesky-social/atproto/blob/main/lexicons/com/atproto/label/queryLabels.json) | `AtProtoAgent.QueryLabels()`; [hosted by `MapBlueskyLabeler()`](labeler/hosting.md) | ✔ |
+| | [com.atproto.label.subscribeLabels](https://github.com/bluesky-social/atproto/blob/main/lexicons/com/atproto/label/subscribeLabels.json) | `AtProtoFirehose.SubscribeLabelsAsync()`; [hosted by `MapBlueskyLabeler()`](labeler/hosting.md) | ✔ |
+| **Managed space** | [com.atproto.managedspace.checkAccess](https://github.com/bluesky-social/atproto/blob/62331a5da19d7f89334540e7196e4a6f84c6ca83/lexicons/com/atproto/managedspace/checkAccess.json) | `AtProtoServer.CheckManagedSpaceAccess()` | ✔ |
+| **Member space** | [com.atproto.memberspace.listMembers](https://github.com/bluesky-social/atproto/blob/62331a5da19d7f89334540e7196e4a6f84c6ca83/lexicons/com/atproto/memberspace/listMembers.json) | `AtProtoAgent.ListSpaceMembers()` | ✔ |
+| | [com.atproto.memberspace.putMembers](https://github.com/bluesky-social/atproto/blob/62331a5da19d7f89334540e7196e4a6f84c6ca83/lexicons/com/atproto/memberspace/putMembers.json) | `AtProtoAgent.PutSpaceMembers()` | ✔ |
+| | [com.atproto.memberspace.removeMembers](https://github.com/bluesky-social/atproto/blob/62331a5da19d7f89334540e7196e4a6f84c6ca83/lexicons/com/atproto/memberspace/removeMembers.json) | `AtProtoAgent.RemoveSpaceMembers()` | ✔ |
+| **Moderation**   | [com.atproto.moderation.createReport](https://github.com/bluesky-social/atproto/blob/main/lexicons/com/atproto/moderation/createReport.json) | `AtProtoAgent.CreateModerationReport()`; [optionally hosted by `MapLabelerModeration()`](labeler/moderation.md) | ✔ |
+| | [tools.ozone.inbox.appealActionedSubject](https://github.com/bluesky-social/atproto/blob/main/lexicons/tools/ozone/inbox/appealActionedSubject.json) | `MapLabelerModeration()` label-appeal intake | ✔ |
+| **Ozone Moderation** | [tools.ozone.moderation.emitEvent](https://github.com/bluesky-social/atproto/blob/main/lexicons/tools/ozone/moderation/emitEvent.json) | `MapOzoneCompatibility()` label/acknowledgment events only | Partial |
+| | [tools.ozone.moderation.getEvent](https://github.com/bluesky-social/atproto/blob/main/lexicons/tools/ozone/moderation/getEvent.json) | `MapOzoneCompatibility()` labeler event inspection | ✔ |
+| | [tools.ozone.moderation.getRecord](https://github.com/bluesky-social/atproto/blob/main/lexicons/tools/ozone/moderation/getRecord.json) | `MapOzoneCompatibility()` record display | Partial |
+| | [tools.ozone.moderation.getRecords](https://github.com/bluesky-social/atproto/blob/main/lexicons/tools/ozone/moderation/getRecords.json) | `MapOzoneCompatibility()` bounded record display | Partial |
+| | [tools.ozone.moderation.getRepo](https://github.com/bluesky-social/atproto/blob/main/lexicons/tools/ozone/moderation/getRepo.json) | `MapOzoneCompatibility()` repository display | Partial |
+| | [tools.ozone.moderation.getRepos](https://github.com/bluesky-social/atproto/blob/main/lexicons/tools/ozone/moderation/getRepos.json) | `MapOzoneCompatibility()` bounded repository display | Partial |
+| | [tools.ozone.moderation.queryEvents](https://github.com/bluesky-social/atproto/blob/main/lexicons/tools/ozone/moderation/queryEvents.json) | `MapOzoneCompatibility()` labeler event history | Partial |
+| | [tools.ozone.moderation.queryStatuses](https://github.com/bluesky-social/atproto/blob/main/lexicons/tools/ozone/moderation/queryStatuses.json) | `MapOzoneCompatibility()` native case status | Partial |
+| **Ozone Preview** | [app.bsky.feed.getPostThread](https://github.com/bluesky-social/atproto/blob/main/lexicons/app/bsky/feed/getPostThread.json) | `MapOzoneCompatibility()` authenticated public AppView preview, not original report evidence | Partial |
+| **Ozone Report** | [tools.ozone.report.closeReports](https://github.com/bluesky-social/atproto/blob/main/lexicons/tools/ozone/report/closeReports.json) | `MapOzoneCompatibility()` bounded subject closure | Partial |
+| | [tools.ozone.report.createActivity](https://github.com/bluesky-social/atproto/blob/main/lexicons/tools/ozone/report/createActivity.json) | `MapOzoneCompatibility()` close activities only | Partial |
+| | [tools.ozone.report.getReport](https://github.com/bluesky-social/atproto/blob/main/lexicons/tools/ozone/report/getReport.json) | `MapOzoneCompatibility()` retained report evidence | ✔ |
+| | [tools.ozone.report.listActivities](https://github.com/bluesky-social/atproto/blob/main/lexicons/tools/ozone/report/listActivities.json) | `MapOzoneCompatibility()` adapter-created closure history | Partial |
+| | [tools.ozone.report.queryReports](https://github.com/bluesky-social/atproto/blob/main/lexicons/tools/ozone/report/queryReports.json) | `MapOzoneCompatibility()` native report inspection | Partial |
+| **Ozone Server** | [tools.ozone.server.getConfig](https://github.com/bluesky-social/atproto/blob/main/lexicons/tools/ozone/server/getConfig.json) | `MapOzoneCompatibility()` opt-in host adapter | ✔ |
+| **Ozone Setting** | [tools.ozone.setting.listOptions](https://github.com/bluesky-social/atproto/blob/main/lexicons/tools/ozone/setting/listOptions.json) | `MapOzoneCompatibility()` personal media preferences only | Partial |
+| | [tools.ozone.setting.upsertOption](https://github.com/bluesky-social/atproto/blob/main/lexicons/tools/ozone/setting/upsertOption.json) | `MapOzoneCompatibility()` personal media preferences only | Partial |
+| **Ozone Team** | [tools.ozone.team.listMembers](https://github.com/bluesky-social/atproto/blob/main/lexicons/tools/ozone/team/listMembers.json) | `MapOzoneCompatibility()` opt-in host adapter | ✔ |
+| | [tools.ozone.team.listOnlineMembers](https://github.com/bluesky-social/atproto/blob/main/lexicons/tools/ozone/team/listOnlineMembers.json) | `MapOzoneCompatibility()` host-local five-minute authenticated activity | Partial |
 | **Repo**     | [com.atproto.repo.applyWrites](https://endpoints.bsky.app/#bluesky-app/tag/comatprotorepo/POST/xrpc/com.atproto.repo.applyWrites) | `AtProtoAgent.ApplyWrites()` | ✔ |
 | | [com.atproto.repo.createRecord](https://endpoints.bsky.app/#bluesky-app/tag/comatprotorepo/POST/xrpc/com.atproto.repo.createRecord) | `AtProtoAgent.CreateRecord()` | ✔ |
 | | [com.atproto.repo.deleteRecord](https://endpoints.bsky.app/#bluesky-app/tag/comatprotorepo/POST/xrpc/com.atproto.repo.deleteRecord) | `AtProtoAgent.DeleteRecord()` | ✔ |
@@ -173,10 +209,34 @@
 | | [com.atproto.repo.uploadBlob](https://endpoints.bsky.app/#bluesky-app/tag/comatprotorepo/POST/xrpc/com.atproto.repo.uploadBlob) | `AtProtoAgent.UploadBlob()` | ✔ |
 | **Server** | [com.atproto.server.createSession](https://endpoints.bsky.app/#bluesky-app/tag/comatprotoserver/POST/xrpc/com.atproto.server.createSession) | `AtProtoAgent.Login()` | ✔ |
 | | [com.atproto.server.deleteSession](https://endpoints.bsky.app/#bluesky-app/tag/comatprotoserver/POST/xrpc/com.atproto.server.deleteSession) | `AtProtoAgent.Logout()` | ✔ |
-| | [com.atproto.server.describeServer](https://endpoints.bsky.app/#bluesky-app/tag/comatprotoserver/GET/xrpc/com.atproto.server.describeServer) | `AtProtoAgent.DescribeServer()` | ✔ |
-| | [com.atproto.server.getServiceAuth](https://endpoints.bsky.app/#bluesky-app/tag/comatprotoserver/GET/xrpc/com.atproto.server.getServiceAuth) | `AtProtoAgent.GetServiceAuth()` | ✔ |
+| | [com.atproto.server.describeServer](https://endpoints.bsky.app/#bluesky-app/tag/comatprotoserver/GET/xrpc/com.atproto.server.describeServer) | `AtProtoAgent.DescribeServer()`; also hosted by `MapBlueskyLabeler()` | ✔ |
+| | [com.atproto.server.getServiceAuth](https://github.com/bluesky-social/atproto/blob/main/lexicons/com/atproto/server/getServiceAuth.json) | `AtProtoAgent.GetServiceAuth()` (DID or exact `AtProtoServiceReference` audience) | ✔ |
 | | [com.atproto.server.getSession](https://endpoints.bsky.app/#bluesky-app/tag/comatprotoserver/GET/xrpc/com.atproto.server.getSession) | `AtProtoAgent.GetSession()` | ✔ |
 | | [com.atproto.server.refreshSession](https://endpoints.bsky.app/#bluesky-app/tag/comatprotoserver/POST/xrpc/com.atproto.server.refreshSession) | `AtProtoAgent.RefreshSession()` | ✔ |
+| **Space** | [com.atproto.space.applyWrites](https://github.com/bluesky-social/atproto/blob/62331a5da19d7f89334540e7196e4a6f84c6ca83/lexicons/com/atproto/space/applyWrites.json) | `AtProtoAgent.ApplySpaceWrites()` | ✔ |
+| | [com.atproto.space.authorizeSpaceSync](https://github.com/bluesky-social/atproto/blob/62331a5da19d7f89334540e7196e4a6f84c6ca83/lexicons/com/atproto/space/authorizeSpaceSync.json) | `AtProtoAgent.AuthorizeSpaceSync()` | ✔ |
+| | [com.atproto.space.clearRecords](https://github.com/bluesky-social/atproto/blob/62331a5da19d7f89334540e7196e4a6f84c6ca83/lexicons/com/atproto/space/clearRecords.json) | `AtProtoAgent.ClearSpaceRecords()` | ✔ |
+| | [com.atproto.space.createRecord](https://github.com/bluesky-social/atproto/blob/62331a5da19d7f89334540e7196e4a6f84c6ca83/lexicons/com/atproto/space/createRecord.json) | `AtProtoAgent.CreateSpaceRecord()` | ✔ |
+| | [com.atproto.space.createSpace](https://github.com/bluesky-social/atproto/blob/62331a5da19d7f89334540e7196e4a6f84c6ca83/lexicons/com/atproto/space/createSpace.json) | `AtProtoAgent.CreateSpace()` | ✔ |
+| | [com.atproto.space.deleteRecord](https://github.com/bluesky-social/atproto/blob/62331a5da19d7f89334540e7196e4a6f84c6ca83/lexicons/com/atproto/space/deleteRecord.json) | `AtProtoAgent.DeleteSpaceRecord()` | ✔ |
+| | [com.atproto.space.deleteSpace](https://github.com/bluesky-social/atproto/blob/62331a5da19d7f89334540e7196e4a6f84c6ca83/lexicons/com/atproto/space/deleteSpace.json) | `AtProtoAgent.DeleteSpace()` | ✔ |
+| | [com.atproto.space.exportSpaceMeta](https://github.com/bluesky-social/atproto/blob/62331a5da19d7f89334540e7196e4a6f84c6ca83/lexicons/com/atproto/space/exportSpaceMeta.json) | `AtProtoAgent.ExportSpaceMeta()` | ✔ |
+| | [com.atproto.space.getBlob](https://github.com/bluesky-social/atproto/blob/62331a5da19d7f89334540e7196e4a6f84c6ca83/lexicons/com/atproto/space/getBlob.json) | `AtProtoAgent.GetSpaceBlob()` | ✔ |
+| | [com.atproto.space.getDelegationToken](https://github.com/bluesky-social/atproto/blob/62331a5da19d7f89334540e7196e4a6f84c6ca83/lexicons/com/atproto/space/getDelegationToken.json) | `AtProtoAgent.GetSpaceDelegationToken()` | ✔ |
+| | [com.atproto.space.getLatestCommit](https://github.com/bluesky-social/atproto/blob/62331a5da19d7f89334540e7196e4a6f84c6ca83/lexicons/com/atproto/space/getLatestCommit.json) | `AtProtoAgent.GetSpaceLatestCommit()` | ✔ |
+| | [com.atproto.space.getRecord](https://github.com/bluesky-social/atproto/blob/62331a5da19d7f89334540e7196e4a6f84c6ca83/lexicons/com/atproto/space/getRecord.json) | `AtProtoAgent.GetSpaceRecord()` | ✔ |
+| | [com.atproto.space.getRepo](https://github.com/bluesky-social/atproto/blob/62331a5da19d7f89334540e7196e4a6f84c6ca83/lexicons/com/atproto/space/getRepo.json) | `AtProtoAgent.GetSpaceRepo()` | ✔ |
+| | [com.atproto.space.getSpace](https://github.com/bluesky-social/atproto/blob/62331a5da19d7f89334540e7196e4a6f84c6ca83/lexicons/com/atproto/space/getSpace.json) | `AtProtoAgent.GetSpace()` | ✔ |
+| | [com.atproto.space.importRepo](https://github.com/bluesky-social/atproto/blob/62331a5da19d7f89334540e7196e4a6f84c6ca83/lexicons/com/atproto/space/importRepo.json) | `AtProtoAgent.ImportSpaceRepo()` | ✔ |
+| | [com.atproto.space.importSpaceMeta](https://github.com/bluesky-social/atproto/blob/62331a5da19d7f89334540e7196e4a6f84c6ca83/lexicons/com/atproto/space/importSpaceMeta.json) | `AtProtoAgent.ImportSpaceMeta()` | ✔ |
+| | [com.atproto.space.listBlobs](https://github.com/bluesky-social/atproto/blob/62331a5da19d7f89334540e7196e4a6f84c6ca83/lexicons/com/atproto/space/listBlobs.json) | `AtProtoAgent.ListSpaceBlobs()` | ✔ |
+| | [com.atproto.space.listRecords](https://github.com/bluesky-social/atproto/blob/62331a5da19d7f89334540e7196e4a6f84c6ca83/lexicons/com/atproto/space/listRecords.json) | `AtProtoAgent.ListSpaceRecords()` | ✔ |
+| | [com.atproto.space.listRepoOps](https://github.com/bluesky-social/atproto/blob/62331a5da19d7f89334540e7196e4a6f84c6ca83/lexicons/com/atproto/space/listRepoOps.json) | `AtProtoAgent.ListSpaceRepoOps()` | ✔ |
+| | [com.atproto.space.listSpaces](https://github.com/bluesky-social/atproto/blob/62331a5da19d7f89334540e7196e4a6f84c6ca83/lexicons/com/atproto/space/listSpaces.json) | `AtProtoAgent.ListSpaces()` | ✔ |
+| | [com.atproto.space.listWriters](https://github.com/bluesky-social/atproto/blob/62331a5da19d7f89334540e7196e4a6f84c6ca83/lexicons/com/atproto/space/listWriters.json) | `AtProtoAgent.ListSpaceWriters()` | ✔ |
+| | [com.atproto.space.putRecord](https://github.com/bluesky-social/atproto/blob/62331a5da19d7f89334540e7196e4a6f84c6ca83/lexicons/com/atproto/space/putRecord.json) | `AtProtoAgent.PutSpaceRecord()` | ✔ |
+| | [com.atproto.space.removeWriter](https://github.com/bluesky-social/atproto/blob/62331a5da19d7f89334540e7196e4a6f84c6ca83/lexicons/com/atproto/space/removeWriter.json) | `AtProtoAgent.RemoveSpaceWriter()` | ✔ |
+| | [com.atproto.space.updateSpace](https://github.com/bluesky-social/atproto/blob/62331a5da19d7f89334540e7196e4a6f84c6ca83/lexicons/com/atproto/space/updateSpace.json) | `AtProtoAgent.UpdateSpace()` | ✔ |
 | **Sync** | [com.atproto.sync.getBlob](https://github.com/bluesky-social/atproto/blob/main/lexicons/com/atproto/sync/getBlob.json) | `AtProtoAgent.GetBlob()` | ✔ |
 | | [com.atproto.sync.getBlocks](https://github.com/bluesky-social/atproto/blob/main/lexicons/com/atproto/sync/getBlocks.json) | `AtProtoAgent.GetBlocks()` | ✔ |
 | | [com.atproto.sync.getHostStatus](https://github.com/bluesky-social/atproto/blob/main/lexicons/com/atproto/sync/getHostStatus.json) | `AtProtoAgent.GetHostStatus()` | ✔ |

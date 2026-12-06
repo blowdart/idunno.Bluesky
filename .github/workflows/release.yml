@@ -29,6 +29,14 @@ jobs:
       with:
         egress-policy: audit
 
+    - name: Authenticate to GitHub Container Registry
+      shell: bash
+      env:
+        GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      run: |
+        set -euo pipefail
+        printf '%s' "${GHCR_TOKEN}" | docker login ghcr.io --username "${GITHUB_ACTOR}" --password-stdin
+
     - name: 'Checkout repository'
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
@@ -54,6 +62,33 @@ jobs:
     needs: coherency
     if: ${{ startsWith(github.ref, 'refs/tags/') }}
     runs-on: ubuntu-latest
+    services:
+      labeler-postgresql:
+        image: postgres:17
+        env:
+          POSTGRES_USER: labeler_test
+          POSTGRES_PASSWORD: labeler-disposable-ci
+          POSTGRES_DB: labeler_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U labeler_test -d labeler_test"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+      labeler-mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: labeler-disposable-ci
+          MYSQL_ROOT_HOST: "%"
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "mysql -h 127.0.0.1 -u root -plabeler-disposable-ci -e 'SELECT 1'"
+          --health-interval 5s --health-timeout 5s --health-retries 30
+    env:
+      LABELER_TEST_POSTGRESQL_CONNECTION: "Host=127.0.0.1;Port=5432;Database=labeler_test;Username=labeler_test;Password=labeler-disposable-ci;Pooling=false;GSS Encryption Mode=Disable"
+      LABELER_TEST_MYSQL_CONNECTION: "Server=127.0.0.1;Port=3306;User ID=root;Password=labeler-disposable-ci;Pooling=false"
+      BOTSDK_TEST_POSTGRESQL_CONNECTION: "Host=127.0.0.1;Port=5432;Database=labeler_test;Username=labeler_test;Password=labeler-disposable-ci;GSS Encryption Mode=Disable"
+      BOTSDK_TEST_MYSQL_CONNECTION: "Server=127.0.0.1;Port=3306;User ID=root;Password=labeler-disposable-ci"
     steps:
     - name: Harden Runner
       uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
@@ -119,14 +154,16 @@ jobs:
         find src -path '*/obj/sbom/*/bom.spdx.json' -print0 | xargs -0 python3 -m check_jsonschema --schemafile "${RUNNER_TEMP}/sbom-tools/spdx-schema.json"
 
     - name: 'Build'
-      run: dotnet build --configuration Release --property:PublicRelease=true --property:NoWarn="S1133"
-
-    - name: 'Test frontend'
-      working-directory: samples/Samples.ReactBff/ClientApp
-      run: npm test
+      uses: $/.github/actions/build
+      with:
+        configuration: Release
+        arguments: --property:PublicRelease=true
 
     - name: 'Test'
-      run: dotnet test --no-restore --no-build --configuration Release --property:PublicRelease=true
+      uses: $/.github/actions/test
+      with:
+        configuration: Release
+        arguments: --property:PublicRelease=true
 
     - name: 'Pack release'
       run: dotnet pack --configuration Release --no-restore --no-build --output ${BUILD_OUTPUT} --property:PublicRelease=true
@@ -145,6 +182,39 @@ jobs:
           Remove-Item $extracted -Force -Recurse
         }
 
+    - name: 'Publish labeler payload'
+      shell: pwsh
+      run: |
+        # Published once here, so the version comes from the full clone. Sign signs the Windows binaries,
+        # stages the CLI downloads and the container images are assembled from the signed result without recompiling.
+        $payload = Join-Path $env:RUNNER_TEMP 'labeler-payload'
+        $common = @('--configuration', 'Release', '--framework', 'net10.0',
+                    '--property:PublicRelease=true', "--property:BuildCommitId=$env:GITHUB_SHA")
+        foreach ($rid in 'win-x64', 'win-arm64', 'linux-x64', 'linux-arm64') {
+          dotnet publish src/idunno.Bluesky.Labeler.Cli/idunno.Bluesky.Labeler.Cli.csproj @common `
+            --runtime $rid --self-contained true --output (Join-Path $payload "cli/$rid") `
+            --property:PublishTrimmed=true --property:PublishSingleFile=true
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        }
+        $hosts = @{ postgresql = 'idunno.Bluesky.Labeler.Host.PostgreSQL'; mysql = 'idunno.Bluesky.Labeler.Host.MySQL' }
+        foreach ($name in $hosts.Keys) {
+          dotnet publish "src/$($hosts[$name])/$($hosts[$name]).csproj" @common `
+            --output (Join-Path $payload "hosts/$name") --property:UseAppHost=false
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        }
+        $version = (dotnet msbuild src/idunno.Bluesky.Labeler.Cli/idunno.Bluesky.Labeler.Cli.csproj -t:GetBuildVersion -getProperty:NuGetPackageVersion --property:PublicRelease=true | Out-String).Trim()
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        if ([string]::IsNullOrWhiteSpace($version)) { throw 'Nerdbank.GitVersioning returned an empty version.' }
+        Set-Content -Path (Join-Path $payload 'version.txt') -Value $version -NoNewline -Encoding utf8NoBOM
+        "LABELER_PAYLOAD=$payload" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+    - name: 'Upload unsigned labeler payload'
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: labeler-payload
+        path: ${{ env.LABELER_PAYLOAD }}/*
+        retention-days: 7
+
     - name: 'Generate release notes'
       shell: pwsh
       run: >
@@ -162,6 +232,19 @@ jobs:
         name: build-artifacts
         path: ${{ env.BUILD_OUTPUT }}/*
         retention-days: 7
+
+  publish-labeler-image:
+    name: Publish signed labeler images
+    needs: sign
+    if: ${{ startsWith(github.ref, 'refs/tags/') }}
+    uses: $/.github/workflows/publish-labeler-images.yml
+    with:
+      prerelease: false
+    permissions:
+      attestations: write
+      contents: read
+      id-token: write
+      packages: write
 
   sign:
     name: Sign
@@ -210,6 +293,44 @@ jobs:
       run: >
         dotnet tool run sign code azure-key-vault *.nupkg --base-directory ${env:BUILD_OUTPUT} --azure-key-vault-url "${{ secrets.AZURE_KEY_VAULT_URL }}" --azure-key-vault-certificate "${{ secrets.AZURE_KEY_VAULT_CERTIFICATE }}"
 
+    - name: 'Gather unsigned labeler payload'
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        name: labeler-payload
+        path: ${{ runner.temp }}/labeler-payload
+
+    - name: 'Sign labeler CLI Windows binaries'
+      shell: pwsh
+      run: >
+        dotnet tool run sign code azure-key-vault **/*.exe --base-directory "${{ runner.temp }}/labeler-payload/cli" --azure-key-vault-url "${{ secrets.AZURE_KEY_VAULT_URL }}" --azure-key-vault-certificate "${{ secrets.AZURE_KEY_VAULT_CERTIFICATE }}"
+
+    - name: 'Create labeler CLI downloads'
+      shell: pwsh
+      run: |
+        $payload = Join-Path $env:RUNNER_TEMP 'labeler-payload'
+        $downloads = Join-Path $payload 'downloads'
+        New-Item -ItemType Directory -Force -Path $downloads | Out-Null
+        $version = (Get-Content (Join-Path $payload 'version.txt') -Raw).Trim()
+        $entries = foreach ($rid in 'win-x64', 'win-arm64', 'linux-x64', 'linux-arm64') {
+          $extension = if ($rid.StartsWith('win-')) { '.exe' } else { '' }
+          $name = "idunno.Bluesky.Labeler.Cli-$rid$extension"
+          $binary = Join-Path $downloads $name
+          Copy-Item -LiteralPath (Join-Path $payload "cli/$rid/idunno.Bluesky.Labeler.Cli$extension") -Destination $binary
+          $os, $arch = $rid -split '-', 2
+          [ordered]@{
+            name    = $name
+            rid     = $rid
+            os      = $os
+            arch    = $arch
+            size    = (Get-Item $binary).Length
+            sha256  = (Get-FileHash $binary -Algorithm SHA256).Hash.ToLowerInvariant()
+            sha512  = (Get-FileHash $binary -Algorithm SHA512).Hash.ToLowerInvariant()
+            version = $version
+          }
+        }
+        ConvertTo-Json -InputObject @($entries) -Depth 4 | Set-Content -Path (Join-Path $downloads 'cli-downloads.json') -Encoding utf8NoBOM
+        Copy-Item (Join-Path $downloads '*') -Destination $env:BUILD_OUTPUT
+
     - name: Expand signed nupkg for attestation
       shell: pwsh
       run: | 
@@ -239,6 +360,8 @@ jobs:
           $contentTypes=Join-Path "$($env:ATTESTATION_INPUT)/$($nupkg.Basename)" -ChildPath "[Content_Types].xml"
           Remove-Item -LiteralPath $contentTypes -Force
         }
+        Get-ChildItem -Path $env:BUILD_OUTPUT -File -Force | Where-Object { $_.Name -like 'idunno.Bluesky.Labeler.Cli-*' -or $_.Name -eq 'cli-downloads.json' } |
+          Copy-Item -Destination $env:ATTESTATION_INPUT
 
     - name: 'List attestation artifacts'
       shell: pwsh
@@ -250,6 +373,13 @@ jobs:
       with:
         subject-path: ${{env.ATTESTATION_INPUT}}
 
+    - name: Upload signed labeler payload
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: labeler-payload-signed
+        path: ${{ runner.temp }}/labeler-payload/*
+        retention-days: 7
+
     - name: Upload signed nupkgs to artifacts
       id: upload
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -260,7 +390,7 @@ jobs:
 
   publish:
     name: Publish
-    needs: sign
+    needs: [sign, publish-labeler-image]
     runs-on: ubuntu-latest
     environment: release
     permissions:
@@ -280,6 +410,12 @@ jobs:
       with:
         name: signed-artifacts
         path : ${{ env.BUILD_OUTPUT }}
+
+    - name: 'Gather canonical labeler image digests'
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        name: labeler-image-digests
+        path: ${{ env.BUILD_OUTPUT }}
 
     - name: Authenticate to nuget
       uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1.2.0
@@ -322,7 +458,7 @@ jobs:
 
   createRelease:
     name: Create Release
-    needs: publish
+    needs: [publish, publish-labeler-image]
     runs-on: ubuntu-latest
     environment: release
     permissions:
@@ -339,6 +475,12 @@ jobs:
       with:
         name: signed-artifacts
         path : ${{ env.BUILD_OUTPUT }}
+
+    - name: 'Gather canonical labeler image digests'
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        name: labeler-image-digests
+        path: ${{ env.BUILD_OUTPUT }}
 
       # The release is published rather than drafted because the GitHub API ignores
       # discussion_category_name on draft releases, so a drafted release never gets
@@ -357,5 +499,8 @@ jobs:
         --discussion-category "Announcements"
         --verify-tag
         *.nupkg
+        *.image-digest.txt
         *.cdx.json
         *.spdx.json
+        idunno.Bluesky.Labeler.Cli-*
+        cli-downloads.json

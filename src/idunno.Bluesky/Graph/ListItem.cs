@@ -18,7 +18,10 @@ namespace idunno.Bluesky.Graph;
 [JsonDerivedType(typeof(ListItem), typeDiscriminator: RecordType.ListItem)]
 public record ListItem : BlueskyTimestampedRecord
 {
+    [SuppressMessage("Style", "IDE0032:Use auto property", Justification = "The init accessor validates null values; an explicit backing field preserves validation without C# 14 field syntax.")]
     private AtUri _list = null!;
+
+    [SuppressMessage("Style", "IDE0032:Use auto property", Justification = "The init accessor validates null values; an explicit backing field preserves validation without C# 14 field syntax.")]
     private Did _subject = null!;
 
     /// <summary>

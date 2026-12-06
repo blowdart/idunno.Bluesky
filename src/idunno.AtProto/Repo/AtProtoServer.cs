@@ -47,7 +47,7 @@ public static partial class AtProtoServer
     /// Performs a collection of creates, updates, and delete operations within a transaction against the specified <paramref name="repo"/>. Requires authentication.
     /// </summary>
     /// <param name="operations">A collection of write operations to perform in a transaction</param>
-    /// <param name="repo">The <see cref="Did"/> of the repo to perform the operations against.</param>
+    /// <param name="repo">The <see cref="AtIdentifier"/> (DID or handle) of the repo to perform the operations against.</param>
     /// <param name="validate">
     ///     Flag indicating what level of validation the api should perform.
     ///     If <see langword="false"/> skips lexicon schema validation of record data across all operations.
@@ -81,7 +81,7 @@ public static partial class AtProtoServer
     [SuppressMessage("ApiDesign", "RS0026:Do not add multiple public overloads with optional parameters", Justification = "Pre-existing overload set. The onCredentialsUpdated delegate type changed in this release, which makes the analyzer treat these as newly added overloads.")]
     public static async Task<AtProtoHttpResult<ApplyWritesResults>> ApplyWrites(
         ICollection<WriteOperation> operations,
-        Did repo,
+        AtIdentifier repo,
         bool? validate,
         Cid? cid,
         Uri service,
@@ -98,11 +98,6 @@ public static partial class AtProtoServer
         ArgumentNullException.ThrowIfNull(service);
         ArgumentNullException.ThrowIfNull(accessCredentials);
         ArgumentNullException.ThrowIfNull(httpClient);
-
-        if (operations.Count == 0)
-        {
-            throw new ArgumentException("cannot be an empty collection.", nameof(operations));
-        }
 
         if (service != accessCredentials.Service)
         {
@@ -192,7 +187,7 @@ public static partial class AtProtoServer
     /// </summary>
     /// <param name="operations">A collection of write operations to perform in a transaction</param>
     /// <param name="jsonSerializerOptions">The <see cref="JsonSerializerOptions"/> to use when serializing the record values within an create or update operation.</param>
-    /// <param name="repo">The <see cref="Did"/> of the repo to perform the operations against.</param>
+    /// <param name="repo">The <see cref="AtIdentifier"/> (DID or handle) of the repo to perform the operations against.</param>
     /// <param name="validate">
     ///     Flag indicating what level of validation the api should perform.
     ///     If <see langword="false"/> skips lexicon schema validation of record data across all operations.
@@ -227,7 +222,7 @@ public static partial class AtProtoServer
     public static async Task<AtProtoHttpResult<ApplyWritesResults>> ApplyWrites(
         ICollection<WriteOperation> operations,
         JsonSerializerOptions jsonSerializerOptions,
-        Did repo,
+        AtIdentifier repo,
         bool? validate,
         Cid? cid,
         Uri service,
@@ -245,11 +240,6 @@ public static partial class AtProtoServer
         ArgumentNullException.ThrowIfNull(accessCredentials);
         ArgumentNullException.ThrowIfNull(httpClient);
         ArgumentNullException.ThrowIfNull(jsonSerializerOptions);
-
-        if (operations.Count == 0)
-        {
-            throw new ArgumentException("cannot be an empty collection.", nameof(operations));
-        }
 
         if (service != accessCredentials.Service)
         {
@@ -340,7 +330,7 @@ public static partial class AtProtoServer
     /// <typeparam name="TRecord">The type of the record to create.</typeparam>
     /// <param name="record"><para>A json representation of record to be created.</para></param>
     /// <param name="collection"><para>The NSID of collection the record should be created in.</para></param>
-    /// <param name="creator"><para>The <see cref="Did"/> of the creating actor.</para></param>
+    /// <param name="creator"><para>The <see cref="AtIdentifier"/> (DID or handle) of the repository to create the record in.</para></param>
     /// <param name="rKey"><para>The record key, if any, of the record to be created.</para></param>
     /// <param name="validate">
     /// <para>
@@ -357,7 +347,7 @@ public static partial class AtProtoServer
     /// <param name="serviceProxy"><para>The service the PDS should proxy the call to, if any.</para></param>
     /// <param name="onCredentialsUpdated"><para>An <see cref="Func{T1, T2, TResult}" /> to await if the credentials in the request need updating.</para></param>
     /// <param name="loggerFactory"><para>An instance of <see cref="ILoggerFactory"/> to use to create a logger.</para></param>
-    /// <param name="maximumResponseSize">The maximum number of bytes to read from the response body.</param>
+    /// <param name="maximumResponseSize"><para>The maximum number of bytes to read from the response body.</para></param>
     /// <param name="cancellationToken"><para>A cancellation token that can be used by other objects or threads to receive notice of cancellation.</para></param>
     /// <returns>The task object representing the asynchronous operation.</returns>
     /// <exception cref="ArgumentNullException">
@@ -372,7 +362,7 @@ public static partial class AtProtoServer
     public static async Task<AtProtoHttpResult<CreateRecordResult>> CreateRecord<TRecord>(
         TRecord record,
         Nsid collection,
-        Did creator,
+        AtIdentifier creator,
         RecordKey? rKey,
         bool? validate,
         Cid? swapCommit,
@@ -448,7 +438,7 @@ public static partial class AtProtoServer
     /// <param name="record"><para>A json representation of record to be created.</para></param>
     /// <param name="jsonSerializerOptions"><para><see cref="JsonSerializerOptions"/> to use when deserializing <typeparamref name="TRecord"/>.</para></param>
     /// <param name="collection"><para>The NSID of collection the record should be created in.</para></param>
-    /// <param name="creator"><para>The <see cref="Did"/> of the creating actor.</para></param>
+    /// <param name="creator"><para>The <see cref="AtIdentifier"/> (DID or handle) of the repository to create the record in.</para></param>
     /// <param name="rKey"><para>The record key, if any, of the record to be created.</para></param>
     /// <param name="validate">
     /// <para>
@@ -465,7 +455,7 @@ public static partial class AtProtoServer
     /// <param name="serviceProxy"><para>The service the PDS should proxy the call to, if any.</para></param>
     /// <param name="onCredentialsUpdated"><para>An <see cref="Func{T1, T2, TResult}" /> to await if the credentials in the request need updating.</para></param>
     /// <param name="loggerFactory"><para>An instance of <see cref="ILoggerFactory"/> to use to create a logger.</para></param>
-    /// <param name="maximumResponseSize">The maximum number of bytes to read from the response body.</param>
+    /// <param name="maximumResponseSize"><para>The maximum number of bytes to read from the response body.</para></param>
     /// <param name="cancellationToken"><para>A cancellation token that can be used by other objects or threads to receive notice of cancellation.</para></param>
     /// <returns>The task object representing the asynchronous operation.</returns>
     /// <exception cref="ArgumentNullException">
@@ -481,7 +471,7 @@ public static partial class AtProtoServer
         TRecord record,
         JsonSerializerOptions jsonSerializerOptions,
         Nsid collection,
-        Did creator,
+        AtIdentifier creator,
         RecordKey? rKey,
         bool? validate,
         Cid? swapCommit,
@@ -675,12 +665,13 @@ public static partial class AtProtoServer
     /// <param name="serviceProxy"><para>The service the PDS should proxy the call to, if any.</para></param>
     /// <param name="onCredentialsUpdated"><para>An <see cref="Func{T1, T2, TResult}" /> to await if the credentials in the request need updating.</para></param>
     /// <param name="loggerFactory"><para>An instance of <see cref="ILoggerFactory"/> to use to create a logger.</para></param>
-    /// <param name="maximumResponseSize">The maximum number of bytes to read from the response body.</param>
+    /// <param name="maximumResponseSize"><para>The maximum number of bytes to read from the response body.</para></param>
     /// <param name="cancellationToken"><para>A cancellation token that can be used by other objects or threads to receive notice of cancellation.</para></param>
     /// <returns>The task object representing the asynchronous operation.</returns>
     /// <exception cref="ArgumentNullException">
     /// Thrown when any of <paramref name="repositoryRecord"/>, <paramref name="service"/>, <paramref name="accessCredentials"/>, or <paramref name="httpClient"/> are <see langword="null"/>.
     /// </exception>
+    /// <exception cref="ArgumentException">Thrown when the URI of <paramref name="repositoryRecord"/> is a space URI.</exception>
     /// <exception cref="AccessTokenException">Thrown when <paramref name="accessCredentials" /> are not valid for the specified <paramref name="service"/>.</exception>
     [RequiresDynamicCode("Use a PutRecord overload which takes JsonSerializerOptions instead.")]
     [RequiresUnreferencedCode("Use a PutRecord overload which takes JsonSerializerOptions instead.")]
@@ -700,6 +691,12 @@ public static partial class AtProtoServer
     {
         ArgumentNullException.ThrowIfNull(repositoryRecord);
         ArgumentNullException.ThrowIfNull(repositoryRecord.Value);
+
+        if (repositoryRecord.Uri.IsSpaceUri)
+        {
+            throw SpaceUriGuard.NotSupported(repositoryRecord.Uri, nameof(repositoryRecord));
+        }
+
         ArgumentNullException.ThrowIfNull(repositoryRecord.Uri.Collection);
         ArgumentNullException.ThrowIfNull(repositoryRecord.Uri.RecordKey);
         ArgumentNullException.ThrowIfNull(service);
@@ -754,7 +751,7 @@ public static partial class AtProtoServer
     /// <param name="serviceProxy"><para>The service the PDS should proxy the call to, if any.</para></param>
     /// <param name="onCredentialsUpdated"><para>An <see cref="Func{T1, T2, TResult}" /> to await if the credentials in the request need updating.</para></param>
     /// <param name="loggerFactory"><para>An instance of <see cref="ILoggerFactory"/> to use to create a logger.</para></param>
-    /// <param name="maximumResponseSize">The maximum number of bytes to read from the response body.</param>
+    /// <param name="maximumResponseSize"><para>The maximum number of bytes to read from the response body.</para></param>
     /// <param name="cancellationToken"><para>A cancellation token that can be used by other objects or threads to receive notice of cancellation.</para></param>
     /// <returns>The task object representing the asynchronous operation.</returns>
     /// <exception cref="ArgumentNullException">
@@ -863,12 +860,13 @@ public static partial class AtProtoServer
     /// <param name="serviceProxy"><para>The service the PDS should proxy the call to, if any.</para></param>
     /// <param name="onCredentialsUpdated"><para>An <see cref="Func{T1, T2, TResult}" /> to await if the credentials in the request need updating.</para></param>
     /// <param name="loggerFactory"><para>An instance of <see cref="ILoggerFactory"/> to use to create a logger.</para></param>
-    /// <param name="maximumResponseSize">The maximum number of bytes to read from the response body.</param>
+    /// <param name="maximumResponseSize"><para>The maximum number of bytes to read from the response body.</para></param>
     /// <param name="cancellationToken"><para>A cancellation token that can be used by other objects or threads to receive notice of cancellation.</para></param>
     /// <returns>The task object representing the asynchronous operation.</returns>
     /// <exception cref="ArgumentNullException">
     /// Thrown when any of <paramref name="repositoryRecord"/>, <paramref name="service"/>, <paramref name="accessCredentials"/>, or <paramref name="httpClient"/> are <see langword="null"/>.
     /// </exception>
+    /// <exception cref="ArgumentException">Thrown when the URI of <paramref name="repositoryRecord"/> is a space URI.</exception>
     /// <exception cref="AccessTokenException">Thrown when <paramref name="accessCredentials" /> are not valid for the specified <paramref name="service"/>.</exception>
     [RequiresDynamicCode("Make sure all required types are preserved in the jsonSerializerOptions parameter.")]
     [RequiresUnreferencedCode("Make sure all required types are preserved in the jsonSerializerOptions parameter.")]
@@ -889,6 +887,12 @@ public static partial class AtProtoServer
     {
         ArgumentNullException.ThrowIfNull(repositoryRecord);
         ArgumentNullException.ThrowIfNull(repositoryRecord.Value);
+
+        if (repositoryRecord.Uri.IsSpaceUri)
+        {
+            throw SpaceUriGuard.NotSupported(repositoryRecord.Uri, nameof(repositoryRecord));
+        }
+
         ArgumentNullException.ThrowIfNull(repositoryRecord.Uri.Collection);
         ArgumentNullException.ThrowIfNull(repositoryRecord.Uri.RecordKey);
         ArgumentNullException.ThrowIfNull(service);
@@ -945,7 +949,7 @@ public static partial class AtProtoServer
     /// <param name="serviceProxy"><para>The service the PDS should proxy the call to, if any.</para></param>
     /// <param name="onCredentialsUpdated"><para>An <see cref="Func{T1, T2, TResult}" /> to await if the credentials in the request need updating.</para></param>
     /// <param name="loggerFactory"><para>An instance of <see cref="ILoggerFactory"/> to use to create a logger.</para></param>
-    /// <param name="maximumResponseSize">The maximum number of bytes to read from the response body.</param>
+    /// <param name="maximumResponseSize"><para>The maximum number of bytes to read from the response body.</para></param>
     /// <param name="cancellationToken"><para>A cancellation token that can be used by other objects or threads to receive notice of cancellation.</para></param>
     /// <returns>The task object representing the asynchronous operation.</returns>
     /// <exception cref="ArgumentNullException">
@@ -1373,7 +1377,7 @@ public static partial class AtProtoServer
 
         // We're not using a strongly typed response record to avoid callers having to add ListRecordsResponse<T> to their
         // JSON source generation context.
-        PagedReadOnlyCollection<AtProtoRepositoryRecord<TRecord>> result;
+        PagedReadOnlyCollection<AtProtoRepositoryRecord<TRecord>>? result = null;
         if (response.Succeeded)
         {
             List<AtProtoRepositoryRecord<TRecord>> records = [];
@@ -1383,7 +1387,7 @@ public static partial class AtProtoServer
             //
             // A record the caller's type cannot represent is remote data we do not control, so it is skipped and logged
             // rather than thrown, which would make an entire collection unenumerable because of a single bad record.
-            foreach (JsonObject? record in response.Result.Records ?? [])
+            foreach (JsonObject? record in response.Result.Records)
             {
                 if (record is null)
                 {
@@ -1397,6 +1401,11 @@ public static partial class AtProtoServer
 
                     if (atProtoRecord is not null)
                     {
+                        if (!atProtoRecord.HasCid)
+                        {
+                            throw new JsonException("A listRecords entry must contain a CID.");
+                        }
+
                         records.Add(atProtoRecord);
                     }
                     else
@@ -1412,18 +1421,6 @@ public static partial class AtProtoServer
 
             result = new(records, response.Result.Cursor);
         }
-        else
-        {
-            string? responseCursor = null;
-
-            if (response.Result is not null && response.Result.Cursor is not null)
-            {
-                responseCursor = response.Result.Cursor;
-            }
-
-            result = new([], responseCursor);
-        }
-
         return new AtProtoHttpResult<PagedReadOnlyCollection<AtProtoRepositoryRecord<TRecord>>>(
             result,
             response.StatusCode,
@@ -1532,7 +1529,7 @@ public static partial class AtProtoServer
 
         // We're not using a strongly typed response record to avoid callers having to add ListRecordsResponse<T> to their
         // JSON source generation context.
-        PagedReadOnlyCollection<AtProtoRepositoryRecord<TRecord>> result;
+        PagedReadOnlyCollection<AtProtoRepositoryRecord<TRecord>>? result = null;
         if (response.Succeeded)
         {
 
@@ -1543,7 +1540,7 @@ public static partial class AtProtoServer
             //
             // A record the caller's type cannot represent is remote data we do not control, so it is skipped and logged
             // rather than thrown, which would make an entire collection unenumerable because of a single bad record.
-            foreach (JsonObject? record in response.Result.Records ?? [])
+            foreach (JsonObject? record in response.Result.Records)
             {
                 if (record is null)
                 {
@@ -1559,6 +1556,11 @@ public static partial class AtProtoServer
 
                     if (atProtoRecord is not null)
                     {
+                        if (!atProtoRecord.HasCid)
+                        {
+                            throw new JsonException("A listRecords entry must contain a CID.");
+                        }
+
                         records.Add(atProtoRecord);
                     }
                     else
@@ -1574,18 +1576,6 @@ public static partial class AtProtoServer
 
             result = new(records, response.Result.Cursor);
         }
-        else
-        {
-            string? responseCursor = null;
-
-            if (response.Result is not null && response.Result.Cursor is not null)
-            {
-                responseCursor = response.Result.Cursor;
-            }
-
-            result = new([], responseCursor);
-        }
-
         return new AtProtoHttpResult<PagedReadOnlyCollection<AtProtoRepositoryRecord<TRecord>>>(
             result,
             response.StatusCode,

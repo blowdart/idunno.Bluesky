@@ -26,6 +26,8 @@ idunno.Bluesky.BotSdk.BotAction.Attempts.get -> int
 idunno.Bluesky.BotSdk.BotAction.Attempts.init -> void
 idunno.Bluesky.BotSdk.BotAction.BotAction(idunno.AtProto.AtUri! SourceUri, long SourceSequence, string! SourceDid, string! RecordKey, string! RecordJson, string! Status, int Attempts, bool TargetDeleted = false, string! ActionKind = "reply", string! ActionKey = "default", int PayloadVersion = 1) -> void
 idunno.Bluesky.BotSdk.BotAction.Deconstruct(out idunno.AtProto.AtUri! SourceUri, out long SourceSequence, out string! SourceDid, out string! RecordKey, out string! RecordJson, out string! Status, out int Attempts, out bool TargetDeleted, out string! ActionKind, out string! ActionKey, out int PayloadVersion) -> void
+idunno.Bluesky.BotSdk.BotAction.EnqueuedAt.get -> System.DateTimeOffset?
+idunno.Bluesky.BotSdk.BotAction.EnqueuedAt.init -> void
 idunno.Bluesky.BotSdk.BotAction.Equals(idunno.Bluesky.BotSdk.BotAction? other) -> bool
 idunno.Bluesky.BotSdk.BotAction.PayloadVersion.get -> int
 idunno.Bluesky.BotSdk.BotAction.PayloadVersion.init -> void
@@ -95,6 +97,10 @@ idunno.Bluesky.BotSdk.DataProviders.BotOperationalSnapshot.<Clone>$() -> idunno.
 idunno.Bluesky.BotSdk.DataProviders.BotOperationalSnapshot.BotOperationalSnapshot(long ProcessedThrough, long PendingActions, long UncertainActions, long RetryDueActions, long SentActions, long RejectedActions, long SimulatedActions) -> void
 idunno.Bluesky.BotSdk.DataProviders.BotOperationalSnapshot.Deconstruct(out long ProcessedThrough, out long PendingActions, out long UncertainActions, out long RetryDueActions, out long SentActions, out long RejectedActions, out long SimulatedActions) -> void
 idunno.Bluesky.BotSdk.DataProviders.BotOperationalSnapshot.Equals(idunno.Bluesky.BotSdk.DataProviders.BotOperationalSnapshot? other) -> bool
+idunno.Bluesky.BotSdk.DataProviders.BotOperationalSnapshot.OldestEligibleOverdueSeconds.get -> double?
+idunno.Bluesky.BotSdk.DataProviders.BotOperationalSnapshot.OldestEligibleOverdueSeconds.init -> void
+idunno.Bluesky.BotSdk.DataProviders.BotOperationalSnapshot.OldestUnfinishedAgeSeconds.get -> double?
+idunno.Bluesky.BotSdk.DataProviders.BotOperationalSnapshot.OldestUnfinishedAgeSeconds.init -> void
 idunno.Bluesky.BotSdk.DataProviders.BotOperationalSnapshot.PendingActions.get -> long
 idunno.Bluesky.BotSdk.DataProviders.BotOperationalSnapshot.PendingActions.init -> void
 idunno.Bluesky.BotSdk.DataProviders.BotOperationalSnapshot.ProcessedThrough.get -> long
@@ -109,6 +115,8 @@ idunno.Bluesky.BotSdk.DataProviders.BotOperationalSnapshot.SimulatedActions.get 
 idunno.Bluesky.BotSdk.DataProviders.BotOperationalSnapshot.SimulatedActions.init -> void
 idunno.Bluesky.BotSdk.DataProviders.BotOperationalSnapshot.UncertainActions.get -> long
 idunno.Bluesky.BotSdk.DataProviders.BotOperationalSnapshot.UncertainActions.init -> void
+idunno.Bluesky.BotSdk.DataProviders.BotOperationalSnapshot.UnfinishedActionsWithUnknownEnqueueTime.get -> long
+idunno.Bluesky.BotSdk.DataProviders.BotOperationalSnapshot.UnfinishedActionsWithUnknownEnqueueTime.init -> void
 idunno.Bluesky.BotSdk.DataProviders.IBotDatabaseDiagnostics
 idunno.Bluesky.BotSdk.DataProviders.IBotDatabaseDiagnostics.CheckConnectionAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
 idunno.Bluesky.BotSdk.DataProviders.IBotDatabaseDiagnostics.GetOperationalSnapshotAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<idunno.Bluesky.BotSdk.DataProviders.BotOperationalSnapshot!>!
@@ -228,6 +236,7 @@ idunno.Bluesky.BotSdk.RepostActionHandler.PayloadVersion.get -> int
 idunno.Bluesky.BotSdk.RepostActionHandler.ReconcileAsync(idunno.Bluesky.BotSdk.BotAction! action, idunno.Bluesky.BotSdk.IBotActionRemote! remote, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<idunno.Bluesky.BotSdk.BotActionResult?>!
 idunno.Bluesky.BotSdk.RepostActionHandler.RepostActionHandler() -> void
 idunno.Bluesky.BotSdk.RepostActionHandler.Validate(idunno.Bluesky.BotSdk.BotAction! action) -> void
+OpenTelemetry.Metrics.BotMetricsExtensions
 override idunno.Bluesky.BotSdk.BotAction.Equals(object? obj) -> bool
 override idunno.Bluesky.BotSdk.BotAction.GetHashCode() -> int
 override idunno.Bluesky.BotSdk.BotAction.ToString() -> string!
@@ -271,6 +280,7 @@ static idunno.Bluesky.BotSdk.ReplayProgressSnapshot.operator !=(idunno.Bluesky.B
 static idunno.Bluesky.BotSdk.ReplayProgressSnapshot.operator ==(idunno.Bluesky.BotSdk.ReplayProgressSnapshot left, idunno.Bluesky.BotSdk.ReplayProgressSnapshot right) -> bool
 static idunno.Bluesky.BotSdk.ReplayState.operator !=(idunno.Bluesky.BotSdk.ReplayState? left, idunno.Bluesky.BotSdk.ReplayState? right) -> bool
 static idunno.Bluesky.BotSdk.ReplayState.operator ==(idunno.Bluesky.BotSdk.ReplayState? left, idunno.Bluesky.BotSdk.ReplayState? right) -> bool
+static OpenTelemetry.Metrics.BotMetricsExtensions.AddBlueskyBotMetrics(this OpenTelemetry.Metrics.MeterProviderBuilder! builder) -> OpenTelemetry.Metrics.MeterProviderBuilder!
 virtual idunno.Bluesky.BotSdk.BotOptions.Validate() -> void
 ~override idunno.Bluesky.BotSdk.ReplayProgressSnapshot.Equals(object obj) -> bool
 ~override idunno.Bluesky.BotSdk.ReplayProgressSnapshot.ToString() -> string

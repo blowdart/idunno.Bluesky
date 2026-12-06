@@ -1,7 +1,9 @@
 // Copyright (c) Barry Dorrans. All rights reserved.
 // Licensed under the MIT License.
 
+using System.ComponentModel.DataAnnotations;
 using System.Diagnostics.CodeAnalysis;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 using idunno.AtProto;
@@ -20,7 +22,7 @@ namespace idunno.Bluesky;
 /// </remarks>
 [JsonPolymorphic(UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FallBackToBaseType)]
 [JsonDerivedType(typeof(Post), typeDiscriminator: RecordType.Post)]
-public record class Post : BlueskyTimestampedRecord
+public record class Post : BlueskyTimestampedRecord, IValidatableObject, IRecordValidatable
 {
     /// <summary>
     /// Creates a new instance of <see cref="Post"/> and sets <see cref="BlueskyTimestampedRecord.CreatedAt"/> to the current date and time.
@@ -31,6 +33,7 @@ public record class Post : BlueskyTimestampedRecord
 
     internal Post(TimeProvider timeProvider) : base(timeProvider.GetUtcNow())
     {
+        Text = string.Empty;
     }
 
     /// <summary>
@@ -53,6 +56,7 @@ public record class Post : BlueskyTimestampedRecord
     /// <remarks>
     /// <para><paramref name="text"/> may be empty regardless of whether <paramref name="embeddedRecord"/> is present. A <see langword="null"/> value is allowed when <paramref name="embeddedRecord"/> is present and is normalised to an empty string. Nonempty whitespace-only text is permitted and preserved unchanged.</para>
     /// </remarks>
+    [SuppressMessage("ApiDesign", "RS0027", Justification = "Retain the existing optional parameters when exposing the JSON constructor.")]
     public Post(
         string? text,
         DateTimeOffset createdAt,
@@ -85,18 +89,71 @@ public record class Post : BlueskyTimestampedRecord
         Text = text ?? string.Empty;
     }
 
+    /// <summary>
+    /// Initializes a new instance of the <see cref="Post"/> class for JSON deserialization.
+    /// </summary>
+    /// <param name="createdAt">The date and time the post was created.</param>
+    /// <param name="textForJson">The required text for the post.</param>
+    /// <param name="facets">The post's facets, if any.</param>
+    /// <param name="langs">The languages used in the post, if any.</param>
+    /// <param name="embeddedRecord">The embedded record, if any.</param>
+    /// <param name="reply">The reply references, if any.</param>
+    /// <param name="labels">The self-labels, if any.</param>
+    /// <param name="tags">The tags, if any.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="textForJson"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException">A tag position is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The text or tags exceed their allowed limits.</exception>
+    /// <remarks>
+    /// <para>This constructor and <see cref="TextForJson"/> are public so a source-generated JSON
+    /// contract in an application assembly can construct a post. Application code can use the
+    /// other constructors instead. Unlike those constructors, the JSON representation requires
+    /// text even when the post has an embedded record.</para>
+    /// </remarks>
     [JsonConstructor]
-    internal Post(
+    public Post(
         DateTimeOffset createdAt,
-        string text,
+        string textForJson,
         ICollection<Facet>? facets,
         ICollection<string>? langs,
         EmbeddedBase? embeddedRecord,
         ReplyReferences? reply,
         SelfLabels? labels,
-        ICollection<string>? tags) : this(text, createdAt, facets, langs, embeddedRecord, reply, labels, tags)
+        ICollection<string>? tags) : this(
+            text: ValidateJsonText(textForJson),
+            createdAt: createdAt,
+            facets: facets,
+            langs: langs,
+            embeddedRecord: embeddedRecord,
+            reply: reply,
+            labels: labels,
+            tags: tags)
+    {
+    }
+
+    /// <summary>
+    /// Ensures a deserialized post has text while preserving the public constructor's parameter name in exceptions.
+    /// </summary>
+    /// <param name="text">The post text.</param>
+    /// <returns>The non-null post text.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="text"/> is <see langword="null"/>.</exception>
+    private static string ValidateJsonText(string? text)
     {
         ArgumentNullException.ThrowIfNull(text);
+        return text;
+    }
+
+    private Post(PostJsonValue record, EmbeddedBase? embeddedRecord, ICollection<Facet>? facets) : base(record.CreatedAt)
+    {
+        Text = record.Text;
+        Facets = facets;
+        Langs = record.Langs;
+        EmbeddedRecord = embeddedRecord;
+        Reply = record.Reply;
+        Labels = record.Labels;
+        Tags = record.Tags;
+        ExtensionData = record.ExtensionData
+            .Where(property => property.Key != "$type")
+            .ToDictionary(property => property.Key, property => property.Value.Clone());
     }
 
     /// <summary>
@@ -105,10 +162,10 @@ public record class Post : BlueskyTimestampedRecord
     /// <param name="post">The <see cref="Post"/> to create the new instance from.</param>
     public Post(Post post) : base(post)
     {
-        _text = null;
+        UnnormalizedText = null;
         if (post is not null)
         {
-            _text = post._text;
+            UnnormalizedText = post.UnnormalizedText;
             CreatedAt = post.CreatedAt;
             EmbeddedRecord = post.EmbeddedRecord;
             Reply = post.Reply;
@@ -186,6 +243,7 @@ public record class Post : BlueskyTimestampedRecord
     /// <remarks>
     /// <para><paramref name="text"/> may be empty regardless of whether <paramref name="embeddedRecord"/> is present, and may be <see langword="null"/> if <paramref name="embeddedRecord"/> is present. Nonempty whitespace-only text is permitted and preserved unchanged.</para>
     /// </remarks>
+    [SuppressMessage("ApiDesign", "RS0027", Justification = "Retain the existing optional parameters when exposing the JSON constructor.")]
     public Post(
         string? text,
         ICollection<Facet>? facets = null,
@@ -220,6 +278,7 @@ public record class Post : BlueskyTimestampedRecord
     /// <param name="labels">A collection of <see cref="SelfLabels"/> to apply to the post, if any.</param>
     /// <param name="tags">A collection of tags to apply to the post, if any.</param>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="image"/> is <see langword="null"/>.</exception>
+    [SuppressMessage("ApiDesign", "RS0027", Justification = "Retain the existing optional parameters when exposing the JSON constructor.")]
     public Post(
         string? text,
         EmbeddedImage image,
@@ -249,6 +308,7 @@ public record class Post : BlueskyTimestampedRecord
     /// <param name="labels">A collection of <see cref="SelfLabels"/> to apply to the post, if any.</param>
     /// <param name="tags">A collection of tags to apply to the post, if any.</param>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="image"/> is <see langword="null"/>.</exception>
+    [SuppressMessage("ApiDesign", "RS0027", Justification = "Retain the existing optional parameters when exposing the JSON constructor.")]
     public Post(
         string? text,
         DateTimeOffset createdAt,
@@ -281,6 +341,7 @@ public record class Post : BlueskyTimestampedRecord
     /// <exception cref="ArgumentOutOfRangeException">Thrown when <paramref name="images"/> or empty, or contains more than the maximum allowed number of images.</exception>
     /// <exception cref="ArgumentException">Thrown when <paramref name="images"/> contains images without aspect ratios when more than the maximum allowed number of images are included.</exception>
     [SuppressMessage("Minor Code Smell", "S3267:Loops should be simplified with \"LINQ\" expressions", Justification = "Avoid linq in hot paths")]
+    [SuppressMessage("ApiDesign", "RS0027", Justification = "Retain the existing optional parameters when exposing the JSON constructor.")]
     public Post(
         string? text,
         ICollection<EmbeddedImage> images,
@@ -349,6 +410,7 @@ public record class Post : BlueskyTimestampedRecord
     /// <param name="tags">A collection of tags to apply to the post, if any.</param>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="images"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentOutOfRangeException">Thrown when <paramref name="images"/> or empty, or contains more than the maximum allowed number of images.</exception>
+    [SuppressMessage("ApiDesign", "RS0027", Justification = "Retain the existing optional parameters when exposing the JSON constructor.")]
     public Post(
         string? text,
         DateTimeOffset createdAt,
@@ -384,6 +446,7 @@ public record class Post : BlueskyTimestampedRecord
     /// <param name="labels">A collection of <see cref="SelfLabels"/> to apply to the post, if any.</param>
     /// <param name="tags">A collection of tags to apply to the post, if any.</param>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="video"/> is <see langword="null"/>.</exception>
+    [SuppressMessage("ApiDesign", "RS0027", Justification = "Retain the existing optional parameters when exposing the JSON constructor.")]
     public Post(
         string? text,
         EmbeddedVideo video,
@@ -413,6 +476,7 @@ public record class Post : BlueskyTimestampedRecord
     /// <param name="labels">A collection of <see cref="SelfLabels"/> to apply to the post, if any.</param>
     /// <param name="tags">A collection of tags to apply to the post, if any.</param>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="video"/> is <see langword="null"/>.</exception>
+    [SuppressMessage("ApiDesign", "RS0027", Justification = "Retain the existing optional parameters when exposing the JSON constructor.")]
     public Post(
         string? text,
         DateTimeOffset createdAt,
@@ -444,6 +508,7 @@ public record class Post : BlueskyTimestampedRecord
     /// <param name="tags">A collection of tags to apply to the post, if any.</param>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="gallery"/> is <see langword="null"/>.</exception>
     [SuppressMessage("ApiDesign", "RS0026:Do not add multiple public overloads with optional parameters", Justification = "Convenience constructors")]
+    [SuppressMessage("ApiDesign", "RS0027", Justification = "Retain the existing optional parameters when exposing the JSON constructor.")]
     public Post(
         string? text,
         DateTimeOffset createdAt,
@@ -474,6 +539,7 @@ public record class Post : BlueskyTimestampedRecord
     /// <param name="tags">A collection of tags to apply to the post, if any.</param>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="gallery"/> is <see langword="null"/>.</exception>
     [SuppressMessage("ApiDesign", "RS0026:Do not add multiple public overloads with optional parameters", Justification = "Convenience constructors")]
+    [SuppressMessage("ApiDesign", "RS0027", Justification = "Retain the existing optional parameters when exposing the JSON constructor.")]
     public Post(
         string? text,
         EmbeddedGallery gallery,
@@ -539,41 +605,424 @@ public record class Post : BlueskyTimestampedRecord
         }
     }
 
+    /// <summary>
+    /// Parses a JSON document into a <see cref="Post"/>.
+    /// </summary>
+    /// <param name="document">The JSON document to parse.</param>
+    /// <returns>A <see cref="Post"/> deserialized from the JSON document.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="document"/> is <see langword="null"/>.</exception>
+    /// <exception cref="JsonException">The JSON document does not contain a valid <see cref="Post"/>.</exception>
+    public static Post Parse(JsonDocument document)
+    {
+        ArgumentNullException.ThrowIfNull(document);
 
+        return Parse(document.RootElement, validate: true);
+    }
+
+    /// <summary>
+    /// Parses a JSON document into a <see cref="Post"/>.
+    /// </summary>
+    /// <param name="document">The JSON document to parse.</param>
+    /// <param name="validate"><see langword="true"/> to reject posts that fail validation; otherwise, <see langword="false"/>.</param>
+    /// <returns>A <see cref="Post"/> deserialized from the JSON document.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="document"/> is <see langword="null"/>.</exception>
+    /// <exception cref="JsonException">The JSON document does not contain a valid <see cref="Post"/>.</exception>
+    public static Post Parse(JsonDocument document, bool validate)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+
+        return Parse(document.RootElement, validate);
+    }
+
+    /// <summary>
+    /// Parses a JSON element into a <see cref="Post"/>.
+    /// </summary>
+    /// <param name="element">The JSON element to parse.</param>
+    /// <returns>A <see cref="Post"/> deserialized from the JSON element.</returns>
+    /// <exception cref="JsonException">The JSON element does not contain a valid <see cref="Post"/>.</exception>
+    public static Post Parse(JsonElement element)
+    {
+        return Parse(element, validate: true);
+    }
+
+    /// <summary>
+    /// Parses a JSON element into a <see cref="Post"/>.
+    /// </summary>
+    /// <param name="element">The JSON element to parse.</param>
+    /// <param name="validate"><see langword="true"/> to reject posts that fail validation; otherwise, <see langword="false"/>.</param>
+    /// <returns>A <see cref="Post"/> deserialized from the JSON element.</returns>
+    /// <exception cref="JsonException">The JSON element does not contain a valid <see cref="Post"/>.</exception>
+    public static Post Parse(JsonElement element, bool validate)
+    {
+        if (TryDeserialize(element, validate, out Post? result))
+        {
+            return result;
+        }
+
+        throw new JsonException("The JSON value does not contain a post.");
+    }
+
+    /// <summary>
+    /// Tries to parse a JSON document into a <see cref="Post"/>.
+    /// </summary>
+    /// <param name="document">The JSON document to parse.</param>
+    /// <param name="result">The parsed <see cref="Post"/> if successful; otherwise, <see langword="null"/>.</param>
+    /// <returns><see langword="true"/> if the JSON document contains a valid <see cref="Post"/>; otherwise, <see langword="false"/>.</returns>
+    public static bool TryParse(JsonDocument? document, [MaybeNullWhen(false)] out Post result)
+    {
+        return TryParse(document, validate: true, out result);
+    }
+
+    /// <summary>
+    /// Tries to parse a JSON document into a <see cref="Post"/>.
+    /// </summary>
+    /// <param name="document">The JSON document to parse.</param>
+    /// <param name="validate"><see langword="true"/> to reject posts that fail validation; otherwise, <see langword="false"/>.</param>
+    /// <param name="result">The parsed <see cref="Post"/> if successful; otherwise, <see langword="null"/>.</param>
+    /// <returns><see langword="true"/> if the JSON document contains a post that passes the selected validation mode; otherwise, <see langword="false"/>.</returns>
+    public static bool TryParse(JsonDocument? document, bool validate, [MaybeNullWhen(false)] out Post result)
+    {
+        result = null;
+
+        return document is not null && TryDeserialize(document.RootElement, validate, out result);
+    }
+
+    /// <summary>
+    /// Tries to parse a JSON element into a <see cref="Post"/>.
+    /// </summary>
+    /// <param name="element">The JSON element to parse.</param>
+    /// <param name="result">The parsed <see cref="Post"/> if successful; otherwise, <see langword="null"/>.</param>
+    /// <returns><see langword="true"/> if the JSON element contains a valid <see cref="Post"/>; otherwise, <see langword="false"/>.</returns>
+    public static bool TryParse(JsonElement element, [MaybeNullWhen(false)] out Post result)
+    {
+        return TryParse(element, validate: true, out result);
+    }
+
+    /// <summary>
+    /// Tries to parse a JSON element into a <see cref="Post"/>.
+    /// </summary>
+    /// <param name="element">The JSON element to parse.</param>
+    /// <param name="validate"><see langword="true"/> to reject posts that fail validation; otherwise, <see langword="false"/>.</param>
+    /// <param name="result">The parsed <see cref="Post"/> if successful; otherwise, <see langword="null"/>.</param>
+    /// <returns><see langword="true"/> if the JSON element contains a post that passes the selected validation mode; otherwise, <see langword="false"/>.</returns>
+    public static bool TryParse(JsonElement element, bool validate, [MaybeNullWhen(false)] out Post result)
+    {
+        return TryDeserialize(element, validate, out result);
+    }
+
+    private static bool TryDeserialize(JsonElement element, bool validate, [MaybeNullWhen(false)] out Post result)
+    {
+        result = null;
+
+        if (element.ValueKind is JsonValueKind.Undefined)
+        {
+            return false;
+        }
+
+        try
+        {
+            result = Json.RecordJson.Read(element, SourceGenerationContext.Default.Post);
+            if (result is null)
+            {
+                return false;
+            }
+
+            if (validate && result.ValidatePost().Any())
+            {
+                result = null;
+                return false;
+            }
+
+            return true;
+        }
+        catch (JsonException)
+        {
+            result = null;
+            return !validate && TryDeserializeUnvalidated(element, out result);
+        }
+        catch (ArgumentException)
+        {
+            result = null;
+            return !validate && TryDeserializeUnvalidated(element, out result);
+        }
+    }
+
+    private static bool TryDeserializeUnvalidated(JsonElement element, [MaybeNullWhen(false)] out Post result)
+    {
+        result = null;
+
+        try
+        {
+            result = DeserializeUnvalidated(element);
+            return true;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+        catch (ArgumentException)
+        {
+            return false;
+        }
+    }
+
+    private static Post DeserializeUnvalidated(JsonElement element)
+    {
+        PostJsonValue record = Json.RecordJson.Read(element, SourceGenerationContext.Default.PostJsonValue)
+            ?? throw new JsonException("The JSON value does not contain a post.");
+
+        EmbeddedBase? embeddedRecord = null;
+        if (record.EmbeddedRecord is JsonElement embed && embed.ValueKind is not JsonValueKind.Null)
+        {
+            embeddedRecord = JsonSerializer.Deserialize(embed, Json.TolerantMediaJson.EmbeddedBaseTypeInfo);
+        }
+
+        ICollection<Facet>? facets = record.Facets?.Select(DeserializeUnvalidatedFacet).ToList();
+
+        return new Post(record, embeddedRecord, facets);
+    }
+
+    internal static Facet DeserializeUnvalidatedFacet(JsonElement element)
+    {
+        FacetJsonValue facet = Json.RecordJson.Read(element, SourceGenerationContext.Default.FacetJsonValue)
+            ?? throw new JsonException("A facet must be an object.");
+
+        if (facet.Index is null || facet.Features is null)
+        {
+            throw new JsonException("A facet must contain an index and features.");
+        }
+
+        List<FacetFeature> features = [];
+        foreach (JsonElement feature in facet.Features)
+        {
+            features.Add(DeserializeUnvalidatedFacetFeature(feature));
+        }
+
+        return new Facet(ByteSlice.CreateUnvalidated(facet.Index.ByteStart, facet.Index.ByteEnd), features)
+        {
+            ExtensionData = element.EnumerateObject()
+                .Where(property => !property.Name.Equals("index", StringComparison.OrdinalIgnoreCase) &&
+                    !property.Name.Equals("features", StringComparison.OrdinalIgnoreCase))
+                .ToDictionary(property => property.Name, property => property.Value.Clone())
+        };
+    }
+
+    private static FacetFeature DeserializeUnvalidatedFacetFeature(JsonElement element)
+    {
+        if (element.ValueKind is JsonValueKind.Object &&
+            element.TryGetProperty("$type", out JsonElement discriminator) &&
+            discriminator.ValueKind is JsonValueKind.String &&
+            discriminator.GetString() is "app.bsky.richtext.facet#tag")
+        {
+            TagFacetFeatureJsonValue tagFeature = Json.RecordJson.Read(element, SourceGenerationContext.Default.TagFacetFeatureJsonValue)
+                ?? throw new JsonException("A tag facet feature must be an object.");
+
+            if (tagFeature.Tag is null)
+            {
+                throw new JsonException("A tag facet feature must contain a tag.");
+            }
+
+            return TagFacetFeature.CreateUnvalidated(tagFeature.Tag);
+        }
+
+        return Json.RecordJson.Read(element, SourceGenerationContext.Default.FacetFeature)
+            ?? throw new JsonException("A facet feature cannot be null.");
+    }
+
+    /// <summary>
+    /// Validates the post text and tags against Bluesky's post constraints.
+    /// </summary>
+    /// <param name="validationContext">The context in which the validation is performed.</param>
+    /// <returns>A collection of validation errors, or an empty collection when the post is valid.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="validationContext"/> is <see langword="null"/>.</exception>
+    public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+    {
+        ArgumentNullException.ThrowIfNull(validationContext);
+
+        return ValidatePost();
+    }
+
+    IEnumerable<ValidationResult> IRecordValidatable.ValidateRecord()
+    {
+        return ValidatePost();
+    }
+
+    private IEnumerable<ValidationResult> ValidatePost()
+    {
+        string? text = UnnormalizedText;
+        if (text is null && EmbeddedRecord is null)
+        {
+            yield return new ValidationResult(
+                "Text cannot be null unless the post contains an embedded record.",
+                [nameof(Text)]);
+        }
+
+        if (!string.IsNullOrEmpty(text) &&
+            (text.GetUtf8Length() > Maximum.PostLengthInBytes || text.GetGraphemeLength() > Maximum.PostLengthInGraphemes))
+        {
+            yield return new ValidationResult(
+                $"Text must not exceed {Maximum.PostLengthInBytes} UTF-8 bytes or {Maximum.PostLengthInGraphemes} graphemes.",
+                [nameof(Text)]);
+        }
+
+        if (Tags is not null)
+        {
+            if (Tags.Count > Maximum.ExternalTagsInPost)
+            {
+                yield return new ValidationResult(
+                    $"Tags must not contain more than {Maximum.ExternalTagsInPost} tags.",
+                    [nameof(Tags)]);
+            }
+
+            int position = 0;
+            foreach (string? tag in Tags)
+            {
+                if (tag is null)
+                {
+                    yield return new ValidationResult($"Tag at position {position} cannot be null.", [nameof(Tags)]);
+                }
+                else if (tag.GetUtf8Length() > Maximum.TagLengthInBytes || tag.GetGraphemeLength() > Maximum.TagLengthInGraphemes)
+                {
+                    yield return new ValidationResult(
+                        $"Tag at position {position} must not exceed {Maximum.TagLengthInBytes} UTF-8 bytes or {Maximum.TagLengthInGraphemes} graphemes.",
+                        [nameof(Tags)]);
+                }
+
+                position++;
+            }
+        }
+
+        foreach (ValidationResult result in RecordValidation.Collection(Facets, nameof(Facets), int.MaxValue)
+            .Concat(RecordValidation.Collection(Langs, nameof(Langs), 3)))
+        {
+            yield return result;
+        }
+
+        foreach (ValidationResult result in ValidateEmbeddedRecord())
+        {
+            yield return result;
+        }
+    }
+
+    internal sealed class PostJsonValue
+    {
+        [JsonRequired]
+        public DateTimeOffset CreatedAt { get; init; }
+
+        [JsonRequired]
+        public string? Text { get; init; }
+
+        public ICollection<JsonElement>? Facets { get; init; }
+
+        public ICollection<string>? Langs { get; init; }
+
+        [JsonPropertyName("embed")]
+        public JsonElement? EmbeddedRecord { get; init; }
+
+        public ReplyReferences? Reply { get; init; }
+
+        public SelfLabels? Labels { get; init; }
+
+        public ICollection<string>? Tags { get; init; }
+
+        [JsonExtensionData]
+        public Dictionary<string, JsonElement> ExtensionData { get; set; } = [];
+    }
+
+    internal sealed class FacetJsonValue
+    {
+        [JsonRequired]
+        public ByteSliceJsonValue? Index { get; init; }
+
+        [JsonRequired]
+        public ICollection<JsonElement>? Features { get; init; }
+
+    }
+
+    internal sealed class ByteSliceJsonValue
+    {
+        [JsonRequired]
+        public long ByteStart { get; init; }
+
+        [JsonRequired]
+        public long ByteEnd { get; init; }
+    }
+
+    internal sealed class TagFacetFeatureJsonValue
+    {
+        [JsonRequired]
+        public string? Tag { get; init; }
+    }
+
+    private IEnumerable<ValidationResult> ValidateEmbeddedRecord()
+    {
+        if (EmbeddedRecord is IRecordValidatable validatable)
+        {
+            foreach (ValidationResult result in PrefixValidationResults(validatable.ValidateRecord(), nameof(EmbeddedRecord)))
+            {
+                yield return result;
+            }
+        }
+    }
+
+    private static IEnumerable<ValidationResult> PrefixValidationResults(IEnumerable<ValidationResult> results, string prefix)
+    {
+        foreach (ValidationResult result in results)
+        {
+            string[] memberNames = [.. result.MemberNames.Select(memberName => $"{prefix}.{memberName}")];
+            yield return new ValidationResult(result.ErrorMessage, memberNames);
+        }
+    }
 
     /// <summary>
     /// Gets the text for the post. Embedded-only posts use an empty string.
     /// </summary>
-    [JsonInclude]
-    [JsonRequired]
+    [JsonIgnore]
     public string? Text
     {
-        get => _text ?? string.Empty;
-        internal set => _text = value;
+        get => UnnormalizedText ?? string.Empty;
+        internal set => UnnormalizedText = value;
     }
 
-    internal string? UnnormalizedText => _text;
+    /// <summary>
+    /// Gets or sets the required post text for JSON serialization.
+    /// </summary>
+    /// <exception cref="ArgumentNullException">The value is <see langword="null"/>.</exception>
+    /// <remarks>
+    /// <para>This property and <see cref="Text"/> share the same value. Use <see cref="Text"/> in
+    /// application code. The public setter lets an application-owned source-generated JSON
+    /// contract recognize the required <c>text</c> property; the JSON constructor binds to this
+    /// property and performs the same text validation as the other post constructors.</para>
+    /// </remarks>
+    [JsonPropertyName("text")]
+    [JsonRequired]
+    public string TextForJson
+    {
+        get => Text ?? string.Empty;
+        set
+        {
+            ArgumentNullException.ThrowIfNull(value);
+            Text = value;
+        }
+    }
 
-    private string? _text;
+    internal string? UnnormalizedText { get; private set; }
 
     /// <summary>
     /// Gets a list of <see cref="Facet"/>s for the post, if any.
     /// </summary>
-    [JsonInclude]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ICollection<Facet>? Facets { get; internal set; }
 
     /// <summary>
     /// The <see cref="ReplyReferences"/>, if any, of the post this post is in reply to.
     /// </summary>
-    [JsonInclude]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ReplyReferences? Reply { get; internal set; }
 
     /// <summary>
     /// Gets the embedded record for the post, if any.
     /// </summary>
-    [JsonInclude]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     [JsonPropertyName("embed")]
     public EmbeddedBase? EmbeddedRecord { get; internal set; }
@@ -581,7 +1030,6 @@ public record class Post : BlueskyTimestampedRecord
     /// <summary>
     /// Gets the collection of language strings, if any, that the post is written in.
     /// </summary>
-    [JsonInclude]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ICollection<string>? Langs { get; internal set; }
 
@@ -591,14 +1039,12 @@ public record class Post : BlueskyTimestampedRecord
     /// <remarks>
     /// <para>Post self labels can only be one of the known <see href="https://docs.bsky.app/docs/advanced-guides/moderation#global-label-values">global values</see>.</para>
     /// </remarks>
-    [JsonInclude]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public SelfLabels? Labels { get; internal set; }
 
     /// <summary>
     /// Gets the collection of tags to apply to the post, if any.
     /// </summary>
-    [JsonInclude]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ICollection<string>? Tags { get; internal set; }
 

@@ -18,6 +18,9 @@ public partial class BlueskyAgent
     /// <remarks>
     /// <para>If the current user subscribes to no labelers an empty collection is returned, rather than a request
     /// being made with no labeler <see cref="Did"/>s.</para>
+    /// <para>A successful result is a <see cref="LabelerViewDetailedCollection"/> through
+    /// <see cref="ICollection{T}"/> for compatibility. Unrecognized future view variants are retained in
+    /// <see cref="LabelerViewDetailedCollection.UnknownViews"/>; recognized non-detailed labeler views are not included.</para>
     /// </remarks>
     public async Task<AtProtoHttpResult<ICollection<LabelerViewDetailed>>> GetUserSubscribedLabelerServices(
         CancellationToken cancellationToken = default)
@@ -50,7 +53,7 @@ public partial class BlueskyAgent
         if (subscribedLabelers.Count == 0)
         {
             return new AtProtoHttpResult<ICollection<LabelerViewDetailed>>(
-                result: [],
+                result: new LabelerViewDetailedCollection([], []),
                 statusCode: userPreferencesResult.StatusCode,
                 httpResponseHeaders: userPreferencesResult.HttpResponseHeaders,
                 atErrorDetail: userPreferencesResult.AtErrorDetail,
@@ -68,17 +71,22 @@ public partial class BlueskyAgent
             maximumResponseSize: MaximumResponseSize,
             cancellationToken: cancellationToken).ConfigureAwait(false);
 
-        List<LabelerViewDetailed>? labelerViewsDetailed = null;
+        LabelerViewDetailedCollection? labelerViewsDetailed = null;
         if (getLabelerServicesResult.Succeeded)
         {
-            labelerViewsDetailed = [];
+            List<LabelerViewDetailed> detailedViews = [];
             foreach (LabelerView labelerView in getLabelerServicesResult.Result)
             {
                 if (labelerView is LabelerViewDetailed ld)
                 {
-                    labelerViewsDetailed.Add(ld);
+                    detailedViews.Add(ld);
                 }
             }
+
+            IReadOnlyList<View> unknownViews = getLabelerServicesResult.Result is LabelerViewCollection labelerViewCollection
+                ? labelerViewCollection.UnknownViews
+                : [];
+            labelerViewsDetailed = new LabelerViewDetailedCollection(detailedViews, unknownViews);
         }
 
         return new AtProtoHttpResult<ICollection<LabelerViewDetailed>>(

@@ -130,6 +130,58 @@ public class AuthenticationTests
         }
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CreateSessionOnlySendsAllowTakendownWhenRequested(bool? allowTakendown)
+    {
+        const string expectedDid = "did:plc:ec72yg6n2sydzjvtovvdlxrk";
+        JsonObject? sentBody = null;
+
+        using TestServer testServer = TestServerBuilder.CreateServer(TestServerBuilder.DefaultUri, async context =>
+        {
+            Assert.Equal("/xrpc/com.atproto.server.createSession", context.Request.Path);
+            sentBody = JsonNode.Parse(await new StreamReader(context.Request.Body).ReadToEndAsync())!.AsObject();
+
+            CreateSessionResponse createSessionResponse = new(
+                accessJwt: JwtBuilder.CreateJwt(expectedDid, $"did:web:{TestServerBuilder.DefaultDomainName}"),
+                refreshJwt: "refreshToken",
+                handle: "test.invalid",
+                did: expectedDid);
+            await context.Response.WriteAsJsonAsync(createSessionResponse, _jsonSerializerOptions);
+        });
+        using HttpClient httpClient = testServer.CreateClient();
+
+        AtProtoHttpResult<Session> result = allowTakendown is null
+            ? await AtProtoServer.CreateSession(
+                identifier: expectedDid,
+                password: "password",
+                authFactorToken: null,
+                service: TestServerBuilder.DefaultUri,
+                httpClient: httpClient,
+                cancellationToken: TestContext.Current.CancellationToken)
+            : await AtProtoServer.CreateSession(
+                identifier: expectedDid,
+                password: "password",
+                authFactorToken: null,
+                allowTakendown: allowTakendown.Value,
+                service: TestServerBuilder.DefaultUri,
+                httpClient: httpClient,
+                cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.True(result.Succeeded);
+        Assert.NotNull(sentBody);
+        if (allowTakendown == true)
+        {
+            Assert.True(sentBody["allowTakendown"]!.GetValue<bool>());
+        }
+        else
+        {
+            Assert.False(sentBody.ContainsKey("allowTakendown"));
+        }
+    }
+
     [Fact]
     public async Task ApiEndpointRotatingDPoPNonceInA200ResponseUpdatesCredentialsAndRaisesEvent()
     {

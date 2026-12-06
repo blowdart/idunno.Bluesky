@@ -12,8 +12,16 @@ namespace idunno.Bluesky.Feed;
 /// </summary>
 public sealed record BlockedPost : PostViewBase
 {
+    /// <summary>
+    /// Initializes a new instance of the <see cref="BlockedPost"/> class.
+    /// </summary>
+    /// <param name="uri">The URI of the blocked post.</param>
+    /// <param name="blocked">The indicator that the post is blocked.</param>
+    /// <param name="author">The blocked author.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="uri"/> or <paramref name="author"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException"><paramref name="blocked"/> is <see langword="false"/>.</exception>
     [JsonConstructor]
-    internal BlockedPost(AtUri uri, bool blocked, BlockedAuthor author)
+    public BlockedPost(AtUri uri, bool blocked, BlockedAuthor author)
     {
         ArgumentNullException.ThrowIfNull(uri);
         ArgumentNullException.ThrowIfNull(author);
@@ -29,7 +37,7 @@ public sealed record BlockedPost : PostViewBase
     [JsonRequired]
     public bool Blocked
     {
-        get => _blocked;
+        get;
         init
         {
             if (!value)
@@ -37,11 +45,9 @@ public sealed record BlockedPost : PostViewBase
                 throw new ArgumentException("A blocked post must have its blocked flag set.", nameof(value));
             }
 
-            _blocked = value;
+            field = value;
         }
-    }
-
-    private readonly bool _blocked = true;
+    } = true;
 
     /// <summary>
     /// Gets the blocked author of the post.

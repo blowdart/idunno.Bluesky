@@ -63,23 +63,8 @@ public sealed record GeneratorView : View
 
         AvatarUri = avatarUri;
 
-        if (likeCount is not null)
-        {
-            LikeCount = likeCount;
-        }
-        else
-        {
-            LikeCount = 0;
-        }
-
-        if (acceptsInteractions is not null)
-        {
-            AcceptsInteractions = acceptsInteractions;
-        }
-        else
-        {
-            AcceptsInteractions = false;
-        }
+        LikeCount = likeCount;
+        AcceptsInteractions = acceptsInteractions;
 
         if (labels is not null)
         {
@@ -183,6 +168,30 @@ public sealed record GeneratorView : View
     /// </summary>
     [JsonInclude]
     public GeneratorViewerState? Viewer { get; init; }
+
+    /// <summary>
+    /// Gets the content mode of the feed generator, if any.
+    /// </summary>
+    /// <exception cref="System.Text.Json.JsonException">The value being set is <see cref="GeneratorContentMode.Unknown"/>. Set <see cref="ContentModeValue"/> to retain a service-defined value.</exception>
+    /// <remarks>
+    /// <para>This is a projection of <see cref="ContentModeValue"/>. Values this library does not recognize are returned as
+    /// <see cref="GeneratorContentMode.Unknown"/>, while the original string is kept in <see cref="ContentModeValue"/> and written back unchanged.</para>
+    /// </remarks>
+    [JsonIgnore]
+    // .NET 8/9 source generation still binds ignored init-only members as constructor parameters.
+    [JsonPropertyName("contentModeProjection")]
+    public GeneratorContentMode? ContentMode
+    {
+        get => ContentModeValue is null ? null : GeneratorContentModeConverter.FromWireValue(ContentModeValue);
+        init => ContentModeValue = value is null ? null : GeneratorContentModeConverter.ToWireValue(value.Value);
+    }
+
+    /// <summary>
+    /// Gets the service-defined wire value for the content mode, if any, retaining values this library does not recognize.
+    /// </summary>
+    [JsonInclude]
+    [JsonPropertyName("contentMode")]
+    public string? ContentModeValue { get; init; }
 
     /// <summary>
     /// Gets the <see cref="DateTimeOffset"/> the generator was indexed on.

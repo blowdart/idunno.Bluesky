@@ -19,6 +19,8 @@ public partial class BlueskyAgent
     /// <remarks>
     /// <para>If the current user subscribes to no labelers an empty collection is returned, rather than a request
     /// being made with no labeler <see cref="Did"/>s.</para>
+    /// <para>The result is a <see cref="LabelerViewCollection"/>; views whose type this SDK does not recognise are retained in
+    /// <see cref="LabelerViewCollection.UnknownViews"/> rather than in the collection itself.</para>
     /// </remarks>
     public async Task<AtProtoHttpResult<ICollection<LabelerView>>> GetLabelerServices(
         bool getDetailedViews = false,
@@ -52,7 +54,7 @@ public partial class BlueskyAgent
         if (subscribedLabelers.Count == 0)
         {
             return new AtProtoHttpResult<ICollection<LabelerView>>(
-                result: [],
+                result: new LabelerViewCollection([], []),
                 statusCode: userPreferencesResult.StatusCode,
                 httpResponseHeaders: userPreferencesResult.HttpResponseHeaders,
                 atErrorDetail: userPreferencesResult.AtErrorDetail,
@@ -84,6 +86,8 @@ public partial class BlueskyAgent
     /// <remarks>
     /// <para>This method does not require authentication. When the agent is not authenticated the request is made
     /// against the public appview, which serves it anonymously.</para>
+    /// <para>The result is a <see cref="LabelerViewCollection"/>; views whose type this SDK does not recognise are retained in
+    /// <see cref="LabelerViewCollection.UnknownViews"/> rather than in the collection itself.</para>
     /// </remarks>
     public async Task<AtProtoHttpResult<ICollection<LabelerView>>> GetLabelerServices(
         IEnumerable<Did> dids,

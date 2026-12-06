@@ -205,4 +205,15 @@ public class EmbedTests
         ViewDetached detached = Assert.IsType<ViewDetached>(view.Record);
         Assert.True(detached.Detached);
     }
+
+    [Theory]
+    [InlineData("notFound", """{"$type":"app.bsky.embed.record#viewNotFound","uri":"at://did:plc:test/app.bsky.feed.post/abcdefghijklm","notFound":false}""")]
+    [InlineData("detached", """{"$type":"app.bsky.embed.record#viewDetached","uri":"at://did:plc:test/app.bsky.feed.post/abcdefghijklm","detached":false}""")]
+    [InlineData("blocked", """{"$type":"app.bsky.embed.record#viewBlocked","uri":"at://did:plc:test/app.bsky.feed.post/abcdefghijklm","blocked":false,"author":{"did":"did:plc:test","viewer":{"blockedBy":true}}}""")]
+    public void EmbeddedViewsRejectFalseWireFlagsAsJsonErrors(string _, string recordJson)
+    {
+        string json = $$"""{"$type":"app.bsky.embed.record#view","record":{{recordJson}}}""";
+
+        Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<EmbeddedView>(json, s_options));
+    }
 }

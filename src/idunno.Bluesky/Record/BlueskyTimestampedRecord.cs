@@ -3,6 +3,7 @@
 
 using System.Text.Json.Serialization;
 
+using idunno.Bluesky.Actor;
 using idunno.Bluesky.Feed;
 using idunno.Bluesky.Graph;
 
@@ -25,6 +26,7 @@ namespace idunno.Bluesky.Record;
 [JsonDerivedType(typeof(ListItem), RecordType.ListItem)]
 [JsonDerivedType(typeof(ReferenceListOptOut), RecordType.ReferenceListOptOut)]
 [JsonDerivedType(typeof(ListBlock), RecordType.ListBlock)]
+[JsonDerivedType(typeof(Status), RecordType.Status)]
 public record BlueskyTimestampedRecord : BlueskyRecord
 {
     /// <summary>

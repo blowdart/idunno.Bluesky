@@ -4,16 +4,43 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
+using idunno.AtProto.Json;
 using idunno.Bluesky.RichText;
 
 namespace idunno.Bluesky.Json;
 
-internal sealed class FacetFeatureConverter : JsonConverter<FacetFeature>
+/// <summary>
+/// Converts rich-text facet-feature union values, retaining unknown variants as extension data.
+/// </summary>
+/// <remarks>
+/// <para>Known discriminators are mapped in both <see cref="Read"/> and <see cref="Write"/>.
+/// When adding a facet-feature variant, update both mappings and register its source-generated JSON metadata.
+/// Configure consumer-generated contexts with the SDK's JSON options so the nested contracts remain available.</para>
+/// </remarks>
+public sealed class FacetFeatureConverter : JsonConverter<FacetFeature>
 {
+    /// <summary>
+    /// Initializes a new instance of the <see cref="FacetFeatureConverter"/> class.
+    /// </summary>
+    public FacetFeatureConverter()
+    {
+    }
+
+    /// <summary>
+    /// Reads a known or unknown facet-feature variant.
+    /// </summary>
+    /// <param name="reader">The JSON reader positioned at the facet feature.</param>
+    /// <param name="typeToConvert">The type being converted.</param>
+    /// <param name="options">The serializer options providing nested type metadata.</param>
+    /// <returns>The facet feature that was read.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="options"/> is <see langword="null"/>.</exception>
+    /// <exception cref="JsonException">The facet feature lacks a string discriminator.</exception>
     public override FacetFeature? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
     {
+        ArgumentNullException.ThrowIfNull(options);
+
         using JsonDocument document = JsonDocument.ParseValue(ref reader);
-        JsonElement element = document.RootElement;
+        JsonElement element = InlineUnionConverterSupport.ApplyDuplicatePropertyPolicy(document.RootElement, options);
 
         if (element.ValueKind != JsonValueKind.Object ||
             !element.TryGetProperty("$type", out JsonElement discriminator) ||
@@ -34,15 +61,27 @@ internal sealed class FacetFeatureConverter : JsonConverter<FacetFeature>
         {
             return new FacetFeature
             {
-                ExtensionData = element.EnumerateObject().ToDictionary(property => property.Name, property => property.Value.Clone())
+                ExtensionData = element.EnumerateObject().ToDictionary(property => property.Name, property => property.Value.Clone(), StringComparer.Ordinal)
             };
         }
 
         return (FacetFeature?)DiscriminatedJson.Deserialize(element, options.GetTypeInfo(type));
     }
 
+    /// <summary>
+    /// Writes a known facet feature or the retained JSON for an unknown variant.
+    /// </summary>
+    /// <param name="writer">The JSON writer.</param>
+    /// <param name="value">The facet feature to write.</param>
+    /// <param name="options">The serializer options providing nested type metadata.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="writer"/>, <paramref name="value"/> or <paramref name="options"/> is <see langword="null"/>.</exception>
+    /// <exception cref="JsonException">An unknown facet feature lacks its string discriminator.</exception>
     public override void Write(Utf8JsonWriter writer, FacetFeature value, JsonSerializerOptions options)
     {
+        ArgumentNullException.ThrowIfNull(writer);
+        ArgumentNullException.ThrowIfNull(value);
+        ArgumentNullException.ThrowIfNull(options);
+
         string? discriminator = value switch
         {
             MentionFacetFeature => "app.bsky.richtext.facet#mention",

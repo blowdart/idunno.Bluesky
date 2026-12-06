@@ -3,6 +3,7 @@
 
 using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 using idunno.Bluesky.Notifications;
 using idunno.Bluesky.Notifications.PreferenceTypes;
@@ -129,5 +130,16 @@ public class NotificationPreferencesTests
         Assert.Equal(original.StarterPackJoined.List, roundTripped.StarterPackJoined.List);
         Assert.Equal(original.Verified.List, roundTripped.Verified.List);
         Assert.Empty(roundTripped.ExtensionData);
+    }
+
+    [Theory]
+    [InlineData("follow")]
+    [InlineData("verified")]
+    public void MissingRequiredPreferencesAreRejected(string propertyName)
+    {
+        JsonObject jsonObject = JsonNode.Parse(PreferencesJson)!.AsObject();
+        jsonObject.Remove(propertyName);
+
+        Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<Preferences>(jsonObject, BlueskyServer.BlueskyJsonSerializerOptions));
     }
 }

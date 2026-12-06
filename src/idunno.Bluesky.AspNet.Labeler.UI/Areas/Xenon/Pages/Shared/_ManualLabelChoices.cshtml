@@ -1,0 +1,33 @@
+@model idunno.Bluesky.AspNet.Labeler.UI.Areas.Xenon.Pages.Labels.ManualLabelFormDisplay
+<input type="hidden" name="labelState" value="@(Model.State ?? string.Empty)" data-target="@Model.Target" data-cid="@Model.Cid" />
+@if (Model.Error is { } error)
+{
+    <p role="alert">@error</p>
+}
+else if (Model.State is null)
+{
+    <p>Enter an account or content address and load its labels before choosing changes.</p>
+}
+else
+{
+    <p>Active labels from this labeler are selected. Select to add a label; deselect to remove it. Changes are applied only when submitted.</p>
+}
+<fieldset class="label-choices" disabled="@(Model.State is null || Model.Retrying)">
+    <legend>Labels</legend>
+    @foreach (ModerationLabelChoiceView label in Model.Choices)
+    {
+        string status = (label.OtherVersion, label.Applied, label.UriWide) switch
+        {
+            (true, _, _) => "Applied to a different version of this content",
+            (_, true, true) => "Applies across all versions of this content; withdrawing it affects all versions",
+            (_, true, _) => "Currently applied",
+            _ => "Not applied"
+        };
+        <label class="label-chip" data-applied="@(label.Applied ? "true" : "false")">
+            <input type="checkbox" name="selectedLabels" value="@label.Value" checked="@(Model.Selected is { } selected ? selected.Contains(label.Value, StringComparer.Ordinal) : label.Applied)" disabled="@label.OtherVersion" />
+            <span>@label.Value <small class="label-baseline">@status</small>
+                @await Html.PartialAsync("_LabelExpiry", label.ExpiresAt)
+                <small class="label-add">Will be added</small><small class="label-remove">Will be removed</small></span>
+        </label>
+    }
+</fieldset>

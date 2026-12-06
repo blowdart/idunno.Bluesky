@@ -1,0 +1,31 @@
+@page
+@model MembersModel
+@{
+    ViewData["Title"] = "Calendar access";
+}
+<h1>Calendar access</h1>
+<p>@Model.Message</p>
+<p>Owner: @Model.Owner. The owner always has full Space access.</p>
+<table>
+    <caption>Application-managed grants</caption>
+    <thead><tr><th scope="col">Account</th><th scope="col">Role</th></tr></thead>
+    <tbody>
+        @foreach ((string did, CalendarRole role) in Model.Grants.OrderBy(grant => grant.Key))
+        {
+            <tr><td>@did</td><td>@role</td></tr>
+        }
+    </tbody>
+</table>
+<form method="post">
+    <div asp-validation-summary="All"></div>
+    <label asp-for="Account">Account DID</label>
+    <input asp-for="Account" required />
+    <label asp-for="Role">Access</label>
+    <select asp-for="Role">
+        <option value="@CalendarRole.Viewer">Viewer</option>
+        <option value="@CalendarRole.Editor">Editor</option>
+        <option value="@CalendarRole.None">No access (revoke)</option>
+    </select>
+    <button type="submit">Save access</button>
+</form>
+<p>Revoking access does not erase the account's existing calendar records or copies it already downloaded.</p>

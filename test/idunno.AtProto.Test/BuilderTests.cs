@@ -16,6 +16,42 @@ namespace idunno.AtProto.Test;
 
 public class BuilderTests
 {
+    [Fact]
+    public void AgentWithoutServiceDefaultsToBlueskyApi()
+    {
+        using AtProtoAgent agent = new();
+
+        Assert.Equal(new Uri("https://api.bsky.app"), agent.Service);
+        Assert.Equal(agent.Service, agent.OriginalService);
+    }
+
+    [Fact]
+    public void AgentWithoutServiceUsesProvidedOptions()
+    {
+        OAuthOptions oauthOptions = new()
+        {
+            ClientId = "http://localhost",
+            Scopes = ["atproto", "space:my.bulletin.board?action=read"]
+        };
+        AtProtoAgentOptions options = new() { OAuthOptions = oauthOptions };
+
+        using AtProtoAgent agent = new(options: options);
+
+        Assert.Equal(new Uri("https://api.bsky.app"), agent.Service);
+        Assert.Same(options, agent.Options);
+    }
+
+    [Fact]
+    public void AgentWithExplicitServiceUsesThatService()
+    {
+        Uri service = new("https://example.com");
+
+        using AtProtoAgent agent = new(service: service);
+
+        Assert.Equal(service, agent.Service);
+        Assert.Equal(service, agent.OriginalService);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -544,18 +580,18 @@ public class BuilderTests
 
         HttpClient httpClient = agent.HttpClient;
 
-        Assert.Single(httpClient.DefaultRequestHeaders.UserAgent);
+        ProductInfoHeaderValue item = Assert.Single(httpClient.DefaultRequestHeaders.UserAgent);
 
-        ProductInfoHeaderValue userAgent = httpClient.DefaultRequestHeaders.UserAgent.First();
+        ProductInfoHeaderValue userAgent = item;
         Assert.NotNull(userAgent);
         Assert.NotNull(userAgent.Product);
         Assert.Equal("testclient", userAgent.Product.Name);
 
         HttpClient directoryHttpClient = agent._directoryAgent.HttpClient;
 
-        Assert.Single(directoryHttpClient.DefaultRequestHeaders.UserAgent);
+        ProductInfoHeaderValue item_2 = Assert.Single(directoryHttpClient.DefaultRequestHeaders.UserAgent);
 
-        ProductInfoHeaderValue directoryUserAgent = directoryHttpClient.DefaultRequestHeaders.UserAgent.First();
+        ProductInfoHeaderValue directoryUserAgent = item_2;
         Assert.NotNull(directoryUserAgent);
         Assert.NotNull(directoryUserAgent.Product);
         Assert.Equal("testclient", directoryUserAgent.Product.Name);
@@ -577,18 +613,18 @@ public class BuilderTests
 
         HttpClient httpClient = agent.HttpClient;
 
-        Assert.Single(httpClient.DefaultRequestHeaders.UserAgent);
+        ProductInfoHeaderValue item = Assert.Single(httpClient.DefaultRequestHeaders.UserAgent);
 
-        ProductInfoHeaderValue userAgent = httpClient.DefaultRequestHeaders.UserAgent.First();
+        ProductInfoHeaderValue userAgent = item;
         Assert.NotNull(userAgent);
         Assert.NotNull(userAgent.Product);
         Assert.Equal("testclient", userAgent.Product.Name);
 
         HttpClient directoryHttpClient = agent._directoryAgent.HttpClient;
 
-        Assert.Single(directoryHttpClient.DefaultRequestHeaders.UserAgent);
+        ProductInfoHeaderValue item_2 = Assert.Single(directoryHttpClient.DefaultRequestHeaders.UserAgent);
 
-        ProductInfoHeaderValue directoryUserAgent = directoryHttpClient.DefaultRequestHeaders.UserAgent.First();
+        ProductInfoHeaderValue directoryUserAgent = item_2;
         Assert.NotNull(directoryUserAgent);
         Assert.NotNull(directoryUserAgent.Product);
         Assert.Equal("testclient", directoryUserAgent.Product.Name);

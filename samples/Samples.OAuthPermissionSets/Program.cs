@@ -136,7 +136,7 @@ public sealed class Program
                 return;
             }
 
-            StrongReference post = createPostResult.Result.StrongReference;
+            StrongReference post = Helpers.GetRequiredStrongReference(createPostResult.Result);
             Console.WriteLine($"Post created: {post.Uri}");
             Console.WriteLine($"Access JWT hash: {Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(agent.Credentials.AccessJwt)))}");
             Console.WriteLine($"Access JWT expires on: {agent.Credentials.ExpiresOn:G}");

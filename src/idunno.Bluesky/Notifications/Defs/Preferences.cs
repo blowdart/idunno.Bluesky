@@ -8,7 +8,9 @@ using System.Text.Json.Serialization;
 
 using idunno.Bluesky.Notifications.PreferenceTypes;
 
+#pragma warning disable IDE0130 // Preserve the established namespace independently of folder layout.
 namespace idunno.Bluesky.Notifications;
+#pragma warning restore IDE0130
 
 /// <summary>
 /// Encapsulates a user's notification settings.
@@ -29,20 +31,21 @@ namespace idunno.Bluesky.Notifications;
 [SuppressMessage("Documentation", "CSENSE020:Potential ghost parameter reference in documentation", Justification = "Repost reference in RepostViaRepost is not a ghost parameter reference.")]
 public sealed record Preferences(
 #pragma warning disable CS0618 // Type or member is obsolete - kept for compatibility with older log entries.
-    ChatPreference Chat,
+    [property: JsonRequired] ChatPreference Chat,
 #pragma warning restore CS0618 // Type or member is obsolete
-    FilterablePreference Follow,
-    FilterablePreference Like,
-    FilterablePreference LikeViaRepost,
-    FilterablePreference Mention,
-    FilterablePreference Quote,
-    FilterablePreference Reply,
-    FilterablePreference Repost,
-    FilterablePreference RepostViaRepost,
-    [property: JsonPropertyName("starterpackJoined")] NonFilterablePreference StarterPackJoined,
-    NonFilterablePreference SubscribedPost,
-    NonFilterablePreference Unverified,
-    NonFilterablePreference Verified)
+    [property: JsonRequired] FilterablePreference Follow,
+    [property: JsonRequired] FilterablePreference Like,
+    [property: JsonRequired] FilterablePreference LikeViaRepost,
+    [property: JsonRequired] FilterablePreference Mention,
+    [property: JsonRequired] FilterablePreference Quote,
+    [property: JsonRequired] FilterablePreference Reply,
+    [property: JsonRequired] FilterablePreference Repost,
+    [property: JsonRequired] FilterablePreference RepostViaRepost,
+    [property: JsonPropertyName("starterpackJoined")]
+    [property: JsonRequired] NonFilterablePreference StarterPackJoined,
+    [property: JsonRequired] NonFilterablePreference SubscribedPost,
+    [property: JsonRequired] NonFilterablePreference Unverified,
+    [property: JsonRequired] NonFilterablePreference Verified)
 {
     /// <summary>
     /// A list of keys and element data that do not map to any strongly typed properties.

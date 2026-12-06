@@ -230,17 +230,13 @@ public partial class AtProtoAgent
     /// Marks the extent of a credential update notification, so that work which flowed out of it can tell whether it
     /// is still running.
     /// </summary>
-    private sealed class CredentialNotificationScope
+    private sealed class CredentialNotificationScope(long turnNumber)
     {
-        public CredentialNotificationScope(long turnNumber)
-        {
-            TurnNumber = turnNumber;
-        }
 
         /// <summary>
         /// Gets or sets a value indicating whether the notification this scope was created for is still running.
         /// </summary>
-        /// <remarks>Guarded by <see cref="_credentialLock"/>.</remarks>
+        /// <remarks><para>Guarded by <see cref="_credentialLock"/>.</para></remarks>
         public bool Active { get; set; } = true;
 
         /// <summary>
@@ -253,7 +249,7 @@ public partial class AtProtoAgent
         ///   waiting in between. See <see cref="EarliestGenuinelyWaitingNotificationTurn"/>.
         /// </para>
         /// </remarks>
-        public long TurnNumber { get; }
+        public long TurnNumber { get; } = turnNumber;
     }
 
     /// <summary>
@@ -306,7 +302,7 @@ public partial class AtProtoAgent
     /// <summary>
     /// The source of the values handed out by <see cref="NextDeferredNotificationSequence"/>.
     /// </summary>
-    /// <remarks>Guarded by <see cref="_credentialLock"/>.</remarks>
+    /// <remarks><para>Guarded by <see cref="_credentialLock"/>.</para></remarks>
     private long _nextDeferredNotificationSequence;
 
     /// <summary>
@@ -442,14 +438,12 @@ public partial class AtProtoAgent
     private readonly TimeSpan _immediateRefreshInterval = new(0, 0, 1);
 
     private ITimer? _credentialRefreshTimer;
-    private double _credentialRefreshTimerInterval;
     private long _credentialRefreshTimerScheduledAt;
     private TimeSpan _credentialRefreshTimerDueTime;
-    private bool _credentialRefreshTimerEnabled;
 
-    internal double CredentialRefreshTimerInterval => _credentialRefreshTimerInterval;
+    internal double CredentialRefreshTimerInterval { get; private set; }
 
-    internal bool CredentialRefreshTimerEnabled => _credentialRefreshTimerEnabled;
+    internal bool CredentialRefreshTimerEnabled { get; private set; }
 
     /// <summary>
     /// Gets the current credentials for the agent, if any.
@@ -502,6 +496,8 @@ public partial class AtProtoAgent
                     Service = OriginalService;
                 }
             }
+
+            InvalidateSpaceSessions();
         }
     }
 
@@ -583,15 +579,14 @@ public partial class AtProtoAgent
             // a session is restored across a restart, and that starts a session just as a login does.
             sessionStarted = _credentials is null;
 
-            // The nonce belongs to the connection rather than to the tokens, so the newest one the agent has seen is
-            // carried across to the credentials replacing them. Without this the refreshed credentials start with the
-            // nonce the refresh began with, and a rotation which happened during the refresh is lost, costing a
-            // rejected request and a retry on the next call. Only carried when the proof key and service match, as a
-            // nonce is only meaningful for the binding it was issued against.
+            // Legacy DPoP credentials expose only one nonce. Origin-bound credentials share their nonce store with a
+            // matching active refresh snapshot before the exchange, avoiding a read-then-write merge that could roll
+            // back a nonce rotated while the refresh response was being processed.
             if (_credentials is IDPoPBoundCredential currentDPoPCredentials &&
                 refreshedCredentials is IDPoPBoundCredential refreshedDPoPCredentials &&
                 _credentials.Service == refreshedCredentials.Service &&
-                string.Equals(currentDPoPCredentials.DPoPProofKey, refreshedDPoPCredentials.DPoPProofKey, StringComparison.Ordinal))
+                string.Equals(currentDPoPCredentials.DPoPProofKey, refreshedDPoPCredentials.DPoPProofKey, StringComparison.Ordinal) &&
+                (_credentials is not IOriginBoundDPoPCredential || refreshedCredentials is not IOriginBoundDPoPCredential))
             {
                 refreshedDPoPCredentials.DPoPNonce = currentDPoPCredentials.DPoPNonce;
             }
@@ -739,10 +734,20 @@ public partial class AtProtoAgent
                 // Mutated in place rather than published, so the generation does not change and a refresh which is in
                 // flight is not made to think its credentials have been superseded. A handler already holding this
                 // instance sees the new nonce without being told anything.
-                if (!ReferenceEquals(currentCredentials, updatedAccessCredentials) &&
-                    !string.Equals(currentDPoPCredential.DPoPNonce, updatedDPoPCredential.DPoPNonce, StringComparison.Ordinal))
+                if (!ReferenceEquals(currentCredentials, updatedAccessCredentials))
                 {
-                    currentDPoPCredential.DPoPNonce = updatedDPoPCredential.DPoPNonce;
+                    if (currentCredentials is IOriginBoundDPoPCredential currentOriginCredential &&
+                        updatedAccessCredentials is IOriginBoundDPoPCredential updatedOriginCredential)
+                    {
+                        if (!ReferenceEquals(currentOriginCredential.NonceStore, updatedOriginCredential.NonceStore))
+                        {
+                            currentOriginCredential.NonceStore.Restore(updatedOriginCredential.NonceStore.Snapshot);
+                        }
+                    }
+                    else if (!string.Equals(currentDPoPCredential.DPoPNonce, updatedDPoPCredential.DPoPNonce, StringComparison.Ordinal))
+                    {
+                        currentDPoPCredential.DPoPNonce = updatedDPoPCredential.DPoPNonce;
+                    }
                 }
 
                 credentialsToNotify = currentCredentials;
@@ -1773,6 +1778,7 @@ public partial class AtProtoAgent
         }
 
         ForgetExchangedRefreshTokens();
+        InvalidateSpaceSessions();
 
         // Kept if something has already been recorded, so that a path which clears twice still reports the session
         // which was actually ended rather than the empty agent the second clear saw.
@@ -1840,6 +1846,7 @@ public partial class AtProtoAgent
         // whatever session comes next. Left in place, a later login whose refresh token happened to match one of them
         // would have its first refresh treated as already spent and be cleared immediately.
         ForgetExchangedRefreshTokens();
+        InvalidateSpaceSessions();
 
         return cleared;
     }
@@ -2262,7 +2269,7 @@ public partial class AtProtoAgent
     /// </summary>
     /// <param name="service">The server to request the service authentication from.</param>
     /// <param name="lxm">Lexicon (XRPC) method to bind the requested token to</param>
-    /// <param name="expiry">An optional length of the time the token should be valid for.</param>
+    /// <param name="expiry">The requested token lifetime. The default is 14 minutes 55 seconds, leaving five seconds of clock-skew headroom below a 15-minute verifier maximum.</param>
     /// <param name="cancellationToken">A cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
     /// <returns>The task object representing the asynchronous operation.</returns>
     /// <exception cref="ArgumentNullException">
@@ -2303,7 +2310,7 @@ public partial class AtProtoAgent
     /// <param name="service">The server to request the service authentication from.</param>
     /// <param name="audience">The DID of the service that the token will be used to authenticate with.</param>
     /// <param name="lxm">Lexicon (XRPC) method to bind the requested token to</param>
-    /// <param name="expiry">An optional length of the time the token should be valid for.</param>
+    /// <param name="expiry">The requested token lifetime. The default is 14 minutes 55 seconds, leaving five seconds of clock-skew headroom below a 15-minute verifier maximum.</param>
     /// <param name="cancellationToken">A cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
     /// <returns>The task object representing the asynchronous operation.</returns>
     /// <exception cref="ArgumentNullException">
@@ -2329,14 +2336,8 @@ public partial class AtProtoAgent
 
         using (_logger.BeginScope($"GetServiceAuth()"))
         {
-            if (expiry is not null)
-            {
-                Logger.RequestingServiceAuthToken(_logger, Service, audience, expiry.Value.ToString("c"), lxm);
-            }
-            else
-            {
-                Logger.RequestingServiceAuthTokenNoExpirySpecified(_logger, Service, audience, lxm);
-            }
+            TimeSpan requestedExpiry = expiry ?? AtProtoServer.s_defaultServiceAuthExpiry;
+            Logger.RequestingServiceAuthToken(_logger, Service, audience, requestedExpiry.ToString("c"), lxm);
 
             if (!IsAuthenticated)
             {
@@ -2414,7 +2415,35 @@ public partial class AtProtoAgent
         ArgumentNullException.ThrowIfNull(accessCredentials);
         ArgumentException.ThrowIfNullOrEmpty(accessCredentials.AccessJwt);
 
+        ShareNonceStoreWithMatchingCredentials(accessCredentials);
+
         return await AtProtoServer.GetSession(accessCredentials, HttpClient, InternalOnCredentialsUpdatedCallBack, LoggerFactory, MaximumResponseSize, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Shares the current OAuth session's nonce store with a matching credential snapshot before it can receive updates.
+    /// </summary>
+    private void ShareNonceStoreWithMatchingCredentials(AccessCredentials accessCredentials)
+    {
+        if (accessCredentials is not IOriginBoundDPoPCredential updatedOriginCredential ||
+            accessCredentials is not IDPoPBoundCredential updatedDPoPCredential)
+        {
+            return;
+        }
+
+        lock (_credentialLock)
+        {
+            if (_credentials is AccessCredentials currentCredentials &&
+                currentCredentials is IOriginBoundDPoPCredential currentOriginCredential &&
+                currentCredentials is IDPoPBoundCredential currentDPoPCredential &&
+                currentCredentials.Service == accessCredentials.Service &&
+                string.Equals(currentCredentials.AccessJwt, accessCredentials.AccessJwt, StringComparison.Ordinal) &&
+                string.Equals(currentCredentials.RefreshToken, accessCredentials.RefreshToken, StringComparison.Ordinal) &&
+                string.Equals(currentDPoPCredential.DPoPProofKey, updatedDPoPCredential.DPoPProofKey, StringComparison.Ordinal))
+            {
+                updatedOriginCredential.NonceStore = currentOriginCredential.NonceStore;
+            }
+        }
     }
 
     /// <summary>
@@ -3002,7 +3031,11 @@ public partial class AtProtoAgent
                 clientId = QueryHelpers.AddQueryString(clientId, "scope", scopeString);
             }
 
-            OAuthClientSigningKey? revocationSigningKey = Options.OAuthOptions.GetClientSigningKey(accessCredentials.ClientSigningKeyId, out _);
+            OAuthClientSigningKey? revocationSigningKey = Options.OAuthOptions.GetClientSigningKey(accessCredentials.ClientSigningKeyId, out bool signingKeyFound);
+            if (!signingKeyFound)
+            {
+                throw new OAuthException("The signing key used to start this session is no longer configured.");
+            }
 
             Logger.LogoutCalled(_logger, credentials.Did, credentials.Service);
 
@@ -3018,7 +3051,10 @@ public partial class AtProtoAgent
                     accessCredentials.Service,
                     accessCredentials.RefreshToken,
                     accessCredentials.DPoPProofKey,
-                    string.Empty);
+                    string.Empty)
+                {
+                    NonceStore = ((IOriginBoundDPoPCredential)accessCredentials).NonceStore
+                };
 
                 // Revocation credential specific callback to update the DPoP nonce in credentials if the nonce needs updating ,
                 // so that automatic retry in AtProtoHttpClient will have the updated nonce for the retry attempt.
@@ -3028,7 +3064,7 @@ public partial class AtProtoAgent
 
                     if (credentials is DPoPRevokeCredentials refreshedCredentials)
                     {
-                        dPoPRevokeCredentials.DPoPNonce = refreshedCredentials.DPoPNonce;
+                        dPoPRevokeCredentials.NonceStore = refreshedCredentials.NonceStore;
 
                         Logger.OnCredentialUpdatedCallbackCalled(_logger);
                     }
@@ -3400,6 +3436,8 @@ public partial class AtProtoAgent
                     Service = accessCredentials.Service;
                 }
 
+                InvalidateSpaceSessions();
+
                 // Any remembered token records an exchange made by a session which is not the one being started, whether
                 // this login displaced that session or it had already ended, so none of them describe the new session.
                 // Retaining them would let a refresh token matching one be treated as already spent on its first use.
@@ -3542,6 +3580,8 @@ public partial class AtProtoAgent
                         return false;
                     }
 
+                    ShareNonceStoreWithMatchingRefreshCredential(refreshCredential, expectedDid);
+
                     if (HasRefreshTokenAlreadyBeenExchanged(refreshCredential.RefreshToken, tokenHash))
                     {
                         succeeded = HasExchangeOfRefreshTokenProducedNewCredentials(refreshCredential.RefreshToken, tokenHash);
@@ -3671,6 +3711,32 @@ public partial class AtProtoAgent
         finally
         {
             FinishNotificationTurn(notificationTurn);
+        }
+    }
+
+    /// <summary>
+    /// Shares the active session's nonce store with a matching refresh snapshot before the token exchange starts.
+    /// </summary>
+    private void ShareNonceStoreWithMatchingRefreshCredential(DPoPRefreshCredential refreshCredential, Did? expectedDid)
+    {
+        if (refreshCredential is not IOriginBoundDPoPCredential refreshOriginCredential ||
+            refreshCredential is not IDPoPBoundCredential refreshDPoPCredential)
+        {
+            return;
+        }
+
+        lock (_credentialLock)
+        {
+            if (_credentials is DPoPAccessCredentials currentCredentials &&
+                _credentials is IOriginBoundDPoPCredential currentOriginCredential &&
+                _credentials is IDPoPBoundCredential currentDPoPCredential &&
+                currentCredentials.Service == refreshCredential.Service &&
+                string.Equals(currentCredentials.RefreshToken, refreshCredential.RefreshToken, StringComparison.Ordinal) &&
+                string.Equals(currentDPoPCredential.DPoPProofKey, refreshDPoPCredential.DPoPProofKey, StringComparison.Ordinal) &&
+                (expectedDid is null || currentCredentials.Did == expectedDid))
+            {
+                refreshOriginCredential.NonceStore = currentOriginCredential.NonceStore;
+            }
         }
     }
 
@@ -4016,7 +4082,7 @@ public partial class AtProtoAgent
     {
         lock (_timerLock)
         {
-            if (!_credentialRefreshTimerEnabled)
+            if (!CredentialRefreshTimerEnabled)
             {
                 return;
             }
@@ -4028,7 +4094,7 @@ public partial class AtProtoAgent
                 return;
             }
 
-            _credentialRefreshTimerEnabled = false;
+            CredentialRefreshTimerEnabled = false;
         }
 
         Logger.BackgroundTokenRefreshFired(_logger);
@@ -4083,7 +4149,7 @@ public partial class AtProtoAgent
     {
         lock (_timerLock)
         {
-            if (!_enableTokenRefresh || _atProtoAgentDisposed || Credentials is not AccessCredentials)
+            if (!_enableTokenRefresh || _atProtoAgentDisposed || Credentials is null)
             {
                 return;
             }
@@ -4092,7 +4158,7 @@ public partial class AtProtoAgent
 
             ChangeRefreshTimer(retryIn);
 
-            Logger.BackgroundTokenRefreshFailed(_logger, _credentialRefreshTimerInterval, exception);
+            Logger.BackgroundTokenRefreshFailed(_logger, CredentialRefreshTimerInterval, exception);
         }
     }
 
@@ -4110,23 +4176,20 @@ public partial class AtProtoAgent
     [MemberNotNull(nameof(_credentialRefreshTimer))]
     private void EnsureTokenRefreshTimer()
     {
-        if (_credentialRefreshTimer is null)
-        {
-            _credentialRefreshTimer = Clock.CreateTimer(
+        _credentialRefreshTimer ??= Clock.CreateTimer(
                 RefreshTimerElapsed,
                 state: null,
                 dueTime: Timeout.InfiniteTimeSpan,
                 period: Timeout.InfiniteTimeSpan);
-        }
     }
 
     private void ChangeRefreshTimer(TimeSpan dueTime)
     {
         EnsureTokenRefreshTimer();
-        _credentialRefreshTimerInterval = Math.Min(dueTime.TotalMilliseconds, int.MaxValue);
-        _credentialRefreshTimerDueTime = TimeSpan.FromMilliseconds(_credentialRefreshTimerInterval);
+        CredentialRefreshTimerInterval = Math.Min(dueTime.TotalMilliseconds, int.MaxValue);
+        _credentialRefreshTimerDueTime = TimeSpan.FromMilliseconds(CredentialRefreshTimerInterval);
         _credentialRefreshTimerScheduledAt = Clock.GetTimestamp();
-        _credentialRefreshTimerEnabled = true;
+        CredentialRefreshTimerEnabled = true;
         _credentialRefreshTimer.Change(_credentialRefreshTimerDueTime, Timeout.InfiniteTimeSpan);
     }
 
@@ -4159,7 +4222,7 @@ public partial class AtProtoAgent
 
                 ChangeRefreshTimer(refreshIn);
 
-                Logger.TokenRefreshTimerStarted(_logger, _credentialRefreshTimerInterval);
+                Logger.TokenRefreshTimerStarted(_logger, CredentialRefreshTimerInterval);
             }
         }
     }
@@ -4208,7 +4271,7 @@ public partial class AtProtoAgent
 
             ChangeRefreshTimer(_immediateRefreshInterval);
 
-            Logger.TokenRefreshTimerStarted(_logger, _credentialRefreshTimerInterval);
+            Logger.TokenRefreshTimerStarted(_logger, CredentialRefreshTimerInterval);
         }
     }
 
@@ -4231,7 +4294,7 @@ public partial class AtProtoAgent
             if (_credentialRefreshTimer is not null)
             {
                 _credentialRefreshTimer.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
-                _credentialRefreshTimerEnabled = false;
+                CredentialRefreshTimerEnabled = false;
                 Logger.TokenRefreshTimerStopped(_logger);
 
                 if (dispose)

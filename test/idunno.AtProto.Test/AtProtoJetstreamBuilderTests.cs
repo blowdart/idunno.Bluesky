@@ -3,7 +3,6 @@
 
 using System.Diagnostics.CodeAnalysis;
 using System.Diagnostics.Metrics;
-using System.Net;
 
 using idunno.AtProto.Jetstream;
 
@@ -26,6 +25,37 @@ namespace idunno.AtProto.Test;
 [ExcludeFromCodeCoverage]
 public class AtProtoJetstreamBuilderTests
 {
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void BuildCapturesStreamBufferCapacity(bool withHttpClientFactory, bool fluent)
+    {
+        AtProtoJetstreamBuilder builder = AtProtoJetstreamBuilder.Create();
+        if (fluent)
+        {
+            Assert.Same(builder, builder.SetStreamBufferCapacity(3));
+        }
+        else
+        {
+            builder.StreamBufferCapacity = 3;
+        }
+
+        if (withHttpClientFactory)
+        {
+            builder.WithHttpClientFactory(new RecordingHttpClientFactory());
+        }
+
+        using AtProtoJetstream jetstream = builder.Build();
+        builder.StreamBufferCapacity = 1;
+        using AtProtoJetstream later = builder.Build();
+
+        Assert.Equal(3, jetstream.Options.StreamBufferCapacity);
+        Assert.Equal(1, later.Options.StreamBufferCapacity);
+        Assert.Equal(1024, jetstream.Options.ReplayLiveBufferCapacity);
+    }
+
     [Theory]
     [InlineData(false, false)]
     [InlineData(false, true)]
@@ -110,11 +140,17 @@ public class AtProtoJetstreamBuilderTests
     [Fact]
     public void BuildPassesTheConfiguredHttpClientOptionsToTheJetstream()
     {
+        Uri proxyUri = new("http://localhost:8866");
         using AtProtoJetstream jetstream = AtProtoJetstreamBuilder.Create()
-            .ConfigureHttpClientOptions(options => options.HttpUserAgent = "test/3.0")
+            .ConfigureHttpClientOptions(options =>
+            {
+                options.HttpUserAgent = "test/3.0";
+                options.ProxyUri = proxyUri;
+            })
             .Build();
 
         Assert.Equal("test/3.0", jetstream._httpClientOptions?.HttpUserAgent);
+        Assert.Equal(proxyUri, jetstream._httpClientOptions?.ProxyUri);
     }
 
     [Fact]
@@ -187,23 +223,6 @@ public class AtProtoJetstreamBuilderTests
     }
 
     [Fact]
-    public void WebSocketProxiesAreRejected()
-    {
-#pragma warning disable CS0618 // Proxy is obsolete because it is rejected.
-        WebSocketOptions webSocketOptions = new() { Proxy = new WebProxy("http://localhost:8866") };
-#pragma warning restore CS0618
-
-        Assert.Throws<ArgumentException>("webSocketOptions", () => AtProtoJetstreamBuilder.Create().WithWebSocketOptions(webSocketOptions));
-        Assert.Throws<ArgumentException>("webSocketOptions", () => new AtProtoJetstream(webSocketOptions: webSocketOptions));
-        Assert.Throws<ArgumentException>("webSocketOptions", () => new AtProtoJetstream(new RecordingHttpClientFactory(), webSocketOptions: webSocketOptions));
-
-        // The builder's property can be set directly, bypassing WithWebSocketOptions, so Build is rejected by the constructor instead.
-        AtProtoJetstreamBuilder builder = AtProtoJetstreamBuilder.Create();
-        builder.WebSocketOptions = webSocketOptions;
-        Assert.Throws<ArgumentException>("webSocketOptions", () => builder.Build());
-    }
-
-    [Fact]
     public void WithWebSocketOptionsRejectsNull() =>
         Assert.Throws<ArgumentNullException>(
             "webSocketOptions",
@@ -214,7 +233,7 @@ public class AtProtoJetstreamBuilderTests
     [InlineData(-1)]
     public void SetReadBufferSizeRejectsSizesWhichAreNotPositive(int readBufferSize) =>
         Assert.Throws<ArgumentOutOfRangeException>(
-            "readBufferSize",
+            nameof(readBufferSize),
             () => AtProtoJetstreamBuilder.Create().SetReadBufferSize(readBufferSize));
 
     [Theory]
@@ -222,7 +241,7 @@ public class AtProtoJetstreamBuilderTests
     [InlineData(-1)]
     public void SetMaximumTotalMessageSizeRejectsSizesWhichAreNotPositive(int maximumTotalMessageSize) =>
         Assert.Throws<ArgumentOutOfRangeException>(
-            "maximumTotalMessageSize",
+            nameof(maximumTotalMessageSize),
             () => AtProtoJetstreamBuilder.Create().SetMaximumTotalMessageSize(maximumTotalMessageSize));
 
     [Fact]
@@ -238,51 +257,67 @@ public class AtProtoJetstreamBuilderTests
             () => AtProtoJetstreamBuilder.Create().ConfigureHttpClientOptions(null!));
 
     [Theory]
-    [MemberData(nameof(NullRejectingProperties))]
-    public void SettingAPropertyToNullThrows(Action<AtProtoJetstreamBuilder> set) =>
-        Assert.Throws<ArgumentNullException>(() => set(AtProtoJetstreamBuilder.Create()));
-
-    [Theory]
-    [MemberData(nameof(OutOfRangeProperties))]
-    public void SettingAPropertyOutOfRangeThrows(Action<AtProtoJetstreamBuilder> set) =>
-        Assert.Throws<ArgumentOutOfRangeException>(() => set(AtProtoJetstreamBuilder.Create()));
-
-    /// <summary>
-    /// The properties whose fluent counterparts reject <see langword="null"/>.
-    /// </summary>
-    /// <remarks>
-    /// <para>Setting one of these directly used to be accepted where the fluent method rejected it, so which of the two
-    /// ways of configuring a builder was used decided whether a mistake was caught.</para>
-    /// </remarks>
-    public static TheoryData<Action<AtProtoJetstreamBuilder>> NullRejectingProperties()
+    [InlineData(nameof(AtProtoJetstreamBuilder.Service))]
+    [InlineData(nameof(AtProtoJetstreamBuilder.LoggerFactory))]
+    [InlineData(nameof(AtProtoJetstreamBuilder.CompressionDictionary))]
+    [InlineData(nameof(AtProtoJetstreamBuilder.TaskFactory))]
+    public void SettingAPropertyToNullThrows(string property)
     {
-        TheoryData<Action<AtProtoJetstreamBuilder>> data = [];
-
-        data.Add(builder => builder.Service = null!);
-        data.Add(builder => builder.LoggerFactory = null!);
-        data.Add(builder => builder.CompressionDictionary = null!);
-        data.Add(builder => builder.TaskFactory = null!);
-
-        return data;
+        AtProtoJetstreamBuilder builder = AtProtoJetstreamBuilder.Create();
+        Assert.Throws<ArgumentNullException>(() =>
+        {
+            switch (property)
+            {
+                case nameof(AtProtoJetstreamBuilder.Service):
+                    builder.Service = null!;
+                    break;
+                case nameof(AtProtoJetstreamBuilder.LoggerFactory):
+                    builder.LoggerFactory = null!;
+                    break;
+                case nameof(AtProtoJetstreamBuilder.CompressionDictionary):
+                    builder.CompressionDictionary = null!;
+                    break;
+                case nameof(AtProtoJetstreamBuilder.TaskFactory):
+                    builder.TaskFactory = null!;
+                    break;
+                default:
+                    throw new InvalidOperationException($"Unknown property {property}.");
+            }
+        });
     }
 
-    /// <summary>
-    /// The properties whose fluent counterparts reject values which are equal to, or less than, zero.
-    /// </summary>
-    public static TheoryData<Action<AtProtoJetstreamBuilder>> OutOfRangeProperties()
+    [Theory]
+    [InlineData(nameof(AtProtoJetstreamBuilder.ReadBufferSize), 0)]
+    [InlineData(nameof(AtProtoJetstreamBuilder.ReadBufferSize), -1)]
+    [InlineData(nameof(AtProtoJetstreamBuilder.MaximumTotalMessageSize), 0)]
+    [InlineData(nameof(AtProtoJetstreamBuilder.MaximumTotalMessageSize), -1)]
+    [InlineData(nameof(AtProtoJetstreamBuilder.MaximumConcurrentMessageParsers), 0)]
+    [InlineData(nameof(AtProtoJetstreamBuilder.MaximumConcurrentMessageParsers), -1)]
+    [InlineData(nameof(AtProtoJetstreamBuilder.CloseTimeout), 0)]
+    [InlineData(nameof(AtProtoJetstreamBuilder.CloseTimeout), -1)]
+    public void SettingAPropertyOutOfRangeThrows(string property, int value)
     {
-        TheoryData<Action<AtProtoJetstreamBuilder>> data = [];
-
-        data.Add(builder => builder.ReadBufferSize = 0);
-        data.Add(builder => builder.ReadBufferSize = -1);
-        data.Add(builder => builder.MaximumTotalMessageSize = 0);
-        data.Add(builder => builder.MaximumTotalMessageSize = -1);
-        data.Add(builder => builder.MaximumConcurrentMessageParsers = 0);
-        data.Add(builder => builder.MaximumConcurrentMessageParsers = -1);
-        data.Add(builder => builder.CloseTimeout = TimeSpan.Zero);
-        data.Add(builder => builder.CloseTimeout = TimeSpan.FromSeconds(-1));
-
-        return data;
+        AtProtoJetstreamBuilder builder = AtProtoJetstreamBuilder.Create();
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+        {
+            switch (property)
+            {
+                case nameof(AtProtoJetstreamBuilder.ReadBufferSize):
+                    builder.ReadBufferSize = value;
+                    break;
+                case nameof(AtProtoJetstreamBuilder.MaximumTotalMessageSize):
+                    builder.MaximumTotalMessageSize = value;
+                    break;
+                case nameof(AtProtoJetstreamBuilder.MaximumConcurrentMessageParsers):
+                    builder.MaximumConcurrentMessageParsers = value;
+                    break;
+                case nameof(AtProtoJetstreamBuilder.CloseTimeout):
+                    builder.CloseTimeout = TimeSpan.FromSeconds(value);
+                    break;
+                default:
+                    throw new InvalidOperationException($"Unknown property {property}.");
+            }
+        });
     }
 
     [Fact]

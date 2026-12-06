@@ -50,23 +50,45 @@ public sealed class ActionPostgresDataAttribute : DataAttribute
 }
 
 /// <summary>Checks generalized action identity, atomicity, migration, and recovery across storage providers.</summary>
-public sealed class ActionStorageTests
+public abstract class ActionStorageTests
 {
-    /// <summary>Marks existing and newly enqueued deleted targets without broadening reply-root suppression.</summary>
-    /// <param name="provider">The provider under test.</param>
-    [Theory]
-    [InlineData("Sqlite")]
-    [MySqlData]
-    [ActionPostgresData]
-    public async Task SameEventDeletionMarksNewActions(string provider)
+    /// <summary>Gets the storage provider exercised by the inherited tests; one derived class per provider lets xUnit run the providers in parallel.</summary>
+    protected abstract string Provider { get; }
+
+    /// <summary>Skips the current test when the provider needs a disposable server that is not configured, and returns the provider name.</summary>
+    /// <returns>The provider under test.</returns>
+    private protected string RequireProvider()
     {
+        string? variable = Provider switch
+        {
+            "MySql" => "BOTSDK_TEST_MYSQL_CONNECTION",
+            "Postgres" => "BOTSDK_TEST_POSTGRESQL_CONNECTION",
+            _ => null
+        };
+
+        if (variable is not null)
+        {
+            Assert.SkipWhen(
+                string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(variable)),
+                $"Set {variable} to a disposable {Provider} server to run provider tests.");
+        }
+
+        return Provider;
+    }
+
+    /// <summary>Marks existing and newly enqueued deleted targets without broadening reply-root suppression.</summary>
+    [Fact]
+    public async Task SameEventDeletionMarksNewActions()
+    {
+        string provider = RequireProvider();
         await using Store store = await Store.CreateAsync(provider);
         await VerifySameEventDeletionAsync(store.Database, store.MakeRetriesDueAsync);
     }
 
-    internal static async Task VerifySameEventDeletionAsync(
-        IDatabaseProvider database,
-        Func<Task>? makeRetriesDue = null)
+    /// <summary>Checks deletion flags independently of retry scheduling and database clock changes.</summary>
+    /// <param name="database">The initialized provider with a usable ownership lease.</param>
+    /// <param name="makeRetriesDue">The fixture operation that makes enqueued work eligible for selection.</param>
+    internal static async Task VerifySameEventDeletionAsync(IDatabaseProvider database, Func<Task> makeRetriesDue)
     {
         BotAction original = TestRecords.Work();
         Assert.Equal(1, await database.HandleAsync(11, [original], null, CancellationToken.None));
@@ -91,11 +113,7 @@ public sealed class ActionStorageTests
         actions.AddRange([rootReply, rootCustom, unrelated]);
         Assert.Equal(9, await database.HandleAsync(12, actions, null, CancellationToken.None, original.SourceUri));
         Assert.Equal(12, (await database.LoadStateAsync(CancellationToken.None)).ProcessedThrough);
-        if (makeRetriesDue is not null)
-        {
-            // The database clock may move backwards between enqueue and selection.
-            await makeRetriesDue();
-        }
+        await makeRetriesDue();
 
         Dictionary<string, BotAction> remaining = actions.Append(uncertain).ToDictionary(action => action.RecordKey);
         while (remaining.Count > 0)
@@ -103,7 +121,7 @@ public sealed class ActionStorageTests
             BotAction saved = Assert.IsType<BotAction>(await database.NextWorkAsync(CancellationToken.None));
             BotAction expected = remaining[saved.RecordKey];
             bool deleted = expected.SourceUri == original.SourceUri || expected.ActionKind == "reply";
-            Assert.Equal(expected with { TargetDeleted = deleted, RecordJson = saved.RecordJson }, saved);
+            Assert.Equal(expected with { TargetDeleted = deleted, RecordJson = saved.RecordJson, EnqueuedAt = saved.EnqueuedAt }, saved);
             Assert.True(JsonNode.DeepEquals(JsonNode.Parse(expected.RecordJson), JsonNode.Parse(saved.RecordJson)));
             Assert.True(remaining.Remove(saved.RecordKey));
             Assert.Equal(1, await database.FinishAsync(saved, "not-sent", null, "test completed", CancellationToken.None));
@@ -112,13 +130,10 @@ public sealed class ActionStorageTests
     }
 
     /// <summary>Preserves arbitrary custom JSON and applies root deletion only to replies.</summary>
-    /// <param name="provider">The provider under test.</param>
-    [Theory]
-    [InlineData("Sqlite")]
-    [MySqlData]
-    [ActionPostgresData]
-    public async Task CustomPayloadsDoNotInheritReplyDeletionSemantics(string provider)
+    [Fact]
+    public async Task CustomPayloadsDoNotInheritReplyDeletionSemantics()
     {
+        string provider = RequireProvider();
         await using Store store = await Store.CreateAsync(provider);
         BotAction reply = TestRecords.Work();
         string[] payloads =
@@ -150,13 +165,10 @@ public sealed class ActionStorageTests
     }
 
     /// <summary>Removes legacy record-key indexes and preserves separate actions sharing a remote membership.</summary>
-    /// <param name="provider">The provider under test.</param>
-    [Theory]
-    [InlineData("Sqlite")]
-    [MySqlData]
-    [ActionPostgresData]
-    public async Task SharesRemoteKeysWithoutSharingRowMutations(string provider)
+    [Fact]
+    public async Task SharesRemoteKeysWithoutSharingRowMutations()
     {
+        string provider = RequireProvider();
         await using Store store = await Store.CreateAsync(provider);
         BotAction first = Action(
             "list-item",
@@ -173,9 +185,10 @@ public sealed class ActionStorageTests
         await store.Database.InitializeAsync(CancellationToken.None);
         await store.Database.InitializeAsync(CancellationToken.None);
         await store.MakeRetriesDueAsync();
+        BotAction savedFirst = Assert.IsType<BotAction>(await store.Database.NextWorkAsync(CancellationToken.None));
         Assert.Equal(
-            first,
-            await store.Database.NextWorkAsync(CancellationToken.None));
+            first with { EnqueuedAt = savedFirst.EnqueuedAt },
+            savedFirst);
         BotAction second = first with
         {
             SourceUri = first.SourceUri + "-second",
@@ -198,12 +211,14 @@ public sealed class ActionStorageTests
             1,
             await store.Database.RetryAsync(
                 first,
-                retryAt,
+                DateTimeOffset.MaxValue,
                 "one row only",
                 CancellationToken.None));
+        await store.SetPendingReadyAsync(ready: true);
+        BotAction savedSecond = Assert.IsType<BotAction>(await store.Database.NextWorkAsync(CancellationToken.None));
         Assert.Equal(
-            second,
-            await store.Database.NextWorkAsync(CancellationToken.None));
+            second with { EnqueuedAt = savedSecond.EnqueuedAt },
+            savedSecond);
         Assert.Equal(
             1,
             await store.Database.FinishAsync(
@@ -221,13 +236,10 @@ public sealed class ActionStorageTests
     }
 
     /// <summary>Restores complete actions and changes only the addressed kind and key.</summary>
-    /// <param name="provider">The provider under test.</param>
-    [Theory]
-    [InlineData("Sqlite")]
-    [MySqlData]
-    [ActionPostgresData]
-    public async Task StoresAndUpdatesIndependentIdentities(string provider)
+    [Fact]
+    public async Task StoresAndUpdatesIndependentIdentities()
     {
+        string provider = RequireProvider();
         await using Store store = await Store.CreateAsync(provider);
         BotAction reply = Action(
             "reply",
@@ -267,7 +279,7 @@ public sealed class ActionStorageTests
             1,
             await store.Database.RetryAsync(
             like,
-            retryAt,
+            DateTimeOffset.MaxValue,
             "retry only this like",
             CancellationToken.None));
         Assert.Equal(
@@ -278,16 +290,19 @@ public sealed class ActionStorageTests
             $"at://{TestRecords.BotDid}/app.bsky.feed.post/reply",
             "confirmed",
             CancellationToken.None));
+        await store.SetPendingReadyAsync(ready: false);
+        Assert.Null(await store.Database.NextWorkAsync(CancellationToken.None));
+        await store.SetPendingReadyAsync(ready: true);
         BotAction durable = (await store.Database.NextWorkAsync(CancellationToken.None))!;
         Assert.Equal(
-            secondLike,
+            secondLike with { EnqueuedAt = durable.EnqueuedAt },
             durable);
         await store.Database.ReleaseAsync(CancellationToken.None);
         IDatabaseProvider restarted = store.NewProvider();
         Assert.NotNull(await restarted.AcquireOrRenewAsync(CancellationToken.None));
         await store.MakeReadyAsync();
         Assert.Equal(
-            secondLike,
+            durable,
             await restarted.NextWorkAsync(CancellationToken.None));
         Assert.Equal(
             0,
@@ -324,18 +339,15 @@ public sealed class ActionStorageTests
         await store.MakeRetriesDueAsync();
         durable = (await restarted.NextWorkAsync(CancellationToken.None))!;
         Assert.Equal(
-            like with { Status = "uncertain", Attempts = 1, TargetDeleted = true },
+            like with { Status = "uncertain", Attempts = 1, TargetDeleted = true, EnqueuedAt = durable.EnqueuedAt },
             durable);
     }
 
     /// <summary>Rolls back earlier inserts, deletion flags, audits, and progress when a later action fails.</summary>
-    /// <param name="provider">The provider under test.</param>
-    [Theory]
-    [InlineData("Sqlite")]
-    [MySqlData]
-    [ActionPostgresData]
-    public async Task RollsBackCompleteBatch(string provider)
+    [Fact]
+    public async Task RollsBackCompleteBatch()
     {
+        string provider = RequireProvider();
         await using Store store = await Store.CreateAsync(provider);
         BotAction original = Action(
             "reply",
@@ -370,7 +382,9 @@ public sealed class ActionStorageTests
         Assert.Equal(
             1,
             await store.CountAsync("1 = 1"));
-        Assert.False((await store.Database.NextWorkAsync(CancellationToken.None))!.TargetDeleted);
+        await store.MakeRetriesDueAsync();
+        BotAction durable = Assert.IsType<BotAction>(await store.Database.NextWorkAsync(CancellationToken.None));
+        Assert.False(durable.TargetDeleted);
         Assert.Equal(
             0,
             await store.ScalarAsync("SELECT count(*) FROM skipped_data"));
@@ -384,13 +398,10 @@ public sealed class ActionStorageTests
     }
 
     /// <summary>Rejects invalid new action metadata without advancing progress or retaining earlier inserts.</summary>
-    /// <param name="provider">The provider under test.</param>
-    [Theory]
-    [InlineData("Sqlite")]
-    [MySqlData]
-    [ActionPostgresData]
-    public async Task ValidatesNewActionsAtomically(string provider)
+    [Fact]
+    public async Task ValidatesNewActionsAtomically()
     {
+        string provider = RequireProvider();
         await using Store store = await Store.CreateAsync(provider);
         BotAction first = Action(
             "reply",
@@ -430,18 +441,16 @@ public sealed class ActionStorageTests
     }
 
     /// <summary>Migrates queued legacy replies in place and permits other actions on their source afterward.</summary>
-    /// <param name="provider">The provider under test.</param>
-    [Theory]
-    [InlineData("Sqlite")]
-    [MySqlData]
-    [ActionPostgresData]
-    public async Task MigratesQueuedLegacyReplies(string provider)
+    [Fact]
+    public async Task MigratesQueuedLegacyReplies()
     {
+        string provider = RequireProvider();
         await using Store store = await Store.CreateAsync(
             provider,
             legacy: true);
         await store.MakeRetriesDueAsync();
-        BotAction durable = (await store.Database.NextWorkAsync(CancellationToken.None))!;
+        BotAction durable = Assert.IsType<BotAction>(await store.Database.NextWorkAsync(CancellationToken.None));
+        Assert.Null(durable.EnqueuedAt);
         Assert.Equal(
             Action(
                 "reply",
@@ -476,12 +485,13 @@ public sealed class ActionStorageTests
             "legacy target deleted",
             CancellationToken.None));
         await store.MakeRetriesDueAsync();
+        BotAction next = Assert.IsType<BotAction>(await store.Database.NextWorkAsync(CancellationToken.None));
         Assert.Equal(
             "bookmark",
-            (await store.Database.NextWorkAsync(CancellationToken.None))!.ActionKind);
+            next.ActionKind);
     }
 
-    private static BotAction Action(
+    private protected static BotAction Action(
         string kind,
         string key,
         string recordKey) => new(
@@ -495,7 +505,7 @@ public sealed class ActionStorageTests
             ActionKind: kind,
             ActionKey: key);
 
-    private sealed class Store : IAsyncDisposable
+    private protected sealed class Store : IAsyncDisposable
     {
         private readonly string _provider;
         private readonly string _name = "action_test_" + Guid.NewGuid().ToString("N");
@@ -573,7 +583,8 @@ public sealed class ActionStorageTests
 
         public static async Task<Store> CreateAsync(
             string provider,
-            bool legacy = false)
+            bool legacy = false,
+            bool legacyEnqueueKnown = false)
         {
             Store store = new(provider);
             if (provider != "Sqlite")
@@ -587,6 +598,11 @@ public sealed class ActionStorageTests
             if (legacy)
             {
                 await store.CreateLegacyAsync();
+                if (legacyEnqueueKnown)
+                {
+                    await store.SqlAsync(
+                        "ALTER TABLE reply_work ADD COLUMN enqueued_at BIGINT; UPDATE reply_work SET enqueued_at = 1000000");
+                }
             }
             await store.Database.InitializeAsync(CancellationToken.None);
             await store.Database.InitializeAsync(CancellationToken.None);
@@ -674,6 +690,22 @@ public sealed class ActionStorageTests
             ? "UPDATE reply_work SET next_retry = 'epoch'"
             : "UPDATE reply_work SET next_retry = 0");
 
+        /// <summary>
+        /// Controls pending eligibility independently of wall-clock changes, without rescheduling uncertain actions.
+        /// </summary>
+        public Task SetPendingReadyAsync(bool ready)
+        {
+            string deadline = (_provider, ready) switch
+            {
+                ("Postgres", true) => "'epoch'",
+                ("Postgres", false) => "'infinity'",
+                (_, true) => "0",
+                _ => long.MaxValue.ToString(System.Globalization.CultureInfo.InvariantCulture)
+            };
+
+            return SqlAsync($"UPDATE reply_work SET next_retry = {deadline} WHERE status = 'pending'");
+        }
+
         public async Task<DateTimeOffset> InitialRetryTimeAsync()
         {
             long microseconds = await ScalarAsync(_provider == "Postgres"
@@ -730,4 +762,67 @@ public sealed class ActionStorageTests
             }
         }
     }
+}
+
+/// <summary>Runs <see cref="ActionStorageTests"/> against Sqlite.</summary>
+public sealed class ActionStorageSqliteTests : ActionStorageTests
+{
+    /// <inheritdoc />
+    protected override string Provider => "Sqlite";
+
+    /// <summary>Preserves enqueue timestamps while SQLite rebuilds composite action tables with obsolete unique record-key indexes.</summary>
+    /// <param name="knownEnqueue"><see langword="true"/> to retain an existing enqueue timestamp; otherwise, <see langword="false"/> for an older schema.</param>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SqliteCompositeRebuildPreservesEnqueueKnowledge(bool knownEnqueue)
+    {
+        await using Store store = await Store.CreateAsync("Sqlite");
+        BotAction action = Action("reply", "default", "fixed");
+        await store.Database.HandleAsync(
+            sequence: 11,
+            actions: [action],
+            malformedReason: null,
+            cancellationToken: CancellationToken.None);
+        BotAction original = Assert.IsType<BotAction>(await store.Database.NextWorkAsync(CancellationToken.None));
+        Assert.NotNull(original.EnqueuedAt);
+        if (!knownEnqueue)
+        {
+            await store.SqlAsync("ALTER TABLE reply_work DROP COLUMN enqueued_at");
+        }
+
+        await store.AddLegacyRecordKeyIndexAsync();
+        await store.Database.InitializeAsync(CancellationToken.None);
+        await store.Database.InitializeAsync(CancellationToken.None);
+        BotAction migrated = Assert.IsType<BotAction>(await store.Database.NextWorkAsync(CancellationToken.None));
+        Assert.Equal(knownEnqueue ? original.EnqueuedAt : null, migrated.EnqueuedAt);
+        BotOperationalSnapshot snapshot = await ((IBotDatabaseDiagnostics)store.Database).GetOperationalSnapshotAsync(CancellationToken.None);
+        Assert.Equal(knownEnqueue ? 0 : 1, snapshot.UnfinishedActionsWithUnknownEnqueueTime);
+    }
+
+    /// <summary>Preserves known enqueue timestamps while SQLite rebuilds a legacy source-only primary key.</summary>
+    [Fact]
+    public async Task SqliteLegacyPrimaryKeyRebuildPreservesKnownEnqueue()
+    {
+        await using Store store = await Store.CreateAsync(
+            provider: "Sqlite",
+            legacy: true,
+            legacyEnqueueKnown: true);
+        BotAction migrated = Assert.IsType<BotAction>(await store.Database.NextWorkAsync(CancellationToken.None));
+        Assert.Equal(DateTimeOffset.UnixEpoch.AddSeconds(1), migrated.EnqueuedAt);
+    }
+}
+
+/// <summary>Runs <see cref="ActionStorageTests"/> against MySql.</summary>
+public sealed class ActionStorageMySqlTests : ActionStorageTests
+{
+    /// <inheritdoc />
+    protected override string Provider => "MySql";
+}
+
+/// <summary>Runs <see cref="ActionStorageTests"/> against Postgres.</summary>
+public sealed class ActionStoragePostgresTests : ActionStorageTests
+{
+    /// <inheritdoc />
+    protected override string Provider => "Postgres";
 }

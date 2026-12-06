@@ -333,6 +333,36 @@ public static class Maximum
     public static readonly int SuggestedUsers = 50;
 
     /// <summary>
+    /// The maximum number of Atmosphere Explore article recommendations that can be requested.
+    /// </summary>
+    public static readonly int AtmosphereExploreArticleRecommendations = 100;
+
+    /// <summary>
+    /// The maximum number of Atmosphere Explore gallery recommendations that can be requested.
+    /// </summary>
+    public static readonly int AtmosphereExploreGalleryRecommendations = 100;
+
+    /// <summary>
+    /// The maximum number of Atmosphere activity recommendations that can be requested.
+    /// </summary>
+    public static readonly int AtmosphereActivityRecommendations = 100;
+
+    /// <summary>
+    /// The maximum number of hydrated Atmosphere activity recommendations that can be requested.
+    /// </summary>
+    public static readonly int AtmosphereRecommendedActivity = 100;
+
+    /// <summary>
+    /// The maximum number of Atmosphere record views that can be requested in a single call.
+    /// </summary>
+    public static readonly int AtmosphereRecordViews = 25;
+
+    /// <summary>
+    /// The maximum length, in UTF-8 bytes, of the category used to filter Atmosphere applications.
+    /// </summary>
+    public static readonly int AtmosphereAppCategoryLengthInBytes = 100;
+
+    /// <summary>
     /// The maximum number of suggested start packs that can be requested.
     /// </summary>
     public static readonly int SuggestedStarterPacks = 25;
@@ -525,9 +555,9 @@ public static class Maximum
     /// </summary>
     /// <remarks>
     /// <para>
-    /// This is the client authoring limit documented by
-    /// <see href="https://github.com/bluesky-social/atproto/blob/main/lexicons/app/bsky/embed/gallery.json">app.bsky.embed.gallery</see>,
-    /// not the schema limit, which is twenty. Galleries read from the service are not held to this limit.
+    /// The <see href="https://github.com/bluesky-social/atproto/blob/main/packages/api/lexicons/app/bsky/embed/gallery.json">app.bsky.embed.gallery</see>
+    /// lexicon recommends a soft limit of ten items in authoring UIs, while reserving a schema-level ceiling of twenty for future use.
+    /// Constructors and authoring helpers enforce ten; validation of existing records accepts up to twenty.
     /// </para>
     /// </remarks>
     public static readonly int GalleryItems = 10;
@@ -672,6 +702,11 @@ public static class CollectionNsid
     public static Nsid List => new("app.bsky.graph.list");
 
     /// <summary>
+    /// The NSID for a user's starter pack collection.
+    /// </summary>
+    public static Nsid StarterPack => new("app.bsky.graph.starterpack");
+
+    /// <summary>
     /// The NSID for the user's collection of users added to their own lists.
     /// </summary>
     public static Nsid ListItem => new("app.bsky.graph.listitem");
@@ -690,6 +725,11 @@ public static class CollectionNsid
     /// The NSID for an actor's notification declaration record.
     /// </summary>
     public static Nsid NotificationDeclaration => new("app.bsky.notification.declaration");
+
+    /// <summary>
+    /// Gets the NSID for a labeler's service declaration record.
+    /// </summary>
+    public static Nsid LabelerDeclaration => new(RecordType.LabelerDeclaration);
 
     /// <summary>
     /// The NSID for an actor's chat declaration record.
@@ -939,6 +979,11 @@ public static class EmbeddedViewTypeDiscriminators
     /// The json type discriminator for a view over a feed generator
     /// </summary>
     public const string GeneratorView = "app.bsky.feed.defs#generatorView";
+
+    /// <summary>
+    /// The json type discriminator for a view over a list
+    /// </summary>
+    public const string ListViewBasic = "app.bsky.graph.defs#listViewBasic";
 
     /// <summary>
     /// The json type discriminator for a view over a list

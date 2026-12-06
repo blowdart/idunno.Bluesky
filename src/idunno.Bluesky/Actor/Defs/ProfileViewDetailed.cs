@@ -9,7 +9,9 @@ using idunno.AtProto.Labels;
 using idunno.AtProto.Repo;
 using idunno.Bluesky.Graph;
 
+#pragma warning disable IDE0130 // Preserve the established namespace independently of folder layout.
 namespace idunno.Bluesky.Actor;
+#pragma warning restore IDE0130
 
 /// <summary>
 /// A detailed view of an actor profile
@@ -61,9 +63,9 @@ public sealed record ProfileViewDetailed : ProfileView
         StatusView? status,
         StarterPackViewBasic? joinedViaStarterPack = null,
         StrongReference? pinnedPost = null,
-        int followersCount = 0,
-        int followsCount = 0,
-        int postsCount = 0) : this(
+        int? followersCount = null,
+        int? followsCount = null,
+        int? postsCount = null) : this(
             did,
             handle,
             displayName,
@@ -132,9 +134,9 @@ public sealed record ProfileViewDetailed : ProfileView
         StatusView? status,
         StarterPackViewBasic? joinedViaStarterPack,
         StrongReference? pinnedPost,
-        int followersCount,
-        int followsCount,
-        int postsCount,
+        int? followersCount,
+        int? followsCount,
+        int? postsCount,
         IReadOnlyCollection<ProfileLinkView>? links) : base(did, handle, displayName, description, pronouns, website, avatar, associated, viewer, labels, indexedAt, createdAt, verification, status)
     {
         Banner = banner;
@@ -154,17 +156,17 @@ public sealed record ProfileViewDetailed : ProfileView
     /// <summary>
     /// Gets the actor's current follower count.
     /// </summary>
-    public int FollowersCount { get; init; }
+    public int? FollowersCount { get; init; }
 
     /// <summary>
     /// The number of actors the actor follows.
     /// </summary>
-    public int FollowsCount { get; init; }
+    public int? FollowsCount { get; init; }
 
     /// <summary>
     /// The number of posts the actor has made.
     /// </summary>
-    public int PostsCount { get; init; }
+    public int? PostsCount { get; init; }
 
     /// <summary>
     /// A <see cref="StrongReference"/> to the actor's pinned post, if any.

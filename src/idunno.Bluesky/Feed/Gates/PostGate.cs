@@ -17,7 +17,7 @@ namespace idunno.Bluesky.Feed.Gates;
 [JsonPolymorphic(IgnoreUnrecognizedTypeDiscriminators = true,
                  UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FallBackToBaseType)]
 [JsonDerivedType(typeof(PostGate), typeDiscriminator: RecordType.PostGate)]
-public record PostGate : BlueskyRecord
+public partial record PostGate : BlueskyRecord
 {
     /// <summary>
     /// Creates a new instance of <see cref="PostGate"/>.
@@ -91,8 +91,8 @@ public record PostGate : BlueskyRecord
     [JsonPropertyName("embeddingRules")]
     public ICollection<PostGateRule>? Rules
     {
-        get => _rules;
-        init => _rules = value is null ? null : new List<PostGateRule>(value).AsReadOnly();
+        get;
+        init => field = value is null ? null : new List<PostGateRule>(value).AsReadOnly();
     }
 
     /// <summary>
@@ -101,11 +101,7 @@ public record PostGate : BlueskyRecord
     [JsonInclude]
     public ICollection<AtUri>? DetachedEmbeddingUris
     {
-        get => _detachedEmbeddingUris;
-        init => _detachedEmbeddingUris = value is null ? null : new List<AtUri>(value).AsReadOnly();
+        get;
+        init => field = value is null ? null : new List<AtUri>(value).AsReadOnly();
     }
-
-    private readonly ICollection<PostGateRule>? _rules;
-
-    private readonly ICollection<AtUri>? _detachedEmbeddingUris;
 }

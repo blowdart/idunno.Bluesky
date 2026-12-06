@@ -21,8 +21,6 @@ public class ServiceCredential : AtProtoCredential, IAccessCredential
 #endif
 
     private string _accessToken;
-    private DateTimeOffset _expiresOn;
-    private Did _did;
 
     /// <summary>
     /// Creates a new instance of <see cref="AccessCredentials"/> with the specified <paramref name="accessJwt"/>.
@@ -36,7 +34,7 @@ public class ServiceCredential : AtProtoCredential, IAccessCredential
         ArgumentNullException.ThrowIfNull(service);
         ArgumentException.ThrowIfNullOrWhiteSpace(accessJwt);
 
-        (_did, _expiresOn) = ExtractJwtProperties(accessJwt);
+        (Did, ExpiresOn) = ExtractJwtProperties(accessJwt);
         _accessToken = accessJwt;
     }
 
@@ -69,8 +67,8 @@ public class ServiceCredential : AtProtoCredential, IAccessCredential
             lock (_serviceCredentialLock)
             {
                 _accessToken = value;
-                _did = did;
-                _expiresOn = expiresOn;
+                Did = did;
+                ExpiresOn = expiresOn;
             }
         }
     }
@@ -94,15 +92,18 @@ public class ServiceCredential : AtProtoCredential, IAccessCredential
         {
             lock (_serviceCredentialLock)
             {
-                return _expiresOn;
+                return field;
             }
         }
+
+        private set;
     }
 
     /// <summary>
-    /// Gets the <see cref="AtProto.Did"/> the access token was issued for.
+    /// Gets the DID portion of the audience the access token was issued for.
     /// </summary>
     /// <remarks>
+    /// <para>For a service-reference audience, this property returns its controlling DID without the service fragment.</para>
     /// <para>
     ///   The token, its subject and its expiry are published together by the <see cref="AccessJwt"/> setter, so this
     ///   never returns a value part written by a refresh running on another thread. Each property takes the lock
@@ -116,9 +117,11 @@ public class ServiceCredential : AtProtoCredential, IAccessCredential
         {
             lock (_serviceCredentialLock)
             {
-                return _did;
+                return field;
             }
         }
+
+        private set;
     }
 
     /// <summary>
@@ -133,6 +136,9 @@ public class ServiceCredential : AtProtoCredential, IAccessCredential
         httpRequestMessage.Headers.Authorization = new AuthenticationHeaderValue("Bearer", AccessJwt);
     }
 
+    /// <summary>
+    /// Extracts the destination DID and expiry, accepting both bare DID and validated service-reference audiences.
+    /// </summary>
     private static (Did did, DateTimeOffset expiresOn) ExtractJwtProperties(string jwt)
     {
         JsonWebToken token = new(jwt);
@@ -144,6 +150,12 @@ public class ServiceCredential : AtProtoCredential, IAccessCredential
             throw new ArgumentException("Service token carries no audience.", nameof(jwt));
         }
 
-        return (new Did(token.Audiences.First()), DateTime.SpecifyKind(token.ValidTo, DateTimeKind.Utc));
+        string audience = token.Audiences.First();
+        int fragmentIndex = audience.IndexOf('#', StringComparison.Ordinal);
+        Did did = fragmentIndex < 0
+            ? new Did(audience)
+            : new AtProtoServiceReference(new Did(audience[..fragmentIndex]), audience[(fragmentIndex + 1)..]).Did;
+
+        return (did, DateTime.SpecifyKind(token.ValidTo, DateTimeKind.Utc));
     }
 }

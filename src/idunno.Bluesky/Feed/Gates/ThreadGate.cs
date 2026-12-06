@@ -16,7 +16,7 @@ namespace idunno.Bluesky.Feed.Gates;
 [JsonPolymorphic(IgnoreUnrecognizedTypeDiscriminators = true,
                  UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FallBackToBaseType)]
 [JsonDerivedType(typeof(ThreadGate), typeDiscriminator: RecordType.ThreadGate)]
-public record ThreadGate : BlueskyRecord
+public partial record ThreadGate : BlueskyRecord
 {
     /// <summary>
     /// Creates a new instance of <see cref="ThreadGate"/>.
@@ -87,8 +87,8 @@ public record ThreadGate : BlueskyRecord
     [JsonPropertyName("allow")]
     public ICollection<ThreadGateRule>? Rules
     {
-        get => _rules;
-        init => _rules = value is null ? null : new List<ThreadGateRule>(value).AsReadOnly();
+        get;
+        init => field = value is null ? null : new List<ThreadGateRule>(value).AsReadOnly();
     }
 
     /// <summary>
@@ -98,13 +98,9 @@ public record ThreadGate : BlueskyRecord
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ICollection<AtUri>? HiddenReplies
     {
-        get => _hiddenReplies;
-        init => _hiddenReplies = value is null ? null : new List<AtUri>(value).AsReadOnly();
+        get;
+        init => field = value is null ? null : new List<AtUri>(value).AsReadOnly();
     }
-
-    private readonly ICollection<ThreadGateRule>? _rules;
-
-    private readonly ICollection<AtUri>? _hiddenReplies;
 
     /// <summary>
     /// Gets a configured instance of <see cref="ThreadGate"/> for the specified <paramref name="post"/> which doesn't allow any replies.
@@ -116,6 +112,6 @@ public record ThreadGate : BlueskyRecord
     {
         ArgumentNullException.ThrowIfNull(post);
 
-        return new ThreadGate(post);
+        return new ThreadGate(post, rules: []);
     }
 }

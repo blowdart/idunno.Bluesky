@@ -29,7 +29,7 @@ public static partial class BlueskyServer
     /// <exception cref="ArgumentNullException">
     /// Thrown when <paramref name="batchedMessages"/>, <paramref name="accessCredentials"/>, <paramref name="service"/> or <paramref name="httpClient"/> is <see langword="null"/>.
     /// </exception>
-    /// <exception cref="ArgumentOutOfRangeException">Thrown when <paramref name="batchedMessages"/> is empty or has greater than the maximum allowed number of messages.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">Thrown when <paramref name="batchedMessages"/> has greater than the maximum allowed number of messages.</exception>
     [UnconditionalSuppressMessage(
         "Trimming",
         "IL2026:Members annotated with 'RequiresUnreferencedCodeAttribute' require dynamic access otherwise can break functionality when trimming application code",
@@ -52,7 +52,6 @@ public static partial class BlueskyServer
         ArgumentNullException.ThrowIfNull(accessCredentials);
         ArgumentNullException.ThrowIfNull(httpClient);
 
-        ArgumentOutOfRangeException.ThrowIfZero(batchedMessages.Count);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(batchedMessages.Count, Maximum.BatchedMessages);
 
         BlueskyHttpClient<SendMessageBatchResponse> client = new(ChatProxy, loggerFactory) { MaximumResponseSize = maximumResponseSize };

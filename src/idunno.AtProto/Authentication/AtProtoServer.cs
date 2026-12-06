@@ -14,6 +14,8 @@ namespace idunno.AtProto;
 
 public static partial class AtProtoServer
 {
+    internal static readonly TimeSpan s_defaultServiceAuthExpiry = TimeSpan.FromMinutes(15) - TimeSpan.FromSeconds(5);
+
     // https://docs.bsky.app/docs/api/com-atproto-server-create-session
     private const string CreateSessionEndpoint = "/xrpc/com.atproto.server.createSession";
 
@@ -50,10 +52,63 @@ public static partial class AtProtoServer
         "Trimming",
         "IL2026:Members annotated with 'RequiresUnreferencedCodeAttribute' require dynamic access otherwise can break functionality when trimming application code",
         Justification = "All types are preserved in the JsonSerializerOptions call to Post().")]
+    [SuppressMessage("ApiDesign", "RS0026:Do not add multiple public overloads with optional parameters", Justification = "The allowTakendown overload is required and positional, so calls to this shipped overload cannot become ambiguous.")]
     public static async Task<AtProtoHttpResult<Session>> CreateSession(
         string identifier,
         string password,
         string? authFactorToken,
+        Uri service,
+        HttpClient httpClient,
+        ILoggerFactory? loggerFactory = default,
+        int maximumResponseSize = AtProtoHttpClient.DefaultMaximumResponseSize,
+        CancellationToken cancellationToken = default) =>
+        await CreateSession(
+            identifier: identifier,
+            password: password,
+            authFactorToken: authFactorToken,
+            allowTakendown: false,
+            service: service,
+            httpClient: httpClient,
+            loggerFactory: loggerFactory,
+            maximumResponseSize: maximumResponseSize,
+            cancellationToken: cancellationToken).ConfigureAwait(false);
+
+    /// <summary>
+    /// Create an authenticated session on the specified <paramref name="service"/>, optionally allowing sessions for taken down accounts.
+    /// </summary>
+    /// <param name="identifier">The account identifier to authenticate with.</param>
+    /// <param name="password">The account identifier to authenticate with.</param>
+    /// <param name="authFactorToken">The multifactor authentication token to authenticate with.</param>
+    /// <param name="allowTakendown">
+    /// <see langword="true"/> to ask the service to return a narrowly scoped session for a taken down account, instead of failing with
+    /// an <c>AccountTakedown</c> error.
+    /// </param>
+    /// <param name="service">The service to authenticate against.</param>
+    /// <param name="httpClient">An <see cref="HttpClient"/> to use when making a request to the <paramref name="service"/>.</param>
+    /// <param name="loggerFactory">An instance of <see cref="ILoggerFactory"/> to use to create a logger.</param>
+    /// <param name="maximumResponseSize">The maximum number of bytes to read from the response body.</param>
+    /// <param name="cancellationToken">A cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
+    /// <returns>The task object representing the asynchronous operation.</returns>
+    /// <exception cref="ArgumentException">Throw if <paramref name="identifier"/> or <paramref name="password"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentNullException">Throw if <paramref name="service"/> or <paramref name="httpClient"/> is <see langword="null"/>.</exception>
+    /// <remarks>
+    /// <para>A session created for a taken down account has limited scope; most authenticated requests made with it will fail.
+    /// The returned session's status reports the account state.</para>
+    /// <para><paramref name="allowTakendown"/> is only sent when it is <see langword="true"/>.</para>
+    /// </remarks>
+    [UnconditionalSuppressMessage("AOT",
+        "IL3050:Calling members annotated with 'RequiresDynamicCodeAttribute' may break functionality when AOT compiling.",
+        Justification = "All types are preserved in the JsonSerializerOptions call to Post().")]
+    [UnconditionalSuppressMessage(
+        "Trimming",
+        "IL2026:Members annotated with 'RequiresUnreferencedCodeAttribute' require dynamic access otherwise can break functionality when trimming application code",
+        Justification = "All types are preserved in the JsonSerializerOptions call to Post().")]
+    [SuppressMessage("ApiDesign", "RS0026:Do not add multiple public overloads with optional parameters", Justification = "allowTakendown is required and positional, so calls to the shipped overload cannot become ambiguous.")]
+    public static async Task<AtProtoHttpResult<Session>> CreateSession(
+        string identifier,
+        string password,
+        string? authFactorToken,
+        bool allowTakendown,
         Uri service,
         HttpClient httpClient,
         ILoggerFactory? loggerFactory = default,
@@ -68,7 +123,13 @@ public static partial class AtProtoServer
 
         AtProtoHttpClient<CreateSessionResponse> request = new(loggerFactory) { MaximumResponseSize = maximumResponseSize };
 
-        CreateSessionRequest loginRequestRecord = new() { Identifier = identifier, Password = password, AuthFactorToken = authFactorToken };
+        CreateSessionRequest loginRequestRecord = new()
+        {
+            Identifier = identifier,
+            Password = password,
+            AuthFactorToken = authFactorToken,
+            AllowTakendown = allowTakendown ? true : null
+        };
 
         AtProtoHttpResult<CreateSessionResponse> createSessionResponse = await request.Post(
             service,
@@ -274,7 +335,7 @@ public static partial class AtProtoServer
     /// Get access credentials on behalf of the requesting DID for the requested <paramref name="audience"/>.
     /// </summary>
     /// <param name="audience">The DID of the service that the token will be used to authenticate with.</param>
-    /// <param name="expiry">The length of time the token should be valid for.</param>
+    /// <param name="expiry">The requested token lifetime. The default is 14 minutes 55 seconds, leaving five seconds of clock-skew headroom below a 15-minute verifier maximum.</param>
     /// <param name="lxm">Lexicon (XRPC) method to bind the requested token to</param>
     /// <param name="service">The service to get a signed token from.</param>
     /// <param name="accessCredentials">The access credentials to retrieve the session for.</param>
@@ -343,6 +404,45 @@ public static partial class AtProtoServer
     {
         ArgumentNullException.ThrowIfNull(timeProvider);
         ArgumentNullException.ThrowIfNull(audience);
+
+        return await GetServiceAuthWithTimeProvider(
+            timeProvider: timeProvider,
+            audience: audience.Value,
+            expiry: expiry,
+            lxm: lxm,
+            service: service,
+            accessCredentials: accessCredentials,
+            httpClient: httpClient,
+            credentialsUpdated: credentialsUpdated,
+            loggerFactory: loggerFactory,
+            maximumResponseSize: maximumResponseSize,
+            cancellationToken: cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Requests a token using the exact audience string and supplied clock.
+    /// </summary>
+    [UnconditionalSuppressMessage("Trimming",
+        "IL2026:Members annotated with 'RequiresUnreferencedCodeAttribute' require dynamic access otherwise can break functionality when trimming application code",
+        Justification = "All types are preserved in the JsonSerializerOptions call to Get().")]
+    [UnconditionalSuppressMessage("AOT",
+        "IL3050:Calling members annotated with 'RequiresDynamicCodeAttribute' may break functionality when AOT compiling.",
+        Justification = "All types are preserved in the JsonSerializerOptions call to Get().")]
+    internal static async Task<AtProtoHttpResult<ServiceCredential>> GetServiceAuthWithTimeProvider(
+        TimeProvider timeProvider,
+        string audience,
+        TimeSpan? expiry,
+        Nsid lxm,
+        Uri service,
+        AccessCredentials accessCredentials,
+        HttpClient httpClient,
+        Func<AtProtoCredential, CancellationToken, Task>? credentialsUpdated = null,
+        ILoggerFactory? loggerFactory = default,
+        int maximumResponseSize = AtProtoHttpClient.DefaultMaximumResponseSize,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(timeProvider);
+        ArgumentNullException.ThrowIfNull(audience);
         ArgumentNullException.ThrowIfNull(lxm);
         ArgumentNullException.ThrowIfNull(accessCredentials);
         ArgumentNullException.ThrowIfNull(service);
@@ -358,12 +458,8 @@ public static partial class AtProtoServer
 
         StringBuilder endpointBuilder = new($"{GetServiceAuthEndpoint}?");
         endpointBuilder.Append(CultureInfo.InvariantCulture, $"aud={Uri.EscapeDataString(audience)}");
-        if (expiry is not null)
-        {
-            DateTimeOffset expiresOn = timeProvider.GetUtcNow() + expiry.Value;
-
-            endpointBuilder.Append(CultureInfo.InvariantCulture, $"&exp={expiresOn.ToUnixTimeSeconds()}");
-        }
+        DateTimeOffset expiresOn = timeProvider.GetUtcNow() + (expiry ?? s_defaultServiceAuthExpiry);
+        endpointBuilder.Append(CultureInfo.InvariantCulture, $"&exp={expiresOn.ToUnixTimeSeconds()}");
         endpointBuilder.Append(CultureInfo.InvariantCulture, $"&lxm={lxm}");
         string endpoint = endpointBuilder.ToString();
 

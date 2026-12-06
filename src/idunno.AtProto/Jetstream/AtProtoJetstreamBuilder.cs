@@ -14,7 +14,6 @@ namespace idunno.AtProto.Jetstream;
 /// </summary>
 public sealed class AtProtoJetstreamBuilder
 {
-    private Uri? _service;
     private TimeProvider _timeProvider = System.TimeProvider.System;
 
     /// <summary>
@@ -38,13 +37,13 @@ public sealed class AtProtoJetstreamBuilder
     /// </remarks>
     public Uri Service
     {
-        get => _service ?? (ProtocolVersion == JetstreamProtocolVersion.V1 ? AtProtoJetstream.s_defaultV1Uri : AtProtoJetstream.s_defaultV2Uri);
+        get => field ?? (ProtocolVersion == JetstreamProtocolVersion.V1 ? AtProtoJetstream.s_defaultV1Uri : AtProtoJetstream.s_defaultV2Uri);
 
         set
         {
             ArgumentNullException.ThrowIfNull(value);
 
-            _service = value;
+            field = value;
         }
     }
 
@@ -139,6 +138,25 @@ public sealed class AtProtoJetstreamBuilder
             field = value;
         }
     } = 8096;
+
+    /// <summary>
+    /// Gets or sets the maximum number of decoded events queued by live async enumeration.
+    /// </summary>
+    /// <value>A positive event count. The default is 1,024.</value>
+    /// <exception cref="ArgumentOutOfRangeException">The value is less than or equal to zero.</exception>
+    /// <remarks>
+    /// <para>Copied by <see cref="Build"/> to <see cref="JetstreamOptions.StreamBufferCapacity"/>.
+    /// Counts events, not bytes, and does not configure replay. A full queue asynchronously pauses receiving.</para>
+    /// </remarks>
+    public int StreamBufferCapacity
+    {
+        get;
+        set
+        {
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(value);
+            field = value;
+        }
+    } = 1024;
 
     /// <summary>
     /// Gets or sets the maximum number of decoded events buffered by the live portion of replay.
@@ -466,6 +484,25 @@ public sealed class AtProtoJetstreamBuilder
     }
 
     /// <summary>
+    /// Configures the maximum number of decoded events queued by live async enumeration.
+    /// </summary>
+    /// <param name="streamBufferCapacity">A positive capacity in decoded events, not bytes.</param>
+    /// <returns>The same instance of <see cref="AtProtoJetstreamBuilder"/> for chaining.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="streamBufferCapacity"/> is less than or equal to zero.</exception>
+    /// <remarks>
+    /// <para>Copied by <see cref="Build"/> to <see cref="JetstreamOptions.StreamBufferCapacity"/>.
+    /// Does not resize active queues or configure replay. Larger buffers absorb bursts at increased memory cost,
+    /// but cannot guarantee that a slow consumer keeps up with server retention or avoids server timeouts.</para>
+    /// </remarks>
+    public AtProtoJetstreamBuilder SetStreamBufferCapacity(int streamBufferCapacity)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(streamBufferCapacity);
+        StreamBufferCapacity = streamBufferCapacity;
+
+        return this;
+    }
+
+    /// <summary>
     /// Configures the maximum number of decoded events buffered by the live portion of replay.
     /// </summary>
     /// <param name="replayLiveBufferCapacity">A positive capacity in decoded events, not bytes.</param>
@@ -564,19 +601,9 @@ public sealed class AtProtoJetstreamBuilder
     /// <param name="webSocketOptions">The <see cref="AtProto.WebSocketOptions"/> to apply to the underlying client WebSocket.</param>
     /// <returns>The same instance of <see cref="AtProtoJetstreamBuilder"/> for chaining.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="webSocketOptions"/> is <see langword="null"/>.</exception>
-    /// <exception cref="ArgumentException">Thrown when <paramref name="webSocketOptions"/> sets <see cref="WebSocketOptions.Proxy"/>, which the jetstream does not support.</exception>
     public AtProtoJetstreamBuilder WithWebSocketOptions(WebSocketOptions webSocketOptions)
     {
         ArgumentNullException.ThrowIfNull(webSocketOptions);
-
-#pragma warning disable CS0618 // Proxy is obsolete because it is rejected here.
-        if (webSocketOptions.Proxy is not null)
-        {
-            throw new ArgumentException(
-                $"{nameof(AtProto.WebSocketOptions.Proxy)} is not supported by the jetstream. Use {nameof(ConfigureHttpClientOptions)} to set {nameof(AtProto.HttpClientOptions.ProxyUri)} instead.",
-                nameof(webSocketOptions));
-        }
-#pragma warning restore CS0618
 
         WebSocketOptions = webSocketOptions;
 
@@ -686,7 +713,7 @@ public sealed class AtProtoJetstreamBuilder
     /// Builds a new instance of <see cref="AtProtoJetstream"/>.
     /// </summary>
     /// <returns>A configured <see cref="AtProtoJetstream"/>.</returns>
-    /// <exception cref="ArgumentException">Thrown when the filters are larger than <see cref="ProtocolVersion"/> allows, or <see cref="WebSocketOptions"/> sets <see cref="WebSocketOptions.Proxy"/>.</exception>
+    /// <exception cref="ArgumentException">Thrown when the filters are larger than <see cref="ProtocolVersion"/> allows.</exception>
     /// <exception cref="InvalidOperationException">Thrown when <see cref="KindsToFilterOn"/> contains a kind which cannot be filtered on.</exception>
     /// <exception cref="NotSupportedException">Thrown when <see cref="KindsToFilterOn"/> is not empty and <see cref="ProtocolVersion"/> is <see cref="JetstreamProtocolVersion.V1"/>.</exception>
     public AtProtoJetstream Build()
@@ -714,6 +741,7 @@ public sealed class AtProtoJetstreamBuilder
             UseCompression = EnableCompression,
             Dictionary = CompressionDictionary,
             BufferSize = ReadBufferSize,
+            StreamBufferCapacity = StreamBufferCapacity,
             ReplayLiveBufferCapacity = ReplayLiveBufferCapacity,
             MaxMessageSize = MaximumTotalMessageSize,
             TaskFactory = TaskFactory,

@@ -288,7 +288,7 @@ public static partial class BlueskyServer
     /// <summary>
     /// Get a view of an actor's 'author feed' (post and reposts by the author).
     /// </summary>
-    /// <param name="actor">The <see cref="Did"/> of the actor whose feed should be retrieved.</param>
+    /// <param name="actor">The <see cref="AtIdentifier"/> (handle or <see cref="Did"/>) of the actor whose feed should be retrieved.</param>
     /// <param name="limit">The maximum number of items to return from the api.</param>
     /// <param name="cursor">An optional cursor for pagination.</param>
     /// <param name="filter">Combinations of post/repost types to include in the results.</param>
@@ -312,10 +312,10 @@ public static partial class BlueskyServer
         "IL3050:Calling members annotated with 'RequiresDynamicCodeAttribute' may break functionality when AOT compiling.",
         Justification = "All types are preserved in the JsonSerializerOptions call to Get().")]
     public static async Task<AtProtoHttpResult<PagedViewReadOnlyCollection<FeedViewPost>>> GetAuthorFeed(
-        Did actor,
+        AtIdentifier actor,
         int? limit,
         string? cursor,
-        FeedFilter? filter,
+        string? filter,
         bool? includePins,
         Uri service,
         AccessCredentials? accessCredentials,
@@ -348,39 +348,11 @@ public static partial class BlueskyServer
         }
         if (filter is not null)
         {
-            // Map feed filter to the ugly parameter text
-            string? filterParameter = null;
-            switch (filter)
-            {
-                case FeedFilter.PostsWithReplies:
-                    filterParameter = "posts_with_replies";
-                    break;
-
-                case FeedFilter.PostsNoReplies:
-                    filterParameter = "posts_no_replies";
-                    break;
-
-                case FeedFilter.PostsWithMedia:
-                    filterParameter = "posts_with_media";
-                    break;
-
-                case FeedFilter.PostsAndAuthorThreads:
-                    filterParameter = "posts_and_author_threads";
-                    break;
-
-                case FeedFilter.PostsWithVideo:
-                    filterParameter = "posts_with_video";
-                    break;
-            }
-
-            if (filterParameter is not null)
-            {
-                queryStringBuilder.Append(CultureInfo.InvariantCulture, $"&filter={filterParameter}");
-            }
+            queryStringBuilder.Append(CultureInfo.InvariantCulture, $"&filter={Uri.EscapeDataString(filter)}");
         }
         if (includePins is not null)
         {
-            queryStringBuilder.Append(CultureInfo.InvariantCulture, $"&includePins={includePins}");
+            queryStringBuilder.Append(CultureInfo.InvariantCulture, $"&includePins={(includePins.Value ? "true" : "false")}");
         }
         string queryString = queryStringBuilder.ToString();
 
@@ -1327,7 +1299,10 @@ public static partial class BlueskyServer
         if (response.Succeeded)
         {
             return new AtProtoHttpResult<SuggestedFeeds>(
-                new SuggestedFeeds(WithoutNullEntries(response.Result.Feeds, service, nameof(response.Result.Feeds), loggerFactory), response.Result.Cursor),
+                new SuggestedFeeds(WithoutNullEntries(response.Result.Feeds, service, nameof(response.Result.Feeds), loggerFactory), response.Result.Cursor)
+                {
+                    RecommendationId = response.Result.RecIdStr
+                },
                 response.StatusCode,
                 response.HttpResponseHeaders,
                 response.AtErrorDetail,
@@ -1508,7 +1483,7 @@ public static partial class BlueskyServer
         Justification = "All types are preserved in the JsonSerializerOptions call to Get().")]
     public static async Task<AtProtoHttpResult<SearchResults>> SearchPosts(
         string query,
-        SearchOrder? searchOrder,
+        string? searchOrder,
         string? since,
         string? until,
         AtIdentifier? mentions,
@@ -1542,7 +1517,7 @@ public static partial class BlueskyServer
         queryStringBuilder.Append(CultureInfo.InvariantCulture, $"q={Uri.EscapeDataString(query)}");
         if (searchOrder is not null)
         {
-            queryStringBuilder.Append(CultureInfo.InvariantCulture, $"&sort={searchOrder.ToString()!.ToLowerInvariant()}");
+            queryStringBuilder.Append(CultureInfo.InvariantCulture, $"&sort={Uri.EscapeDataString(searchOrder)}");
         }
         if (!string.IsNullOrWhiteSpace(since))
         {

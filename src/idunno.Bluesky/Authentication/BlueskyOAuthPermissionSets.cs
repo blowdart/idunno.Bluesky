@@ -12,8 +12,8 @@ namespace idunno.Bluesky.Authentication;
 /// <para>Sets with inherited RPC permissions target Bluesky's default app view or chat service.
 /// Construct an <see cref="OAuthPermissionSet"/> with the same NSID and a different audience to target another service.</para>
 /// <para>Request <c>atproto</c> and any required blob, account, or identity scopes separately.</para>
-/// <para>See <see href="https://github.com/bluesky-social/atproto/tree/main/lexicons/app/bsky">Bluesky lexicons</see>
-/// and <see href="https://github.com/bluesky-social/atproto/tree/main/lexicons/chat/bsky">chat lexicons</see>.</para>
+/// <para>See <see href="https://github.com/bluesky-social/bsky/tree/main/lexicons/app/bsky">Bluesky lexicons</see>
+/// and <see href="https://github.com/bluesky-social/bsky/tree/main/lexicons/chat/bsky">chat lexicons</see>.</para>
 /// </remarks>
 public static class BlueskyOAuthPermissionSets
 {

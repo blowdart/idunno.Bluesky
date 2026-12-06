@@ -1,5 +1,277 @@
 # Version History
 
+## 9.0.0 - 2026-12-06
+
+🎉 **New** AT Protocol Spaces support for permissioned data and managed spaces. See the [Spaces public beta announcement](https://atproto.com/blog/the-spaces-public-beta-is-now-live).
+
+🎉 **New** labeler SDK for issuing, signing and distributing Bluesky labels, with durable SQLite, PostgreSQL and MySQL storage.
+
+🎉 **New** Xenon moderation backend for reports, cases, appeals, policy publication and team administration.
+
+🎉 **New** Xenon web UI for reviewing content, applying labels and managing a labeler through Bluesky sign-in.
+
+🎉 **New** standalone labeler host and administration CLI, with container deployment, signing-key rotation and labeler retirement workflows.
+
+🎉 **New** opt-in Ozone compatibility for supported moderation workflows, using the same authorization, policy and storage as Xenon.
+
+🎉 **New** recursive validation and JSON `Parse`/`TryParse` helpers for posts, profiles and other Bluesky records, including opt-in tolerant parsing for inspection.
+
+### ➕ Added
+
+#### idunno.Bluesky.AspNet.Labeler
+
+* Public label distribution: `com.atproto.server.describeServer` identity discovery, label queries and HTTP/1.1 or HTTP/2 WebSocket subscriptions with stable pagination, bounded replay, live delivery, admission limits and health checks. Distribution is independent of moderation and remote administration.
+* Replay-protected, method-bound service-token administration over HTTPS and protected local administration through Windows named pipes or Linux Unix sockets, with browserless owner setup, live team authorization, per-peer admission limits and Disabled, Enabled and WebUiControlled remote-administration modes.
+* Optional Xenon moderation backend with authenticated report and appeal intake, shared case workflows and independent verification of the labeler's published declaration.
+* Opt-in `MapOzoneCompatibility()` routes for discovery, queues, subject and event history, previews, report acknowledgment, escalation, label actions and appeals, with explicit browser-origin allowlists. Supported workflows share Xenon's policies, authorization and storage; unsupported capabilities fail explicitly. Ozone compatibility is limited, so use Xenon or the native views as the complete moderation interface.
+* Optional administrator email notifications for verification failures, policy publication, team changes and CLI access changes, using mandatory STARTTLS and durable retries.
+* Durable retirement, local-purge and coordinated signing-key rotation workflows, and database-outage recovery for startup and hosted workers.
+* Structured diagnostics and `AddBlueskyLabelerMetrics()` OpenTelemetry registration.
+
+#### idunno.Bluesky.AspNet.Labeler.UI
+
+* Opt-in Xenon-branded Razor Pages UI with Bluesky OAuth sign-in, live Administrator, Moderator and Viewer authorization, and shared web and CLI administration.
+* Filtered, sortable and paged case, report and appeal queues with assignment, escalation, acknowledgment, mutes, global search and live refresh, plus online-team presence.
+* Account and record inspection with verified handles, report evidence, current labels, moderation history and read-only previews of posts, profiles, lists and starter packs.
+* Policy-backed manual and case label decisions, appeal review, a tabbed policy editor with drafts, and explicit policy publication with independent verification.
+* Team enrollment, role management, ownership transfer, owner-controlled remote CLI access and administrator email settings.
+* Filterable audit history with streamed JSON export, and guided maintenance and retirement.
+* Restrictive Content Security Policy, light, dark and system themes, keyboard-accessible controls, locally bundled fonts and icons, CLI downloads with checksums, and public terms, privacy and acknowledgements pages.
+
+#### idunno.Bluesky.Labeler.Host
+
+* Canonical, provider-neutral hosting library and separate base, PostgreSQL and MySQL container images, with independently optional Xenon moderation, web UI and Ozone compatibility.
+* Environment-backed or mounted signing keys, database-backed active-key selection and coordinated rotation. Retired labelers can use keyless read-only distribution.
+* Website and native CLI OAuth metadata, trusted TLS-forwarding proxy configuration with exact IP and IPv4/IPv6 CIDR allowlists, SSRF-protected identity resolution, HSTS and owner-only local administration sockets.
+* Database-persisted OAuth state and Data Protection keys, readiness probes and a plain-text root endpoint showing version and commit.
+* Opt-in Prometheus scraping on an isolated listener and OTLP metrics export.
+* Images published for linux/amd64 and linux/arm64 from the signed payload, with Cosign signatures, provenance, SBOMs and attestations. The host ships untrimmed and does not support trimming or Native AOT.
+* Separate `Xenon.TestHost` for isolated browser and CLI testing.
+
+#### idunno.Bluesky.Labeler.Cli
+
+* Self-contained Windows x64, Linux x64 and Linux arm64 administration CLI with signed downloads and a checksum manifest, using protected local IPC or OAuth and PDS service-authenticated remote access.
+* Label issuance and negation, team management, moderation counts, audit inspection, status and operation receipts.
+* Policy draft inspection and saving, conditional publication, independent verification, cleanup resume, abandonment and recovery.
+* Resumable maintenance and signing-key rotation, identity snippets, PLC publication, and explicit retirement, grace, purge and key-removal commands.
+* Optional `--remember-me` credential storage and `forget-me`, with `list-credentials` to show saved accounts without secrets.
+* Human-readable output by default, with raw JSON and progress through `--verbose`, and generated operation IDs when omitted.
+
+#### idunno.Bluesky.Labeler
+
+* Host-neutral label issuance and signed negation for accounts or records, with optional CID scope and expiry, authorization and policy providers, durable retries and audited no-ops.
+* Rejects permissioned space URIs as label record targets; label record targets must identify records in public repositories.
+* Signed-label storage and distribution contracts with immutable snapshots, ordered replay, stable cursors, operation receipts and persistence metrics.
+* Xenon reports, exact-subject cases and appeals with retained evidence, assignment, escalation, temporary mutes and atomic label and report decisions. Intake never labels content automatically.
+* Verified DID and handle enrollment, Administrator, Moderator and Viewer roles, local OS delegations, live revocation, last-administrator and owner protection with explicit ownership transfer, and administrative audit.
+* Editable unpublished policy drafts, publication history, independent declaration verification, scope enforcement and conditional publication with bounded withdrawal of removed labels.
+* Encrypted local signing-key files, identity publication and verification helpers, durable active-key selection and verified signature replacement.
+* Coordinated maintenance and irreversible retirement with confirmations, bounded signed negations, durable checkpoints and grace periods.
+* Feature namespaces for `Issuance`, `Administration`, `Moderation`, `Maintenance`, `Signing`, `Storage` and `Identity`.
+
+#### idunno.Bluesky.Labeler.Agent
+
+* Remote bot client with borrowed or owned AT Protocol agents, method-bound service authentication, label issue and negate operations, durable receipt recovery, available-label discovery and public applied-label queries.
+* Issuance calls use the `labeler_issuance` service audience, separate from `labeler_admin`, with lexicons for the issuance XRPC procedures, AT Protocol error details and typed error objects.
+* Issue and negate overloads generate a GUID operation ID when none is supplied.
+
+#### idunno.Bluesky.Labeler.SQLite / PostgreSQL / MySQL
+
+* SQLite, PostgreSQL and MySQL providers with transactional sequence allocation, durable decisions and audit receipts, signed-label history, publication and replay metadata, and bounded reconciliation.
+* Shared persistence for teams, replay protection, policies, reports, cases, appeals, mutes, search projections, Ozone events, notification leases and resumable maintenance and retirement checkpoints.
+* Durable Bluesky AppView publication limits, including negations, that survive restarts and multiple hosts.
+* Restartable schema initialization, packaged `schema.sql`, real-engine conformance coverage and setup and backup guidance. MySQL requires InnoDB.
+* Named-volume development helpers and SQLite database creation tooling.
+
+#### idunno.AtProto.Types
+
+* Added `IParsable<T>` support to `AtUri`, `Cid`, `Did`, `Handle`, `Nsid` and `RecordKey`, including `Parse` and `TryParse` overloads accepting an `IFormatProvider`.
+* Added `SpaceAtUri` for permissioned space and space-record URIs. `AtUri` parsing, string factories and JSON deserialization recognize both URI forms, while preserving value-based equality across `AtUri` and `SpaceAtUri`. A record-value-only compatibility path accepts legacy alpha space URIs and normalizes them to the current form.
+
+#### idunno.AtProto
+
+* Preserve required null CIDs when serializing Spaces repository operations.
+* Honor `AllowDuplicateProperties` in custom converters, and consistently retain the last duplicate property in unknown protocol-union values when duplicates are allowed.
+* Added general PLC authorization-code requests, operation signing and submission on `AtProtoAgent` and `AtProtoServer`. The existing `BlueskyAgent.RequestPlcOperationSignature` remains binary-compatible, and the labeler identity workflow uses the general signing and submission APIs.
+* Preserve unrecognized account, repository and host status strings in `StatusValue`, including sessions, Jetstream and firehose events. Assigning `Unknown` to a status projection now throws because it has no wire value; set `StatusValue` to the actual status string instead.
+* Added an `AtProtoAgent` constructor that defaults to the Bluesky API when no service URI is supplied.
+* Added an `AtProtoServer.CreateSession` overload with an `allowTakendown` parameter, sending the lexicon's optional `allowTakendown` value only when it is `true`.
+* Added an opt-in `IOpenLexiconUnion` contract for preserving unknown variants in custom Lexicon unions when using the SDK's JSON options.
+* Added `UnknownSubject` and the public `SubjectTypeConverter`, so moderation report subjects with unrecognized `$type` values are preserved and written back unchanged.
+* Added `SpaceScopeBuilder` for requesting specific OAuth permissions for spaces and `SpaceScope` for parsing grants and checking record and management permissions.
+* Log a warning when a granted space scope contains an authority that may be decoded incorrectly.
+* Added AT Protocol Spaces public beta support without experimental opt-in for creating, inspecting, listing, updating and deleting spaces; typed space policies that preserve unrecognized policy kinds as `UnknownSpacePolicy` (with public converters usable from consumer source-generated contexts), published policy and membership records, member and writer management with unknown writer updates retained in raw pages, managed-space access checks, migration archive import and export, STAR archive reading and writing, and authenticated repository synchronization through commit-MAC verification, streamed STAR snapshots with calculated record CIDs and final LtHash checks, and authenticated commit pages and replay helpers for repository operations; creating, replacing, deleting, batch-writing, reading and listing records and blobs in a space, with streamed CID verification of downloaded space blobs; client attestations and credential-proof signing and verification; typed local verification exceptions with protocol codes; and typed `AtProtoError` mappings for the Spaces lexicon errors, such as `SpaceNotFound` and `SpaceDeleted`. Operation histories are not authenticated or guaranteed complete, and subscriptions remain unsupported.
+* Added verified, disposable single-use space delegation with explicit one-use cross-process export and verified import, and disposable, expiring proof-key credentials with disposal-state checks, explicit renewal, signed credential reads and export-only HPKE response-MAC verification for individual records using platform cryptography. Record listings check supplied values against CIDs but have no response-MAC profile and do not authenticate authorship or completeness.
+* Added agent-managed, disposable `SpaceSession` instances that lazily acquire and cache credentials with adaptive pre-expiry renewal or one retry after HTTP 401, support public-read sessions with optional client-attestation and notification-registration providers or paired external authorization proofs for a separate synchronization process, read the account's own repository with account authentication and `read_self` permissions, and explicitly shut down with `EndSpaceSession` or `IAsyncDisposable`.
+* Added source-generation-safe `SpaceLabelRecord` models for beta permissioned moderation, separate from public signed labels, and documented the SDK/application boundaries for building a .NET equivalent of Jetstream Spaces.
+* Added safe writer-page enumeration with repeated-cursor protection, plus incremental `SyncRepo`, verified `GetRepoSnapshot` and snapshot-fallback `PullRepo` helpers.
+* Added `SpaceSession.AllRecordsAsync` to enumerate records from verified snapshots of the latest listed writers with bounded concurrency, plus source-generation-safe typed collection schemas, explicit validators, typed record reads and validity classification that preserves invalid and unknown records.
+* Added a fresh-policy read/merge/update helper that prevents accidental policy-type changes.
+* Added a framework-neutral managed-space `checkAccess` handler that verifies authority service tokens, prevents replay, rejects malformed client ID URIs and delegates access decisions to the managing application.
+* Added a framework-neutral `SpaceNotificationHandler` for receiving `confirmRegistration` and `notifySpaceUpdate` callbacks, with constant-time token checks and typed `SpaceUpdate` variants passed to an application `ISpaceNotificationReceiver`.
+* Added optional `AddAtProtoSpacesMetrics()` OpenTelemetry registration for managed-access decisions, credential lookups and verification failures, with bounded tags and structured logs.
+* Streaming synchronization and Jetstream archive responses preserve typed protocol errors, including the archive's `SegmentNotFound` error.
+* Rejects permissioned space URIs in repository record reads and deletes rather than treating the space authority as a repository.
+* Added validated ES256 private-JWK import, public-only JWK export and in-memory P-256 OAuth client signing-key generation.
+* Exposed the optional validation status on batch-write update results, and map unrecognized validation statuses to `Unknown`.
+* New OAuth sessions negotiate DPoP proof signing (ES256, PS256 or RS256) and require compatible ES256 confidential-client authentication metadata; restored sessions retain their proof key and signing-key ID.
+* OAuth nonces are tracked and persisted by origin across login, refresh and authenticated resource requests, while retaining older single-nonce credentials.
+* Added optional-CID support for `com.atproto.repo.getRecord` results, with `HasCid` and `TryGetStrongReference()` for safely handling records without a CID.
+* Added service-token verification overloads that use the library's SSRF-protected HTTP client by default while retaining caller-supplied client overloads.
+* Adds separate Ozone administration service-token verification for exact labeler service and PDS bare-DID audiences, retaining method binding, replay identifiers and strict generic/native verification.
+* Allows the exact Ozone compatibility reads `app.bsky.actor.getProfile`, `app.bsky.feed.getPostThread` and `tools.ozone.setting.listOptions`, and the narrow `tools.ozone.setting.upsertOption` procedure, through that verifier without accepting other AppView or settings methods.
+* Added moderation-only service authentication for exact labeler service audiences and bare issuer DIDs used by PDS proxies, with exact-method verification for reports and Ozone label appeals without relaxing administration. Added shared explicit label-policy publication validation without restricting remote DTO deserialization.
+* Added exact `DID#service` token-acquisition overloads and strict AT Protocol service JWT verification. Production native loopback callbacks no longer implicitly permit insecure remote OAuth endpoints.
+* Service-authentication tokens request a 14-minute-55-second lifetime by default, leaving five seconds of client/PDS clock-skew headroom below the default 15-minute verifier maximum; callers can choose another lifetime, and verifiers can configure their maximum accepted lifetime.
+* Rejects malformed Unicode in service JWT JSON as invalid authentication rather than allowing an unhandled JSON-reading exception.
+* Validates optional integer service-token `nbf` timestamps before and after identity resolution, rejecting premature use outside the five-second clock tolerance.
+* Added canonical version-one label payload encoding, signing and negation factories, and disposable P-256/secp256k1 label keys with explicit generation, external PKCS#8 import/export (including encrypted binary and PEM), and public multikey export. Added key-handling guidance and external PowerShell/Linux OpenSSL generation examples.
+* Added public multikey validation and explicit-public-key label signature verification; identity publication rejects malformed encodings and invalid curve points before contacting PLC.
+* Added init-only `JetstreamOptions.StreamBufferCapacity` (default 1,024 events) and matching builder configuration for live async enumeration, separate from replay capacity and byte-oriented message buffers.
+* Added live queue capacity, queued-event count, capacity-wait count and wait-duration metrics, aggregated by sanitized server authority.
+* Added `Label.Verify()`, resolving `Label.VerifyAsync()`, and collection signature verification using an issuer's DID document, sharing signature encoding and low-S checks with Firehose labels.
+* Preserved original label timestamp and CID representations and optional negation presence through JSON and Firehose decoding and JSON round trips so issued labels can be verified without retaining raw responses.
+
+#### idunno.AtProto.AspNet.Spaces
+
+* ASP.NET Core dependency-injection and endpoint helpers for managed-space access decisions and space notifications.
+* HTTPS `checkAccess` endpoint wired to an application-provided decider, with service-token verification and replay protection.
+* HTTPS `confirmRegistration` and `notifySpaceUpdate` callbacks wired to an application-provided receiver, with bounded JSON request bodies and token validation.
+
+#### idunno.Bluesky
+
+* Added typed `BlueskyError` mappings for contact-discovery endpoint errors.
+* Honor `AllowDuplicateProperties` in custom converters, and consistently retain the last duplicate property in unknown Bluesky-union and record values when duplicates are allowed.
+* Added optional-authentication `getFeedSkeleton` and `sendInteractions` feed-generator APIs, including typed skeleton reasons, preserved discriminators for unknown future reasons, feed contexts and interaction events.
+* Preserved unknown variants and their discriminators for open feed, embed, graph and chat unions, including thread and post gate rules, in reads and write round trips.
+* Preserved unrecognized labeler-service views in `GetUserSubscribedLabelerServices()` results, and consistently return the documented labeler-view collection wrappers for empty results.
+* Added the experimental `getAtmosphereExploreArticleRecommendations` API for the Atmosphere Explore article skeleton.
+* Added the lexicon's optional `bskyPostRef` and `viewBskyPost` values to Atmosphere Explore article and livestream items as `BlueskyPostReference` and `BlueskyPost`, and the optional application `Profile` to `AtmosphereAppCard`.
+* Added `FeedFilter.PostsAndRepliesOnly`, lowercase `includePins` query values, and the lexicon's `posts_with_replies` default for `GetAuthorFeed`.
+* Added `BlueskyAgent.GetPostVersions()` and typed edited-at timestamps, preserved unknown post record types in post views, and retained unrecognized feed interaction values for round trips and requests.
+* Added typed edit timestamps to embedded record views and the unspecced suggested-feed, onboarding and skeleton recommendation endpoints, including their optional recommendation identifiers.
+* Added `UnknownBlueskyRecord` and `ViewRecord` record-value handling to preserve unrecognized record types; `PostView` now exposes `RecordValue` and `TryGetPost()`, discards null label entries, and reads the author-only `ViewCount`.
+* Added public `BlueskyRecordValueConverter` support for consumer-owned source-generated contracts containing lexicon-`unknown` record values.
+* Exposed chat-log, join-link, gallery and nested profile JSON contracts needed by consumer-owned source-generated contexts, retained unknown gallery image fields and verification status strings, and corrected deleted-message log deserialization.
+* Exposed the required `Post` JSON constructor and writable text bridge needed by consumer-owned source-generated contexts, while retaining required-field and text validation.
+* Fixed embedded-record and gallery-view deserialization with source-generated JSON contracts on .NET 8 and 9.
+* Added labeler declaration creation, authenticated record reads with CIDs, and conditional updates with publication-time policy validation.
+* Added idempotent labeler declaration setup that compares JSON structurally, avoids replacing a different existing declaration, and handles named missing-record and concurrent-create protocol errors.
+* Added authenticated PLC identity-signature requests and labeler-key/service updates through the PDS, including version-checked PLC state merges, DID-document verification, and signed-operation recovery results for submission and verification transport failures or malformed published DID entries.
+* Added open-ended labeler declaration report reasons, preserving omitted versus empty report scopes.
+* Added `Post.Parse` and `Post.TryParse` overloads accepting a `JsonDocument` or `JsonElement`. Validation is enabled by default; overloads accepting `validate: false` support tolerant parsing of over-limit post text and invalid nested facet and media values, including aspect ratio dimensions, caption languages and external card URIs. Public constructors and ordinary JSON deserialization retain their existing validation.
+* Added `IValidatableObject` support to `Post`, `Facet`, `ByteSlice`, `TagFacetFeature`, `EmbeddedImages` and `EmbeddedGallery`. Post validation reports failures in nested facets and embeds, including byte ranges, tag lengths, image counts and gallery item counts.
+* Added `IValidatableObject` support to `PostBuilder`, preserving the rules, messages and snapshot behavior of its existing `ValidationErrors()` and `IsValid()` methods.
+* Added `IValidatableObject` support to embedded images, gallery images, videos, captions, aspect ratios, external cards and their properties, record references and records with media. Validation cascades through nested embeds, reporting indexed member paths and checking blob MIME types and declared sizes.
+* Added `IValidatableObject` support and JSON `Parse`/`TryParse` overloads to `Profile`. Validation checks profile text, links, website and image blobs. Passing `validate: false` preserves over-limit text and invalid link collections for later validation without weakening public constructors, setters or ordinary JSON deserialization.
+* Added `IValidatableObject` support and JSON `Parse`/`TryParse` overloads to lists, starter packs, thread gates, post gates, `MessageInput`, `Draft` and `DraftPost`. Validation is enabled by default; `validate: false` preserves constraint-invalid values for later validation, including nested facets and draft media, without disabling required-field, JSON shape or protocol identifier checks.
+* Added recursive `IValidatableObject` support to draft images, videos, captions, galleries, external links, record references and local file references. Failures include indexed member paths; local file validation checks path text only and never accesses files.
+* Added `IValidatableObject` support and JSON `Parse`/`TryParse` overloads to `Actor.Link`, `Actor.Status` and `Feed.Generator`. Validation checks HTTPS link destinations, title and icon constraints, status durations and nested external cards, and generator text, description facets and avatar metadata. Passing `validate: false` retains constraint-invalid values for later validation without relaxing existing public constructor or setter guards. Unknown status strings and generator content modes retain their existing handling.
+* Added `BlueskyAgent.GetProfileLinks`, `AddProfileLink` and `RemoveProfileLink` helpers for viewing and managing links on the authenticated user's profile.
+* Made `Graph.ListItem` public, with constructors and null validation for list and subject values, including object initializers and `with` expressions.
+
+* Added `CreateStarterPack()`, `UpdateStarterPack()` and `DeleteStarterPack()` helpers, and `CollectionNsid.StarterPack`. Creation supports caller-supplied record keys, and updates using repository records compare the previous CID to protect against concurrent changes. These helpers modify only the starter pack record, not its referenced list or feeds.
+* Rejects permissioned space URIs in Bluesky helpers that read, update or delete records in a public repository.
+
+#### idunno.Bluesky.AspNet.Authentication
+
+* Added production native public-client metadata and independent explicit-options metadata documents, with literal loopback callbacks and unchanged web-client defaults.
+
+#### idunno.Bluesky.BotSdk
+
+* Host-owned .NET runtime metrics for ingestion, dispatch, reconciliation, committed completions, retries, rate limits, ownership, worker recovery and replay observations, with `AddBlueskyBotMetrics()` OpenTelemetry registration.
+* Persisted action enqueue timestamps, oldest unfinished/eligible backlog gauges and enqueue-to-terminal latency across retries and restarts in the built-in storage providers, without fabricating timestamps for legacy rows.
+* Public metrics reference and read-only database/log troubleshooting guidance for delayed and uncertain bot actions.
+
+### 🟢 Changed
+
+#### Packaging
+
+* Updated the build-only CommentSense documentation analyzer to 1.1.0.
+* Bounded the local validation script's build workers, compiler concurrency and disposable database CPU, memory and temporary storage, with retained resource diagnostics.
+* Software Bill of Materials (SBOM) files are now generated with the CycloneDX .NET tool and Syft, giving both CycloneDX and SPDX formats. Each NuGet package contains a CycloneDX and an SPDX JSON file per target framework under `sbom/<target framework>/`, and build-only dependencies are excluded. The files are also published as release assets and attested.
+* Release builds suppress deprecated-code analyzer warnings through additive project settings instead of workflow overrides, preserving project-specific warning suppressions. Debug builds retain the deprecated-code warnings.
+
+#### idunno.Bluesky
+
+* `RecommendationReadOnlyCollection<T>` is no longer experimental. The Atmosphere Explore response, which uses it in source-generated JSON metadata, cannot reference an experimental type. The unspecced endpoints returning it remain experimental.
+* Atmosphere Explore item `Featured` values are documented as deprecated; the lexicon states they are always `false`.
+
+#### idunno.AtProto
+
+* `StreamAsync` now asynchronously waits for bounded event-queue capacity instead of reconnecting when a consumer temporarily falls behind. The wait propagates through parsing to receiving without an unbounded secondary backlog. Genuine interruption diagnostics and replay overflow recovery are unchanged. Larger queues absorb bursts at increased memory cost; neither capacity nor backpressure guarantees that permanently slow consumers keep up with server retention or avoid server-side timeouts.
+* Live backpressure preserves virtual `OnRecordReceived` callbacks, handles expected queue shutdown (including explicit `CloseAsync()` while the queue is full) without false error logs, and keeps queue-wait cancellation separate from socket reads so enumerator and asynchronous Jetstream disposal can complete a bounded graceful close.
+
+### ⚠️ Breaking Changes
+
+#### idunno.AtProto.Types
+
+* `AtUri.Repo` is now nullable because a permissioned space URI's authority identifies a space, not a repository. Use `AtUri.IsSpaceUri` or `AtUri.TryGetSpaceUri()` to identify and access space-specific components.
+
+#### idunno.AtProto
+
+* Removed the obsolete `Resolution` class. Use the corresponding `IdentityResolution` methods with the `Async` suffix instead.
+* Removed the unsupported `WebSocketOptions.Proxy` property. Configure `HttpClientOptions.ProxyUri` or the handler of a supplied HTTP client instead.
+* `SubjectType` no longer carries `[JsonPolymorphic]`/`[JsonDerivedType]` attributes; it uses `SubjectTypeConverter`. A report subject with an unrecognized `$type` is now read as `UnknownSubject` instead of failing deserialization, a subject without a `$type` is rejected, and with `ReferenceHandler.Preserve` subjects are written inline and reference metadata inside a subject is rejected.
+* New OAuth logins fail explicitly when authorization metadata omits a mutually supported DPoP algorithm or, for confidential clients, ES256 client authentication. Refresh and revocation fail locally if the session's saved signing-key ID is no longer configured, rather than substituting the active key.
+* `AtProtoServer.ApplyWrites`, `AtProtoServer.CreateRecord`, `AtProtoAgent.ApplyWrites`, `ApplyWritesRequest` and `CreateRecordRequest` now take the repository as an `AtIdentifier` rather than a `Did`, so a handle can be supplied as the lexicon allows. Existing source that passes a `Did` still compiles, but callers must be recompiled.
+* `SelfLabels` no longer carries `[JsonPolymorphic]`/`[JsonDerivedType]` attributes; it uses `SelfLabelsConverter`. Invalid label lists (more than ten values, or an over-long `val`) now fail deserialization with `JsonException` rather than `ArgumentException`, and with `ReferenceHandler.Preserve` self-labels are written inline and reference metadata inside them is rejected.
+* `AtProtoJsonSerializerOptions` (`Default`, `Options`, `Create`, `CreateReadOptions` and `CreateWriteOptions`) now sets `DefaultIgnoreCondition` to `JsonIgnoreCondition.WhenWritingNull`, matching the options the SDK uses for its own requests. Unset optional properties are omitted instead of being written as `null`, which Lexicon permits only for properties it declares nullable. To write nulls, set `DefaultIgnoreCondition` in the `Create` callback.
+
+#### idunno.Bluesky
+
+* Removed obsolete `PostBuilder` methods. Use `Append` for text and facets, `Quote` for post references, `WithEmbed`, `ExtractFacetsAsync`, `WithInteractionPreferences`, and `SetSelfLabels`. For replies, call `BlueskyAgent.GetReplyReferences`, check `Succeeded`, and pass the result to `ReplyTo(ReplyReferences)`. `Quote` rejects a second quote instead of replacing it, and accepts only post references; `Append(string?)` ignores null.
+* `PostView.Record` is now read-only. Use `RecordValue` for the underlying record and `TryGetPost()` to access it when it is a post.
+* Corrected `Labeler.Service.Labels` from a collection of `SelfLabel` to an optional `SelfLabels` object. Omitted subject types now remain omitted instead of becoming an empty array.
+* `EmbeddedRecordView.Record` now accepts any `Bluesky.View` projection, including feed-generator, list, labeler and starter-pack views; the constructor parameter and property type have changed.
+* `EmbeddedRecordWithMediaView.Record` now exposes the nested `EmbeddedRecordView` required by the lexicon rather than treating that concrete reference as an open view union.
+* `EmbeddedRecordView.Record`, `EmbeddedRecordWithMediaView.Media` and `Gallery.View.Items` are now settable rather than init-only so generated JSON contracts can resolve reference metadata while populating the existing objects.
+* `Gallery.View.Items` now contains `IGalleryViewItem` values instead of `ViewImage` values, allowing unknown gallery item variants to be preserved. Existing callers that construct gallery views from images can continue using the `ICollection<ViewImage>` constructor.
+* With `ReferenceHandler.Preserve`, gallery items are always written inline: the gallery and its item collection keep shared references, but individual item identity is not preserved, and `$id`, `$ref` or `$values` inside a gallery item is rejected with `JsonException`.
+* `LabelerView.LikeCount` is nullable so an omitted count is distinguishable from zero.
+* `AtmosphereExploreTab.Articles`, `Publications`, `Photos` and `Livestreams` are now `RecommendationReadOnlyCollection<T>` rather than `IReadOnlyList<T>`, matching the lexicon's `{ items, recIdStr }` section objects. The previous flat-array shape never matched the lexicon. Each section's `recIdStr` is exposed as `RecommendationId`.
+
+### ✅ Fixed
+
+#### idunno.Bluesky.AspNet.Authentication
+
+* An authorization server response rejected by OAuth validation during the callback now fails sign-in with a logged warning and HTTP 400 instead of an unhandled exception and HTTP 500.
+* Forbidden requests now honor `AccessDeniedPath` and invoke the access-denied redirect event instead of returning an empty HTTP 403 response. Denials emit a warning, making them visible when informational authentication logs are filtered out.
+
+#### idunno.AtProto.OAuthCallback
+
+* Callback server disposal awaits listener shutdown before disposing the host, preventing competing host disposal paths from racing file-system watcher cleanup. Failed startup also releases the host only once.
+* Callback disposal during pending startup waits for startup ownership to settle, retains a stable shutdown listener, and releases cancellation resources even when shutdown faults.
+
+#### idunno.AtProto
+
+* OAuth sign-in and token refresh now take the granted scope from the token response, falling back to the access token's `scope` claim, so authorization servers that omit the claim from the JWT (such as some self-hosted PDS builds) no longer fail login.
+* Clarified live Jetstream disconnection errors when SDK-managed reconnection is disabled or its configured attempt limit is exhausted.
+* Preserved the current live Jetstream attempt's channel error as the final `IOException.InnerException` when SDK-managed reconnection is disabled or exhausted, including consumer-buffer overflow diagnostics. This preserves diagnostic evidence without changing buffering or recovery behavior and does not prevent the underlying interruptions.
+* Fixed `QueryLabels()` source-filter query separators and returned pagination cursors.
+* `ListRecords` now reports malformed responses as failures rather than successful empty pages, and `PutRecord` rejects responses missing their required URI or CID.
+* `ListRecords` skips and logs entries missing their required CID, while `GetRecord` continues to accept its optional CID.
+* Label decoding rejects explicit null signed fields instead of dropping them before verification, and accepts long fractional timestamps while retaining their signed strings and public offsets.
+* Label policy validation now accepts unrecognized `severity`, `blurs` and `defaultSetting` values, matching the lexicon's open `knownValues` fields.
+* Responses that omit Lexicon-required fields now fail deserialization instead of producing partially populated objects: `uploadBlob` without `blob`, `getRecord` without `value`, and label value definitions without `locales`. `AtProtoRepositoryRecord.Value` gains an `init` accessor so System.Text.Json can enforce the requirement.
+* Self-labels with an unrecognized `$type` are now retained instead of failing deserialization of the whole record. `SelfLabels.IsUnknownVariant`, `UnknownTypeDiscriminator` and `UnknownVariant` expose the original value, which is written back unchanged; modifying such an instance throws `InvalidOperationException`.
+* Values serialized with `AtProtoJsonSerializerOptions`, such as space policies, no longer include `null` for unset optional properties.
+
+#### idunno.Bluesky
+
+* Known feed skeleton reasons now serialize with their required discriminator, notification declarations reject null wire values while defaulting null API choices to followers, and timestamped base records deserialize with their declared timestamp.
+* Label declaration validation rejects null required `severity` and `blurs` values while continuing to accept unknown strings. Feed not-found, detached and blocked view flags now report malformed server JSON as `InvalidResponse`, and consumer source-generation contexts can construct the skeleton reason converter.
+* Unknown conversation-log entries retain absent and non-string `convoId` and `rev` values when serialized instead of inventing or duplicating fields.
+* Record-with-media views now deserialize their nested record with or without a discriminator and retain unknown inner view variants.
+* Fixed source-generated JSON deserialization of `MessageInput` by supplying a JSON constructor compatible with its property types. Text and facet setters retain their existing validation.
+* Record parsing now enforces required blob fields and non-null reply message IDs in both validation modes, rejects non-string type discriminators and retains the SDK's handling of unknown dollar-prefixed metadata. Ordinary JSON deserialization remains unchanged.
+* Recursive validation now reports indexed facet features and associated references, reports null facet indices instead of throwing, accepts galleries up to the lexicon's 20-item schema limit, and checks the post language collection's three-entry limit. Gallery authoring guards retain their ten-item limit.
+* Recursive validation now checks required URI and CID members of embedded and associated strong references, and required mention DIDs and nonblank link values in known facet features. Failures preserve indexed member paths without changing unknown facet handling.
+* Profile validation now checks strong references in links, pinned posts and starter pack attribution. Message validation accepts supported group-chat join-link embeds. Gate validation requires a post record key, while tolerant parsing retains collection-only targets for inspection.
+* Message validation reports missing join-link codes as `Embed.Code`, including when a code is cleared through an initializer or `with` expression.
+* Unauthenticated feed-skeleton requests now resolve the generator's `#bsky_fg` endpoint and call it directly; PDS proxying remains for authenticated requests. Thread helpers return a classified error rather than throwing when a repository read omits its CID.
+* Atmosphere Explore requests now send country and region codes in the `x-atproto-bsky-geo-country` and `x-atproto-bsky-geo-region` headers the lexicon specifies, instead of unsupported query parameters, and reject values that are not valid header values.
+
 ## 8.0.1 - 2026-11-12
 
 ### ➕ Added
@@ -17,7 +289,7 @@
 
 #### Miscellaneous
 
-* Dependency updates, including 
+* Dependency updates, including
   * `System.Formats.Cbor` for [CVE-2026-118747](https://github.com/advisories/GHSA-vmv3-wvjp-wqpj)
   * `Microsoft.AspNetCore.WebUtilities` for [CVE-2026-114149](https://github.com/advisories/GHSA-x33c-w48q-qrgc)
 * Minimum SDK version updated to .NET 11.0.100 for [CVE-2026-105544](https://github.com/dotnet/announcements/issues/517)
@@ -258,11 +530,17 @@
 
 #### idunno.Bluesky.AspNet.Authentication.PostgreSQL
 
-* Added PostgreSQL implementations of the identity store and correlation state cache, `PostgreSqlIdentityStore` and `PostgreSqlCorrelationStateCache`, with schema definitions in `schema.sql` and development container setup in `Start-PostgreSqlContainer.ps1`.
+* Added PostgreSQL implementations of the identity store and correlation state cache, `PostgreSqlIdentityStore` and `PostgreSqlCorrelationStateCache`, with schema definitions in `schema.sql` and development container setup in `Start-PostgreSqlAuthenticationContainer.ps1`.
 
 #### Samples
 
+* Added `Samples.AspNetCalendar`, an OAuth-authenticated ASP.NET Core shared calendar with application-managed owner/editor/viewer grants, persistent role storage, per-author event editing, authenticated Space snapshots, event AT URIs and a complete setup walkthrough.
+* Added `Samples.Bulletin`, which lists existing posts from the board's writers, creates a timestamped post on the user's Bulletin board and deletes it on request.
 * Added `Samples.BotSdk`, a reply-only durable bot sample with developer-mode simulation, in-memory storage, and health and metrics endpoints.
+* Added `Samples.LabelerAgent` commands to issue and negate labels for accounts or records with readable change/no-op outcomes, list labels supported by a remote labeler, and publicly query published labels by account or AT URI with automatic pagination, verified handles, friendly local dates and explicit negation and expiry status.
+* Added optional `--expires-in` durations and `--expires-at` absolute dates to the sample's `label` command, with mutually exclusive options and future-expiry validation before issuance.
+* Added `remove` as an alias for the sample's `negate` command.
+* Resolved account and record handles before sample negation requests, avoiding `InvalidTarget` while retaining record version scope and DID-based withdrawals.
 * Added `--replay-live-buffer-capacity` to `Samples.JetstreamReplay` to configure the decoded-event buffer during live replay, defaulting to 1,024 events and rejecting non-positive values.
 * Added `Samples.BlazorAuthentication`, an Interactive Server Blazor Web App with Bluesky OAuth authentication, timeline, claims and conditional profile editing, using the ASP.NET authentication handler and UI. Circuit operations validate the session and refresh server-side credentials. Activity-based, antiforgery-protected HTTP heartbeats renew cookies and synchronize circuit expiry without reloading the page; idle sessions still expire.
 * Added a success indication after saving a profile in `Samples.AspNetAuthentication`.

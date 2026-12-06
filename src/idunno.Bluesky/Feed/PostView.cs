@@ -1,6 +1,7 @@
 // Copyright (c) Barry Dorrans. All rights reserved.
 // Licensed under the MIT License.
 
+using System.Diagnostics.CodeAnalysis;
 using System.Text.Json.Serialization;
 
 using idunno.AtProto;
@@ -8,6 +9,7 @@ using idunno.AtProto.Labels;
 using idunno.AtProto.Repo;
 using idunno.Bluesky.Actor;
 using idunno.Bluesky.Embed;
+using idunno.Bluesky.Record;
 
 namespace idunno.Bluesky.Feed;
 
@@ -20,30 +22,51 @@ namespace idunno.Bluesky.Feed;
 /// </remarks>
 public sealed record PostView : PostViewBase
 {
+    /// <summary>
+    /// Initializes a new instance of the <see cref="PostView"/> class.
+    /// </summary>
+    /// <param name="uri">The post URI.</param>
+    /// <param name="cid">The post content identifier.</param>
+    /// <param name="author">The post author.</param>
+    /// <param name="replyCount">The reply count, if available.</param>
+    /// <param name="repostCount">The repost count, if available.</param>
+    /// <param name="likeCount">The like count, if available.</param>
+    /// <param name="quoteCount">The quote count, if available.</param>
+    /// <param name="bookmarkCount">The bookmark count, if available.</param>
+    /// <param name="threadGate">The thread gate, if available.</param>
+    /// <param name="indexedAt">The date and time the post was indexed.</param>
+    /// <param name="viewer">The viewer's relationship with the post, if available.</param>
+    /// <param name="labels">The labels applied to the post, if available.</param>
+    /// <param name="embed">The embedded media, if available.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="uri"/>, <paramref name="cid"/> or <paramref name="author"/> is <see langword="null"/>.</exception>
+    /// <remarks>
+    /// <para>Set the required <see cref="RecordValue"/> property when constructing a view in application code.</para>
+    /// </remarks>
     [JsonConstructor]
-    internal PostView(
+    public PostView(
         AtUri uri,
         Cid cid,
         ProfileViewBasic author,
-        Post record,
-        int replyCount,
-        int repostCount,
-        int likeCount,
-        int quoteCount,
-        int bookmarkCount,
+        int? replyCount,
+        int? repostCount,
+        int? likeCount,
+        int? quoteCount,
+        int? bookmarkCount,
         ThreadGateView? threadGate,
         DateTimeOffset indexedAt,
         ViewerState? viewer,
         IReadOnlyCollection<Label>? labels,
         EmbeddedView? embed)
     {
+        ArgumentNullException.ThrowIfNull(uri);
+        ArgumentNullException.ThrowIfNull(cid);
+        ArgumentNullException.ThrowIfNull(author);
+
         Uri = uri;
         Cid = cid;
         StrongReference = new StrongReference(uri, cid);
 
         Author = author;
-
-        Record = record;
 
         ReplyCount = replyCount;
         RepostCount = repostCount;
@@ -57,14 +80,7 @@ public sealed record PostView : PostViewBase
 
         Viewer = viewer;
 
-        if (labels is not null)
-        {
-            Labels = labels;
-        }
-        else
-        {
-            Labels = new List<Label>().AsReadOnly<Label>();
-        }
+        Labels = labels ?? [];
 
         Embed = embed;
     }
@@ -94,40 +110,86 @@ public sealed record PostView : PostViewBase
     public ProfileViewBasic Author { get; init; }
 
     /// <summary>
-    /// The value of the post record.
+    /// Gets the value of the post record.
     /// </summary>
+    /// <remarks>
+    /// <para>The lexicon declares the record as <c>unknown</c>. Post views hold posts in practice, so the record is read
+    /// through the polymorphic <see cref="BlueskyRecord"/> contract to keep feed decoding fast. A record whose <c>$type</c> this
+    /// library does not recognize is returned as an <see cref="UnknownBlueskyRecord"/> that preserves its <c>$type</c> and properties.
+    /// A record without a <c>$type</c> is returned as a base <see cref="BlueskyRecord"/>.</para>
+    /// </remarks>
+    [JsonInclude]
     [JsonRequired]
-    public Post Record { get; init; }
+    [JsonPropertyName("record")]
+    [JsonConverter(typeof(Json.BlueskyRecordValueConverter))]
+    public required BlueskyRecord RecordValue { get; init; }
+
+    /// <summary>
+    /// Gets the post record.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">Thrown when <see cref="RecordValue"/> is not a <see cref="Post"/>.</exception>
+    /// <remarks>
+    /// <para>Use <see cref="TryGetPost(out Post?)"/> or <see cref="RecordValue"/> to handle a view whose record is not a post.</para>
+    /// </remarks>
+    [JsonIgnore]
+    public Post Record => RecordValue as Post ??
+        throw new InvalidOperationException($"The post view record is a '{RecordValue.GetType().Name}', not a '{nameof(Post)}'.");
+
+    /// <summary>
+    /// Gets the post record, if <see cref="RecordValue"/> is a <see cref="Post"/>.
+    /// </summary>
+    /// <param name="post">When this method returns <see langword="true"/>, the post record; otherwise <see langword="null"/>.</param>
+    /// <returns><see langword="true"/> if <see cref="RecordValue"/> is a <see cref="Post"/>; otherwise <see langword="false"/>.</returns>
+    public bool TryGetPost([NotNullWhen(true)] out Post? post)
+    {
+        post = RecordValue as Post;
+        return post is not null;
+    }
 
     /// <summary>
     /// The number of replies to this post.
     /// </summary>
     [JsonInclude]
-    public int ReplyCount { get; init; }
+    public int? ReplyCount { get; init; }
 
     /// <summary>
     /// The number of times this post has been reposted.
     /// </summary>
     [JsonInclude]
-    public int RepostCount { get; init; }
+    public int? RepostCount { get; init; }
 
     /// <summary>
     /// The number of likes this post has.
     /// </summary>
     [JsonInclude]
-    public int LikeCount { get; init; }
+    public int? LikeCount { get; init; }
 
     /// <summary>
     /// The number of quotes this post has.
     /// </summary>
     [JsonInclude]
-    public int QuoteCount { get; init; }
+    public int? QuoteCount { get; init; }
 
     /// <summary>
     /// The number of times the post has been bookmarked.
     /// </summary>
     [JsonInclude]
-    public int BookmarkCount { get; init; }
+    public int? BookmarkCount { get; init; }
+
+    /// <summary>
+    /// The number of times the post has been viewed, if the server supplied it.
+    /// </summary>
+    /// <remarks>
+    /// <para>The server only supplies the view count to the author of the post.</para>
+    /// </remarks>
+    [JsonInclude]
+    public int? ViewCount { get; init; }
+
+    /// <summary>
+    /// Gets the time the version of the post in this view was indexed after an edit.
+    /// </summary>
+    [JsonInclude]
+    public DateTimeOffset? EditedAt { get; init; }
 
     /// <summary>
     /// The date and time the post was indexed at.
@@ -153,8 +215,15 @@ public sealed record PostView : PostViewBase
     /// <summary>
     /// Any labels applied to the post.
     /// </summary>
+    /// <remarks>
+    /// <para>Entries that the server supplies as <see langword="null"/> are discarded.</para>
+    /// </remarks>
     [JsonInclude]
-    public IReadOnlyCollection<Label> Labels { get; init; }
+    public IReadOnlyCollection<Label> Labels
+    {
+        get;
+        init => field = NullEntryFilter.WithoutNullEntries(value);
+    }
 
     /// <summary>
     /// Returns a list of label values for labels that appear to have been applied by the actor to themselves, based on the label source and uri.

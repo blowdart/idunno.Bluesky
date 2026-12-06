@@ -28,7 +28,6 @@ public sealed record ConversationView : ConversationViewBase
     /// <param name="kind">The kind of conversation, if any.</param>
     /// <exception cref="ArgumentNullException"><paramref name="id"/>, <paramref name="revision"/> or <paramref name="members"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException"><paramref name="members"/> contains a <see langword="null"/> entry.</exception>
-    [JsonConstructor]
     public ConversationView(
         string id,
         string revision,
@@ -54,6 +53,62 @@ public sealed record ConversationView : ConversationViewBase
         UnreadCount = unreadCount;
         Status = status;
         Kind = kind;
+    }
+
+    /// <summary>
+    /// Creates a new instance of <see cref="ConversationView"/> for JSON deserialization.
+    /// </summary>
+    /// <remarks>
+    /// <para>The serializer replaces the required-property placeholders and populates the init-only properties, including the
+    /// open-union <see cref="LastReactionValue"/>.</para>
+    /// </remarks>
+    [JsonConstructor]
+    internal ConversationView()
+    {
+        Id = string.Empty;
+        Revision = string.Empty;
+    }
+
+    /// <summary>
+    /// Creates a new instance of <see cref="ConversationView"/> from JSON, accepting any variant of the <c>lastReaction</c> open union.
+    /// </summary>
+    /// <param name="id">The conversation identifier.</param>
+    /// <param name="revision">The conversation revision.</param>
+    /// <param name="members">The <see cref="ProfileViewBasic"/> of the members of the conversation.</param>
+    /// <param name="lastMessage">A view over the last message in the conversation, if any.</param>
+    /// <param name="lastReactionValue">The last reaction union value, if any, which may be a variant this library does not recognize.</param>
+    /// <param name="muted">A flag indicating whether the conversation is muted.</param>
+    /// <param name="unreadCount">A count of the number of unread messages in the conversation.</param>
+    /// <param name="status">The status of the conversation.</param>
+    /// <param name="kind">The kind of conversation, if any.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="id"/>, <paramref name="revision"/> or <paramref name="members"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException"><paramref name="members"/> contains a <see langword="null"/> entry.</exception>
+    /// <remarks>
+    /// <para>The parameter names bind to <see cref="LastReactionValue"/> rather than <see cref="LastReaction"/>, so unknown variants are not rejected
+    /// by the narrower type of the public constructor.</para>
+    /// </remarks>
+    internal ConversationView(
+        string id,
+        string revision,
+        IReadOnlyCollection<Actor.ProfileViewBasic> members,
+        MessageViewBase? lastMessage,
+        MessageAndReactionViewBase? lastReactionValue,
+        bool muted,
+        long unreadCount,
+        string? status,
+        ConversationKind? kind)
+        : this(
+            id: id,
+            revision: revision,
+            members: members,
+            lastMessage: lastMessage,
+            lastReaction: null,
+            muted: muted,
+            unreadCount: unreadCount,
+            status: status,
+            kind: kind)
+    {
+        LastReactionValue = lastReactionValue;
     }
 
     /// <summary>
@@ -88,15 +143,15 @@ public sealed record ConversationView : ConversationViewBase
     [JsonRequired]
     public IReadOnlyCollection<Actor.ProfileViewBasic> Members
     {
-        get => _members;
+        get;
 
         init
         {
             ArgumentNullException.ThrowIfNull(value);
 
-            _members = ChatCollection.Copy(value);
+            field = ChatCollection.Copy(value);
         }
-    }
+    } = null!;
 
     /// <summary>
     /// Gets a <see cref="MessageViewBase">view</see> over the last message in the conversation, if any.
@@ -107,8 +162,30 @@ public sealed record ConversationView : ConversationViewBase
     /// <summary>
     /// Gets a <see cref="MessageAndReactionView"/> of the last reaction to a conversation, if any.
     /// </summary>
+    /// <remarks>
+    /// <para>This is <see langword="null"/> when the last reaction is a variant this library does not recognize; use
+    /// <see cref="LastReactionValue"/> to read it. Setting this property also sets <see cref="LastReactionValue"/>.</para>
+    /// </remarks>
+    [JsonIgnore]
+    // .NET 8/9 source generation still binds ignored init-only members as constructor parameters.
+    [JsonPropertyName("lastReactionProjection")]
+    public MessageAndReactionView? LastReaction
+    {
+        get => LastReactionValue as MessageAndReactionView;
+        init => LastReactionValue = value;
+    }
+
+    /// <summary>
+    /// Gets the value of the last reaction to a conversation, if any.
+    /// </summary>
+    /// <remarks>
+    /// <para>The lexicon declares this as an open union. Known variants are returned as their concrete type, such as <see cref="MessageAndReactionView"/>.
+    /// Unknown variants are returned as a <see cref="MessageAndReactionViewBase"/> whose <see cref="MessageAndReactionViewBase.ExtensionData"/> retains their fields
+    /// and original <c>$type</c>.</para>
+    /// </remarks>
     [JsonInclude]
-    public MessageAndReactionView? LastReaction { get; init; }
+    [JsonPropertyName("lastReaction")]
+    public MessageAndReactionViewBase? LastReactionValue { get; init; }
 
     /// <summary>
     /// Gets a flag indicating whether the conversation is muted.
@@ -134,6 +211,4 @@ public sealed record ConversationView : ConversationViewBase
     /// Gets the kind of conversation, if any.
     /// </summary>
     public ConversationKind? Kind { get; init; }
-
-    private readonly IReadOnlyCollection<Actor.ProfileViewBasic> _members = null!;
 }

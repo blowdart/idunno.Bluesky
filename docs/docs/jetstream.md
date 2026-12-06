@@ -34,7 +34,8 @@ await foreach (JetstreamEvent evt in jetstream.StreamAsync())
 `StreamAsync` opens the connection when iteration starts. Each `JetstreamEvent` has a `Did`, a `Kind`, a
 nullable `Sequence` (populated by v2), and a `WitnessedAt` timestamp. A commit carries the parsed record as
 `JsonElement?`, not a typed Bluesky record; deletes have no record. Check the kind and operation before
-accessing a commit's payload, and validate external records before deserializing them as a particular type.
+accessing a commit's payload. For typed record inspection, including records that violate SDK constraints, see
+[Parsing and validating records](parsingAndValidatingRecords.md).
 
 The default v2 host is `wss://jetstream.us-west.bsky.network`. You can pass a different v2 host as `uri` to
 the constructor; `AtProtoJetstream` appends the subscription path. `StreamAsync` does not support
@@ -43,6 +44,38 @@ event-driven v1 connection.
 
 > [!WARNING]
 > Jetstream v2 delivery is at least once: a reconnect cursor is inclusive, so an event can be received again. `StreamAsync` suppresses events at or below the last yielded sequence within one enumeration, but this is not exactly-once processing across application restarts or failures. Persist the last successfully processed sequence with the state it represents, and make processing idempotent. Treat sequence values as server-provided data, not proof of event authenticity.
+
+## Bounded live buffering
+
+`StreamAsync` queues at most `JetstreamOptions.StreamBufferCapacity` decoded events (default **1,024**),
+excluding the event already yielded to your code. When full, it asynchronously waits for consumer capacity
+and pauses the receive path; a full local queue no longer triggers a reconnect, even with
+`maximumReconnectAttempts: 0`. Ordering and inclusive-cursor duplicate suppression are unchanged.
+Cancellation, enumerator disposal (including `break` from `await foreach`), and Jetstream disposal release
+a producer waiting for capacity.
+
+```csharp
+await using var jetstream = new AtProtoJetstream(
+    options: new JetstreamOptions { StreamBufferCapacity = 1024 });
+
+await foreach (JetstreamEvent evt in jetstream.StreamAsync())
+{
+    // Process the event, then persist your durable checkpoint.
+}
+```
+
+The option is init-only and rejects zero and negative values. Each queue captures its capacity when
+created; active queues cannot be resized. A copied options record must be supplied to a new client.
+The builder also provides `StreamBufferCapacity` and `SetStreamBufferCapacity()`.
+`ReplayLiveBufferCapacity` applies only to `ReplayAsync`, whose overflow recovery is unchanged.
+Both capacities count **events**, not bytes: `BufferSize` is the WebSocket read-chunk size and
+`MaxMessageSize` limits an individual message's size in bytes.
+
+A larger queue absorbs temporary bursts at increased, variable memory cost. Backpressure prevents
+local queue-overflow termination; it cannot guarantee a permanently slow consumer keeps up with server
+retention or avoids server-side timeouts. Buffering is not durable storage. Use the
+[queue measurements](metrics.md#live-async-enumeration-queues) to distinguish temporary bursts from
+sustained pressure and tune capacity and throughput; no capacity alone establishes that an application can keep up.
 
 ## Filtering
 
@@ -186,6 +219,12 @@ V2 sequences are cursors scoped to the issuing server. `StreamAsync()` retries t
 failures and suppresses the repeated event from its inclusive cursor within a single enumeration.
 By default retries are unlimited. Pass `maximumReconnectAttempts: 5` to stop after five consecutive
 reconnections; yielding an event resets the count. An exhausted limit throws `IOException`.
+Pass `maximumReconnectAttempts: 0` to disable SDK-managed reconnection when your application owns recovery.
+The final `IOException.InnerException` preserves a captured channel error from that connection attempt,
+such as the consumer falling behind the bounded 1,024-event buffer or a reported fault. A normal disconnect
+without a captured channel error has no inner exception; errors from earlier attempts are not carried forward.
+This evidence helps identify interruptions, but does not prevent them. A `NormalClosure` with the description
+`Client disconnect` alone does not prove a server-initiated failure: SDK cleanup also uses that description.
 To resume after a process restart, supply the last **successfully processed** sequence:
 
 ```csharp

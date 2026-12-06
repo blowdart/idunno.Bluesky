@@ -1,6 +1,9 @@
 // Copyright (c) Barry Dorrans. All rights reserved.
 // Licensed under the MIT License.
 
+using System.ComponentModel;
+using System.Diagnostics.CodeAnalysis;
+
 namespace idunno.Bluesky.Actor;
 
 /// <summary>
@@ -21,4 +24,16 @@ public sealed class SuggestedProfiles(
     /// <para>Use this value when submitting recommendation events.</para>
     /// </remarks>
     public string? RecIdStr { get; } = recIdStr;
+
+    /// <summary>
+    /// Gets the deprecated integer identifier for the recommendation which produced these suggestions, if the service supplied one.
+    /// </summary>
+    /// <remarks>
+    /// <para><c>app.bsky.actor.getSuggestions</c> marks <c>recId</c> as deprecated; use <see cref="RecIdStr"/> instead.
+    /// The value is surfaced so that it is not silently discarded when a service still sends it.</para>
+    /// </remarks>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    [Obsolete("This property is obsolete. Use RecIdStr instead", false)]
+    [SuppressMessage("Info Code Smell", "S1133:Deprecated code should be removed", Justification = "Mirrors a deprecated lexicon field that services may still send.")]
+    public long? RecId { get; init; }
 }

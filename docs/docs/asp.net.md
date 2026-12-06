@@ -42,7 +42,7 @@ For a React frontend with server-side OAuth credentials, see the [React BFF samp
 
 `Samples.BlazorAuthentication` provides the same timeline, claims and profile-editing functionality in a Blazor Web App
 using Interactive Server, with the library's Razor Pages UI for login, logout and callbacks.
-See its [setup and rendering notes](../../samples/Samples.BlazorAuthentication/readme.md).
+See its [setup and rendering notes](https://github.com/blowdart/idunno.Bluesky/tree/main/samples/Samples.BlazorAuthentication).
 Its circuit client uses current server-side credentials and coordinates refresh through the identity store, while a
 revalidating authentication state provider checks session removal and cookie expiry. Cookie renewal still requires an
 HTTP request; the sample sends antiforgery-protected, activity-based renewal requests without reloading the page and
@@ -313,6 +313,20 @@ and set it as `OAuthOptions.ClientSigningKey`, when the agent options are first 
 `UseBlueskyOAuthClientMetadata()` does this at startup, so a missing or invalid key file stops the application from starting.
 Outside ASP.NET, create the key with `OAuthClientSigningKey.FromPemFile()` or `OAuthClientSigningKey.FromPem()` and set
 `OAuthOptions.ClientSigningKey` yourself.
+
+`OAuthClientSigningKey.FromJwk(privateJwk)` also imports an ES256 private JWK, validating its P-256 coordinates,
+private scalar, algorithm and signing permissions. An explicit key ID overrides the JWK's `kid`; otherwise its `kid`
+is retained, or the RFC 7638 SHA-256 public-key thumbprint is used when neither is supplied.
+`ToPublicJwk()` exports only public parameters and metadata, never the private scalar.
+`OAuthClientSigningKey.Generate()` generates a new P-256 key in memory; it does not persist the private key.
+Do not generate a replacement on every application restart: use securely persisted private JWK or PEM keys for long-lived sessions.
+PEM configuration paths and key rotation work as before.
+
+New confidential-client sign-ins require the authorization server to advertise ES256 client authentication.
+All configured client signing keys currently use ES256, so additional retained keys do not provide other algorithms.
+Existing sessions continue using their original `kid`; a missing retained key fails locally rather than silently using the active key.
+The separate per-session DPoP proof key is negotiated from authorization metadata, preferring ES256, then PS256, then RS256.
+An absent or incompatible DPoP algorithm list fails explicitly. Restoring or refreshing a session retains its proof key and algorithm.
 
 With a signing key set:
 

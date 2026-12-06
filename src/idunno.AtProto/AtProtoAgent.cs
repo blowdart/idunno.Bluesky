@@ -22,6 +22,8 @@ namespace idunno.AtProto;
 /// </summary>
 public partial class AtProtoAgent : Agent
 {
+    private const string DefaultService = "https://api.bsky.app";
+
     /// <summary>
     /// Tracks disposal of this class only.
     /// </summary>
@@ -34,8 +36,28 @@ public partial class AtProtoAgent : Agent
     private volatile bool _atProtoAgentDisposed;
 
     private readonly ILogger<AtProtoAgent> _logger;
-    private readonly TimeProvider _timeProvider;
     internal readonly DirectoryAgent _directoryAgent;
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="AtProtoAgent"/> class using the Bluesky API service.
+    /// </summary>
+    /// <remarks>
+    /// <para>The initial service is <c>https://api.bsky.app</c>.</para>
+    /// </remarks>
+    public AtProtoAgent() : this(options: null)
+    {
+    }
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="AtProtoAgent"/> class using the Bluesky API service.
+    /// </summary>
+    /// <param name="options">The options used to configure the agent, or <see langword="null"/>.</param>
+    /// <remarks>
+    /// <para>The initial service is <c>https://api.bsky.app</c>.</para>
+    /// </remarks>
+    public AtProtoAgent(AtProtoAgentOptions? options) : this(new Uri(DefaultService), options)
+    {
+    }
 
     /// <summary>
     /// Creates a new instance of <see cref="AtProtoAgent"/>
@@ -48,7 +70,7 @@ public partial class AtProtoAgent : Agent
         AtProtoAgentOptions? options = null) : base(options?.HttpClientOptions, options?.GetHttpJsonOptions(), options?.LoggerFactory)
     {
         ArgumentNullException.ThrowIfNull(service);
-        _timeProvider = options?.TimeProvider ?? System.TimeProvider.System;
+        Clock = options?.TimeProvider ?? System.TimeProvider.System;
 
         OriginalService = service;
         Service = service;
@@ -87,6 +109,16 @@ public partial class AtProtoAgent : Agent
     /// <param name="httpClientFactory">The <see cref="IHttpClientFactory"/> to use when creating <see cref="HttpClient"/>s.</param>
     /// <param name="options">Any <see cref="AtProtoAgentOptions"/> to configure this instance with.</param>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="service"/> or <paramref name="httpClientFactory"/> is <see langword="null"/>.</exception>
+    /// <remarks>
+    /// <para>
+    ///   The factory's clients are used as supplied. It must check resolved IP addresses at connection time and reject
+    ///   loopback, link-local and private addresses, including cloud metadata endpoints, for services obtained from
+    ///   DID documents. Disable automatic redirects; otherwise the handler can send a request to an unchecked
+    ///   destination before the agent sees the response. Register it with
+    ///   <see cref="ServiceCollectionExtensions.AddAtProtoHttpClient(Microsoft.Extensions.DependencyInjection.IServiceCollection)"/>
+    ///   to use the library's protected handler; custom factories must provide equivalent protections.
+    /// </para>
+    /// </remarks>
     public AtProtoAgent(
         Uri service,
         IHttpClientFactory httpClientFactory,
@@ -94,7 +126,7 @@ public partial class AtProtoAgent : Agent
     {
         ArgumentNullException.ThrowIfNull(service);
         ArgumentNullException.ThrowIfNull(httpClientFactory);
-        _timeProvider = options?.TimeProvider ?? System.TimeProvider.System;
+        Clock = options?.TimeProvider ?? System.TimeProvider.System;
 
         OriginalService = service;
         Service = service;
@@ -138,7 +170,7 @@ public partial class AtProtoAgent : Agent
         AtProtoAgentOptions? options = null) : base(options?.HttpClientOptions, options?.GetHttpJsonOptions(), options?.LoggerFactory)
     {
         ArgumentNullException.ThrowIfNull(principal);
-        _timeProvider = options?.TimeProvider ?? System.TimeProvider.System;
+        Clock = options?.TimeProvider ?? System.TimeProvider.System;
 
         OriginalService = service;
         Service = service;
@@ -188,6 +220,16 @@ public partial class AtProtoAgent : Agent
     /// <param name="httpClientFactory">The <see cref="IHttpClientFactory"/> to use when creating <see cref="HttpClient"/>s.</param>
     /// <param name="options">Any <see cref="AtProtoAgentOptions"/> to configure this instance with.</param>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="principal"/> or <paramref name="options"/> is <see langword="null"/>.</exception>
+    /// <remarks>
+    /// <para>
+    ///   The factory's clients are used as supplied. It must check resolved IP addresses at connection time and reject
+    ///   loopback, link-local and private addresses, including cloud metadata endpoints, for services obtained from
+    ///   DID documents. Disable automatic redirects; otherwise the handler can send a request to an unchecked
+    ///   destination before the agent sees the response. Register it with
+    ///   <see cref="ServiceCollectionExtensions.AddAtProtoHttpClient(Microsoft.Extensions.DependencyInjection.IServiceCollection)"/>
+    ///   to use the library's protected handler; custom factories must provide equivalent protections.
+    /// </para>
+    /// </remarks>
     [SuppressMessage("ApiDesign", "RS0026:Do not add multiple public overloads with optional parameters", Justification = "Already overloaded with various helpers")]
     public AtProtoAgent(
         ClaimsPrincipal? principal,
@@ -197,7 +239,7 @@ public partial class AtProtoAgent : Agent
     {
         ArgumentNullException.ThrowIfNull(principal);
         ArgumentNullException.ThrowIfNull(httpClientFactory);
-        _timeProvider = options?.TimeProvider ?? System.TimeProvider.System;
+        Clock = options?.TimeProvider ?? System.TimeProvider.System;
 
         OriginalService = service;
         Service = service;
@@ -248,7 +290,7 @@ public partial class AtProtoAgent : Agent
         AtProtoAgentOptions? options = null) : base(options?.HttpClientOptions, options?.GetHttpJsonOptions(), options?.LoggerFactory)
     {
         ArgumentNullException.ThrowIfNull(identity);
-        _timeProvider = options?.TimeProvider ?? System.TimeProvider.System;
+        Clock = options?.TimeProvider ?? System.TimeProvider.System;
 
         OriginalService = service;
         Service = service;
@@ -296,6 +338,16 @@ public partial class AtProtoAgent : Agent
     /// <param name="httpClientFactory">The <see cref="IHttpClientFactory"/> to use when creating <see cref="HttpClient"/>s.</param>
     /// <param name="options">Any <see cref="AtProtoAgentOptions"/> to configure this instance with.</param>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="identity"/> is <see langword="null"/>.</exception>
+    /// <remarks>
+    /// <para>
+    ///   The factory's clients are used as supplied. It must check resolved IP addresses at connection time and reject
+    ///   loopback, link-local and private addresses, including cloud metadata endpoints, for services obtained from
+    ///   DID documents. Disable automatic redirects; otherwise the handler can send a request to an unchecked
+    ///   destination before the agent sees the response. Register it with
+    ///   <see cref="ServiceCollectionExtensions.AddAtProtoHttpClient(Microsoft.Extensions.DependencyInjection.IServiceCollection)"/>
+    ///   to use the library's protected handler; custom factories must provide equivalent protections.
+    /// </para>
+    /// </remarks>
     [SuppressMessage("ApiDesign", "RS0026:Do not add multiple public overloads with optional parameters", Justification = "Already overloaded with various helpers")]
     public AtProtoAgent(
         ClaimsIdentity? identity,
@@ -304,7 +356,7 @@ public partial class AtProtoAgent : Agent
         AtProtoAgentOptions? options = null) : base(httpClientFactory, options?.GetHttpJsonOptions())
     {
         ArgumentNullException.ThrowIfNull(identity);
-        _timeProvider = options?.TimeProvider ?? System.TimeProvider.System;
+        Clock = options?.TimeProvider ?? System.TimeProvider.System;
 
         OriginalService = service;
         Service = service;
@@ -353,7 +405,7 @@ public partial class AtProtoAgent : Agent
     /// </summary>
     protected internal AtProtoAgentOptions? Options { get; init; }
 
-    private TimeProvider Clock => _timeProvider;
+    private TimeProvider Clock { get; }
 
     /// <summary>
     /// Gets the maximum number of bytes to read from an XRPC response body, as configured by
@@ -383,6 +435,7 @@ public partial class AtProtoAgent : Agent
         }
 
         _atProtoAgentDisposed = true;
+        InvalidateSpaceSessions();
 
         if (disposing)
         {
@@ -547,7 +600,7 @@ public partial class AtProtoAgent : Agent
     /// </summary>
     /// <param name="operations"><para>A collection of write requests to apply.</para></param>
     /// <param name="jsonSerializerOptions"><para>The <see cref="JsonSerializerOptions"/> to use when serializing the record values within an create or update operation.</para></param>
-    /// <param name="repo"><para>The <see cref="AtProto.Did"/> of the repository to write to.</para></param>
+    /// <param name="repo"><para>The <see cref="AtIdentifier"/> (DID or handle) of the repository to write to.</para></param>
     /// <param name="validate">
     ///   <para>Sets a flag indicating what validation will be performed, if any.</para>
     ///   <para>A value of <see langword="true"/> requires lexicon schema validation of record data.</para>
@@ -577,7 +630,7 @@ public partial class AtProtoAgent : Agent
     public async Task<AtProtoHttpResult<ApplyWritesResults>> ApplyWrites(
         ICollection<WriteOperation> operations,
         JsonSerializerOptions jsonSerializerOptions,
-        Did repo,
+        AtIdentifier repo,
         bool? validate,
         Cid? cid = null,
         string? serviceProxy = null,
@@ -781,6 +834,7 @@ public partial class AtProtoAgent : Agent
     /// <param name="cancellationToken">A cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
     /// <returns>The task object representing the asynchronous operation.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="uri"/>, the uri collection or the uri record key is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="uri"/> identifies a permissioned space.</exception>
     /// <exception cref="AuthenticationRequiredException">Thrown when the current session is not an authenticated session.</exception>
     [SuppressMessage("ApiDesign", "RS0026:Do not add multiple public overloads with optional parameters", Justification = "Pre-existing overload set. The return type changed in this release, which makes the analyzer treat these as newly added overloads.")]
     public async Task<AtProtoHttpResult<DeleteResult>> DeleteRecord(
@@ -789,6 +843,11 @@ public partial class AtProtoAgent : Agent
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(uri);
+
+        if (uri.IsSpaceUri)
+        {
+            throw SpaceUriGuard.NotSupported(uri, nameof(uri));
+        }
 
         ArgumentNullException.ThrowIfNull(uri.Collection);
         ArgumentNullException.ThrowIfNull(uri.RecordKey);
@@ -853,7 +912,12 @@ public partial class AtProtoAgent : Agent
     {
         ArgumentNullException.ThrowIfNull(strongReference);
         ArgumentNullException.ThrowIfNull(strongReference.Uri);
-        ArgumentNullException.ThrowIfNull(strongReference.Uri.Repo);
+
+        if (strongReference.Uri.IsSpaceUri)
+        {
+            throw SpaceUriGuard.NotSupported(strongReference.Uri, nameof(strongReference));
+        }
+
         ArgumentNullException.ThrowIfNull(strongReference.Uri.Collection);
         ArgumentNullException.ThrowIfNull(strongReference.Uri.RecordKey);
 
@@ -1294,6 +1358,11 @@ public partial class AtProtoAgent : Agent
     {
         ArgumentNullException.ThrowIfNull(uri);
 
+        if (uri.IsSpaceUri)
+        {
+            throw SpaceUriGuard.NotSupported(uri, nameof(uri));
+        }
+
         if (uri.Collection is null)
         {
             throw new ArgumentException($"{uri} does not have a collection.", nameof(uri));
@@ -1408,6 +1477,11 @@ public partial class AtProtoAgent : Agent
     {
         ArgumentNullException.ThrowIfNull(uri);
 
+        if (uri.IsSpaceUri)
+        {
+            throw SpaceUriGuard.NotSupported(uri, nameof(uri));
+        }
+
         if (uri.Collection is null)
         {
             throw new ArgumentException($"{uri} does not have a collection.", nameof(uri));
@@ -1510,6 +1584,11 @@ public partial class AtProtoAgent : Agent
     {
         ArgumentNullException.ThrowIfNull(uri);
 
+        if (uri.IsSpaceUri)
+        {
+            throw SpaceUriGuard.NotSupported(uri, nameof(uri));
+        }
+
         if (uri.Collection is null)
         {
             throw new ArgumentException($"{uri} does not have a collection.", nameof(uri));
@@ -1545,6 +1624,11 @@ public partial class AtProtoAgent : Agent
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(uri);
+
+        if (uri.IsSpaceUri)
+        {
+            throw SpaceUriGuard.NotSupported(uri, nameof(uri));
+        }
 
         if (uri.Collection is null)
         {
@@ -1585,6 +1669,11 @@ public partial class AtProtoAgent : Agent
         ArgumentNullException.ThrowIfNull(uri);
         ArgumentNullException.ThrowIfNull(pds);
 
+        if (uri.IsSpaceUri)
+        {
+            throw SpaceUriGuard.NotSupported(uri, nameof(uri));
+        }
+
         if (uri.Collection is null)
         {
             throw new ArgumentException($"{uri} does not have a collection.", nameof(uri));
@@ -1611,6 +1700,11 @@ public partial class AtProtoAgent : Agent
         Cid cid)
     {
         ArgumentNullException.ThrowIfNull(uri);
+
+        if (uri.IsSpaceUri)
+        {
+            throw SpaceUriGuard.NotSupported(uri, nameof(uri));
+        }
 
         if (uri.Collection is null)
         {
@@ -1649,6 +1743,11 @@ public partial class AtProtoAgent : Agent
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(uri);
+
+        if (uri.IsSpaceUri)
+        {
+            throw SpaceUriGuard.NotSupported(uri, nameof(uri));
+        }
 
         if (uri.Collection is null)
         {
@@ -1691,6 +1790,11 @@ public partial class AtProtoAgent : Agent
         ArgumentNullException.ThrowIfNull(uri);
         ArgumentNullException.ThrowIfNull(cid);
         ArgumentNullException.ThrowIfNull(pds);
+
+        if (uri.IsSpaceUri)
+        {
+            throw SpaceUriGuard.NotSupported(uri, nameof(uri));
+        }
 
         if (uri.Collection is null)
         {
