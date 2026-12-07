@@ -1,5 +1,7 @@
 # Version History
 
+## 10.0.0 - *Unreleased*
+
 ## 9.0.0 - 2026-12-06
 
 🎉 **New** AT Protocol Spaces support for permissioned data and managed spaces. See the [Spaces public beta announcement](https://atproto.com/blog/the-spaces-public-beta-is-now-live).
