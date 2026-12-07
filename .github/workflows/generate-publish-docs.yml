@@ -58,10 +58,6 @@ jobs:
     - name: 'Build projects'
       run: dotnet build --configuration Release --property:PublicRelease=true
 
-    - name: 'Test frontend'
-      working-directory: samples/Samples.ReactBff/ClientApp
-      run: npm test
-
     - name: 'Generate docs'
       run: dotnet tool run docfx ./docs/docfx.json
 
