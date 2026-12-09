@@ -133,7 +133,7 @@ public class AtProtoHttpClientRequestContentTests
         AtProtoCredential credential = AtProtoCredential.Create(
             TestServerBuilder.DefaultUri,
             authenticationType: AuthenticationType.OAuth,
-            accessJwt: JwtBuilder.CreateJwt(new Did("did:plc:identifier")),
+            accessToken: JwtBuilder.CreateJwt(new Did("did:plc:identifier")),
             refreshToken: "refreshToken",
             dPoPProofKey: JsonWebKeys.CreateRsaJson(),
             dPoPNonce: "nonce");

@@ -29,7 +29,7 @@ public partial class BlueskyAgent
         ArgumentOutOfRangeException.ThrowIfGreaterThan(name.GetUtf8Length(), Maximum.GroupNameLengthInBytes);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(name.GetGraphemeLength(), Maximum.GroupNameLengthInGraphemes);
 
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }

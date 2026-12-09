@@ -435,6 +435,7 @@ public static partial class AtProtoServer
     /// <exception cref="ArgumentNullException">A required argument is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException"><paramref name="space"/> addresses a record rather than a space.</exception>
     /// <exception cref="AccessTokenException">The credentials are not valid for <paramref name="service"/>.</exception>
+    /// <exception cref="AuthenticationRequiredException">The credentials do not identify an account.</exception>
     /// <remarks>
     /// <para>The endpoint may return <c>SpaceNotFound</c> or <c>RecordAlreadyExists</c>.</para>
     /// </remarks>
@@ -467,10 +468,11 @@ public static partial class AtProtoServer
 
         ValidateSpaceReference(space);
         EnsureCredentialsMatchService(service, accessCredentials);
+        Did did = accessCredentials.Did ?? throw new AuthenticationRequiredException();
 
         JsonNode serializedRecord = JsonSerializer.SerializeToNode(record, jsonSerializerOptions) ??
             throw new ArgumentException("Record cannot be serialized.", nameof(record));
-        SpaceRecordRequest request = new(space, accessCredentials.Did, collection, serializedRecord, rkey, validate);
+        SpaceRecordRequest request = new(space, did, collection, serializedRecord, rkey, validate);
         AtProtoHttpClient<CreateRecordResponse> client = CreateClient<CreateRecordResponse>(serviceProxy, loggerFactory, maximumResponseSize);
 
         AtProtoHttpResult<CreateRecordResponse> response = await client.Post(
@@ -513,6 +515,7 @@ public static partial class AtProtoServer
     /// <exception cref="ArgumentNullException">A required argument is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException"><paramref name="space"/> addresses a record rather than a space.</exception>
     /// <exception cref="AccessTokenException">The credentials are not valid for <paramref name="service"/>.</exception>
+    /// <exception cref="AuthenticationRequiredException">The credentials do not identify an account.</exception>
     /// <remarks>
     /// <para>The endpoint may return <c>SpaceNotFound</c>.</para>
     /// </remarks>
@@ -546,10 +549,11 @@ public static partial class AtProtoServer
 
         ValidateSpaceReference(space);
         EnsureCredentialsMatchService(service, accessCredentials);
+        Did did = accessCredentials.Did ?? throw new AuthenticationRequiredException();
 
         JsonNode serializedRecord = JsonSerializer.SerializeToNode(record, jsonSerializerOptions) ??
             throw new ArgumentException("Record cannot be serialized.", nameof(record));
-        SpaceRecordRequest request = new(space, accessCredentials.Did, collection, serializedRecord, rkey, validate);
+        SpaceRecordRequest request = new(space, did, collection, serializedRecord, rkey, validate);
         AtProtoHttpClient<PutRecordResponse> client = CreateClient<PutRecordResponse>(serviceProxy, loggerFactory, maximumResponseSize);
 
         AtProtoHttpResult<PutRecordResponse> response = await client.Post(
@@ -588,6 +592,7 @@ public static partial class AtProtoServer
     /// <exception cref="ArgumentNullException">A required argument is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException"><paramref name="space"/> addresses a record rather than a space.</exception>
     /// <exception cref="AccessTokenException">The credentials are not valid for <paramref name="service"/>.</exception>
+    /// <exception cref="AuthenticationRequiredException">The credentials do not identify an account.</exception>
     /// <remarks>
     /// <para>The endpoint may return <c>SpaceNotFound</c>.</para>
     /// </remarks>
@@ -621,8 +626,9 @@ public static partial class AtProtoServer
 
         ValidateSpaceReference(space);
         EnsureCredentialsMatchService(service, accessCredentials);
+        Did did = accessCredentials.Did ?? throw new AuthenticationRequiredException();
 
-        DeleteSpaceRecordRequest request = new(space, accessCredentials.Did, collection, rkey);
+        DeleteSpaceRecordRequest request = new(space, did, collection, rkey);
         AtProtoHttpClient<EmptyResponse> client = CreateClient<EmptyResponse>(serviceProxy, loggerFactory, maximumResponseSize);
 
         AtProtoHttpResult<EmptyResponse> response = await client.Post(

@@ -53,7 +53,10 @@ on the PDS hosted at `gomphidius.us-west.host.bsky.network`, for which you have 
 you could do something like this:
 
 ```csharp
-var credentials = new AccessTokenCredential("*** Replace with a valid access jwt ***");
+var credentials = new AccessTokenCredential(
+    service: new Uri("https://gomphidius.us-west.host.bsky.network"),
+    did: new Did("did:plc:ec72yg6n2sydzjvtovvdlxrk"),
+    accessToken: "*** Replace with a valid access token ***");
 
 string json = """
 {

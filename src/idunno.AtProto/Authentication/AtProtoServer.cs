@@ -215,6 +215,9 @@ public static partial class AtProtoServer
     /// <returns>The task object representing the asynchronous operation.</returns>
     /// <exception cref="ArgumentException">Thrown when the <paramref name="refreshCredential"/> has a <see langword="null"/> or whitespace refresh token.</exception>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="refreshCredential"/> or <paramref name="httpClient"/> is <see langword="null"/>.</exception>
+    /// <remarks>
+    /// <para>The returned session contains the fields supplied by <c>refreshSession</c>; email fields are not supplied by that endpoint.</para>
+    /// </remarks>
     [UnconditionalSuppressMessage(
         "Trimming",
         "IL2026:Members annotated with 'RequiresUnreferencedCodeAttribute' require dynamic access otherwise can break functionality when trimming application code",
@@ -230,12 +233,50 @@ public static partial class AtProtoServer
         int maximumResponseSize = AtProtoHttpClient.DefaultMaximumResponseSize,
         CancellationToken cancellationToken = default)
     {
+        return await RefreshSessionCore(
+            refreshCredential: refreshCredential,
+            httpClient: httpClient,
+            credentialsUpdated: credentialsUpdated,
+            loggerFactory: loggerFactory,
+            maximumResponseSize: maximumResponseSize,
+            onSending: null,
+            cancellationToken: cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Refreshes a session and signals immediately before the request enters the transport.
+    /// </summary>
+    [UnconditionalSuppressMessage(
+        "Trimming",
+        "IL2026:Members annotated with 'RequiresUnreferencedCodeAttribute' require dynamic access otherwise can break functionality when trimming application code",
+        Justification = "All types are preserved in the JsonSerializerOptions call to Post().")]
+    [UnconditionalSuppressMessage("AOT",
+        "IL3050:Calling members annotated with 'RequiresDynamicCodeAttribute' may break functionality when AOT compiling.",
+        Justification = "All types are preserved in the JsonSerializerOptions call to Post().")]
+    internal static async Task<AtProtoHttpResult<Session>> RefreshSessionCore(
+        RefreshCredential refreshCredential,
+        HttpClient httpClient,
+        Func<AtProtoCredential, CancellationToken, Task>? credentialsUpdated,
+        ILoggerFactory? loggerFactory,
+        int maximumResponseSize,
+        Action? onSending,
+        CancellationToken cancellationToken)
+    {
         ArgumentNullException.ThrowIfNull(refreshCredential);
         ArgumentNullException.ThrowIfNull(httpClient);
 
         ArgumentException.ThrowIfNullOrWhiteSpace(refreshCredential.RefreshToken);
 
         AtProtoHttpClient<RefreshSessionResponse> request = new(loggerFactory) { MaximumResponseSize = maximumResponseSize };
+        if (onSending is not null)
+        {
+            request.OnSendingRequest = (_, token) =>
+            {
+                token.ThrowIfCancellationRequested();
+                onSending();
+                return Task.CompletedTask;
+            };
+        }
 
         AtProtoHttpResult<RefreshSessionResponse> refreshSessionResponse = await request.Post(
             service: refreshCredential.Service,
@@ -256,17 +297,12 @@ public static partial class AtProtoServer
                 rateLimit: refreshSessionResponse.RateLimit);
         }
 
-        // As a refreshSession call leaves out some session information, take the results and call GetSession to fill it out.
-        return await GetSession(
-            accessCredentials: new AccessCredentials(
-                refreshCredential.Service,
-                refreshCredential.AuthenticationType,
-                refreshSessionResponse.Result.AccessJwt,
-                refreshSessionResponse.Result.RefreshJwt),
-            httpClient: httpClient,
-            credentialsUpdated: credentialsUpdated,
-            loggerFactory: loggerFactory,
-            cancellationToken: cancellationToken).ConfigureAwait(false);
+        return new AtProtoHttpResult<Session>(
+            result: new Session(refreshSessionResponse.Result),
+            statusCode: refreshSessionResponse.StatusCode,
+            httpResponseHeaders: refreshSessionResponse.HttpResponseHeaders,
+            atErrorDetail: refreshSessionResponse.AtErrorDetail,
+            rateLimit: refreshSessionResponse.RateLimit);
     }
 
     /// <summary>
@@ -280,7 +316,7 @@ public static partial class AtProtoServer
     /// <param name="cancellationToken">A cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
     /// <returns>The task object representing the asynchronous operation.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="accessCredentials"/> or <paramref name="httpClient"/> is <see langword="null"/>.</exception>
-    /// <exception cref="ArgumentException">Thrown when the AccessJwt in <paramref name="accessCredentials"/> is <see langword="null"/> or whitespace.</exception>
+    /// <exception cref="ArgumentException">Thrown when the access token in <paramref name="accessCredentials"/> is <see langword="null"/> or whitespace.</exception>
     [UnconditionalSuppressMessage(
         "Trimming",
         "IL2026:Members annotated with 'RequiresUnreferencedCodeAttribute' require dynamic access otherwise can break functionality when trimming application code",
@@ -298,7 +334,7 @@ public static partial class AtProtoServer
     {
         ArgumentNullException.ThrowIfNull(accessCredentials);
         ArgumentNullException.ThrowIfNull(httpClient);
-        ArgumentException.ThrowIfNullOrEmpty(accessCredentials.AccessJwt);
+        ArgumentException.ThrowIfNullOrEmpty(accessCredentials.AccessToken);
 
         AtProtoHttpClient<GetSessionResponse> request = new(loggerFactory) { MaximumResponseSize = maximumResponseSize };
 
@@ -349,8 +385,9 @@ public static partial class AtProtoServer
     ///   Thrown when <paramref name="expiry"/>, <paramref name="lxm"/>,
     ///   <paramref name="accessCredentials"/>, <paramref name="service"/> or <paramref name="httpClient"/> is <see langword="null"/>.
     /// </exception>
-    /// <exception cref="ArgumentException">Thrown when <paramref name="audience"/> or the AccessJwt in <paramref name="accessCredentials"/> is <see langword="null"/> or whitespace.</exception>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="audience"/> or the access token in <paramref name="accessCredentials"/> is <see langword="null"/> or whitespace.</exception>
     /// <exception cref="ArgumentOutOfRangeException">Thrown when <paramref name="expiry"/> is zero or negative.</exception>
+    /// <exception cref="AccessTokenException">The credentials were issued for a different service.</exception>
     [UnconditionalSuppressMessage(
         "Trimming",
         "IL2026:Members annotated with 'RequiresUnreferencedCodeAttribute' require dynamic access otherwise can break functionality when trimming application code",
@@ -448,8 +485,13 @@ public static partial class AtProtoServer
         ArgumentNullException.ThrowIfNull(service);
         ArgumentNullException.ThrowIfNull(httpClient);
 
-        ArgumentException.ThrowIfNullOrWhiteSpace(accessCredentials.AccessJwt);
+        ArgumentException.ThrowIfNullOrWhiteSpace(accessCredentials.AccessToken);
         ArgumentException.ThrowIfNullOrWhiteSpace(audience);
+
+        if (service != accessCredentials.Service)
+        {
+            throw new AccessTokenException("Credentials not valid for the specified service.");
+        }
 
         if (expiry is not null)
         {
@@ -476,7 +518,7 @@ public static partial class AtProtoServer
         if (result.Succeeded)
         {
             return new AtProtoHttpResult<ServiceCredential>(
-                new ServiceCredential(service, accessJwt: result.Result.Token),
+                new ServiceCredential(service, accessToken: result.Result.Token),
                 result.StatusCode,
                 result.HttpResponseHeaders, result
                 .AtErrorDetail,

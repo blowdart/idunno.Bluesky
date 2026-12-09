@@ -208,10 +208,10 @@ internal sealed class MainWindow : Window
             }
 
             (Uri callback, OAuthLoginState pendingState) = await _callback.Task.WaitAsync(OAuthCallbackRouter.s_loginLifetime, cancellationToken);
-            bool authenticated = await Task.Run(() => agent.ProcessOAuth2LoginResponse(
+            bool loginSucceeded = await Task.Run(() => agent.ProcessOAuth2LoginResponse(
                 agent.CreateOAuthClient(pendingState), callback.OriginalString, cancellationToken), cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
-            if (!authenticated || !agent.IsAuthenticated)
+            if (!loginSucceeded || !agent.HasCredentials)
             {
                 SetStatus("Login was denied or the OAuth response failed validation. Start login again.");
                 return;
@@ -247,7 +247,7 @@ internal sealed class MainWindow : Window
     {
         BlueskyAgent? agent = _agent;
         AccessCredentials? credentials = agent?.Credentials;
-        if (agent is null || credentials is null || !agent.IsAuthenticated)
+        if (agent is null || credentials?.Did is not Did did || !agent.HasCredentials)
         {
             await ClearSessionAsync();
             SetStatus("Your session has ended. Log in again.");
@@ -256,7 +256,7 @@ internal sealed class MainWindow : Window
 
         SetStatus("Loading your profile...");
         AtProtoHttpResult<ProfileViewDetailed> result = await Task.Run(
-            () => agent.GetProfile(credentials.Did, cancellationToken: cancellationToken), cancellationToken);
+            () => agent.GetProfile(did, cancellationToken: cancellationToken), cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
         if (!result.Succeeded)
         {
@@ -322,10 +322,10 @@ internal sealed class MainWindow : Window
 
     private void UpdateButtons()
     {
-        bool authenticated = _agent?.IsAuthenticated == true;
-        _handle.IsEnabled = !_busy && !authenticated && !_closing;
-        _login.IsEnabled = !_busy && !authenticated && !_closing;
-        _refresh.IsEnabled = !_busy && authenticated && !_closing;
+        bool hasCredentials = _agent?.HasCredentials is true;
+        _handle.IsEnabled = !_busy && !hasCredentials && !_closing;
+        _login.IsEnabled = !_busy && !hasCredentials && !_closing;
+        _refresh.IsEnabled = !_busy && hasCredentials && !_closing;
         _logout.IsEnabled = !_busy && _agent is not null && !_closing;
         _cancel.IsEnabled = _busy && !_closing;
     }

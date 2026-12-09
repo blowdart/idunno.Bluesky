@@ -34,13 +34,13 @@ internal sealed record CreateSessionResponse : BaseSessionResponse
     }
 
     /// <summary>
-    /// The Access JWT for the newly created session.
+    /// The opaque access token from the protocol's <c>accessJwt</c> field.
     /// </summary>
     [JsonRequired]
     public string AccessJwt { get; init; }
 
     /// <summary>
-    /// The Refresh JWT for the newly created session.
+    /// The opaque refresh token from the protocol's <c>refreshJwt</c> field.
     /// </summary>
     [JsonRequired]
     public string RefreshJwt { get; init; }

@@ -149,15 +149,17 @@ public sealed class BlueskyClaimsTransformer : IClaimsTransformation
             return principal;
         }
 
-        // Matches the agent's own IsAuthenticated check, made here so that a principal whose credentials have expired
-        // costs nothing, and so the cache can be consulted before an agent is built.
+        // Avoid fetching profile data when the persisted expiry has passed. An unknown expiry is MaxValue.
         TimeProvider timeProvider = Options.CurrentValue.TimeProvider;
         if (dPoPAccessCredentials.ExpiresOn <= timeProvider.GetUtcNow())
         {
             return principal;
         }
 
-        Did did = dPoPAccessCredentials.Did;
+        if (dPoPAccessCredentials.Did is not Did did)
+        {
+            return principal;
+        }
 
         // Checked before the agent is created, because constructing one is not free and the overwhelming majority of
         // requests from a signed in user hit the cache.
@@ -184,13 +186,13 @@ public sealed class BlueskyClaimsTransformer : IClaimsTransformation
                 agent.CredentialsUpdatedAsync = identityStore.OnCredentialsUpdated;
             }
 
-            if (agent.IsAuthenticated)
+            if (agent.HasCredentials)
             {
-                AtProtoHttpResult<ProfileViewDetailed> getProfileResult = await agent.GetProfile(agent.Did).ConfigureAwait(false);
+                AtProtoHttpResult<ProfileViewDetailed> getProfileResult = await agent.GetProfile(did).ConfigureAwait(false);
 
                 if (getProfileResult.Succeeded)
                 {
-                    Logger.TransformerGetProfileSucceeded(agent.Did);
+                    Logger.TransformerGetProfileSucceeded(did);
                     cachedProfile = new (getProfileResult.Result, agent.Service.ToString());
 
                     // The profile, and so the handle in it, comes from the user's own PDS. A handle claim is used by
@@ -200,23 +202,23 @@ public sealed class BlueskyClaimsTransformer : IClaimsTransformation
                         cachedProfile.Handle is not null &&
                         !await IdentityResolution.VerifyHandleAsync(
                             cachedProfile.Handle,
-                            agent.Did,
+                            did,
                             loggerFactory: _loggerFactory,
                             httpClient: agent.HttpClient,
                             cancellationToken: CancellationToken.None).ConfigureAwait(false))
                     {
-                        Logger.HandleVerificationFailed(cachedProfile.Handle.ToString(), agent.Did);
+                        Logger.HandleVerificationFailed(cachedProfile.Handle.ToString(), did);
                         _metrics.HandleVerificationFailures.Add(1);
                         cachedProfile = cachedProfile with { Handle = null };
                     }
 
-                    await Cache.Add(agent.Did, cachedProfile).ConfigureAwait(false);
-                    Logger.TransformerCachedClaimsForDid(agent.Did);
+                    await Cache.Add(did, cachedProfile).ConfigureAwait(false);
+                    Logger.TransformerCachedClaimsForDid(did);
                     return SupplementClaimsPrincipal(principal, cachedProfile);
                 }
                 else
                 {
-                    Logger.TransformerGetProfileFailed(agent.Did, getProfileResult.StatusCode, getProfileResult.AtErrorDetail?.Error, getProfileResult.AtErrorDetail?.Message);
+                    Logger.TransformerGetProfileFailed(did, getProfileResult.StatusCode, getProfileResult.AtErrorDetail?.Error, getProfileResult.AtErrorDetail?.Message);
                     return principal;
                 }
             }

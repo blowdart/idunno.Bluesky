@@ -15,7 +15,7 @@ public partial class BlueskyAgent
     /// <exception cref="AuthenticationRequiredException">Thrown when the agent is not authenticated.</exception>
     public async Task<AtProtoHttpResult<Notifications.Preferences>> GetNotificationPreferences(CancellationToken cancellationToken = default)
     {
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }

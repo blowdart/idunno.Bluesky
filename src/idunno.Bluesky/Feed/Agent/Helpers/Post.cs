@@ -152,7 +152,7 @@ public partial class BlueskyAgent
                 $"text cannot be longer than {Maximum.PostLengthInBytes} UTF-8 bytes, or {Maximum.PostLengthInGraphemes} graphemes.");
         }
 
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }
@@ -222,7 +222,7 @@ public partial class BlueskyAgent
                 $"text cannot be longer than {Maximum.PostLengthInBytes} UTF-8 bytes, or {Maximum.PostLengthInGraphemes} graphemes.");
         }
 
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }
@@ -291,7 +291,7 @@ public partial class BlueskyAgent
                 $"text cannot be longer than {Maximum.PostLengthInBytes} UTF-8 bytes, or {Maximum.PostLengthInGraphemes} graphemes.");
         }
 
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }
@@ -381,7 +381,7 @@ public partial class BlueskyAgent
             throw new ArgumentOutOfRangeException(nameof(postGateRules), $"Cannot have more than {Maximum.PostGateRules} rules.");
         }
 
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }
@@ -491,7 +491,7 @@ public partial class BlueskyAgent
             throw new ArgumentOutOfRangeException(nameof(postGateRules), $"Cannot have more than {Maximum.PostGateRules} rules.");
         }
 
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }
@@ -578,7 +578,7 @@ public partial class BlueskyAgent
             throw new ArgumentOutOfRangeException(nameof(postGateRules), $"Cannot have more than {Maximum.PostGateRules} rules.");
         }
 
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }
@@ -665,7 +665,7 @@ public partial class BlueskyAgent
         ArgumentOutOfRangeException.ThrowIfGreaterThan(threadGateRules?.Count ?? 0, Maximum.ThreadGateRules);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(postGateRules?.Count ?? 0, Maximum.PostGateRules);
 
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }
@@ -903,7 +903,7 @@ public partial class BlueskyAgent
                 $"text cannot be longer than {Maximum.PostLengthInBytes} UTF-8 bytes, or {Maximum.PostLengthInGraphemes} graphemes.");
         }
 
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }
@@ -986,7 +986,7 @@ public partial class BlueskyAgent
                 $"text cannot be longer than {Maximum.PostLengthInBytes} UTF-8 bytes, or {Maximum.PostLengthInGraphemes} graphemes.");
         }
 
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }
@@ -1046,7 +1046,7 @@ public partial class BlueskyAgent
     {
         ArgumentNullException.ThrowIfNull(post);
 
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }
@@ -1140,7 +1140,7 @@ public partial class BlueskyAgent
     {
         ArgumentNullException.ThrowIfNull(post);
 
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }
@@ -1210,7 +1210,7 @@ public partial class BlueskyAgent
     {
         ArgumentNullException.ThrowIfNull(postBuilder);
 
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }
@@ -1308,7 +1308,7 @@ public partial class BlueskyAgent
     {
         ArgumentNullException.ThrowIfNull(postBuilder);
 
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }
@@ -1338,7 +1338,7 @@ public partial class BlueskyAgent
         RecordKey? rKey = null,
         CancellationToken cancellationToken = default)
     {
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }
@@ -1358,11 +1358,12 @@ public partial class BlueskyAgent
             // If a post has no text (which is possible if there are embedded records
             // or it has gates and creating the post and gates need to be atomic
             // we have to use ApplyWrites() rather than CreateRecord()
+            Did did = RequireAccountDid();
             List<WriteOperation> writeRequests = [];
 
             // We need to generate a record key to hang it all together.
             RecordKey postRecordKey = rKey ?? TimestampIdentifier.Next();
-            AtUri postUri = new($"at://{Did}/{CollectionNsid.Post}/{postRecordKey}");
+            AtUri postUri = new($"at://{did}/{CollectionNsid.Post}/{postRecordKey}");
 
             writeRequests.Add(new CreateOperation(CollectionNsid.Post, postRecordKey, post));
 
@@ -1396,13 +1397,13 @@ public partial class BlueskyAgent
                 await ApplyWrites(
                     writeRequests,
                     jsonSerializerOptions: BlueskyServer.BlueskyJsonSerializerOptions,
-                    repo: Did,
+                    repo: did,
                     validate: true,
                     cancellationToken: cancellationToken).ConfigureAwait(false);
 
             if (response.Succeeded)
             {
-                Logger.CreatePostWithGatesSucceeded(_logger, postRecordKey, Did);
+                Logger.CreatePostWithGatesSucceeded(_logger, postRecordKey, did);
 
                 CreateRecordResult? createRecordResult = null;
 
@@ -1421,7 +1422,7 @@ public partial class BlueskyAgent
             }
             else
             {
-                Logger.CreatePostWithGatesFailed(_logger, response.StatusCode, Did, response.AtErrorDetail?.Error, response.AtErrorDetail?.Message);
+                Logger.CreatePostWithGatesFailed(_logger, response.StatusCode, did, response.AtErrorDetail?.Error, response.AtErrorDetail?.Message);
                 return new AtProtoHttpResult<CreateRecordResult>(null, response.StatusCode, response.HttpResponseHeaders, response.AtErrorDetail, response.RateLimit);
             }
         }

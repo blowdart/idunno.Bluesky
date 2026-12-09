@@ -50,8 +50,9 @@ public class ModerationReportTests
         agent.Credentials = new AccessCredentials(
             service: TestServerBuilder.DefaultUri,
             authenticationType: AuthenticationType.UsernamePassword,
-            accessJwt: JwtBuilder.CreateJwt(new Did("did:plc:owner")),
-            refreshToken: "refresh");
+            accessToken: JwtBuilder.CreateJwt(new Did("did:plc:owner")),
+            refreshToken: "refresh",
+            did: new Did("did:plc:owner"));
 
         AtProtoHttpResult<ModerationReport> result = await agent.CreateModerationReport(
             labelerDid: new Did(LabelerDid),

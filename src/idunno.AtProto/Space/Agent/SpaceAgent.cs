@@ -36,7 +36,7 @@ public partial class AtProtoAgent
         ArgumentNullException.ThrowIfNull(spaceType);
         ArgumentNullException.ThrowIfNull(policy);
 
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }
@@ -76,7 +76,7 @@ public partial class AtProtoAgent
     {
         ArgumentNullException.ThrowIfNull(space);
 
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }
@@ -122,7 +122,7 @@ public partial class AtProtoAgent
             throw new ArgumentOutOfRangeException(nameof(limit), limit, "limit must be between 1 and 100.");
         }
 
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }
@@ -166,7 +166,7 @@ public partial class AtProtoAgent
         ArgumentNullException.ThrowIfNull(space);
         ArgumentNullException.ThrowIfNull(policy);
 
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }
@@ -204,7 +204,7 @@ public partial class AtProtoAgent
     {
         ArgumentNullException.ThrowIfNull(space);
 
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }
@@ -302,7 +302,7 @@ public partial class AtProtoAgent
         ArgumentNullException.ThrowIfNull(jsonSerializerOptions);
         ArgumentNullException.ThrowIfNull(collection);
 
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }
@@ -406,7 +406,7 @@ public partial class AtProtoAgent
         ArgumentNullException.ThrowIfNull(collection);
         ArgumentNullException.ThrowIfNull(rkey);
 
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }
@@ -454,7 +454,7 @@ public partial class AtProtoAgent
         ArgumentNullException.ThrowIfNull(collection);
         ArgumentNullException.ThrowIfNull(rkey);
 
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }

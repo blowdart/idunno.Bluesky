@@ -30,7 +30,7 @@ public partial class BlueskyAgent
             ArgumentOutOfRangeException.ThrowIfGreaterThan((int)limit, 100);
         }
 
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }

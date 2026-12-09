@@ -22,7 +22,7 @@ public partial class BlueskyAgent
         string? status,
         CancellationToken cancellationToken = default)
     {
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }

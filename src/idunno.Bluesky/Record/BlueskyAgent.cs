@@ -50,7 +50,7 @@ public partial class BlueskyAgent
         ArgumentNullException.ThrowIfNull(record);
         ArgumentNullException.ThrowIfNull(collection);
 
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }

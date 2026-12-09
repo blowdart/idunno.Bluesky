@@ -1302,7 +1302,7 @@ public class AtProtoHttpClient<TResult> where TResult : class
         ArgumentNullException.ThrowIfNull(credentials);
         ArgumentNullException.ThrowIfNull(httpClient);
 
-        if (credentials is not IAccessCredential)
+        if (credentials is not IAccessCredential and not ServiceCredential)
         {
             throw new ArgumentException("credentials must have access credential", nameof(credentials));
         }
@@ -1367,7 +1367,7 @@ public class AtProtoHttpClient<TResult> where TResult : class
         ArgumentNullException.ThrowIfNull(httpClient);
         ArgumentNullException.ThrowIfNull(jsonSerializerOptions);
 
-        if (credentials is not IAccessCredential)
+        if (credentials is not IAccessCredential and not ServiceCredential)
         {
             throw new ArgumentException("credentials must have access credential", nameof(credentials));
         }
@@ -1431,7 +1431,7 @@ public class AtProtoHttpClient<TResult> where TResult : class
         ArgumentNullException.ThrowIfNull(httpClient);
         ArgumentNullException.ThrowIfNull(jsonSerializerOptions);
 
-        if (credentials is not IAccessCredential)
+        if (credentials is not IAccessCredential and not ServiceCredential)
         {
             throw new ArgumentException("credentials must have access credential", nameof(credentials));
         }
@@ -2193,6 +2193,16 @@ public class AtProtoHttpClient<TResult> where TResult : class
                                         Logger.AtProtoClientEncounteredDPoPNonceErrorWithoutANonceHeader(_logger, service, httpMethod);
                                     }
                                 }
+                            }
+
+                            if (credentials is IAccessCredential &&
+                                onCredentialsUpdated?.Target is AtProtoAgent agent &&
+                                string.Equals(atErrorDetail.Error, "ExpiredToken", StringComparison.Ordinal))
+                            {
+                                atErrorDetail.CredentialRefresh = await agent.RefreshRejectedCredentials(
+                                    rejectedCredential: credentials,
+                                    accessToken: httpRequestMessage.Headers.Authorization?.Parameter,
+                                    cancellationToken: cancellationToken).ConfigureAwait(false);
                             }
 
                             result.AtErrorDetail = atErrorDetail;

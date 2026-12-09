@@ -116,7 +116,7 @@ public sealed class Program
         }
 
         OAuthClient oAuthClient = agent.CreateOAuthClient(oAuthLoginState);
-        if (!await agent.ProcessOAuth2LoginResponse(oAuthClient, callbackData, cancellationToken) || !agent.IsAuthenticated)
+        if (!await agent.ProcessOAuth2LoginResponse(oAuthClient, callbackData, cancellationToken) || !agent.HasCredentials)
         {
             Console.WriteLine("Could not login with OAuth credentials.");
             return;
@@ -138,23 +138,27 @@ public sealed class Program
 
             StrongReference post = Helpers.GetRequiredStrongReference(createPostResult.Result);
             Console.WriteLine($"Post created: {post.Uri}");
-            Console.WriteLine($"Access JWT hash: {Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(agent.Credentials.AccessJwt)))}");
-            Console.WriteLine($"Access JWT expires on: {agent.Credentials.ExpiresOn:G}");
+            Console.WriteLine($"Access token hash: {Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(agent.Credentials.AccessToken)))}");
+            Console.WriteLine(agent.Credentials.ExpiresOn == DateTimeOffset.MaxValue
+                ? "Access token expiry: unknown"
+                : $"Access token expires on: {agent.Credentials.ExpiresOn:G}");
 
-            if (!await agent.RefreshCredentials(cancellationToken: cancellationToken))
+            if (!(await agent.RefreshCredentials(cancellationToken: cancellationToken)).Succeeded)
             {
                 Console.WriteLine($"Could not refresh credentials. The post remains at {post.Uri}; delete it manually.");
                 return;
             }
 
-            if (!agent.IsAuthenticated)
+            if (!agent.HasCredentials)
             {
                 Console.WriteLine($"The session ended during refresh. The post remains at {post.Uri}; delete it manually.");
                 return;
             }
 
-            Console.WriteLine($"Refreshed JWT hash: {Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(agent.Credentials.AccessJwt)))}");
-            Console.WriteLine($"Refreshed JWT expires on: {agent.Credentials.ExpiresOn:G}");
+            Console.WriteLine($"Refreshed token hash: {Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(agent.Credentials.AccessToken)))}");
+            Console.WriteLine(agent.Credentials.ExpiresOn == DateTimeOffset.MaxValue
+                ? "Refreshed token expiry: unknown"
+                : $"Refreshed token expires on: {agent.Credentials.ExpiresOn:G}");
 
             AtProtoHttpResult<DeleteResult> deletePostResult = await agent.DeletePost(post, cancellationToken: cancellationToken);
             if (!deletePostResult.Succeeded)

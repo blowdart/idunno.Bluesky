@@ -4,19 +4,15 @@
 using System.Diagnostics;
 using System.Net;
 using System.Runtime.InteropServices;
-using System.Security.Claims;
 
 using Duende.IdentityModel.Client;
 using Duende.IdentityModel.OidcClient;
 using Duende.IdentityModel.OidcClient.DPoP;
 using Duende.IdentityModel.OidcClient.Results;
 
-using idunno.AtProto.Server;
-
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.IdentityModel.JsonWebTokens;
 
 namespace idunno.AtProto.Authentication;
 
@@ -133,9 +129,8 @@ public class OAuthClient
     /// </exception>
     /// <remarks>
     /// <para>
-    ///   <see cref="OAuthLoginState.ExpectedAuthority"/> is what an issued access token's <c>iss</c> claim is checked against,
-    ///   so restored state decides which authorization server is trusted to have issued the token. It is validated when set
-    ///   rather than when it is used, so state which has been tampered with in transit is rejected before it can widen that check.
+    ///   <see cref="OAuthLoginState.ExpectedAuthority"/> identifies the authorization server used for the token exchange.
+    ///   It is validated when state is restored, and the saved state must be protected against tampering.
     /// </para>
     /// </remarks>
     public OAuthLoginState? State
@@ -206,20 +201,61 @@ public class OAuthClient
         using HttpClient configuredClient = _clientConfigurationHandler(httpClient);
         DiscoveryPolicy policy = new OidcClientOptions().Policy.Discovery;
         policy.DiscoveryDocumentPath = OAuthDiscoveryDocumentEndpoint;
+
+        return await GetAuthorizationMetadata(configuredClient, authority.ToString(), policy, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Loads authorization metadata with the configured discovery policy and reports discovery errors before any token exchange.
+    /// </summary>
+    private static async Task<DiscoveryDocumentResponse> GetAuthorizationMetadata(
+        HttpClient httpClient,
+        string authority,
+        DiscoveryPolicy policy,
+        CancellationToken cancellationToken)
+    {
         using DiscoveryDocumentRequest request = new()
         {
-            Address = authority.ToString(),
+            Address = authority,
             Policy = policy
         };
-        DiscoveryDocumentResponse metadata = await configuredClient.GetDiscoveryDocumentAsync(request, cancellationToken).ConfigureAwait(false);
+        DiscoveryDocumentResponse metadata = await httpClient.GetDiscoveryDocumentAsync(request, cancellationToken).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
 
         if (metadata.IsError)
         {
-            throw new OAuthException($"Could not load authorization server metadata: {metadata.Error}");
+            string message = $"Could not load authorization server metadata: {metadata.Error}";
+            throw metadata.Exception is { } exception
+                ? new OAuthException(message, exception)
+                : new OAuthException(message);
+        }
+
+        if (string.IsNullOrWhiteSpace(metadata.Issuer) ||
+            string.IsNullOrWhiteSpace(metadata.AuthorizeEndpoint) ||
+            string.IsNullOrWhiteSpace(metadata.TokenEndpoint) ||
+            (policy.RequireKeySet && metadata.KeySet is null))
+        {
+            throw new OAuthException("Authorization server metadata is missing the issuer, a required endpoint, or the required key set.");
         }
 
         return metadata;
     }
+
+    /// <summary>
+    /// Supplies validated metadata to the OIDC client so it does not run discovery again.
+    /// </summary>
+    private static ProviderInformation CreateProviderInformation(DiscoveryDocumentResponse metadata) =>
+        new()
+        {
+            IssuerName = metadata.Issuer,
+            KeySet = metadata.KeySet,
+            AuthorizeEndpoint = metadata.AuthorizeEndpoint,
+            PushedAuthorizationRequestEndpoint = metadata.PushedAuthorizationRequestEndpoint,
+            TokenEndpoint = metadata.TokenEndpoint,
+            EndSessionEndpoint = metadata.EndSessionEndpoint,
+            UserInfoEndpoint = metadata.UserInfoEndpoint,
+            TokenEndPointAuthenticationMethods = metadata.TokenEndpointAuthenticationMethodsSupported
+        };
 
     /// <summary>
     /// Generates a new proof key for a mutually supported algorithm, preferring P-256.
@@ -329,17 +365,7 @@ public class OAuthClient
             scopes: requestedScopes,
             signingKeyId: signingKeyId,
             nonces: nonces);
-        oidcClientOptions.ProviderInformation = new ProviderInformation
-        {
-            IssuerName = metadata.Issuer,
-            KeySet = metadata.KeySet,
-            AuthorizeEndpoint = metadata.AuthorizeEndpoint,
-            PushedAuthorizationRequestEndpoint = metadata.PushedAuthorizationRequestEndpoint,
-            TokenEndpoint = metadata.TokenEndpoint,
-            EndSessionEndpoint = metadata.EndSessionEndpoint,
-            UserInfoEndpoint = metadata.UserInfoEndpoint,
-            TokenEndPointAuthenticationMethods = metadata.TokenEndpointAuthenticationMethodsSupported
-        };
+        oidcClientOptions.ProviderInformation = CreateProviderInformation(metadata);
 
         OidcClient oidcClient = new(oidcClientOptions);
 
@@ -436,6 +462,7 @@ public class OAuthClient
         string? savedScope;
         string? signingKeyId;
         DPoPNonceStore nonces;
+        TokenResponseCapture tokenResponse = new();
 
         // Snapshot the login state as a set, so the rest of the exchange works against one consistent login even if
         // another thread starts a new one part way through.
@@ -495,7 +522,8 @@ public class OAuthClient
                 scopes: requestedScopes,
                 signingKeyId: signingKeyId,
                 loginGeneration: loginGeneration,
-                nonces: nonces);
+                nonces: nonces,
+                tokenResponse: tokenResponse);
 
             LoginResult loginResult = await oidcClient.ProcessResponseAsync(callbackData, authorizeState, cancellationToken: cancellationToken).ConfigureAwait(false);
 
@@ -515,28 +543,13 @@ public class OAuthClient
                 throw new OAuthException("login result has no dPoP nonce");
             }
 
-            JsonWebToken accessToken = new(loginResult.AccessToken);
-
-            string effectiveScope = ValidateAccessToken(accessToken, expectedAuthority, correlationId, loginResult.TokenResponse.Scope);
+            (Did did, DateTimeOffset? expiresOn, string effectiveScope) = ValidateTokenResponse(
+                subject: tokenResponse.Subject,
+                grantedScope: tokenResponse.Scope,
+                expiresIn: tokenResponse.ExpiresIn,
+                correlationId: correlationId);
 
             WarnOnScopesNotGranted(requestedScopes, effectiveScope, correlationId);
-
-            AtProtoHttpResult<ServerDescription> serverDescriptionResult;
-
-            using (var httpClient = new HttpClient(_innerFactoryHandler()))
-            {
-                _clientConfigurationHandler(httpClient);
-                serverDescriptionResult = await AtProtoServer.DescribeServer(expectedService, httpClient, _loggerFactory, MaximumResponseSize, cancellationToken).ConfigureAwait(false);
-            }
-
-            if (!serverDescriptionResult.Succeeded)
-            {
-                throw new OAuthException($"Could not get service description for {expectedService}");
-            }
-            else if (!accessToken.Audiences.Contains(serverDescriptionResult.Result.Did.ToString()))
-            {
-                throw new OAuthException($"Access token audience did not contain {serverDescriptionResult.Result.Did}");
-            }
 
             Logger.OAuthLoginCompleted(_logger, correlationId);
 
@@ -545,10 +558,13 @@ public class OAuthClient
                 loginResult.AccessToken,
                 loginResult.RefreshToken,
                 proofKey,
-                loginResult.TokenResponse.DPoPNonce)
+                loginResult.TokenResponse.DPoPNonce,
+                did,
+                expiresOn)
             {
                 OAuthClientId = clientId,
                 RequestedScope = scopeString,
+                GrantedScope = effectiveScope,
                 ClientSigningKeyId = signingKeyId,
                 DPoPNonces = nonces.Snapshot
             };
@@ -774,6 +790,26 @@ public class OAuthClient
         IEnumerable<string>? scopes = null,
         CancellationToken cancellationToken = default)
     {
+        return await RefreshCredentialsCore(
+            refreshCredential: refreshCredential,
+            authority: authority,
+            tokenResponse: new TokenResponseCapture(),
+            clientId: clientId,
+            scopes: scopes,
+            cancellationToken: cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Refreshes OAuth credentials while recording whether the token request entered the transport.
+    /// </summary>
+    internal async Task<DPoPAccessCredentials?> RefreshCredentialsCore(
+        DPoPRefreshCredential refreshCredential,
+        Uri authority,
+        TokenResponseCapture tokenResponse,
+        string? clientId = null,
+        IEnumerable<string>? scopes = null,
+        CancellationToken cancellationToken = default)
+    {
         ArgumentNullException.ThrowIfNull(refreshCredential);
         ArgumentNullException.ThrowIfNull(refreshCredential.Service);
         ArgumentException.ThrowIfNullOrWhiteSpace(refreshCredential.RefreshToken);
@@ -802,7 +838,6 @@ public class OAuthClient
             clientId = QueryHelpers.AddQueryString(clientId, "scope", scopeString);
         }
 
-        TokenResponseCapture tokenResponse = new();
         DPoPNonceStore nonces = ((IOriginBoundDPoPCredential)refreshCredential).NonceStore;
 
         OidcClientOptions oidcOptions = new()
@@ -820,7 +855,8 @@ public class OAuthClient
                         proofKey: refreshCredential.DPoPProofKey,
                         nonces: nonces,
                         assertionFactory: oidcOptions.GetClientAssertionAsync,
-                        innerHandler: new TokenResponseCapturingHandler(tokenResponse, _innerFactoryHandler())),
+                        innerHandler: new TokenResponseCapturingHandler(tokenResponse, _innerFactoryHandler(), MaximumResponseSize),
+                        maximumResponseSize: MaximumResponseSize),
                     disposeHandler: true);
                 return _clientConfigurationHandler(httpClient);
             }
@@ -830,14 +866,23 @@ public class OAuthClient
         oidcOptions.ConfigureDPoP(refreshCredential.DPoPProofKey);
         string? signingKeyId = ConfigureClientAssertion(oidcOptions, clientId, authority, refreshCredential.ClientSigningKeyId);
 
-        OidcClient client = new(oidcOptions);
-
         Guid correlationId = Guid.NewGuid();
 
         using (_logger.BeginScope($"OAuthClient refresh correlation {correlationId}"))
         {
             Logger.OAuthClientRefreshCalled(_logger, refreshCredential.Service, authority);
 
+            using (HttpClient discoveryClient = oidcOptions.HttpClientFactory(oidcOptions))
+            {
+                DiscoveryDocumentResponse metadata = await GetAuthorizationMetadata(
+                    httpClient: discoveryClient,
+                    authority: oidcOptions.Authority,
+                    policy: oidcOptions.Policy.Discovery,
+                    cancellationToken: cancellationToken).ConfigureAwait(false);
+                oidcOptions.ProviderInformation = CreateProviderInformation(metadata);
+            }
+
+            OidcClient client = new(oidcOptions);
             RefreshTokenResult refreshResult = await client.RefreshTokenAsync(
                 refreshToken: refreshCredential.RefreshToken,
                 backChannelParameters: null,
@@ -846,35 +891,31 @@ public class OAuthClient
 
             if (refreshResult.IsError)
             {
+                tokenResponse.Error = refreshResult.Error;
+                tokenResponse.ErrorDescription = refreshResult.ErrorDescription;
                 Logger.OAuthClientRefreshFailedByAuthority(_logger, refreshResult.Error, refreshResult.ErrorDescription);
 
                 return null;
             }
             else
             {
-                JsonWebToken accessToken = new(refreshResult.AccessToken);
+                if (!DPoPTokenType.Equals(tokenResponse.TokenType, StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new OAuthException($"Authorization server issued a '{tokenResponse.TokenType}' token, not a DPoP bound token.");
+                }
 
-                // Duende's RefreshTokenResult does not surface the response scope, so it is read from the captured token
-                // response. The scope there is authoritative; a stateful server may omit the scope claim from the access token.
-                string effectiveScope = ValidateAccessToken(accessToken, authority, correlationId, tokenResponse.Scope);
+                if (string.IsNullOrWhiteSpace(refreshResult.AccessToken) || string.IsNullOrWhiteSpace(refreshResult.RefreshToken))
+                {
+                    throw new OAuthException("Token response does not contain usable access and refresh tokens.");
+                }
+
+                (Did did, DateTimeOffset? expiresOn, string effectiveScope) = ValidateTokenResponse(
+                    subject: tokenResponse.Subject,
+                    grantedScope: tokenResponse.Scope,
+                    expiresIn: tokenResponse.ExpiresIn,
+                    correlationId: correlationId);
 
                 WarnOnScopesNotGranted(requestedScopes, effectiveScope, correlationId);
-
-                AtProtoHttpResult<ServerDescription> serverDescriptionResult;
-                using (var httpClient = new HttpClient(_innerFactoryHandler()))
-                {
-                    _clientConfigurationHandler(httpClient);
-                    serverDescriptionResult = await AtProtoServer.DescribeServer(refreshCredential.Service, httpClient, _loggerFactory, MaximumResponseSize, cancellationToken).ConfigureAwait(false);
-                }
-
-                if (!serverDescriptionResult.Succeeded)
-                {
-                    throw new OAuthException($"Could not get service description for {refreshCredential.Service}");
-                }
-                else if (!accessToken.Audiences.Contains(serverDescriptionResult.Result.Did.ToString()))
-                {
-                    throw new OAuthException($"Access token audience did not contain {serverDescriptionResult.Result.Did}");
-                }
 
                 Logger.OAuthClientRefreshSucceeded(_logger, authority);
 
@@ -883,10 +924,13 @@ public class OAuthClient
                     refreshResult.AccessToken,
                     refreshResult.RefreshToken,
                     refreshCredential.DPoPProofKey,
-                    refreshCredential.DPoPNonce)
+                    refreshCredential.DPoPNonce,
+                    did,
+                    expiresOn)
                 {
                     OAuthClientId = clientId,
                     RequestedScope = scopeString,
+                    GrantedScope = effectiveScope,
                     ClientSigningKeyId = signingKeyId
                 };
                 ((IOriginBoundDPoPCredential)refreshed).NonceStore = nonces;
@@ -946,113 +990,54 @@ public class OAuthClient
     }
 
     /// <summary>
-    /// Converts a token lifetime <see cref="DateTime"/> to a <see cref="DateTimeOffset"/> in UTC.
+    /// Validates the identity, granted scope, and optional lifetime reported by an OAuth token endpoint.
     /// </summary>
-    /// <param name="value">The <see cref="DateTime"/> to convert.</param>
-    /// <returns>
-    /// The <paramref name="value"/> as a UTC <see cref="DateTimeOffset"/>, or <see langword="null"/> if the
-    /// claim the <paramref name="value"/> came from was not present on the token.
-    /// </returns>
-    /// <remarks>
-    /// <para>
-    /// <see cref="JsonWebToken.ValidFrom"/> and <see cref="JsonWebToken.ValidTo"/> return
-    /// <see cref="DateTime.MinValue"/> with an unspecified kind when the nbf or exp claim is absent.
-    /// <see cref="DateTimeOffset"/> interprets an unspecified kind as a local time, and converting
-    /// <see cref="DateTime.MinValue"/> from a local time east of UTC underflows, so an absent claim is
-    /// detected before any conversion is attempted.
-    /// </para>
-    /// </remarks>
-    internal static DateTimeOffset? ToUtcDateTimeOffset(DateTime value)
+    /// <param name="subject">The account DID returned in <c>sub</c>.</param>
+    /// <param name="grantedScope">The scope returned by the token endpoint.</param>
+    /// <param name="expiresIn">The lifetime returned by the token endpoint, in seconds.</param>
+    /// <param name="correlationId">The correlation identifier used in logging.</param>
+    /// <returns>The account DID, calculated expiry if provided, and granted scope.</returns>
+    /// <exception cref="OAuthException">The response lacks a valid account DID or scope, or has an invalid lifetime.</exception>
+    internal (Did did, DateTimeOffset? expiresOn, string grantedScope) ValidateTokenResponse(
+        string? subject,
+        string? grantedScope,
+        long? expiresIn,
+        Guid correlationId)
     {
-        if (value == DateTime.MinValue)
+        if (string.IsNullOrWhiteSpace(subject) || !Did.TryParse(subject, out Did? did))
         {
-            return null;
+            throw new OAuthException("Token response does not contain a valid sub.");
         }
 
-        return new DateTimeOffset(DateTime.SpecifyKind(value, DateTimeKind.Utc));
-    }
-
-    /// <summary>
-    /// Validates the claims in an access token issued by an authorization server.
-    /// </summary>
-    /// <param name="accessToken">The access token to validate.</param>
-    /// <param name="expectedAuthority">The authority the token is expected to have been issued by.</param>
-    /// <param name="correlationId">The correlation identifier used in logging to tie requests and responses together.</param>
-    /// <param name="grantedScope">
-    /// The scope reported by the authorization server in its token response, if any. Access tokens are opaque to clients,
-    /// and some servers do not put a scope claim in them, so when present this value is used in preference to the token's scope claim.
-    /// </param>
-    /// <returns>The effective scope: the token response scope when present, otherwise the access token's scope claim.</returns>
-    /// <exception cref="OAuthException">Thrown when validation of <paramref name="accessToken"/> fails.</exception>
-    internal string ValidateAccessToken(JsonWebToken accessToken, Uri expectedAuthority, Guid correlationId, string? grantedScope = null)
-    {
-        TimeSpan clockSkew = _options?.ClockSkew ?? OAuthOptions.DefaultClockSkew;
-        DateTimeOffset now = _timeProvider.GetUtcNow();
-
-        DateTimeOffset? validFrom = ToUtcDateTimeOffset(accessToken.ValidFrom);
-        DateTimeOffset? validTo = ToUtcDateTimeOffset(accessToken.ValidTo);
-
-        if (validFrom is not null && now + clockSkew < validFrom)
-        {
-            throw new OAuthException("Issued token is not yet valid.");
-        }
-
-        if (validTo is null)
-        {
-            throw new OAuthException("Issued token does not contain exp.");
-        }
-
-        if (now - clockSkew > validTo)
-        {
-            throw new OAuthException("Issued token has already expired.");
-        }
-
-        if (accessToken.Audiences is null || !accessToken.Audiences.Any())
-        {
-            throw new OAuthException("Issued token does not contain aud.");
-        }
-
-        // The subject becomes the Did of the resulting credentials. Rejecting it here keeps a token which cannot
-        // identify its holder inside the validation contract, rather than letting the Did constructor throw an
-        // ArgumentException from further down the call chain.
-        if (!Did.TryParse(accessToken.Subject, out _))
-        {
-            throw new OAuthException("Issued token does not contain a valid sub.");
-        }
-
-        // The scope claim is a space delimited list, so it is compared entry by entry rather than as a
-        // substring, which would also accept scopes that merely contain "atproto", such as "notatproto".
-        // A case-sensitive "ref:" prefix references scopes and permission sets resolved by the server.
-        // The token claim is only a fallback for a response which omits scope; an explicit but empty or blank
-        // response scope is a grant of nothing and is not replaced by the claim.
-        string? scopeValue = grantedScope;
-        if (scopeValue is null && accessToken.TryGetClaim("scope", out Claim? scopeClaim))
-        {
-            scopeValue = scopeClaim.Value;
-        }
-
-        if (scopeValue is null ||
-            (!scopeValue.StartsWith("ref:", StringComparison.Ordinal) &&
-             !scopeValue.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Contains("atproto", StringComparer.Ordinal)))
+        if (string.IsNullOrWhiteSpace(grantedScope) ||
+            (!grantedScope.StartsWith("ref:", StringComparison.Ordinal) &&
+             !grantedScope.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Contains("atproto", StringComparer.Ordinal)))
         {
             Logger.OAuthTokenScopeDoesNotContainAtProtoOrBeginWithReference(_logger, correlationId);
-            throw new OAuthException("Issued token scope does not contain atproto or begin with ref:.");
+            throw new OAuthException("Token response scope does not contain atproto or begin with ref:.");
         }
 
-        if (!Uri.TryCreate(accessToken.Issuer, UriKind.Absolute, out Uri? issuer))
+        DateTimeOffset? expiresOn = null;
+        if (expiresIn is not null)
         {
-            throw new OAuthException("Issued token does not contain a valid iss.");
+            if (expiresIn < 0)
+            {
+                throw new OAuthException("Token response expires_in is negative.");
+            }
+
+            try
+            {
+                expiresOn = _timeProvider.GetUtcNow().AddSeconds(expiresIn.Value);
+            }
+            catch (ArgumentOutOfRangeException exception)
+            {
+                throw new OAuthException("Token response expires_in is outside the supported range.", exception);
+            }
         }
 
-        if (!issuer.Equals(expectedAuthority))
-        {
-            Logger.OAuthTokenHasMismatchedAuthority(_logger, issuer, expectedAuthority, correlationId);
-            throw new OAuthException("Unexpected access token issuer");
-        }
+        WarnOnSpaceScopeAuthorityEncoding(grantedScope, subject, correlationId);
 
-        WarnOnSpaceScopeAuthorityEncoding(scopeValue, accessToken.Subject, correlationId);
-
-        return scopeValue;
+        return (did, expiresOn, grantedScope);
     }
 
     /// <summary>
@@ -1065,6 +1050,7 @@ public class OAuthClient
     /// <param name="scopes">The scopes to request, if any.</param>
     /// <param name="signingKeyId">The signing key ID retained for this login, if any.</param>
     /// <param name="nonces">The nonce state for this login, if available.</param>
+    /// <param name="tokenResponse">The captured token response values, if requested.</param>
     /// <returns>The <see cref="OidcClientOptions"/> to build an <see cref="OidcClient"/> from.</returns>
     /// <remarks>
     /// <para>
@@ -1081,7 +1067,8 @@ public class OAuthClient
         Uri? returnUri = null,
         IEnumerable<string>? scopes = null,
         string? signingKeyId = null,
-        DPoPNonceStore? nonces = null)
+        DPoPNonceStore? nonces = null,
+        TokenResponseCapture? tokenResponse = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(proofKey);
         ArgumentNullException.ThrowIfNull(authority);
@@ -1095,12 +1082,19 @@ public class OAuthClient
             LoggerFactory = _loggerFactory,
             HttpClientFactory = (oidcOptions) =>
             {
+                HttpMessageHandler innerHandler = _innerFactoryHandler();
+                if (tokenResponse is not null)
+                {
+                    innerHandler = new TokenResponseCapturingHandler(tokenResponse, innerHandler, MaximumResponseSize);
+                }
+
                 HttpClient httpClient = new(
                     handler: new OAuthProofTokenHandler(
                         proofKey: proofKey,
                         nonces: nonces,
                         assertionFactory: oidcOptions.GetClientAssertionAsync,
-                        innerHandler: _innerFactoryHandler()),
+                        innerHandler: innerHandler,
+                        maximumResponseSize: MaximumResponseSize),
                     disposeHandler: true);
                 return _clientConfigurationHandler(httpClient);
             }
@@ -1193,12 +1187,14 @@ public class OAuthClient
     /// <param name="signingKeyId">The signing key ID retained for this login, if any.</param>
     /// <param name="loginGeneration">The identity of the installed login being processed, if any.</param>
     /// <param name="nonces">The nonce state restored for this login, if available.</param>
+    /// <param name="tokenResponse">The captured token response values, if requested.</param>
     /// <returns>An <see cref="OidcClient"/> configured for the specified <paramref name="proofKey"/> and <paramref name="authority"/>.</returns>
     /// <remarks>
     /// <para>
     ///   A cached client is reused only when it was built for the same key and authority. Reusing one built for a different
     ///   login would sign the token request with that login's key, so the issued token would be bound to a key the returned
-    ///   credentials do not carry and every request made with them would be rejected.
+    ///   credentials do not carry and every request made with them would be rejected. A token exchange uses a fresh client
+    ///   so its response metadata is captured for that exchange rather than shared with another operation.
     /// </para>
     /// </remarks>
     private OidcClient GetOrCreateOidcClient(
@@ -1209,11 +1205,13 @@ public class OAuthClient
         IEnumerable<string>? scopes = null,
         string? signingKeyId = null,
         object? loginGeneration = null,
-        DPoPNonceStore? nonces = null)
+        DPoPNonceStore? nonces = null,
+        TokenResponseCapture? tokenResponse = null)
     {
         lock (_stateLock)
         {
-            if (_oidcClient is not null &&
+            if (tokenResponse is null &&
+                _oidcClient is not null &&
                 string.Equals(_oidcClientProofKey, proofKey, StringComparison.Ordinal) &&
                 _oidcClientAuthority == authority &&
                 string.Equals(_oidcClientSigningKeyId, signingKeyId, StringComparison.Ordinal))
@@ -1228,7 +1226,8 @@ public class OAuthClient
                 returnUri: returnUri,
                 scopes: scopes,
                 signingKeyId: signingKeyId,
-                nonces: nonces));
+                nonces: nonces,
+                tokenResponse: tokenResponse));
 
             // An older exchange can reach this point after another login has replaced it. It can use its own client,
             // but must not leave that client's private key cached on the instance.

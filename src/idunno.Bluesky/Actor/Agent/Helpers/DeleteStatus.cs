@@ -17,12 +17,12 @@ public partial class BlueskyAgent
     public async Task<AtProtoHttpResult<DeleteResult>> DeleteStatus(
         CancellationToken cancellationToken = default)
     {
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }
 
-        AtUri statusUri = new($"at://{Did}/{CollectionNsid.Status}/self");
+        AtUri statusUri = new($"at://{RequireAccountDid()}/{CollectionNsid.Status}/self");
         AtProtoHttpResult<DeleteResult> deleteResult = await DeleteRecord(
             uri: statusUri,
             cancellationToken: cancellationToken).ConfigureAwait(false);

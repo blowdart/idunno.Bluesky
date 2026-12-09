@@ -26,7 +26,7 @@ public partial class BlueskyAgent
         bool getDetailedViews = false,
         CancellationToken cancellationToken = default)
     {
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }

@@ -67,7 +67,7 @@ public partial class BlueskyAgent
             ArgumentOutOfRangeException.ThrowIfNegative(height.Value);
         }
 
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }

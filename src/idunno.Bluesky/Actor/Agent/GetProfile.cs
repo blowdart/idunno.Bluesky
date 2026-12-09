@@ -45,7 +45,7 @@ public partial class BlueskyAgent
     /// <exception cref="AuthenticationRequiredException">Thrown if the agent is not authenticated.</exception>
     public async Task<AtProtoHttpResult<AtProtoRepositoryRecord<Profile>>> GetProfile(CancellationToken cancellationToken)
     {
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }
@@ -60,7 +60,7 @@ public partial class BlueskyAgent
     /// <exception cref="AuthenticationRequiredException">Thrown if the agent is not authenticated.</exception>
     public async Task<AtProtoHttpResult<AtProtoRepositoryRecord<Profile>>> GetProfile()
     {
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }

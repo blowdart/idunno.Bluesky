@@ -18,7 +18,7 @@ public partial class BlueskyAgent
     public async Task<AtProtoHttpResult<UploadLimits>> GetUploadLimits(
         CancellationToken cancellationToken = default)
     {
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }

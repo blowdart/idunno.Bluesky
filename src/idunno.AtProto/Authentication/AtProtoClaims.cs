@@ -19,6 +19,11 @@ public static class AtProtoClaims
     public const string OAuthRequestedScope = "urn:atproto:oauth:scope";
 
     /// <summary>
+    /// The claim name for the scope granted by the OAuth authorization server.
+    /// </summary>
+    public const string OAuthGrantedScope = "urn:atproto:oauth:granted-scope";
+
+    /// <summary>
     /// The claim name for the identifier of the confidential client signing key an OAuth session authenticates with.
     /// </summary>
     public const string OAuthClientSigningKeyId = "urn:atproto:oauth:signingkey";
@@ -32,6 +37,11 @@ public static class AtProtoClaims
     /// The claim name for an access token.
     /// </summary>
     public const string AccessToken = "urn:atproto:token:access";
+
+    /// <summary>
+    /// The claim name for the expiry of an access token.
+    /// </summary>
+    public const string AccessTokenExpiresOn = "urn:atproto:token:access-expires-on";
 
     /// <summary>
     /// The claim name for a refresh token.

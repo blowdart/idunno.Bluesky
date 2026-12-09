@@ -20,13 +20,13 @@ public partial class BlueskyAgent
     /// <exception cref="AuthenticationRequiredException">Thrown when the agent is not authenticated.</exception>
     public async Task<AtProtoHttpResult<DeleteResult>> DeleteContentVisibilityDeclaration(Cid? swapCommit = null, CancellationToken cancellationToken = default)
     {
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }
 
         return await DeleteRecord(
-            repo: Did,
+            repo: RequireAccountDid(),
             collection: CollectionNsid.ContentVisibilityDeclaration,
             rKey: "self",
             swapCommit: swapCommit,
@@ -99,12 +99,12 @@ public partial class BlueskyAgent
     /// <exception cref="AuthenticationRequiredException">Thrown when the agent is not authenticated.</exception>
     public async Task<AtProtoHttpResult<ContentVisibilityDeclaration>> GetContentVisibilityDeclaration()
     {
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }
 
-        return await GetContentVisibilityDeclaration(Did, cancellationToken: default).ConfigureAwait(false);
+        return await GetContentVisibilityDeclaration(RequireAccountDid(), cancellationToken: default).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -115,12 +115,12 @@ public partial class BlueskyAgent
     /// <exception cref="AuthenticationRequiredException">Thrown when the agent is not authenticated.</exception>
     public async Task<AtProtoHttpResult<ContentVisibilityDeclaration>> GetContentVisibilityDeclaration(CancellationToken cancellationToken)
     {
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }
 
-        return await GetContentVisibilityDeclaration(Did, cancellationToken).ConfigureAwait(false);
+        return await GetContentVisibilityDeclaration(RequireAccountDid(), cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -140,7 +140,7 @@ public partial class BlueskyAgent
         Justification = "All types are preserved in the JsonSerializerOptions call to Put().")]
     public async Task<AtProtoHttpResult<PutRecordResult>> SetContentVisibilityDeclaration(bool hideFromAlgorithmicRecommendations, CancellationToken cancellationToken)
     {
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }
@@ -189,7 +189,7 @@ public partial class BlueskyAgent
     {
         ArgumentNullException.ThrowIfNull(declaration);
 
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }
@@ -239,7 +239,7 @@ public partial class BlueskyAgent
     {
         ArgumentNullException.ThrowIfNull(declaration);
 
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }

@@ -34,6 +34,41 @@ public class OAuthLoginResponseTests
 
     private static readonly string s_signingKeyJson = CreatePublicSigningKeyJson();
 
+    [Fact]
+    public async Task LoginAndRefreshRetainGrantedScopeFromOpaqueTokenResponses()
+    {
+        LoginTestServer server = new()
+        {
+            IssueOpaqueAccessToken = true,
+            ResponseScope = "atproto repo:app.bsky.feed.post?action=create"
+        };
+        OAuthClient client = CreateClient(server);
+        await client.BuildOAuth2LoginUri(
+            service: s_service,
+            authority: s_authority,
+            returnUri: s_returnUri,
+            cancellationToken: TestContext.Current.CancellationToken);
+        OAuthLoginState state = client.State!;
+
+        DPoPAccessCredentials? credentials = await client.ProcessOAuth2LoginResponse(
+            CallbackData(state.State),
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.NotNull(credentials);
+        Assert.Equal("opaque-access-token", credentials.AccessToken);
+        Assert.Equal(server.ResponseScope, credentials.GrantedScope);
+        Assert.Equal("atproto", credentials.RequestedScope);
+
+        DPoPAccessCredentials? refreshed = await CreateClient(server).RefreshCredentials(
+            refreshCredential: new DPoPRefreshCredential(credentials),
+            authority: s_authority,
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.NotNull(refreshed);
+        Assert.Equal("opaque-access-token", refreshed.AccessToken);
+        Assert.Equal(server.ResponseScope, refreshed.GrantedScope);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -95,10 +130,11 @@ public class OAuthLoginResponseTests
 
         DPoPAccessCredentials restored = new(
             service: service,
-            accessJwt: credentials.AccessJwt,
+            accessToken: credentials.AccessToken,
             refreshToken: credentials.RefreshToken,
             dPoPProofKey: credentials.DPoPProofKey,
-            dPoPNonce: credentials.DPoPNonce)
+            dPoPNonce: credentials.DPoPNonce,
+            did: credentials.Did)
         {
             DPoPNonces = credentials.DPoPNonces
         };
@@ -227,8 +263,9 @@ public class OAuthLoginResponseTests
             originalCredentials = new AccessCredentials(
                 service: s_service,
                 authenticationType: AuthenticationType.UsernamePassword,
-                accessJwt: CreateAccessJwt(expectedDid),
-                refreshToken: "originalRefreshToken");
+                accessToken: CreateAccessJwt(expectedDid),
+                refreshToken: "originalRefreshToken",
+                did: expectedDid);
             Assert.True(await agent.Login(originalCredentials, TestContext.Current.CancellationToken));
         }
 
@@ -244,7 +281,7 @@ public class OAuthLoginResponseTests
         {
             Assert.True(await agent.ProcessOAuth2LoginResponse(
                 restoredClient, CallbackData(savedState.State), expectedDid, TestContext.Current.CancellationToken));
-            Assert.True(agent.IsAuthenticated);
+            Assert.True(agent.HasCredentials);
             Assert.Equal(expectedDid, agent.Credentials.Did);
             Assert.IsType<DPoPAccessCredentials>(agent.Credentials);
             Assert.NotSame(originalCredentials, agent.Credentials);
@@ -256,7 +293,7 @@ public class OAuthLoginResponseTests
                     restoredClient, CallbackData(savedState.State), expectedDid, TestContext.Current.CancellationToken));
             Assert.Contains(expectedDid.ToString(), exception.Message, StringComparison.Ordinal);
             Assert.Contains(AccountDid, exception.Message, StringComparison.Ordinal);
-            Assert.Equal(hasExistingSession, agent.IsAuthenticated);
+            Assert.Equal(hasExistingSession, agent.HasCredentials);
             if (hasExistingSession)
             {
                 Assert.Same(originalCredentials, agent.Credentials);
@@ -279,7 +316,7 @@ public class OAuthLoginResponseTests
         string callbackData = CallbackData(client.State!.State);
 
         Assert.True(await agent.ProcessOAuth2LoginResponse(client, callbackData, TestContext.Current.CancellationToken));
-        Assert.True(agent.IsAuthenticated);
+        Assert.True(agent.HasCredentials);
         Assert.Equal(new Did(AccountDid), agent.Credentials.Did);
     }
 
@@ -468,6 +505,7 @@ public class OAuthLoginResponseTests
             cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.NotNull(credentials);
+        Assert.NotNull(credentials.Did);
         Assert.Equal(accountDid, credentials.Did.ToString());
         Assert.Single(provider.Collector.GetSnapshot(), record => record.Id.Id == 608 && record.Level == LogLevel.Warning);
 
@@ -541,7 +579,8 @@ public class OAuthLoginResponseTests
             CreateAccessJwt(new Did(AccountDid)),
             "refreshToken",
             JwtBuilder.CreateProofKey(),
-            "nonce")
+            "nonce",
+            new Did(AccountDid))
         {
             OAuthClientId = ClientId,
             RequestedScope = "atproto"
@@ -584,7 +623,8 @@ public class OAuthLoginResponseTests
             CreateAccessJwt(new Did(AccountDid)),
             "refreshToken",
             JwtBuilder.CreateProofKey(),
-            "nonce")
+            "nonce",
+            new Did(AccountDid))
         {
             OAuthClientId = ClientId,
             RequestedScope = "atproto"
@@ -786,10 +826,17 @@ public class OAuthLoginResponseTests
         AssertLoginStateCleared(client);
     }
 
-    [Fact]
-    public async Task ALoginResponseWhichFailsValidationDiscardsTheLoginState()
+    [Theory]
+    [InlineData(true, false, "DPoP")]
+    [InlineData(false, true, "scope")]
+    public async Task ALoginResponseWhichFailsValidationDiscardsTheLoginState(bool issueBearerToken, bool omitResponseScope, string expectedError)
     {
-        LoginTestServer server = new() { IssueBearerToken = true };
+        LoginTestServer server = new()
+        {
+            IssueBearerToken = issueBearerToken,
+            IssueOpaqueAccessToken = true,
+            OmitResponseScope = omitResponseScope
+        };
         OAuthClient client = CreateClient(server);
 
         await client.BuildOAuth2LoginUri(
@@ -799,12 +846,13 @@ public class OAuthLoginResponseTests
             clientId: ClientId,
             cancellationToken: TestContext.Current.CancellationToken);
 
-        await Assert.ThrowsAsync<OAuthException>(
+        OAuthException exception = await Assert.ThrowsAsync<OAuthException>(
             () => client.ProcessOAuth2LoginResponse(
                 CallbackData(client.State!.State),
                 clientId: ClientId,
                 cancellationToken: TestContext.Current.CancellationToken));
 
+        Assert.Contains(expectedError, exception.Message, StringComparison.Ordinal);
         AssertLoginStateCleared(client);
     }
 
@@ -1052,10 +1100,11 @@ public class OAuthLoginResponseTests
 
         DPoPAccessCredentials credentials = new(
             service: s_service,
-            accessJwt: accessJwt,
+            accessToken: accessJwt,
             refreshToken: "refresh",
             dPoPProofKey: JwtBuilder.CreateProofKey(),
-            dPoPNonce: "nonce");
+            dPoPNonce: "nonce",
+            did: new Did(AccountDid));
 
         Uri logoutUri = await client.BuildOAuth2LogoutUri(
             credentials,
@@ -1111,7 +1160,8 @@ public class OAuthLoginResponseTests
             CreateAccessJwt(new Did(AccountDid)),
             "refreshToken",
             JwtBuilder.CreateProofKey(),
-            "nonce")
+            "nonce",
+            new Did(AccountDid))
         {
             OAuthClientId = ClientId,
             RequestedScope = "atproto"
@@ -1188,6 +1238,8 @@ public class OAuthLoginResponseTests
         internal bool ChallengeNonce { get; set; }
 
         internal bool OmitJwtScope { get; set; }
+
+        internal bool IssueOpaqueAccessToken { get; set; }
 
         internal string ResponseScope { get; set; } = "atproto";
 
@@ -1358,8 +1410,9 @@ public class OAuthLoginResponseTests
                     response.ContentType = TokenResponseContentType;
                     await response.WriteAsync($$"""
                         {
-                          "access_token": "{{(OmitJwtScope ? JwtBuilder.CreateJwt(new Did(TokenSubject), issuer: Authority, audience: ServerDid) : CreateAccessJwt(new Did(TokenSubject)))}}",
+                          "access_token": "{{(IssueOpaqueAccessToken ? "opaque-access-token" : OmitJwtScope ? JwtBuilder.CreateJwt(new Did(TokenSubject), issuer: Authority, audience: ServerDid) : CreateAccessJwt(new Did(TokenSubject)))}}",
                           "token_type": "{{(IssueBearerToken ? "Bearer" : "DPoP")}}",
+                          "sub": "{{TokenSubject}}",
                           "expires_in": 900,
                           "refresh_token": "refreshToken"{{scopeMember}}
                         }

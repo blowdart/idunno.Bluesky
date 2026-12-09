@@ -1,1 +1,68 @@
 #nullable enable
+const idunno.AtProto.Authentication.AtProtoClaims.AccessTokenExpiresOn = "urn:atproto:token:access-expires-on" -> string!
+const idunno.AtProto.Authentication.AtProtoClaims.OAuthGrantedScope = "urn:atproto:oauth:granted-scope" -> string!
+*REMOVED*idunno.AtProto.AtProtoAgent.HasCredentials.get -> bool
+*REMOVED*idunno.AtProto.AtProtoAgent.RefreshCredentials(idunno.AtProto.Authentication.AtProtoCredential! credential, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
+*REMOVED*idunno.AtProto.AtProtoAgent.RefreshCredentials(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
+*REMOVED*override idunno.AtProto.AtProtoAgent.IsAuthenticated.get -> bool
+*REMOVED*virtual idunno.AtProto.Agent.IsAuthenticated.get -> bool
+*REMOVED*idunno.AtProto.Authentication.AccessCredentials.AccessCredentials(System.Uri! service, idunno.AtProto.Authentication.AuthenticationType authenticationType, string! accessJwt, string! refreshToken) -> void
+*REMOVED*idunno.AtProto.Authentication.AccessCredentials.AccessJwt.get -> string!
+*REMOVED*idunno.AtProto.Authentication.AccessCredentials.AccessJwt.set -> void
+*REMOVED*idunno.AtProto.Authentication.AccessCredentials.Did.get -> idunno.AtProto.Did!
+*REMOVED*idunno.AtProto.Authentication.AccessTokenCredential.AccessTokenCredential(string! jwt) -> void
+*REMOVED*idunno.AtProto.Authentication.AccessTokenCredential.AccessTokenCredential(System.Uri! service, string! jwt) -> void
+*REMOVED*idunno.AtProto.Authentication.AccessTokenCredential.AccessJwt.get -> string!
+*REMOVED*idunno.AtProto.Authentication.AccessTokenCredential.AccessJwt.set -> void
+*REMOVED*idunno.AtProto.Authentication.AccessTokenCredential.Did.get -> idunno.AtProto.Did!
+*REMOVED*static idunno.AtProto.Authentication.AtProtoCredential.Create(System.Uri! service, idunno.AtProto.Authentication.AuthenticationType authenticationType, string? accessJwt = null, string? refreshToken = null, string? dPoPProofKey = null, string? dPoPNonce = null) -> idunno.AtProto.Authentication.AtProtoCredential!
+*REMOVED*idunno.AtProto.Authentication.ServiceCredential.AccessJwt.get -> string!
+*REMOVED*idunno.AtProto.Authentication.ServiceCredential.AccessJwt.set -> void
+*REMOVED*idunno.AtProto.Authentication.ServiceCredential.Did.get -> idunno.AtProto.Did!
+*REMOVED*idunno.AtProto.Authentication.ServiceCredential.ExpiresOn.get -> System.DateTimeOffset
+*REMOVED*idunno.AtProto.Authentication.ServiceCredential.ServiceCredential(System.Uri! service, string! accessJwt) -> void
+*REMOVED*idunno.AtProto.Authentication.Session.ToAccessTokenCredential(System.Uri? service = null) -> idunno.AtProto.Authentication.AccessTokenCredential!
+*REMOVED*idunno.AtProto.Authentication.DPoPAccessCredentials.DPoPAccessCredentials(System.Uri! service, string! accessJwt, string! refreshToken, string! dPoPProofKey, string! dPoPNonce) -> void
+*REMOVED*idunno.AtProto.Authentication.IAccessCredential.AccessJwt.get -> string!
+*REMOVED*idunno.AtProto.Authentication.IAccessCredential.Did.get -> idunno.AtProto.Did!
+virtual idunno.AtProto.Agent.HasCredentials.get -> bool
+idunno.AtProto.AtProtoAgentOptions.CredentialRefreshFallbackInterval.get -> System.TimeSpan
+idunno.AtProto.AtProtoAgentOptions.CredentialRefreshFallbackInterval.set -> void
+idunno.AtProto.AtProtoAgentOptions.CredentialRefreshMaximumAttempts.get -> int
+idunno.AtProto.AtProtoAgentOptions.CredentialRefreshMaximumAttempts.set -> void
+idunno.AtProto.AtErrorDetail.CredentialRefresh.get -> idunno.AtProto.CredentialRefreshResult?
+idunno.AtProto.AtProtoHttpResult<TResult>.CredentialRefresh.get -> idunno.AtProto.CredentialRefreshResult?
+idunno.AtProto.AtProtoAgent.RefreshCredentials(idunno.AtProto.Authentication.AtProtoCredential! credential, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.CredentialRefreshResult!>!
+idunno.AtProto.AtProtoAgent.RefreshCredentials(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.CredentialRefreshResult!>!
+idunno.AtProto.CredentialRefreshResult
+idunno.AtProto.CredentialRefreshResult.Error.get -> idunno.AtProto.AtErrorDetail?
+idunno.AtProto.CredentialRefreshResult.Exception.get -> System.Exception?
+idunno.AtProto.CredentialRefreshResult.Status.get -> idunno.AtProto.CredentialRefreshStatus
+idunno.AtProto.CredentialRefreshResult.StatusCode.get -> System.Net.HttpStatusCode?
+idunno.AtProto.CredentialRefreshResult.Succeeded.get -> bool
+idunno.AtProto.CredentialRefreshStatus
+idunno.AtProto.CredentialRefreshStatus.InvalidResponse = 4 -> idunno.AtProto.CredentialRefreshStatus
+idunno.AtProto.CredentialRefreshStatus.NotSent = 1 -> idunno.AtProto.CredentialRefreshStatus
+idunno.AtProto.CredentialRefreshStatus.OutcomeUnknown = 3 -> idunno.AtProto.CredentialRefreshStatus
+idunno.AtProto.CredentialRefreshStatus.Rejected = 2 -> idunno.AtProto.CredentialRefreshStatus
+idunno.AtProto.CredentialRefreshStatus.Succeeded = 0 -> idunno.AtProto.CredentialRefreshStatus
+idunno.AtProto.CredentialRefreshStatus.Superseded = 5 -> idunno.AtProto.CredentialRefreshStatus
+idunno.AtProto.Authentication.AccessCredentials.AccessCredentials(System.Uri! service, idunno.AtProto.Authentication.AuthenticationType authenticationType, string! accessToken, string! refreshToken, idunno.AtProto.Did? did = null, System.DateTimeOffset? expiresOn = null) -> void
+idunno.AtProto.Authentication.AccessCredentials.AccessToken.get -> string!
+idunno.AtProto.Authentication.AccessCredentials.AccessToken.set -> void
+idunno.AtProto.Authentication.AccessCredentials.Did.get -> idunno.AtProto.Did?
+idunno.AtProto.Authentication.AccessTokenCredential.AccessTokenCredential(System.Uri! service, idunno.AtProto.Did? did, string! accessToken, System.DateTimeOffset? expiresOn = null) -> void
+idunno.AtProto.Authentication.AccessTokenCredential.AccessToken.get -> string!
+idunno.AtProto.Authentication.AccessTokenCredential.AccessToken.set -> void
+idunno.AtProto.Authentication.AccessTokenCredential.Did.get -> idunno.AtProto.Did?
+static idunno.AtProto.Authentication.AtProtoCredential.Create(System.Uri! service, idunno.AtProto.Authentication.AuthenticationType authenticationType, string? accessToken = null, string? refreshToken = null, string? dPoPProofKey = null, string? dPoPNonce = null, idunno.AtProto.Did? did = null, System.DateTimeOffset? expiresOn = null) -> idunno.AtProto.Authentication.AtProtoCredential!
+idunno.AtProto.Authentication.DPoPAccessCredentials.DPoPAccessCredentials(System.Uri! service, string! accessToken, string! refreshToken, string! dPoPProofKey, string! dPoPNonce, idunno.AtProto.Did? did = null, System.DateTimeOffset? expiresOn = null) -> void
+idunno.AtProto.Authentication.DPoPAccessCredentials.GrantedScope.get -> string?
+idunno.AtProto.Authentication.DPoPAccessCredentials.GrantedScope.init -> void
+idunno.AtProto.Authentication.IAccessCredential.AccessToken.get -> string!
+idunno.AtProto.Authentication.IAccessCredential.Did.get -> idunno.AtProto.Did?
+idunno.AtProto.Authentication.ServiceCredential.AccessToken.get -> string!
+idunno.AtProto.Authentication.ServiceCredential.AccessToken.set -> void
+idunno.AtProto.Authentication.ServiceCredential.ServiceCredential(System.Uri! service, string! accessToken) -> void
+idunno.AtProto.Authentication.Session.ToAccessTokenCredential(System.Uri! service) -> idunno.AtProto.Authentication.AccessTokenCredential!
+override idunno.AtProto.AtProtoAgent.HasCredentials.get -> bool

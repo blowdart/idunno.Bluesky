@@ -23,7 +23,7 @@ public partial class BlueskyAgent
         Cid cid,
         CancellationToken cancellationToken = default)
     {
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }
@@ -58,7 +58,7 @@ public partial class BlueskyAgent
         StrongReference strongReference,
         CancellationToken cancellationToken = default)
     {
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }

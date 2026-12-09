@@ -39,6 +39,7 @@ public static partial class AtProtoServer
     /// or contains a record value which cannot be serialized.
     /// </exception>
     /// <exception cref="AccessTokenException">The credentials are not valid for <paramref name="service"/>.</exception>
+    /// <exception cref="AuthenticationRequiredException">The credentials do not identify an account.</exception>
     /// <remarks>
     /// <para>
     ///   Unlike <c>com.atproto.repo.applyWrites</c>, space writes do not support a swap commit, and the result never includes a
@@ -70,8 +71,8 @@ public static partial class AtProtoServer
         ArgumentNullException.ThrowIfNull(httpClient);
 
         ValidateSpaceReference(space);
-
         EnsureCredentialsMatchService(service, accessCredentials);
+        Did did = accessCredentials.Did ?? throw new AuthenticationRequiredException();
 
         List<SpaceApplyWritesOperation> writes = [with(operations.Count)];
         foreach (WriteOperation operation in operations)
@@ -95,7 +96,7 @@ public static partial class AtProtoServer
             });
         }
 
-        SpaceApplyWritesRequest request = new(space, accessCredentials.Did, validate, writes);
+        SpaceApplyWritesRequest request = new(space, did, validate, writes);
         AtProtoHttpClient<SpaceApplyWritesResponse> client = CreateClient<SpaceApplyWritesResponse>(serviceProxy, loggerFactory, maximumResponseSize);
 
         AtProtoHttpResult<SpaceApplyWritesResponse> response = await client.Post(

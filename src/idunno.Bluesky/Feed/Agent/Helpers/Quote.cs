@@ -740,7 +740,7 @@ public partial class BlueskyAgent
             }
         }
 
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }
@@ -846,7 +846,7 @@ public partial class BlueskyAgent
             }
         }
 
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }
@@ -928,7 +928,7 @@ public partial class BlueskyAgent
             }
         }
 
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }
@@ -1000,7 +1000,7 @@ public partial class BlueskyAgent
             }
         }
 
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }
@@ -1119,7 +1119,7 @@ public partial class BlueskyAgent
     {
         ArgumentNullException.ThrowIfNull(strongReference);
 
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }
@@ -1160,7 +1160,7 @@ public partial class BlueskyAgent
         AtProtoHttpResult<ApplyWritesResults> result = await ApplyWrites(
             operations: [createOperation],
             jsonSerializerOptions: BlueskyServer.BlueskyJsonSerializerOptions,
-            repo: Did,
+            repo: RequireAccountDid(),
             cid: null,
             validate: true,
             cancellationToken: cancellationToken).ConfigureAwait(false);
@@ -1213,7 +1213,7 @@ public partial class BlueskyAgent
         ArgumentNullException.ThrowIfNull(text);
         ArgumentNullException.ThrowIfNull(media);
 
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }

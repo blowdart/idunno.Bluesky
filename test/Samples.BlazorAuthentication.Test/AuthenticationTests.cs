@@ -2,6 +2,7 @@
 // Licensed under the MIT License.
 
 using System.ComponentModel.DataAnnotations;
+using System.Globalization;
 using System.Net;
 using System.Security.Authentication;
 using System.Security.Claims;
@@ -41,6 +42,7 @@ namespace Samples.BlazorAuthentication.Test;
 public partial class AuthenticationTests
 {
     private const string Did = "did:plc:ewvi7nxzyoun6zhxrhs64oiz";
+    private const string LoginAccessToken = "secret-opaque-access-token";
     private const string ProfileCid = "bafyreie5cvv4hro5oz3x5i5m5agzojwzwczl7ddsxv2gm7vby7i2dqu2yi";
     private const string ChangedCid = "bafyreig7t6q4x7zbibjnyxkzsde2ndvgc7jevdzicwagmg36nwcb6qhigy";
 
@@ -137,12 +139,14 @@ public partial class AuthenticationTests
         string claims = await browser.GetStringAsync("/Claims", TestContext.Current.CancellationToken);
         Assert.Contains(Did, claims, StringComparison.Ordinal);
         Assert.Contains("Access token expires on", claims, StringComparison.Ordinal);
+        Assert.DoesNotContain(LoginAccessToken, claims, StringComparison.Ordinal);
         Assert.DoesNotContain("secret-refresh-token", claims, StringComparison.Ordinal);
-        Assert.DoesNotContain(AtProtoClaims.AccessToken, claims, StringComparison.Ordinal);
+        Assert.DoesNotContain($">{AtProtoClaims.AccessToken}<", claims, StringComparison.Ordinal);
         Assert.DoesNotContain(AtProtoClaims.DPoPProof, claims, StringComparison.Ordinal);
         Assert.DoesNotContain(AtProtoClaims.DPoPNonce, claims, StringComparison.Ordinal);
         Assert.Matches("_framework/blazor\\.web(?:\\.[a-z0-9]+)?\\.js", timeline);
         Assert.Contains("\"type\":\"server\"", timeline, StringComparison.Ordinal);
+        Assert.DoesNotContain(LoginAccessToken, timeline, StringComparison.Ordinal);
         Assert.DoesNotContain("secret-refresh-token", timeline, StringComparison.Ordinal);
     }
 
@@ -407,7 +411,7 @@ public partial class AuthenticationTests
         identity.AddClaim(new(AtProtoClaims.AccessToken, token, ClaimValueTypes.String, "https://pds.example/"));
         await store.Update(identity, TestContext.Current.CancellationToken);
         CircuitBlueskyClient client = scope.ServiceProvider.GetRequiredService<CircuitBlueskyClient>();
-        string currentToken = await client.ExecuteAsync((agent, _) => Task.FromResult(agent.Credentials!.AccessJwt), TestContext.Current.CancellationToken);
+        string currentToken = await client.ExecuteAsync((agent, _) => Task.FromResult(agent.Credentials!.AccessToken), TestContext.Current.CancellationToken);
         Assert.Equal(token, currentToken);
         await Assert.ThrowsAsync<InvalidOperationException>(() => client.ExecuteAsync<bool>(
             (_, _) => throw new InvalidOperationException("Test operation failure"), TestContext.Current.CancellationToken));
@@ -428,9 +432,16 @@ public partial class AuthenticationTests
         await using WebApplication oauthServer = await factory.Pds.StartOAuthServer();
         identity.RemoveClaim(identity.FindFirst(AtProtoClaims.Did)!);
         identity.AddClaim(new(AtProtoClaims.Did, Did, ClaimValueTypes.String, factory.Pds.Authority));
+        DateTimeOffset expiresOn = DateTimeOffset.UnixEpoch;
         identity.RemoveClaim(identity.FindFirst(AtProtoClaims.AccessToken)!);
-        identity.AddClaim(new(AtProtoClaims.AccessToken, AccessToken(DateTimeOffset.UtcNow.AddMinutes(1), factory.Pds.Authority),
+        identity.AddClaim(new(AtProtoClaims.AccessToken, "expired-opaque-access-token",
             ClaimValueTypes.String, factory.Pds.Authority));
+        identity.RemoveClaim(identity.FindFirst(AtProtoClaims.AccessTokenExpiresOn)!);
+        identity.AddClaim(new(
+            AtProtoClaims.AccessTokenExpiresOn,
+            expiresOn.ToString("O", CultureInfo.InvariantCulture),
+            ClaimValueTypes.String,
+            factory.Pds.Authority));
         await store.Update(identity, TestContext.Current.CancellationToken);
         factory.Pds.Failure = fails ? "refresh" : null;
         CircuitBlueskyClient client = scope.ServiceProvider.GetRequiredService<CircuitBlueskyClient>();
@@ -982,10 +993,17 @@ public partial class AuthenticationTests
                 if (context.Request.Path == "/test/login")
                 {
                     string scope = "atproto " + BlueskyOAuthPermissionSets.FullApp.ToString();
-                    string payload = WebEncoders.Base64UrlEncode(Encoding.UTF8.GetBytes(
-                        $$"""{"sub":"{{Did}}","exp":4102444800,"scope":"{{scope}}"}"""));
-                    DPoPAccessCredentials credentials = new(new Uri("https://pds.example"), "eyJhbGciOiJub25lIn0." + payload + ".",
-                        "secret-refresh-token", JsonWebKeys.CreateRsaJson(), "secret-nonce");
+                    DPoPAccessCredentials credentials = new(
+                        service: new Uri("https://pds.example"),
+                        accessToken: LoginAccessToken,
+                        refreshToken: "secret-refresh-token",
+                        dPoPProofKey: JsonWebKeys.CreateRsaJson(),
+                        dPoPNonce: "secret-nonce",
+                        did: new Did(Did),
+                        expiresOn: DateTimeOffset.FromUnixTimeSeconds(4102444800))
+                    {
+                        GrantedScope = scope
+                    };
                     ClaimsIdentity identity = IIdentityStore.BuildClaimsIdentity(credentials);
                     await context.SignInAsync(BlueskyAuthenticationDefaults.AuthenticationScheme, new ClaimsPrincipal(identity));
                     context.Response.StatusCode = StatusCodes.Status200OK;
@@ -1076,7 +1094,8 @@ public partial class AuthenticationTests
                             ? Json(HttpStatusCode.BadRequest, """{"error":"invalid_grant"}""")
                             : Json(HttpStatusCode.OK, $$"""
                                 {"access_token":"{{pds.RefreshedAccessToken}}","refresh_token":"rotated-refresh-token",
-                                "token_type":"DPoP","expires_in":3600}
+                                "token_type":"DPoP","expires_in":3600,"sub":"{{Did}}",
+                                "scope":"atproto {{BlueskyOAuthPermissionSets.FullApp}}"}
                                 """);
                     case "/xrpc/app.bsky.actor.getProfile":
                         string avatar = pds.Avatar is null ? "null" : JsonSerializer.Serialize(pds.Avatar);

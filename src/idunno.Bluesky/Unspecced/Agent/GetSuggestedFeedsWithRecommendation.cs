@@ -38,7 +38,7 @@ public partial class BlueskyAgent
 #pragma warning disable BSKYUnspecced
         return await BlueskyServer.GetSuggestedFeedsWithRecommendation(
             limit,
-            service: IsAuthenticated ? Service : ReadOnlyServiceUri,
+            service: HasCredentials ? Service : ReadOnlyServiceUri,
             accessCredentials: Credentials,
             httpClient: HttpClient,
             onCredentialsUpdated: InternalOnCredentialsUpdatedCallBack,

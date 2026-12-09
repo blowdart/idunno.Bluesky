@@ -23,8 +23,9 @@ public class PlcIdentityTests
     private static AccessCredentials CreateCredentials(Uri? service = null) => new(
         service: service ?? TestServerBuilder.DefaultUri,
         authenticationType: AuthenticationType.UsernamePassword,
-        accessJwt: JwtBuilder.CreateJwt(s_did, TestServerBuilder.DefaultUri.ToString()),
-        refreshToken: "refreshToken");
+        accessToken: JwtBuilder.CreateJwt(s_did, TestServerBuilder.DefaultUri.ToString()),
+        refreshToken: "refreshToken",
+        did: s_did);
 
     private static AtProtoAgent CreateAgent(TestServer server) => new(
         TestServerBuilder.DefaultUri,
@@ -344,10 +345,11 @@ public class PlcIdentityTests
         using AtProtoAgent agent = CreateAgent(server);
         agent.Credentials = new DPoPAccessCredentials(
             service: TestServerBuilder.DefaultUri,
-            accessJwt: CreateCredentials().AccessJwt,
+            accessToken: CreateCredentials().AccessToken,
             refreshToken: "refreshToken",
             dPoPProofKey: JsonWebKeys.CreateRsaJson(),
-            dPoPNonce: "original-nonce");
+            dPoPNonce: "original-nonce",
+            did: s_did);
 
         await CallAgent(endpoint, agent, TestContext.Current.CancellationToken);
 

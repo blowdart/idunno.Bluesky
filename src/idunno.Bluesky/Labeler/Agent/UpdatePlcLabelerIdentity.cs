@@ -174,7 +174,7 @@ public partial class BlueskyAgent
         ValidateLabelerEndpoint(labelerEndpoint);
 
         AccessCredentials credentials = Credentials ?? throw new AuthenticationRequiredException();
-        Did did = credentials.Did;
+        Did did = credentials.Did ?? throw new AuthenticationRequiredException("The credentials do not identify an account.");
         if (!did.ToString().StartsWith("did:plc:", StringComparison.Ordinal))
         {
             throw new InvalidOperationException("The authenticated account must use a did:plc identifier.");

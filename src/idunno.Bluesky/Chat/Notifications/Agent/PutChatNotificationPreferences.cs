@@ -19,7 +19,7 @@ public partial class BlueskyAgent
     {
         ArgumentNullException.ThrowIfNull(preferences);
 
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }
@@ -41,7 +41,7 @@ public partial class BlueskyAgent
     {
         ArgumentNullException.ThrowIfNull(preferences);
 
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }
@@ -71,7 +71,7 @@ public partial class BlueskyAgent
             throw new ArgumentException("One or both of chat and chatRequest must be specified");
         }
 
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }

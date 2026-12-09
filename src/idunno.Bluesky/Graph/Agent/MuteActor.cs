@@ -22,7 +22,7 @@ public partial class BlueskyAgent
     {
         ArgumentNullException.ThrowIfNull(actor);
 
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }
@@ -61,7 +61,7 @@ public partial class BlueskyAgent
     {
         ArgumentNullException.ThrowIfNull(actor);
 
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }

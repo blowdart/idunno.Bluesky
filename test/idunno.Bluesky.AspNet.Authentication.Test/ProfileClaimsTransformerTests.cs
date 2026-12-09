@@ -2,6 +2,7 @@
 // Licensed under the MIT License.
 
 using System.Diagnostics.Metrics;
+using System.Globalization;
 using System.Security.Claims;
 
 using idunno.AtProto;
@@ -157,9 +158,8 @@ public class ProfileClaimsTransformerTests
     [Fact]
     public async Task APrincipalWhoseCredentialsHaveExpiredIsReturnedUnchangedWithoutReachingThePds()
     {
-        // The expiry check is the agent's own IsAuthenticated condition, made before an agent exists so that a
-        // principal which cannot be used costs nothing.
         CountingHttpClientFactory httpClientFactory = new();
+        FakeTimeProvider time = new(new DateTimeOffset(2030, 1, 1, 0, 0, 0, TimeSpan.Zero));
 
         Did did = TestData.NewDid();
 
@@ -170,10 +170,13 @@ public class ProfileClaimsTransformerTests
                 new Claim(AtProtoClaims.RefreshToken, TestData.Jwt(did), ClaimValueTypes.String, "https://bsky.social"),
                 new Claim(AtProtoClaims.DPoPProof, "proof-key", ClaimValueTypes.String, "https://bsky.social"),
                 new Claim(AtProtoClaims.DPoPNonce, "nonce", ClaimValueTypes.String, "https://bsky.social"),
+                new Claim(AtProtoClaims.AccessTokenExpiresOn, time.GetUtcNow().AddHours(-1).ToString("O", CultureInfo.InvariantCulture), ClaimValueTypes.String, "https://bsky.social"),
             ],
             "Bluesky"));
 
-        Assert.Same(principal, await CreateTransformer(httpClientFactory: httpClientFactory).TransformAsync(principal));
+        Assert.Same(principal, await CreateTransformer(
+            configureTransformerOptions: options => options.TimeProvider = time,
+            httpClientFactory: httpClientFactory).TransformAsync(principal));
         Assert.Equal(0, httpClientFactory.ClientsCreated);
     }
 

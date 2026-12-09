@@ -23,7 +23,7 @@ public class PagedReaderHardeningTests
     private static AccessCredentials CreateCredentials() => new(
         service: TestServerBuilder.DefaultUri,
         authenticationType: AuthenticationType.UsernamePassword,
-        accessJwt: JwtBuilder.CreateJwt(s_did, TestServerBuilder.DefaultUri.ToString()),
+        accessToken: JwtBuilder.CreateJwt(s_did, TestServerBuilder.DefaultUri.ToString()),
         refreshToken: "refreshToken");
 
     private static TestServer CreateServer(string body) =>

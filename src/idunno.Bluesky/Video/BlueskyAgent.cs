@@ -32,7 +32,7 @@ public partial class BlueskyAgent
         ArgumentException.ThrowIfNullOrEmpty(captionLanguage);
         ArgumentOutOfRangeException.ThrowIfZero(captionsAsBytes.Length);
 
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }

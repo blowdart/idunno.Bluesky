@@ -69,10 +69,11 @@ public class AtmosphereExploreTests
         {
             Did did = "did:plc:hfgp6pj3akhqxntgqwramlbg";
             agent.Credentials = new AccessCredentials(
-                agent.Service,
-                AuthenticationType.UsernamePassword,
-                JwtBuilder.CreateJwt(did, agent.Service.ToString()),
-                "refreshToken");
+                service: agent.Service,
+                authenticationType: AuthenticationType.UsernamePassword,
+                accessToken: JwtBuilder.CreateJwt(did, agent.Service.ToString()),
+                refreshToken: "refreshToken",
+                did: did);
         }
 
 #pragma warning disable BSKYUnspecced
@@ -312,10 +313,11 @@ public class AtmosphereExploreTests
             Credentials = (DPoPAccessCredentials)AtProtoCredential.Create(
                 TestServerBuilder.DefaultUri,
                 authenticationType: AuthenticationType.OAuth,
-                accessJwt: JwtBuilder.CreateJwt(new Did("did:plc:identifier")),
+                accessToken: JwtBuilder.CreateJwt(new Did("did:plc:identifier")),
                 refreshToken: "refreshToken",
                 dPoPProofKey: JsonWebKeys.CreateRsaJson(),
-                dPoPNonce: "originalNonce")
+                dPoPNonce: "originalNonce",
+                did: new Did("did:plc:identifier"))
         };
         string? persistedNonce = null;
         agent.CredentialsUpdatedAsync = (args, _) =>

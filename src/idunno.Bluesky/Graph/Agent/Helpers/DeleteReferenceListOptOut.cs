@@ -27,7 +27,7 @@ public partial class BlueskyAgent
             throw new ArgumentException($"{uri} is not in the {CollectionNsid.ReferenceListOptOut} collection.", nameof(uri));
         }
 
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }
@@ -63,7 +63,7 @@ public partial class BlueskyAgent
             throw new ArgumentException($"record {record.Uri} is not in the {CollectionNsid.ReferenceListOptOut} collection.", nameof(record));
         }
 
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }

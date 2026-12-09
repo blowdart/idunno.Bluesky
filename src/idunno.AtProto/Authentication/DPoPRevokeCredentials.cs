@@ -36,7 +36,7 @@ internal class DPoPRevokeCredentials : AtProtoCredential, IDPoPBoundCredential, 
     {
         DPoPProofKey = accessCredentials.DPoPProofKey;
         DPoPNonce = accessCredentials.DPoPNonce;
-        Token = accessCredentials.AccessJwt;
+        Token = accessCredentials.AccessToken;
         NonceStore = ((IOriginBoundDPoPCredential)accessCredentials).NonceStore;
     }
 

@@ -21,7 +21,7 @@ public partial class BlueskyAgent
     {
         ArgumentNullException.ThrowIfNull(conversationId);
 
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }

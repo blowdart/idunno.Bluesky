@@ -51,8 +51,16 @@ A `TokenRefreshFailed` event is raised when the background refresh fails, or whe
 
 Storing the access token is optional, it is meant to be short lived and may no longer be valid when your application restarts.
 
-For OAuth credentials, also save `OAuthClientId`, `RequestedScope`, `ClientSigningKeyId` and `DPoPNonces` alongside
-`DPoPProofKey` and the tokens. `DPoPNonces` is a snapshot keyed by HTTP origin: authorization-server nonces and PDS
+For OAuth credentials, also save `OAuthClientId`, `RequestedScope`, `GrantedScope`, `ExpiresOn`, `ClientSigningKeyId` and
+`DPoPNonces` alongside `DPoPProofKey` and the tokens. Identity, expiry and granted scope come from the authentication
+response, not from parsing the opaque access token. `DateTimeOffset.MaxValue` means the expiry is unknown.
+
+> **ASP.NET limitation:** The current identity stores compare expiry to order credential updates. If expiry is unknown,
+> unchanged, or decreases, concurrent updates can discard rotated credentials or restore stale ones. A discarded write
+> does not throw, so awaiting the persistence callback does not reveal it. Revision-based ordering is tracked in
+> [#779](https://github.com/blowdart/idunno.Bluesky/issues/779).
+
+`DPoPNonces` is a snapshot keyed by HTTP origin: authorization-server nonces and PDS
 nonces are independent, including when a successful response rotates a nonce. The ASP.NET identity stores and labeler CLI
 credential cache preserve this map automatically.
 
@@ -80,51 +88,74 @@ If your handler has nothing to await, return `Task.CompletedTask` from it.
 > [!WARNING]
 > Prefer `CredentialsUpdatedAsync` over the `CredentialsUpdated` event whenever storing credentials.
 > Events cannot be awaited, so an `async void` handler, or one which discards the task it starts, runs unobserved. The agent will
-> carry on without waiting for your store to be written, and any exception it throws is silently swallowed. As AT Proto refresh
-> tokens are single use, a persist which fails or does not complete leaves you holding a stale refresh token and the user is
-> signed out on their next request.
+> carry on without waiting for your store to be written, and any exception it throws may be unobserved. Refresh tokens are
+> generally single use, so a failed or incomplete persist can leave storage holding a spent token.
 
-Finally in the handlers for `TokenRefreshFailed` and `Unauthenticated` events you should remove any stored values you have for the DID and the service.
+If persistence throws after a refresh, the rotated credentials are already live in the agent. The exception propagates;
+the agent does not roll back the credentials or repeat the exchange. The normal refresh schedule continues, and the next
+successful refresh calls `CredentialsUpdatedAsync` again with newer credentials. Remove stored values when the session
+ends, and decide how to handle refresh failures from their actual error details: a rate limit, for example, does not prove
+a credential is invalid.
 
 ## <a name="restoringSessions">Restoring or recreating a session</a>
 
-To restore a session from a refresh token (or an access token if you still have a valid one) first create an instance of `AtProtoCredential`
-using `AtProtoCredential.Create()` with the information you stored securely then pass it to `RefreshCredentials()`.
+To restore a password session, recreate its refresh credential from the values you stored securely:
 
 ```c#
-
 AtProtoCredential restoredCredential = AtProtoCredential.Create(
     service: persistedLoginState.Service,
     authenticationType: persistedLoginState.AuthenticationType,
+    refreshToken: persistedLoginState.RefreshToken);
+```
+
+For OAuth, restore the proof key, nonce state, client identifier and signing-key identifier with the refresh token:
+
+```c#
+DPoPRefreshCredential restoredCredential = new(
+    service: persistedLoginState.Service,
     refreshToken: persistedLoginState.RefreshToken,
     dPoPProofKey: persistedLoginState.DPoPProofKey,
-    dPoPNonce: persistedLoginState.DPoPNonce);
+    dPoPNonce: persistedLoginState.DPoPNonce)
+{
+    OAuthClientId = persistedLoginState.OAuthClientId,
+    RequestedScope = persistedLoginState.RequestedScope,
+    ClientSigningKeyId = persistedLoginState.ClientSigningKeyId,
+    DPoPNonces = persistedLoginState.DPoPNonces
+};
+```
 
-bool resumeResult = await agent.RefreshCredentials(
+Pass the restored credential to `RefreshCredentials()`:
+
+```c#
+CredentialRefreshResult resumeResult = await agent.RefreshCredentials(
     credential: restoredCredential);
 
-if (!resumeResult)
+if (!resumeResult.Succeeded)
 {
-    Console.WriteLine($"Restore failed.");
+    Console.WriteLine($"Restore failed: {resumeResult.Status}");
 }
 ```
 
-If the resume is successful the agent will be populated with the current access and refresh tokens and the session will be valid for authenticated
-calls. If the tokens were refreshed during restoration (which happens if you have a refresh token, but no access token, or the access token is expired)
-the `CredentialsUpdatedAsync` callback will be invoked, where you should store the newly refreshed credentials.
+On success the agent holds the new access and refresh tokens, and `CredentialsUpdatedAsync` receives them for storage.
+Restoring saved OAuth access credentials through `Login` also refreshes them if their granted scope was not saved.
 
 ## <a name="disablingTokenRefresh">Automatic and manual token refresh</a>
 
-Agents refresh access tokens automatically by default. Persist updated credentials using `CredentialsUpdatedAsync` as described above.
+Agents refresh access tokens automatically by default. When an OAuth response includes `expires_in`, refresh is scheduled
+one minute before expiry. Otherwise the fallback interval is one hour by default; configure
+`CredentialRefreshFallbackInterval` (minimum 15 minutes) to change it. Background refresh retries only when the request
+was definitely not sent. The delay starts at one minute, doubles after each failure, and is capped at one hour.
+After `CredentialRefreshMaximumAttempts` attempts (three by default), the next cycle uses the fallback interval.
 
 If you want to disable automatic authentication token refresh in an agent you can do that by setting the `EnableBackgroundTokenRefresh` property in options to `false`.
-Eventually the access token will expire and APIs will start returning errors. You can call `RefreshCredentials()` to refresh the access token manually.
+Manual refresh and refresh triggered by an `ExpiredToken` response remain available. Inspect the returned
+`CredentialRefreshResult.Status`: a sent request with an unknown outcome must not be blindly repeated.
 
 ```c#
 var options = new BlueskyAgentOptions() { EnableBackgroundTokenRefresh = false };
 
 using (BlueskyAgent agent = new (options))
 {
-    // No token refresh will occur, so eventually API calls will fail.
+    // Background refresh is disabled; manual and response-triggered refresh remain available.
 }
 ```

@@ -91,7 +91,7 @@ public class ChatValidationTests
         return new AccessCredentials(
             service: s_service,
             authenticationType: AuthenticationType.UsernamePassword,
-            accessJwt: JwtBuilder.CreateJwt(new Did("did:plc:test"), s_service.ToString()),
+            accessToken: JwtBuilder.CreateJwt(new Did("did:plc:test"), s_service.ToString()),
             refreshToken: "refreshToken");
     }
 

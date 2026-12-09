@@ -65,9 +65,9 @@ public static partial class BlueskyServer
             queryStringBuilder.Append(CultureInfo.InvariantCulture, $"limit={limit}&");
         }
 
-        if (accessCredentials is not null)
+        if (accessCredentials?.Did is Did did)
         {
-            queryStringBuilder.Append(CultureInfo.InvariantCulture, $"viewer={Uri.EscapeDataString(accessCredentials.Did.ToString())}&");
+            queryStringBuilder.Append(CultureInfo.InvariantCulture, $"viewer={Uri.EscapeDataString(did.ToString())}&");
         }
 
         string queryString = BuildQueryString(queryStringBuilder);

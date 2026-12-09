@@ -33,7 +33,7 @@ public partial class BlueskyAgent
         ArgumentException.ThrowIfNullOrEmpty(mimeType);
         ArgumentNullException.ThrowIfNull(altText);
 
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }

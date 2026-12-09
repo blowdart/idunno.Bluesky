@@ -41,7 +41,7 @@ public partial class BlueskyAgent
         ArgumentNullException.ThrowIfNull(uri.Collection);
         ArgumentOutOfRangeException.ThrowIfNotEqual(uri.Collection, CollectionNsid.ListItem);
 
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }
@@ -77,7 +77,7 @@ public partial class BlueskyAgent
 
         ArgumentNullException.ThrowIfNull(did);
 
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }
@@ -115,7 +115,7 @@ public partial class BlueskyAgent
 
         ArgumentNullException.ThrowIfNull(handle);
 
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }

@@ -10,12 +10,11 @@ using idunno.AtProto.Authentication.Models;
 
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.TestHost;
-using Microsoft.IdentityModel.Tokens;
 
 namespace idunno.AtProto.Integration.Test;
 
 /// <summary>
-/// Covers the credential and background refresh state an agent is left in when a login or a logout does not succeed.
+/// Covers the credential and background refresh state an agent is left in after login and logout.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -69,7 +68,7 @@ public class SessionLifecycleTests
     }
 
     [Fact]
-    public async Task ALoginWhoseIssuedAccessTokenCannotBeValidatedLeavesBackgroundRefreshRunningForTheSessionItDidNotReplace()
+    public async Task ALoginWithAnOpaqueAccessTokenReplacesTheSessionAndKeepsBackgroundRefreshRunning()
     {
         LifecycleTestServer testServer = new(this);
 
@@ -79,17 +78,19 @@ public class SessionLifecycleTests
 
             AccessCredentials originalCredentials = agent.Credentials!;
 
-            testServer.IssueUnvalidatableAccessJwtOnCreateSession = true;
+            testServer.IssueOpaqueAccessTokenOnCreateSession = true;
 
-            await Assert.ThrowsAsync<SecurityTokenValidationException>(
-                () => agent.Login(
-                    did: ExpectedDid,
-                    password: "password",
-                    authFactorToken: null,
-                    service: new Uri($"https://{DomainName}"),
-                    cancellationToken: TestContext.Current.CancellationToken));
+            AtProtoHttpResult<bool> secondLogin = await agent.Login(
+                did: ExpectedDid,
+                password: "password",
+                authFactorToken: null,
+                service: new Uri($"https://{DomainName}"),
+                cancellationToken: TestContext.Current.CancellationToken);
 
-            Assert.Same(originalCredentials, agent.Credentials);
+            Assert.True(secondLogin.Succeeded);
+            Assert.NotSame(originalCredentials, agent.Credentials);
+            Assert.Equal("opaque-password-access-token", agent.Credentials!.AccessToken);
+            Assert.Equal(new Did(ExpectedDid), agent.Did);
             Assert.True(agent.CredentialRefreshTimerEnabled);
         }
     }
@@ -154,7 +155,7 @@ public class SessionLifecycleTests
             // A logout which leaves the credentials in place leaves an agent which says it is signed in, and which goes
             // on refreshing a session the caller asked it to end.
             Assert.Null(agent.Credentials);
-            Assert.False(agent.IsAuthenticated);
+            Assert.False(agent.HasCredentials);
             Assert.False(agent.CredentialRefreshTimerEnabled);
         }
     }
@@ -174,7 +175,7 @@ public class SessionLifecycleTests
             // token. Keeping the credentials leaves the agent authenticated against a session which no longer exists.
             Assert.Equal(["refresh_token", "access_token"], testServer.RevokedTokenTypeHints);
             Assert.Null(agent.Credentials);
-            Assert.False(agent.IsAuthenticated);
+            Assert.False(agent.HasCredentials);
         }
     }
 
@@ -201,10 +202,11 @@ public class SessionLifecycleTests
     {
         agent.Credentials = new DPoPAccessCredentials(
             service: new Uri($"https://{DomainName}"),
-            accessJwt: JwtBuilder.CreateJwt(new Did(ExpectedDid), $"did:web:{DomainName}"),
+            accessToken: JwtBuilder.CreateJwt(new Did(ExpectedDid), $"did:web:{DomainName}"),
             refreshToken: "refreshToken",
             dPoPProofKey: JwtBuilder.CreateProofKey(),
-            dPoPNonce: "nonce");
+            dPoPNonce: "nonce",
+            did: new Did(ExpectedDid));
 
         StartRefreshTimer(agent);
 
@@ -247,7 +249,7 @@ public class SessionLifecycleTests
             cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.True(loginResult.Succeeded);
-        Assert.True(agent.IsAuthenticated);
+        Assert.True(agent.HasCredentials);
         Assert.True(agent.CredentialRefreshTimerEnabled);
     }
 
@@ -280,7 +282,7 @@ public class SessionLifecycleTests
 
         internal bool ThrowOnDeleteSession { get; set; }
 
-        internal bool IssueUnvalidatableAccessJwtOnCreateSession { get; set; }
+        internal bool IssueOpaqueAccessTokenOnCreateSession { get; set; }
 
         internal int RevocationStatusCode { get; set; } = StatusCodes.Status200OK;
 
@@ -334,7 +336,7 @@ public class SessionLifecycleTests
 
                 await response.WriteAsJsonAsync(
                     new CreateSessionResponse(
-                        accessJwt: IssueUnvalidatableAccessJwtOnCreateSession ? CreateUnvalidatableAccessJwt() : CreateAccessJwt(),
+                        accessJwt: IssueOpaqueAccessTokenOnCreateSession ? "opaque-password-access-token" : CreateAccessJwt(),
                         refreshJwt: NextRefreshToken(),
                         handle: DomainName,
                         did: ExpectedDid),
@@ -386,11 +388,6 @@ public class SessionLifecycleTests
         }
 
         private static string CreateAccessJwt() => JwtBuilder.CreateJwt(new Did(ExpectedDid), $"did:web:{DomainName}");
-
-        /// <summary>
-        /// Creates an access token whose audience is not the service it was requested from, so validation of it fails.
-        /// </summary>
-        private static string CreateUnvalidatableAccessJwt() => JwtBuilder.CreateJwt(new Did(ExpectedDid), "did:web:elsewhere.invalid");
 
         private string NextRefreshToken() => $"refreshToken{Interlocked.Increment(ref _tokenSerialNumber)}";
     }

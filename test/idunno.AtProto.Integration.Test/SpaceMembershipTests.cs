@@ -485,8 +485,9 @@ public class SpaceMembershipTests
             Credentials = new AccessCredentials(
                 service: service,
                 authenticationType: AuthenticationType.UsernamePassword,
-                accessJwt: JwtBuilder.CreateJwt(new Did("did:plc:owner"), service.ToString()),
-                refreshToken: "refreshToken")
+                accessToken: JwtBuilder.CreateJwt(new Did("did:plc:owner"), service.ToString()),
+                refreshToken: "refreshToken",
+                did: new Did("did:plc:owner"))
         };
         return agent;
     }

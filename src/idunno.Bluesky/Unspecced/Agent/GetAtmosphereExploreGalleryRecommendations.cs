@@ -36,7 +36,7 @@ public partial class BlueskyAgent
 
 #pragma warning disable BSKYUnspecced
         return await BlueskyServer.GetAtmosphereExploreGalleryRecommendations(
-            viewer: IsAuthenticated ? Did : null,
+            viewer: HasCredentials ? Did : null,
             limit: limit,
             service: AuthenticatedOrUnauthenticatedServiceUri,
             accessCredentials: Credentials,

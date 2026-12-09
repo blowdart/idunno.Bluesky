@@ -83,13 +83,13 @@ public partial class BlueskyAgent
         IEnumerable<Did>? subscribedLabelers = null,
         CancellationToken cancellationToken = default)
     {
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }
 
         return await BlueskyServer.GetActorLikes(
-            Did,
+            RequireAccountDid(),
             limit,
             cursor,
             AuthenticatedOrUnauthenticatedServiceUri,
@@ -792,7 +792,7 @@ public partial class BlueskyAgent
         IEnumerable<Did>? subscribedLabelers,
         CancellationToken cancellationToken)
     {
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }
@@ -854,7 +854,7 @@ public partial class BlueskyAgent
         string? since,
         CancellationToken cancellationToken)
     {
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }

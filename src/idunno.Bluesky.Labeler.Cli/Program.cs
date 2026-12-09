@@ -1532,7 +1532,7 @@ internal static partial class Program
                 System.Text.Encoding.UTF8,
                 "application/json");
         }
-        httpRequest.Headers.Authorization = new AuthenticationHeaderValue("Bearer", tokenResult.Result.AccessJwt);
+        httpRequest.Headers.Authorization = new AuthenticationHeaderValue("Bearer", tokenResult.Result.AccessToken);
         using HttpResponseMessage response = await httpClient.SendAsync(httpRequest, cancellationToken).ConfigureAwait(false);
         string responseBody = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
         return new(responseBody, response.StatusCode);

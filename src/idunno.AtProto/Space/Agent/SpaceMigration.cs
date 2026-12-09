@@ -27,7 +27,7 @@ public partial class AtProtoAgent
     {
         ArgumentNullException.ThrowIfNull(space);
 
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }
@@ -69,7 +69,7 @@ public partial class AtProtoAgent
             throw new ArgumentException("The archive cannot be empty.", nameof(archive));
         }
 
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }
@@ -111,7 +111,7 @@ public partial class AtProtoAgent
             throw new ArgumentException("The archive cannot be empty.", nameof(archive));
         }
 
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }

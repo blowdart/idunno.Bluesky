@@ -172,6 +172,7 @@ public static partial class AtProtoServer
     /// <exception cref="ArgumentNullException">A required argument is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException">The space addresses a record.</exception>
     /// <exception cref="AccessTokenException">The credentials do not match the service.</exception>
+    /// <exception cref="AuthenticationRequiredException">The credentials do not identify an account.</exception>
     /// <remarks><para>In the authority's repository, published space configuration records are retained. This operation does not remove other writers' records.</para></remarks>
     public static async Task<AtProtoHttpResult<EmptyResponse>> ClearSpaceRecords(
         SpaceAtUri space,
@@ -185,9 +186,11 @@ public static partial class AtProtoServer
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(accessCredentials);
+        Did did = accessCredentials.Did ?? throw new AuthenticationRequiredException();
+
         return await SendSpaceWriterRequest(
             space: space,
-            repo: accessCredentials.Did,
+            repo: did,
             endpoint: "/xrpc/com.atproto.space.clearRecords",
             service: service,
             accessCredentials: accessCredentials,

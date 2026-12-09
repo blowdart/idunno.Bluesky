@@ -8,12 +8,44 @@ using idunno.AtProto.Sync;
 
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Testing;
 using Microsoft.Extensions.Time.Testing;
 
 namespace idunno.AtProto.Integration.Test;
 
 public class ServerTests
 {
+    [Fact]
+    public async Task RefreshSessionReturnsRotatedTokensWithoutASecondRequest()
+    {
+        Uri service = TestServerBuilder.DefaultUri;
+        int requests = 0;
+        using TestServer server = TestServerBuilder.CreateServer(TestServerBuilder.DefaultDomainName, async context =>
+        {
+            requests++;
+            Assert.Equal("/xrpc/com.atproto.server.refreshSession", context.Request.Path);
+            Assert.Equal("Bearer old-refresh-token", context.Request.Headers.Authorization);
+            context.Response.ContentType = "application/json";
+            await context.Response.WriteAsync(
+                """{"accessJwt":"opaque-access","refreshJwt":"rotated-refresh","did":"did:plc:abcdefghijklmnopqrstuvwx","handle":"example.test","active":true}""",
+                TestContext.Current.CancellationToken);
+        });
+        using HttpClient client = server.CreateClient();
+
+        AtProtoHttpResult<Session> result = await AtProtoServer.RefreshSession(
+            refreshCredential: new RefreshCredential(service, AuthenticationType.UsernamePassword, "old-refresh-token"),
+            httpClient: client,
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.True(result.Succeeded);
+        Assert.Equal("opaque-access", result.Result.AccessJwt);
+        Assert.Equal("rotated-refresh", result.Result.RefreshJwt);
+        Assert.Equal("did:plc:abcdefghijklmnopqrstuvwx", result.Result.Did.ToString());
+        Assert.Null(result.Result.Email);
+        Assert.Equal(1, requests);
+    }
+
     [Theory]
     [InlineData(false, null)]
     [InlineData(true, null)]
@@ -25,7 +57,8 @@ public class ServerTests
         AtProtoServiceReference audience = new(new Did("did:plc:abcdefghijklmnopqrstuvwx"), "atproto_labeler");
         Nsid method = new("com.atproto.label.applyLabels");
         FakeTimeProvider time = new(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
-        string jwt = JwtBuilder.CreateJwt(audience.Did, audience: audience.ToString(), timeProvider: time);
+        const string accessToken = "opaque-access-token";
+        const string serviceToken = "opaque-service-token";
         using TestServer server = TestServerBuilder.CreateServer(TestServerBuilder.DefaultDomainName, async context =>
         {
             Assert.Equal("/xrpc/com.atproto.server.getServiceAuth", context.Request.Path);
@@ -40,7 +73,7 @@ public class ServerTests
             {
                 Assert.True(expiry > 0);
             }
-            Assert.Equal($"Bearer {jwt}", context.Request.Headers.Authorization);
+            Assert.Equal($"Bearer {accessToken}", context.Request.Headers.Authorization);
             context.Response.ContentType = "application/json";
             if (error is not null)
             {
@@ -50,11 +83,11 @@ public class ServerTests
             }
             else
             {
-                await context.Response.WriteAsync($$"""{"token":"{{jwt}}"}""", TestContext.Current.CancellationToken);
+                await context.Response.WriteAsync($$"""{"token":"{{serviceToken}}"}""", TestContext.Current.CancellationToken);
             }
         });
         using HttpClient client = server.CreateClient();
-        AccessCredentials credentials = new(service, AuthenticationType.UsernamePassword, jwt, "refresh-token");
+        AccessCredentials credentials = new(service, AuthenticationType.UsernamePassword, accessToken, "refresh-token", audience.Did);
         AtProtoHttpResult<ServiceCredential> result;
         if (useAgent)
         {
@@ -91,8 +124,112 @@ public class ServerTests
         else
         {
             Assert.True(result.Succeeded);
-            Assert.Equal(jwt, result.Result.AccessJwt);
+            Assert.Equal(serviceToken, result.Result.AccessToken);
         }
+    }
+
+    [Theory]
+    [InlineData(null, "00:14:55")]
+    [InlineData(120, "00:02:00")]
+    public async Task GetServiceAuthOnAgentAcceptsAnOpaqueServiceTokenAndLogsTheRequestedLifetime(
+        int? requestedSeconds,
+        string expectedLifetime)
+    {
+        Uri service = TestServerBuilder.DefaultUri;
+        Did audience = new("did:plc:abcdefghijklmnopqrstuvwx");
+        Nsid method = new("com.atproto.label.applyLabels");
+        FakeTimeProvider time = new(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
+        using FakeLoggerProvider provider = new();
+        using ILoggerFactory loggerFactory = LoggerFactory.Create(builder => builder.SetMinimumLevel(LogLevel.Debug).AddProvider(provider));
+        const string opaqueServiceToken = "opaque-service-token";
+        using TestServer server = TestServerBuilder.CreateServer(TestServerBuilder.DefaultDomainName, async context =>
+        {
+            Assert.Equal("/xrpc/com.atproto.server.getServiceAuth", context.Request.Path);
+            context.Response.ContentType = "application/json";
+            await context.Response.WriteAsync($$"""{"token":"{{opaqueServiceToken}}"}""", TestContext.Current.CancellationToken);
+        });
+        using AtProtoAgent agent = new(
+            service: service,
+            httpClientFactory: new TestHttpClientFactory(server),
+            options: new AtProtoAgentOptions(loggerFactory) { TimeProvider = time })
+        {
+            Credentials = new AccessCredentials(service, AuthenticationType.UsernamePassword, "access-token", "refresh-token", audience)
+        };
+
+        AtProtoHttpResult<ServiceCredential> result = await agent.GetServiceAuth(
+            service: service,
+            audience: audience,
+            lxm: method,
+            expiry: requestedSeconds is int seconds ? TimeSpan.FromSeconds(seconds) : null,
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.True(result.Succeeded);
+        Assert.Equal(opaqueServiceToken, result.Result.AccessToken);
+        FakeLogRecord log = Assert.Single(provider.Collector.GetSnapshot(), record => record.Id.Id == 255);
+        Assert.Contains(log.StructuredState!, item => item.Key == "requestedLifetime" && item.Value == expectedLifetime);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task GetServiceAuthRejectsCredentialsBoundToAnotherService(bool useAgent, bool useServiceReference)
+    {
+        Uri service = TestServerBuilder.DefaultUri;
+        Did audience = new("did:plc:abcdefghijklmnopqrstuvwx");
+        AtProtoServiceReference serviceReference = new(audience, "atproto_labeler");
+        Nsid method = new("com.atproto.label.applyLabels");
+        AccessCredentials credentials = new(
+            service: new Uri("https://other.example"),
+            authenticationType: AuthenticationType.UsernamePassword,
+            accessToken: "opaque-access-token",
+            refreshToken: "opaque-refresh-token",
+            did: audience);
+        int requests = 0;
+        using TestServer server = TestServerBuilder.CreateServer(TestServerBuilder.DefaultDomainName, _ =>
+        {
+            requests++;
+            return Task.CompletedTask;
+        });
+        using HttpClient client = server.CreateClient();
+        using AtProtoAgent agent = new(service, new TestHttpClientFactory(server))
+        {
+            Credentials = credentials
+        };
+
+        Task Call() => (useAgent, useServiceReference) switch
+        {
+            (true, true) => agent.GetServiceAuth(
+                service: service,
+                audience: serviceReference,
+                lxm: method,
+                cancellationToken: TestContext.Current.CancellationToken),
+            (true, false) => agent.GetServiceAuth(
+                service: service,
+                audience: audience,
+                lxm: method,
+                cancellationToken: TestContext.Current.CancellationToken),
+            (false, true) => AtProtoServer.GetServiceAuth(
+                audience: serviceReference,
+                expiry: null,
+                lxm: method,
+                service: service,
+                accessCredentials: credentials,
+                httpClient: client,
+                cancellationToken: TestContext.Current.CancellationToken),
+            (false, false) => AtProtoServer.GetServiceAuth(
+                audience: audience,
+                expiry: null,
+                lxm: method,
+                service: service,
+                accessCredentials: credentials,
+                httpClient: client,
+                cancellationToken: TestContext.Current.CancellationToken)
+        };
+
+        await Assert.ThrowsAsync<AccessTokenException>(Call);
+        Assert.Equal(0, requests);
     }
 
     [Fact]

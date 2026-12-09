@@ -579,7 +579,7 @@ using (HttpClient chatClient = new(new OfflineChatHandler()))
     AccessCredentials credentials = new(
         service: chatService,
         authenticationType: AuthenticationType.UsernamePassword,
-        accessJwt: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJkaWQ6cGxjOnNtb2tlIiwiZXhwIjo0MTAyNDQ0ODAwfQ.eA",
+        accessToken: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJkaWQ6cGxjOnNtb2tlIiwiZXhwIjo0MTAyNDQ0ODAwfQ.eA",
         refreshToken: "offline");
     AtProtoHttpResult<Logs> logResult = await BlueskyServer.GetConversationLog(
         cursor: null,
@@ -1134,7 +1134,7 @@ using (AtProtoAgent agent = new(service, httpClientFactory))
     agent.Credentials = new AccessCredentials(
         service: service,
         authenticationType: AuthenticationType.UsernamePassword,
-        accessJwt: $"eyJhbGciOiJub25lIn0.{payload}.",
+        accessToken: $"eyJhbGciOiJub25lIn0.{payload}.",
         refreshToken: "offline-only");
     (await agent.RequestPlcOperationSignature()).EnsureSucceeded();
     AtProtoHttpResult<JsonElement?> signed = await agent.SignPlcOperation(

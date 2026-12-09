@@ -32,7 +32,7 @@ public partial class AtProtoAgent
     /// operation which caused the credentials to be updated, rather than being lost on an unobserved task.
     /// </para>
     /// <para>
-    /// AT Proto refresh tokens are single use, so a handler which persists credentials should be wired up here to ensure
+    /// AT Proto refresh tokens can be single use, so a handler which persists credentials should be wired up here to ensure
     /// a failure to persist is not silently swallowed.
     /// </para>
     /// </remarks>

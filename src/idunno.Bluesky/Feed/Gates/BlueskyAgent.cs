@@ -42,7 +42,7 @@ public partial class BlueskyAgent
             throw SpaceUriGuard.NotSupported(post, nameof(post));
         }
 
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }
@@ -52,7 +52,7 @@ public partial class BlueskyAgent
             throw new ArgumentException("Does not point to a Post record", nameof(post));
         }
 
-        if (!await IsRecordOwnedBy(post, Did, cancellationToken: cancellationToken).ConfigureAwait(false))
+        if (!await IsRecordOwnedBy(post, RequireAccountDid(), cancellationToken: cancellationToken).ConfigureAwait(false))
         {
             throw new ArgumentException("Post was not created by the current user.", nameof(post));
         }
@@ -99,12 +99,12 @@ public partial class BlueskyAgent
             throw SpaceUriGuard.NotSupported(threadGate.Post, nameof(threadGate));
         }
 
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }
 
-        if (!await IsRecordOwnedBy(threadGate.Post, Did, cancellationToken: cancellationToken).ConfigureAwait(false))
+        if (!await IsRecordOwnedBy(threadGate.Post, RequireAccountDid(), cancellationToken: cancellationToken).ConfigureAwait(false))
         {
             throw new ArgumentException("Post was not created by the current user.", nameof(threadGate));
         }
@@ -137,7 +137,7 @@ public partial class BlueskyAgent
             throw SpaceUriGuard.NotSupported(post, nameof(post));
         }
 
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }
@@ -152,7 +152,7 @@ public partial class BlueskyAgent
             throw new ArgumentException("does not point to a Post record", nameof(post));
         }
 
-        if (!await IsRecordOwnedBy(post, Did, cancellationToken: cancellationToken).ConfigureAwait(false))
+        if (!await IsRecordOwnedBy(post, RequireAccountDid(), cancellationToken: cancellationToken).ConfigureAwait(false))
         {
             throw new ArgumentException("Post was not created by the current user.", nameof(post));
         }
@@ -235,7 +235,7 @@ public partial class BlueskyAgent
             throw SpaceUriGuard.NotSupported(threadGate.Post, nameof(threadGate));
         }
 
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }
@@ -250,7 +250,7 @@ public partial class BlueskyAgent
             throw new ArgumentException("Post does not point to a Post record", nameof(threadGate));
         }
 
-        if (!await IsRecordOwnedBy(threadGate.Post, Did, cancellationToken: cancellationToken).ConfigureAwait(false))
+        if (!await IsRecordOwnedBy(threadGate.Post, RequireAccountDid(), cancellationToken: cancellationToken).ConfigureAwait(false))
         {
             throw new ArgumentException("Post was not created by the current user.", nameof(threadGate));
         }
@@ -401,12 +401,12 @@ public partial class BlueskyAgent
             throw SpaceUriGuard.NotSupported(post, nameof(post));
         }
 
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }
 
-        if (!await IsRecordOwnedBy(post, Did, cancellationToken: cancellationToken).ConfigureAwait(false))
+        if (!await IsRecordOwnedBy(post, RequireAccountDid(), cancellationToken: cancellationToken).ConfigureAwait(false))
         {
             throw new ArgumentException("Post was not created by the current user.", nameof(post));
         }
@@ -459,7 +459,7 @@ public partial class BlueskyAgent
             throw SpaceUriGuard.NotSupported(postGate.Post, nameof(postGate));
         }
 
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }
@@ -474,7 +474,7 @@ public partial class BlueskyAgent
             throw new ArgumentException("Post does not point to a Post record", nameof(postGate));
         }
 
-        if (!await IsRecordOwnedBy(postGate.Post, Did, cancellationToken: cancellationToken).ConfigureAwait(false))
+        if (!await IsRecordOwnedBy(postGate.Post, RequireAccountDid(), cancellationToken: cancellationToken).ConfigureAwait(false))
         {
             throw new ArgumentException("Post was not created by the current user.", nameof(postGate));
         }
@@ -517,12 +517,12 @@ public partial class BlueskyAgent
             throw new ArgumentException("does not point to a Post record", nameof(post));
         }
 
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }
 
-        if (!await IsRecordOwnedBy(post, Did, cancellationToken: cancellationToken).ConfigureAwait(false))
+        if (!await IsRecordOwnedBy(post, RequireAccountDid(), cancellationToken: cancellationToken).ConfigureAwait(false))
         {
             throw new ArgumentException("Post was not created by the current user.", nameof(post));
         }
@@ -721,7 +721,7 @@ public partial class BlueskyAgent
             throw SpaceUriGuard.NotSupported(postGate.Post, nameof(postGate));
         }
 
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }
@@ -736,7 +736,7 @@ public partial class BlueskyAgent
             throw new ArgumentException("Post does not point to a Post record", nameof(postGate));
         }
 
-        if (!await IsRecordOwnedBy(postGate.Post, Did, cancellationToken: cancellationToken).ConfigureAwait(false))
+        if (!await IsRecordOwnedBy(postGate.Post, RequireAccountDid(), cancellationToken: cancellationToken).ConfigureAwait(false))
         {
             throw new ArgumentException("Post was not created by the current user.", nameof(postGate));
         }
@@ -771,5 +771,5 @@ public partial class BlueskyAgent
 
     // Gate records live in the post author's repository, so they must be read from the author's PDS.
     // A null service lets GetRecord resolve that PDS; the current user's own posts use the authenticated service.
-    private Uri? GetGateService(AtUri post) => IsAuthenticated && post.Repo is Did postDid && postDid == Did ? Service : null;
+    private Uri? GetGateService(AtUri post) => HasCredentials && post.Repo is Did postDid && postDid == Did ? Service : null;
 }

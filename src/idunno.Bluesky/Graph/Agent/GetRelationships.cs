@@ -52,7 +52,7 @@ public partial class BlueskyAgent
     public async Task<AtProtoHttpResult<RelationshipMap>> GetRelationships(
         ICollection<AtIdentifier> others)
     {
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }
@@ -60,7 +60,7 @@ public partial class BlueskyAgent
         ArgumentNullException.ThrowIfNull(others);
 
         return await GetRelationships(
-            Did,
+            RequireAccountDid(),
             others,
             cancellationToken: default).ConfigureAwait(false);
     }
@@ -77,7 +77,7 @@ public partial class BlueskyAgent
         ICollection<AtIdentifier> others,
         CancellationToken cancellationToken)
     {
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }
@@ -85,7 +85,7 @@ public partial class BlueskyAgent
         ArgumentNullException.ThrowIfNull(others);
 
         return await GetRelationships(
-            Did,
+            RequireAccountDid(),
             others,
             cancellationToken: cancellationToken).ConfigureAwait(false);
     }

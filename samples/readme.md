@@ -43,7 +43,7 @@ If you use a Bluesky app password you don't need to worry about authorization co
 * `Samples.ProgressiveOAuth` - a sample that reads the timeline, demonstrates a real missing-scope write failure, then adds create/delete Permission Sets and retries the same post.
 * `Samples.ReactBff` - a React frontend and ASP.NET backend-for-frontend demonstrating OAuth login, session status, timeline retrieval, creating and deleting a public post, and CSRF-protected logout with server-only credentials. See the [setup and security notes](../docs/docs/reactBff.md).
 * `Samples.Timeline` - a sample that shows reading and paging through the authenticated user's timeline.
-* `Samples.TokenRefresh` - a sample that shows background token refresh happening, by hacking the refresh timer to be very short.
+* `Samples.TokenRefresh` - a sample that demonstrates manual and background credential refresh, including the fallback interval when token expiry is unknown.
 * `Samples.Video` - a sample that demonstrates video uploading and embedding.
 * `Samples.WinUIOAuth` - a packaged Windows-only WinUI 3 sample with native OAuth callbacks and a read-only signed-in profile. Open the main solution; see [deployment and debugging](../docs/docs/windowsOAuth.md). Non-Windows hosts build an empty placeholder without Windows dependencies. It does not read console environment credentials.
 

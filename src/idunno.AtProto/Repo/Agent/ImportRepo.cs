@@ -21,7 +21,7 @@ public partial class AtProtoAgent
         ArgumentNullException.ThrowIfNull(car);
         ArgumentOutOfRangeException.ThrowIfZero(car.Length);
 
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }

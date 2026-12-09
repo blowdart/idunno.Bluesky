@@ -1,7 +1,6 @@
 // Copyright (c) Barry Dorrans. All rights reserved.
 // Licensed under the MIT License.
 
-using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -48,6 +47,7 @@ public sealed class Program
             options: new BlueskyAgentOptions()
             {
                 LoggerFactory = loggerFactory,
+                CredentialRefreshFallbackInterval = TimeSpan.FromMinutes(15),
 
                 HttpClientOptions = new HttpClientOptions()
                 {
@@ -124,45 +124,27 @@ public sealed class Program
                 }
             }
 
-            if (agent.IsAuthenticated)
+            if (agent.HasCredentials)
             {
-                // First let's go manually
+                Console.WriteLine($"Authenticated : Access token SHA256 {Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(agent.Credentials.AccessToken)))}");
 
-                Console.WriteLine($"Authenticated : Access JWT SHA256 {Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(agent.Credentials.AccessJwt)))}");
-
-                await agent.RefreshCredentials(cancellationToken);
-
-                Console.WriteLine($"Refreshed :     Access JWT SHA256 {Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(agent.Credentials.AccessJwt)))}");
-
-                // OK now let's be horrible via reflection.
-                Type timer = typeof(System.Timers.Timer);
-                Type agentType = typeof(AtProtoAgent);
-                FieldInfo? credentialRefreshTimerField = agentType.GetField("_credentialRefreshTimer", BindingFlags.NonPublic | BindingFlags.Instance);
-
-                if (credentialRefreshTimerField is not null)
+                CredentialRefreshResult refresh = await agent.RefreshCredentials(cancellationToken);
+                if (!refresh.Succeeded || !agent.HasCredentials)
                 {
-                    var credentialRefreshTimerInstance = credentialRefreshTimerField.GetValue(agent);
+                    Console.WriteLine($"Could not refresh credentials: {refresh.Status}.");
+                    return;
+                }
 
-                    if (credentialRefreshTimerInstance is not null)
-                    {
-                        var credentialRefreshTimer = (System.Timers.Timer)credentialRefreshTimerInstance;
-
-                        var oldInterval = credentialRefreshTimer.Interval;
-
-                        Console.WriteLine($"Refresh time is due to fire in {credentialRefreshTimer.Interval} milliseconds");
-
-                        Console.WriteLine("Hacking the refresh timer to fire in 10 seconds");
-
-                        credentialRefreshTimer.Interval = 10000;
-
-                        Console.WriteLine("Waiting for 30 seconds, you should see refreshes happening via console logging...");
-
-                        await Task.Delay(new TimeSpan(0, 0, 30), cancellationToken);
-
-                        Console.WriteLine($"Final     :     Access JWT SHA256 {Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(agent.Credentials.AccessJwt)))}");
-
-                        credentialRefreshTimer.Interval = oldInterval;
-                    }
+                Console.WriteLine($"Refreshed :     Access token SHA256 {Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(agent.Credentials.AccessToken)))}");
+                Console.WriteLine("Background refresh uses a 15-minute fallback when the expiry is unknown.");
+                Console.WriteLine("Waiting for credential update events. Press Ctrl+C to exit.");
+                try
+                {
+                    await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    Console.WriteLine("Stopped waiting for credential updates.");
                 }
             }
         }

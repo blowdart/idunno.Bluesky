@@ -53,7 +53,7 @@ public class SpaceCredentialTests
         using SpaceCredential credential = result.Result;
         Assert.True(imported.IsUsed);
         Assert.True(fixture.DelegationProvided);
-        Assert.False(daemon.IsAuthenticated);
+        Assert.False(daemon.HasCredentials);
     }
 
     [Theory]
@@ -121,8 +121,9 @@ public class SpaceCredentialTests
         daemon.Credentials = new AccessCredentials(
             service: TestServerBuilder.DefaultUri,
             authenticationType: AuthenticationType.UsernamePassword,
-            accessJwt: JwtBuilder.CreateJwt(s_author, timeProvider: fixture.Clock),
-            refreshToken: "refresh");
+            accessToken: JwtBuilder.CreateJwt(s_author, timeProvider: fixture.Clock),
+            refreshToken: "refresh",
+            did: s_author);
         List<SpaceDelegationToken> proofs = [];
         SpaceSessionOptions options = new()
         {
@@ -264,8 +265,9 @@ public class SpaceCredentialTests
         agent.Credentials = new AccessCredentials(
             service: TestServerBuilder.DefaultUri,
             authenticationType: AuthenticationType.UsernamePassword,
-            accessJwt: JwtBuilder.CreateJwt(s_author, timeProvider: fixture.Clock),
-            refreshToken: "refresh");
+            accessToken: JwtBuilder.CreateJwt(s_author, timeProvider: fixture.Clock),
+            refreshToken: "refresh",
+            did: s_author);
         await using SpaceSession session = agent.BeginSpaceSession(s_space, new SpaceSessionOptions { UseAccountDelegation = false });
 
         Assert.True((await session.GetRecord(s_record, TestContext.Current.CancellationToken)).Succeeded);
@@ -447,7 +449,7 @@ public class SpaceCredentialTests
         Assert.True(authorized.Succeeded);
         using SpaceCredential credential = authorized.Result;
         Assert.True(token.IsUsed);
-        Assert.Equal(authenticatedReader, reader.IsAuthenticated);
+        Assert.Equal(authenticatedReader, reader.HasCredentials);
         Assert.Equal(fixture.Clock.GetUtcNow().AddMinutes(10), credential.ExpiresAt);
         Assert.Equal("client-assertion", fixture.LastClientAttestation);
 
@@ -1374,8 +1376,9 @@ public class SpaceCredentialTests
         agent.Credentials = new AccessCredentials(
             service: TestServerBuilder.DefaultUri,
             authenticationType: AuthenticationType.UsernamePassword,
-            accessJwt: JwtBuilder.CreateJwt(s_user, timeProvider: fixture.Clock),
-            refreshToken: "replacement-refresh");
+            accessToken: JwtBuilder.CreateJwt(s_user, timeProvider: fixture.Clock),
+            refreshToken: "replacement-refresh",
+            did: s_user);
 
         Assert.True(session.IsDisposed);
         Assert.Throws<ObjectDisposedException>(() => session.Space);
@@ -2083,8 +2086,9 @@ public class SpaceCredentialTests
                 agent.Credentials = new AccessCredentials(
                     service: TestServerBuilder.DefaultUri,
                     authenticationType: AuthenticationType.UsernamePassword,
-                    accessJwt: JwtBuilder.CreateJwt(OwnAccountAuth ? s_author : s_user, timeProvider: Clock),
-                    refreshToken: "refresh");
+                    accessToken: JwtBuilder.CreateJwt(OwnAccountAuth ? s_author : s_user, timeProvider: Clock),
+                    refreshToken: "refresh",
+                    did: OwnAccountAuth ? s_author : s_user);
             }
 
             return agent;

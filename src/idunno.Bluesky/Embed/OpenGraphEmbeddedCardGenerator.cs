@@ -202,7 +202,7 @@ public partial class OpenGraphEmbeddedCardGenerator : BaseEmbeddedCardGenerator
         Blob? thumb = null;
 
         if (openGraphProperties.TryGetValue("image", out string? imageUrl) &&
-            Agent.IsAuthenticated &&
+            Agent.HasCredentials &&
             Uri.TryCreate(imageUrl, UriKind.Absolute, out Uri? imageUri))
         {
             thumb = await DownloadAndUploadImageBlob(

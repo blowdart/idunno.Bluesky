@@ -80,6 +80,7 @@ public static partial class AtProtoServer
         ArgumentNullException.ThrowIfNull(httpClient);
         ValidateSpaceReference(space);
         EnsureCredentialsMatchService(service, accessCredentials);
+        Did did = accessCredentials.Did ?? throw new AuthenticationRequiredException();
         cancellationToken.ThrowIfCancellationRequested();
         AtProtoHttpClient<SpaceDelegationResponse> client = CreateClient<SpaceDelegationResponse>(serviceProxy, loggerFactory, maximumResponseSize);
         AtProtoHttpResult<SpaceDelegationResponse> response = await client.Get(
@@ -97,7 +98,7 @@ public static partial class AtProtoServer
             (_, DateTimeOffset expires, _) = await SpaceToken.Verify(
                 token: token,
                 space: space,
-                issuer: accessCredentials.Did,
+                issuer: did,
                 credentialKey: null,
                 httpClient: httpClient,
                 clock: clock,
@@ -106,7 +107,7 @@ public static partial class AtProtoServer
             result = new SpaceDelegationToken(
                 token: token,
                 space: space,
-                issuer: accessCredentials.Did,
+                issuer: did,
                 expiresAt: expires,
                 clock: clock);
         }

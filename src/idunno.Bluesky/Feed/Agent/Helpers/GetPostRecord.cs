@@ -49,7 +49,7 @@ public partial class BlueskyAgent
 
         if (result.Succeeded)
         {
-            if (IsAuthenticated)
+            if (HasCredentials)
             {
                 Logger.GetPostRecordSucceeded(_logger, Did, uri, cid, AuthenticatedOrUnauthenticatedServiceUri);
             }

@@ -1,7 +1,6 @@
 // Copyright (c) Barry Dorrans. All rights reserved.
 // Licensed under the MIT License.
 
-using System.Net;
 using System.Security.Cryptography;
 
 using idunno.Bluesky.BotSdk.DataProviders;
@@ -44,8 +43,8 @@ internal sealed class SenderWorker(
     /// <inheritdoc/>
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        // Keep one agent for the worker's lifetime, not one login per action. Manual refresh avoids
-        // a background token exchange racing the sender or running while this process is standby.
+        // Keep one agent for the worker's lifetime, not one login per action. Disable background
+        // exchanges while this process is standby; an ExpiredToken response can still trigger a refresh.
         using BlueskyAgent agent = new(
     httpClientFactory,
     new BlueskyAgentOptions
@@ -185,7 +184,6 @@ internal sealed class SenderWorker(
         }
         catch (RemoteFailureException exception) when (exception.Retryable && work is not null)
         {
-            session.RefreshRequired |= exception.Status == HttpStatusCode.Unauthorized;
             await ScheduleRetryAsync(
                 work: work,
                 retryAt: RetryAt(work.Attempts),

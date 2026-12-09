@@ -29,7 +29,7 @@ public class AuthenticationRequirementTests
     private static AccessCredentials CreateCredentials() => new(
         service: TestServerBuilder.DefaultUri,
         authenticationType: AuthenticationType.UsernamePassword,
-        accessJwt: JwtBuilder.CreateJwt(s_did, TestServerBuilder.DefaultUri.ToString()),
+        accessToken: JwtBuilder.CreateJwt(s_did, TestServerBuilder.DefaultUri.ToString()),
         refreshToken: "refreshToken");
 
     private sealed record CapturedRequest(string Host, string QueryString, bool HadAuthorization);
@@ -70,7 +70,7 @@ public class AuthenticationRequirementTests
         using TestServer testServer = CreateCapturingServer($"/xrpc/{nsid}", responseBody, r => captured = r);
         using BlueskyAgent agent = new(new TestHttpClientFactory(testServer));
 
-        Assert.False(agent.IsAuthenticated);
+        Assert.False(agent.HasCredentials);
 
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;
 
@@ -99,7 +99,7 @@ public class AuthenticationRequirementTests
         using TestServer testServer = CreateCapturingServer("/xrpc/app.bsky.feed.searchPostsV2", """{"posts":[]}""", r => captured = r);
         using BlueskyAgent agent = new(new TestHttpClientFactory(testServer)) { Service = new Uri("https://former.pds.test/") };
 
-        Assert.False(agent.IsAuthenticated);
+        Assert.False(agent.HasCredentials);
 
         AtProtoHttpResult<Feed.SearchV2Results> result = await agent.SearchPostsV2(
             query: "bluesky",

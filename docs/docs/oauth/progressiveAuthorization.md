@@ -116,7 +116,7 @@ Did expectedDid = await agent.ResolveHandle(handle, cancellationToken)
     ?? throw new OAuthException("Could not resolve the account DID.");
 
 if (!await Authorize(agent, handle, initialScopes, expectedDid, cancellationToken) ||
-    !agent.IsAuthenticated)
+    !agent.HasCredentials)
 {
     throw new OAuthException("Initial authorization failed.");
 }
@@ -135,10 +135,11 @@ Console.WriteLine($"Read {timeline.Result.Count} timeline entries.");
 When the user opts into posting, capture the authenticated DID and start another authorization with the expanded scopes:
 
 ```c#
-Did originalDid = agent.Credentials.Did;
+Did originalDid = agent.Credentials?.Did
+    ?? throw new OAuthException("The session did not identify an account.");
 
 if (!await Authorize(agent, handle, expandedScopes, originalDid, cancellationToken) ||
-    !agent.IsAuthenticated)
+    !agent.HasCredentials)
 {
     throw new OAuthException("Progressive authorization failed.");
 }

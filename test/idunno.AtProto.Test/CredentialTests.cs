@@ -2,8 +2,6 @@
 // Licensed under the MIT License.
 
 using System.Security.Claims;
-using System.Text;
-using System.Text.Json;
 
 using idunno.AtProto.Authentication;
 
@@ -12,296 +10,188 @@ namespace idunno.AtProto.Test;
 [ExcludeFromCodeCoverage]
 public class CredentialTests
 {
-    private const string FirstDid = "did:plc:abcdefghijklmnopqrstuvwx";
-    private const string SecondDid = "did:plc:zyxwvutsrqponmlkjihgfedc";
-
     private static readonly Uri s_service = new("https://service.test/");
+    private static readonly Did s_did = new("did:plc:abcdefghijklmnopqrstuvwx");
+    private static readonly Did s_secondDid = new("did:plc:zyxwvutsrqponmlkjihgfedc");
+    private static readonly DateTimeOffset s_expiry = new(2026, 1, 1, 1, 0, 0, TimeSpan.Zero);
 
-    private static string Base64UrlEncode(string value) =>
-        Convert.ToBase64String(Encoding.UTF8.GetBytes(value)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
-
-    private static string CreateJwt(
-        string? subject = FirstDid,
-        string? audience = "did:web:service.test",
-        DateTimeOffset? expires = null)
+    [Fact]
+    public void AccessCredentialsKeepOpaqueTokensAndSeparateAuthenticationMetadata()
     {
-        Dictionary<string, object> payload = [];
-
-        if (subject is not null)
+        AccessCredentials credential = new(
+            service: s_service,
+            authenticationType: AuthenticationType.UsernamePassword,
+            accessToken: "opaque access token",
+            refreshToken: "opaque refresh token",
+            did: s_did,
+            expiresOn: s_expiry)
         {
-            payload["sub"] = subject;
-        }
+            AccessToken = "replacement token that is not a JWT"
+        };
 
-        if (audience is not null)
+        Assert.Equal("replacement token that is not a JWT", credential.AccessToken);
+        Assert.Equal(s_did, credential.Did);
+        Assert.Equal(s_expiry, credential.ExpiresOn);
+    }
+
+    [Fact]
+    public void AccessTokenCredentialsKeepOpaqueTokensAndSeparateAuthenticationMetadata()
+    {
+        AccessTokenCredential credential = new(
+            service: s_service,
+            did: s_did,
+            accessToken: "opaque access token",
+            expiresOn: s_expiry)
         {
-            payload["aud"] = audience;
-        }
+            AccessToken = "replacement token that is not a JWT"
+        };
 
-        payload["exp"] = (expires ?? DateTimeOffset.UtcNow.AddMinutes(30)).ToUnixTimeSeconds();
-
-        return $"{Base64UrlEncode("{\"alg\":\"none\"}")}.{Base64UrlEncode(JsonSerializer.Serialize(payload))}.";
-    }
-
-    [Fact]
-    public void SettingTheAccessJwtOnAnAccessTokenCredentialUpdatesTheDidAndExpiryToMatchTheNewToken()
-    {
-        DateTimeOffset secondExpiry = DateTimeOffset.UtcNow.AddHours(4);
-
-        AccessTokenCredential credential = new(s_service, CreateJwt());
-
-        Assert.Equal(new Did(FirstDid), credential.Did);
-
-        credential.AccessJwt = CreateJwt(subject: SecondDid, expires: secondExpiry);
-
-        Assert.Equal(new Did(SecondDid), credential.Did);
-        Assert.Equal(secondExpiry.ToUnixTimeSeconds(), credential.ExpiresOn.ToUnixTimeSeconds());
-    }
-
-    [Fact]
-    public void SettingTheAccessJwtOnAnAccessCredentialUpdatesTheDidAndExpiryToMatchTheNewToken()
-    {
-        DateTimeOffset secondExpiry = DateTimeOffset.UtcNow.AddHours(4);
-
-        AccessCredentials credential = new(s_service, AuthenticationType.UsernamePassword, CreateJwt(), "refresh");
-
-        Assert.Equal(new Did(FirstDid), credential.Did);
-
-        credential.AccessJwt = CreateJwt(subject: SecondDid, expires: secondExpiry);
-
-        Assert.Equal(new Did(SecondDid), credential.Did);
-        Assert.Equal(secondExpiry.ToUnixTimeSeconds(), credential.ExpiresOn.ToUnixTimeSeconds());
-    }
-
-    [Fact]
-    public void SettingTheAccessJwtOnAServiceCredentialUpdatesTheDidToMatchTheNewToken()
-    {
-        // Service JWTs carry no subject, so a service credential takes its identity from the audience.
-        ServiceCredential credential = new(s_service, CreateJwt(audience: FirstDid));
-
-        Assert.Equal(new Did(FirstDid), credential.Did);
-
-        credential.AccessJwt = CreateJwt(audience: SecondDid);
-
-        Assert.Equal(new Did(SecondDid), credential.Did);
+        Assert.Equal("replacement token that is not a JWT", credential.AccessToken);
+        Assert.Equal(s_did, credential.Did);
+        Assert.Equal(s_expiry, credential.ExpiresOn);
     }
 
     [Theory]
-    [InlineData("", "#atproto_labeler")]
-    [InlineData("#atproto_labeler", "")]
-    [InlineData("#atproto_labeler", "#another_service")]
-    public void ServiceCredentialsAcceptAndReplaceServiceReferenceAudiences(string originalFragment, string replacementFragment)
+    [InlineData("opaque-service-token", "another-opaque-token")]
+    [InlineData("a.b.c", "not a jwt")]
+    public void ServiceCredentialsHoldAndReplaceOpaqueTokensWithoutParsingThem(string originalToken, string replacementToken)
     {
-        DateTimeOffset expiry = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
-        string originalToken = CreateJwt(audience: FirstDid + originalFragment, expires: expiry);
         ServiceCredential credential = new(s_service, originalToken);
-        Assert.Equal(new Did(FirstDid), credential.Did);
-        Assert.Equal(originalToken, credential.AccessJwt);
 
-        string replacement = CreateJwt(audience: SecondDid + replacementFragment, expires: expiry.AddMinutes(1));
-        credential.AccessJwt = replacement;
+        Assert.Equal(originalToken, credential.AccessToken);
 
-        Assert.Equal(new Did(SecondDid), credential.Did);
-        Assert.Equal(replacement, credential.AccessJwt);
-        Assert.Equal(expiry.AddMinutes(1), credential.ExpiresOn);
-    }
+        credential.AccessToken = replacementToken;
 
-    [Theory]
-    [InlineData("#")]
-    [InlineData("##atproto_labeler")]
-    [InlineData("#invalid fragment")]
-    [InlineData("#invalid%")]
-    public void RejectedServiceReferencesDoNotChangeCredentialState(string fragment)
-    {
-        DateTimeOffset expiry = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
-        string originalToken = CreateJwt(audience: FirstDid, expires: expiry);
-        ServiceCredential credential = new(s_service, originalToken);
-        Assert.ThrowsAny<ArgumentException>(() => credential.AccessJwt = CreateJwt(audience: SecondDid + fragment, expires: expiry.AddMinutes(1)));
-        Assert.Equal(originalToken, credential.AccessJwt);
-        Assert.Equal(new Did(FirstDid), credential.Did);
-        Assert.Equal(expiry, credential.ExpiresOn);
-    }
+        Assert.Equal(replacementToken, credential.AccessToken);
 
-    [Fact]
-    public void ARejectedAccessJwtLeavesAnAccessCredentialHoldingItsPreviousTokenDidAndExpiry()
-    {
-        string originalJwt = CreateJwt();
+        using HttpRequestMessage request = new(HttpMethod.Get, s_service);
+        credential.SetAuthenticationHeaders(request);
 
-        AccessCredentials credential = new(s_service, AuthenticationType.UsernamePassword, originalJwt, "refresh");
-
-        DateTimeOffset originalExpiry = credential.ExpiresOn;
-
-        Assert.ThrowsAny<ArgumentException>(() => credential.AccessJwt = CreateJwt(subject: "not-a-did"));
-
-        Assert.Equal(originalJwt, credential.AccessJwt);
-        Assert.Equal(new Did(FirstDid), credential.Did);
-        Assert.Equal(originalExpiry, credential.ExpiresOn);
-    }
-
-    [Fact]
-    public void ARejectedAccessJwtLeavesAnAccessTokenCredentialHoldingItsPreviousTokenDidAndExpiry()
-    {
-        string originalJwt = CreateJwt();
-
-        AccessTokenCredential credential = new(s_service, originalJwt);
-
-        DateTimeOffset originalExpiry = credential.ExpiresOn;
-
-        Assert.ThrowsAny<ArgumentException>(() => credential.AccessJwt = CreateJwt(subject: "not-a-did"));
-
-        Assert.Equal(originalJwt, credential.AccessJwt);
-        Assert.Equal(new Did(FirstDid), credential.Did);
-        Assert.Equal(originalExpiry, credential.ExpiresOn);
-    }
-
-    [Fact]
-    public void AServiceTokenCarryingNoAudienceIsRejectedWithAnArgumentExceptionRatherThanAnInvalidOperationException()
-    {
-        ArgumentException exception = Assert.Throws<ArgumentException>(
-            () => new ServiceCredential(s_service, CreateJwt(audience: null)));
-
-        Assert.Equal("jwt", exception.ParamName);
-        Assert.StartsWith("Service token carries no audience.", exception.Message, StringComparison.Ordinal);
-    }
-
-    private static ClaimsIdentity CreateClaimsIdentity(
-        string didClaim = FirstDid,
-        string? accessTokenSubject = FirstDid,
-        string issuer = "https://service.test/",
-        string? accessToken = null,
-        string dPoPProofKey = "proof",
-        string dPoPNonce = "nonce")
-    {
-        List<Claim> claims =
-        [
-            new Claim(AtProtoClaims.Did, didClaim, ClaimValueTypes.String, issuer),
-            new Claim(AtProtoClaims.AccessToken, accessToken ?? CreateJwt(subject: accessTokenSubject), ClaimValueTypes.String, issuer),
-            new Claim(AtProtoClaims.RefreshToken, "refresh", ClaimValueTypes.String, issuer),
-            new Claim(AtProtoClaims.DPoPProof, dPoPProofKey, ClaimValueTypes.String, issuer),
-            new Claim(AtProtoClaims.DPoPNonce, dPoPNonce, ClaimValueTypes.String, issuer),
-        ];
-
-        return new ClaimsIdentity(claims, "Test");
-    }
-
-    [Theory]
-    [InlineData("notAJwt")]
-    [InlineData("one.two")]
-    [InlineData("one.two.three.four.five.six")]
-    public void AClaimsIdentityWhoseAccessTokenClaimIsNotAJwtIsRejectedRatherThanThrowing(string accessToken)
-    {
-        Assert.False(
-            AtProtoCredential.TryCreate(CreateClaimsIdentity(accessToken: accessToken), out DPoPAccessCredentials? credentials));
-
-        Assert.Null(credentials);
-    }
-
-    [Theory]
-    [InlineData("notADid")]
-    [InlineData("did:")]
-    [InlineData("https://service.test/")]
-    public void AClaimsIdentityWhoseAccessTokenSubjectIsNotADidIsRejectedRatherThanThrowing(string subject)
-    {
-        Assert.False(
-            AtProtoCredential.TryCreate(CreateClaimsIdentity(accessTokenSubject: subject), out DPoPAccessCredentials? credentials));
-
-        Assert.Null(credentials);
-    }
-
-    [Theory]
-    [InlineData("", "nonce")]
-    [InlineData("   ", "nonce")]
-    [InlineData("proof", "")]
-    [InlineData("proof", "   ")]
-    public void AClaimsIdentityWhoseDPoPClaimsAreEmptyOrWhitespaceIsRejectedRatherThanThrowing(string dPoPProofKey, string dPoPNonce)
-    {
-        Assert.False(
-            AtProtoCredential.TryCreate(
-                CreateClaimsIdentity(dPoPProofKey: dPoPProofKey, dPoPNonce: dPoPNonce),
-                out DPoPAccessCredentials? credentials));
-
-        Assert.Null(credentials);
-    }
-
-    [Fact]
-    public void AClaimsIdentityWhoseDidClaimAgreesWithTheAccessTokenSubjectCreatesCredentials()
-    {
-        Assert.True(AtProtoCredential.TryCreate(CreateClaimsIdentity(), out DPoPAccessCredentials? credentials));
-
-        Assert.NotNull(credentials);
-        Assert.Equal(new Did(FirstDid), credentials.Did);
-        Assert.Equal(s_service, credentials.Service);
-    }
-
-    [Fact]
-    public void AClaimsIdentityWhoseDidClaimDisagreesWithTheAccessTokenSubjectIsRejected()
-    {
-        Assert.False(
-            AtProtoCredential.TryCreate(
-                CreateClaimsIdentity(didClaim: FirstDid, accessTokenSubject: SecondDid),
-                out DPoPAccessCredentials? credentials));
-
-        Assert.Null(credentials);
-    }
-
-    [Theory]
-    [InlineData("ftp://service.test/")]
-    [InlineData("file:///service.test/")]
-    [InlineData("javascript:alert(1)")]
-    [InlineData("LOCAL AUTHORITY")]
-    public void AClaimsIdentityWhoseDidClaimIssuerIsNotAnAbsoluteHttpUriIsRejected(string issuer)
-    {
-        Assert.False(
-            AtProtoCredential.TryCreate(CreateClaimsIdentity(issuer: issuer), out DPoPAccessCredentials? credentials));
-
-        Assert.Null(credentials);
-    }
-
-    [Theory]
-    [InlineData("https://service.test/")]
-    [InlineData("http://service.test/")]
-    public void AClaimsIdentityWhoseDidClaimIssuerIsAnAbsoluteHttpUriIsAccepted(string issuer)
-    {
-        Assert.True(
-            AtProtoCredential.TryCreate(CreateClaimsIdentity(issuer: issuer), out DPoPAccessCredentials? credentials));
-
-        Assert.NotNull(credentials);
+        Assert.Equal("Bearer", request.Headers.Authorization?.Scheme);
+        Assert.Equal(replacementToken, request.Headers.Authorization?.Parameter);
     }
 
     [Theory]
     [InlineData("")]
-    [InlineData("   ")]
-    [InlineData("notAJwt")]
-    [InlineData("one.two")]
-    [InlineData("one.two.three.four.five.six")]
-    public void ConstructingAnAccessTokenCredentialFromAValueWhichIsNotAJwtThrowsArgumentException(string accessJwt)
+    [InlineData(" ")]
+    public void ServiceCredentialsRejectEmptyTokensAndKeepTheirPreviousToken(string token)
     {
-        Assert.Throws<ArgumentException>(() => new AccessTokenCredential(s_service, accessJwt));
-    }
+        Assert.Throws<ArgumentException>(() => new ServiceCredential(s_service, token));
 
-    [Theory]
-    [InlineData("notADid")]
-    [InlineData("did:")]
-    [InlineData("https://service.test/")]
-    public void ConstructingAnAccessTokenCredentialFromAJwtWhoseSubjectIsNotADidThrowsArgumentException(string subject)
-    {
-        Assert.Throws<ArgumentException>(() => new AccessTokenCredential(s_service, CreateJwt(subject: subject)));
+        ServiceCredential credential = new(s_service, "opaque-service-token");
+
+        Assert.Throws<ArgumentException>(() => credential.AccessToken = token);
+        Assert.Equal("opaque-service-token", credential.AccessToken);
     }
 
     [Fact]
-    public void SettingTheAccessJwtOnAnAccessTokenCredentialToAValueWhichIsNotAJwtThrowsArgumentException()
+    public void AccessCredentialsRejectEmptyReplacementTokensWithoutChangingMetadata()
     {
-        AccessTokenCredential credential = new(s_service, CreateJwt());
+        AccessCredentials credential = new(
+            s_service,
+            AuthenticationType.UsernamePassword,
+            "opaque access token",
+            "opaque refresh token",
+            s_did,
+            s_expiry);
 
-        Assert.Throws<ArgumentException>(() => credential.AccessJwt = "notAJwt");
+        Assert.Throws<ArgumentException>(() => credential.AccessToken = " ");
+
+        Assert.Equal("opaque access token", credential.AccessToken);
+        Assert.Equal(s_did, credential.Did);
+        Assert.Equal(s_expiry, credential.ExpiresOn);
     }
 
-    [Theory]
-    [InlineData("notAJwt")]
-    [InlineData("one.two")]
-    [InlineData("one.two.three.four.five.six")]
-    public void ConstructingDPoPAccessCredentialsFromAValueWhichIsNotAJwtThrowsArgumentException(string accessJwt)
+    [Fact]
+    public void AClaimsIdentityRestoresOpaqueTokenAndMetadataWithoutInspectingTheToken()
+    {
+        ClaimsIdentity identity = CreateClaimsIdentity(
+            accessToken: "not a JWT",
+            expiresOn: s_expiry);
+
+        Assert.True(AtProtoCredential.TryCreate(identity, out DPoPAccessCredentials? credentials));
+
+        Assert.NotNull(credentials);
+        Assert.Equal("not a JWT", credentials.AccessToken);
+        Assert.Equal(s_did, credentials.Did);
+        Assert.Equal(s_expiry, credentials.ExpiresOn);
+        Assert.Equal(s_service, credentials.Service);
+    }
+
+    [Fact]
+    public void AClaimsIdentityWhoseDidClaimIsInvalidIsRejected()
+    {
+        Assert.False(
+            AtProtoCredential.TryCreate(
+                CreateClaimsIdentity(didClaim: "not-a-did"),
+                out DPoPAccessCredentials? credentials));
+
+        Assert.Null(credentials);
+    }
+
+    [Fact]
+    public void AClaimsIdentityWhoseDidClaimIssuerIsNotAnAbsoluteHttpUriIsRejected()
+    {
+        Assert.False(
+            AtProtoCredential.TryCreate(
+                CreateClaimsIdentity(issuer: "javascript:alert(1)"),
+                out DPoPAccessCredentials? credentials));
+
+        Assert.Null(credentials);
+    }
+
+    [Fact]
+    public void AClaimsIdentityWithMissingExpiryRestoresWithoutAnExpiry()
+    {
+        Assert.True(AtProtoCredential.TryCreate(CreateClaimsIdentity(), out DPoPAccessCredentials? credentials));
+
+        Assert.NotNull(credentials);
+        Assert.Equal(DateTimeOffset.MaxValue, credentials.ExpiresOn);
+    }
+
+    [Fact]
+    public void AccessCredentialsRejectEmptyAccessTokens()
     {
         Assert.Throws<ArgumentException>(
-            () => new DPoPAccessCredentials(s_service, accessJwt, "refreshToken", "proofKey", "nonce"));
+            () => new AccessCredentials(
+                s_service,
+                AuthenticationType.UsernamePassword,
+                " ",
+                "opaque refresh token",
+                s_did));
+    }
+
+    [Fact]
+    public void DPoPAccessCredentialsRejectEmptyAccessTokens()
+    {
+        Assert.Throws<ArgumentException>(
+            () => new DPoPAccessCredentials(s_service, " ", "refresh", "proof", "nonce", s_did));
+    }
+
+    private static ClaimsIdentity CreateClaimsIdentity(
+        string didClaim = "did:plc:abcdefghijklmnopqrstuvwx",
+        string issuer = "https://service.test/",
+        string accessToken = "opaque access token",
+        DateTimeOffset? expiresOn = null)
+    {
+        List<Claim> claims =
+        [
+            new(AtProtoClaims.Did, didClaim, ClaimValueTypes.String, issuer),
+            new(AtProtoClaims.AccessToken, accessToken, ClaimValueTypes.String, issuer),
+            new(AtProtoClaims.RefreshToken, "opaque refresh token", ClaimValueTypes.String, issuer),
+            new(AtProtoClaims.DPoPProof, "proof", ClaimValueTypes.String, issuer),
+            new(AtProtoClaims.DPoPNonce, "nonce", ClaimValueTypes.String, issuer)
+        ];
+
+        if (expiresOn is not null)
+        {
+            claims.Add(new Claim(
+                AtProtoClaims.AccessTokenExpiresOn,
+                expiresOn.Value.ToString("O", System.Globalization.CultureInfo.InvariantCulture),
+                ClaimValueTypes.String,
+                issuer));
+        }
+
+        return new ClaimsIdentity(claims, "Test");
     }
 }

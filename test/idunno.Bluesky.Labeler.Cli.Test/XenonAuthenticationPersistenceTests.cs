@@ -3,8 +3,9 @@
 
 using System.Security.Claims;
 using System.Security.Cryptography;
-using System.Text;
 using System.Xml.Linq;
+
+using Duende.IdentityModel.OidcClient.DPoP;
 
 using idunno.AtProto;
 using idunno.AtProto.Authentication;
@@ -43,9 +44,8 @@ public class XenonAuthenticationPersistenceTests
             await TestProgram.InitializeAuthenticationAsync(database, token);
             Did did = new("did:plc:persistence");
             Guid correlationId = Guid.NewGuid();
-            string accessToken = "eyJhbGciOiJub25lIn0." +
-                Convert.ToBase64String(Encoding.UTF8.GetBytes("""{"iss":"https://bsky.social","sub":"did:plc:persistence","exp":1767232800}"""))
-                    .TrimEnd('=').Replace('+', '-').Replace('/', '_') + ".dGVzdA";
+            string accessToken = "retained-opaque-access-token";
+            string proofKey = JsonWebKeys.CreateRsaJson();
             OAuthLoginState login = new(
                 startUrl: "https://bsky.social/oauth/authorize",
                 state: "retained-state",
@@ -55,7 +55,7 @@ public class XenonAuthenticationPersistenceTests
                 errorDescription: string.Empty,
                 expectedAuthority: "https://bsky.social",
                 expectedService: "https://bsky.social",
-                proofKey: "retained-proof-key",
+                proofKey: proofKey,
                 correlationId: correlationId);
             string cookie;
             using (ServiceProvider first = CreateServices(database, directory))
@@ -68,8 +68,9 @@ public class XenonAuthenticationPersistenceTests
                         new Claim(type: AtProtoClaims.Did, value: did.Value, valueType: ClaimValueTypes.String, issuer: "https://bsky.social"),
                         new Claim(type: AtProtoClaims.AccessToken, value: accessToken, valueType: ClaimValueTypes.String, issuer: "https://bsky.social"),
                         new Claim(type: AtProtoClaims.RefreshToken, value: "retained-refresh-token", valueType: ClaimValueTypes.String, issuer: "https://bsky.social"),
-                        new Claim(type: AtProtoClaims.DPoPProof, value: "retained-proof-key", valueType: ClaimValueTypes.String, issuer: "https://bsky.social"),
-                        new Claim(type: AtProtoClaims.DPoPNonce, value: "retained-nonce", valueType: ClaimValueTypes.String, issuer: "https://bsky.social")
+                        new Claim(type: AtProtoClaims.DPoPProof, value: proofKey, valueType: ClaimValueTypes.String, issuer: "https://bsky.social"),
+                        new Claim(type: AtProtoClaims.DPoPNonce, value: "retained-nonce", valueType: ClaimValueTypes.String, issuer: "https://bsky.social"),
+                        new Claim(type: BlueskyClaimsTransformer.ProfileClaimsAppliedClaimType, value: "true", valueType: ClaimValueTypes.Boolean, issuer: "https://bsky.social")
                     ],
                     BlueskyAuthenticationDefaults.AuthenticationScheme);
                 await options.IdentityStore.Add(identity, token);

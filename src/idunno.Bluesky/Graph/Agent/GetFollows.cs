@@ -61,13 +61,13 @@ public partial class BlueskyAgent
         IEnumerable<Did>? subscribedLabelers = null,
         CancellationToken cancellationToken = default)
     {
-        if (!IsAuthenticated)
+        if (Credentials?.Did is not Did did)
         {
-            throw new AuthenticationRequiredException();
+            throw new AuthenticationRequiredException("The credentials do not identify an account.");
         }
 
         return await GetFollows(
-            Credentials.Did,
+            did,
             limit,
             cursor,
             sort,

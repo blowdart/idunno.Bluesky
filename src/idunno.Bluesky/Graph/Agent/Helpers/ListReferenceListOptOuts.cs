@@ -18,13 +18,13 @@ public partial class BlueskyAgent
     /// <exception cref="AuthenticationRequiredException">Thrown when the current agent is not authenticated.</exception>
     public async Task<AtProtoHttpResult<PagedReadOnlyCollection<AtProtoRepositoryRecord<ReferenceListOptOut>>>> ListReferenceListOptOuts(int? limit, CancellationToken cancellationToken)
     {
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }
 
         return await ListBlueskyRecords<ReferenceListOptOut>(
-            repo: Did,
+            repo: RequireAccountDid(),
             collection: CollectionNsid.ReferenceListOptOut,
             limit: limit,
             cancellationToken: cancellationToken).ConfigureAwait(false);
@@ -38,7 +38,7 @@ public partial class BlueskyAgent
     /// <exception cref="AuthenticationRequiredException">Thrown when the current agent is not authenticated.</exception>
     public async Task<AtProtoHttpResult<PagedReadOnlyCollection<AtProtoRepositoryRecord<ReferenceListOptOut>>>> ListReferenceListOptOuts(int? limit)
     {
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }
@@ -57,7 +57,7 @@ public partial class BlueskyAgent
     /// <exception cref="AuthenticationRequiredException">Thrown when the current agent is not authenticated.</exception>
     public async Task<AtProtoHttpResult<PagedReadOnlyCollection<AtProtoRepositoryRecord<ReferenceListOptOut>>>> ListReferenceListOptOuts(CancellationToken cancellationToken)
     {
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }
@@ -74,7 +74,7 @@ public partial class BlueskyAgent
     /// <exception cref="AuthenticationRequiredException">Thrown when the current agent is not authenticated.</exception>
     public async Task<AtProtoHttpResult<PagedReadOnlyCollection<AtProtoRepositoryRecord<ReferenceListOptOut>>>> ListReferenceListOptOuts()
     {
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }

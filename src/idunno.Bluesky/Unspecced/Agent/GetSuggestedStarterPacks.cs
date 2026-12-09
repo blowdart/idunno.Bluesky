@@ -34,7 +34,7 @@ public partial class BlueskyAgent
 #pragma warning disable BSKYUnspecced
         return await BlueskyServer.GetSuggestedStarterPacks(
             limit,
-            service: IsAuthenticated ? Service : ReadOnlyServiceUri,
+            service: HasCredentials ? Service : ReadOnlyServiceUri,
             accessCredentials: Credentials,
             httpClient: HttpClient,
             onCredentialsUpdated: InternalOnCredentialsUpdatedCallBack,
@@ -68,7 +68,7 @@ public partial class BlueskyAgent
 #pragma warning disable BSKYUnspecced
         return await BlueskyServer.GetSuggestedStarterPacksWithRecommendation(
             limit,
-            service: IsAuthenticated ? Service : ReadOnlyServiceUri,
+            service: HasCredentials ? Service : ReadOnlyServiceUri,
             accessCredentials: Credentials,
             httpClient: HttpClient,
             onCredentialsUpdated: InternalOnCredentialsUpdatedCallBack,

@@ -17,7 +17,7 @@ public partial class BlueskyAgent
     public async Task<AtProtoHttpResult<ChatStatus>> GetActorChatStatus(
         CancellationToken cancellationToken = default)
     {
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }

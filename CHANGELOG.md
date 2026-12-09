@@ -2,6 +2,34 @@
 
 ## 10.0.0 - *Unreleased*
 
+### ⚠️ Breaking Changes
+
+#### idunno.AtProto
+
+* Access and service credentials expose `AccessToken` instead of `AccessJwt`, and credential constructor and factory parameters use `accessToken`. The protocol's `accessJwt` and `refreshJwt` fields are unchanged.
+* `ServiceCredential` treats service-auth tokens as opaque strings and no longer parses them as JWTs. Its `Did` and `ExpiresOn` properties are removed, it no longer implements `IAccessCredential`, and a token without an audience is no longer rejected.
+* `Agent.IsAuthenticated` is replaced by `HasCredentials`, which reports locally held credentials rather than server acceptance. Credential DIDs may be unknown, and an unknown expiry is represented by `DateTimeOffset.MaxValue`. Constructing an `AccessTokenCredential` requires its service and accepts a separately supplied DID.
+* `AtProtoAgent.RefreshCredentials()` returns `CredentialRefreshResult` rather than `bool`. OAuth responses must supply the account DID and granted scope, and refresh responses must specify a DPoP token type; saved OAuth access credentials without a granted scope are refreshed when explicitly restored.
+* Service-auth requests reject account credentials bound to a different issuing service.
+
+#### idunno.Bluesky.AspNet.Authentication
+
+* ASP.NET credential stores still order updates by expiry, which can discard or overwrite rotated credentials when expiry is unknown, unchanged, or decreases. Revision-based ordering is tracked in [#779](https://github.com/blowdart/idunno.Bluesky/issues/779).
+
+### ➕ Added
+
+#### idunno.AtProto
+
+* Treat OAuth and password-session access tokens as opaque. The agent uses authentication-response metadata for identity, expiry and granted scope, and supports a configurable fallback refresh interval and safe pre-send retry attempts.
+* An `ExpiredToken` response can trigger a credential refresh. The original request is not replayed; its result includes the refresh outcome. Credential persistence can be awaited through `CredentialsUpdatedAsync`.
+
+### 🟢 Changed
+
+#### Samples
+
+* Display access-token expiry from authentication metadata without decoding the token, and demonstrate background refresh without modifying the agent's internal timer.
+* Preserve stored credentials on nonterminal refresh failures in the agent-events and React BFF samples; the BFF does not automatically repeat exchanges with uncertain outcomes.
+
 ## 9.0.0 - 2026-12-06
 
 🎉 **New** AT Protocol Spaces support for permissioned data and managed spaces. See the [Spaces public beta announcement](https://atproto.com/blog/the-spaces-public-beta-is-now-live).

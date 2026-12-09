@@ -256,7 +256,7 @@ internal static class BffEndpoints
         await gateWait;
         try
         {
-            if (!sessions.IsValid(session))
+            if (!sessions.IsValid(session) || !session.Client.HasCredentials)
             {
                 if (!session.Closed)
                 {
@@ -267,31 +267,73 @@ internal static class BffEndpoints
                 return allowAnonymous ? await action(null) : Unauthorized();
             }
 
+            if (refresh && session.RefreshBlocked)
+            {
+                return RefreshBlocked();
+            }
+
             if (refresh && session.Client.TokenExpiresAt <= context.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow().AddMinutes(1))
             {
                 // The same agent survives requests, so refresh and DPoP nonce changes remain server-side.
                 // The session gate serializes refresh, API writes, logout and expiry cleanup.
-                bool refreshed;
+                (CredentialRefreshStatus Status, string? Error) refreshResult;
                 try
                 {
-                    refreshed = await session.Client.RefreshAsync(context.RequestAborted);
+                    refreshResult = await session.Client.RefreshAsync(context.RequestAborted);
                 }
                 catch
                 {
-                    sessions.Remove(id!, session);
-                    await context.SignOutAsync(CookieScheme);
+                    session.RefreshBlocked = true;
                     throw;
                 }
 
-                if (!refreshed)
+                if (!session.Client.HasCredentials)
                 {
                     sessions.Remove(id!, session);
                     await context.SignOutAsync(CookieScheme);
                     return Unauthorized();
                 }
+
+                if (refreshResult.Status == CredentialRefreshStatus.NotSent)
+                {
+                    return Results.Json(new ApiError("Credential refresh was not sent. Retry the request."), statusCode: StatusCodes.Status503ServiceUnavailable);
+                }
+
+                if (refreshResult.Status == CredentialRefreshStatus.Rejected &&
+                    string.Equals(refreshResult.Error, "invalid_grant", StringComparison.Ordinal))
+                {
+                    sessions.Remove(id!, session);
+                    await context.SignOutAsync(CookieScheme);
+                    return Unauthorized();
+                }
+
+                if (refreshResult.Status != CredentialRefreshStatus.Succeeded)
+                {
+                    session.RefreshBlocked = true;
+                    return RefreshBlocked();
+                }
             }
 
-            return await action(session);
+            try
+            {
+                return await action(session);
+            }
+            catch (BffException failure) when (failure.RefreshStatus is not null)
+            {
+                if (!session.Client.HasCredentials ||
+                    (failure.RefreshStatus == CredentialRefreshStatus.Rejected &&
+                     string.Equals(failure.RefreshError, "invalid_grant", StringComparison.Ordinal)))
+                {
+                    sessions.Remove(id!, session);
+                    await context.SignOutAsync(CookieScheme);
+                }
+                else if (failure.RefreshStatus is not CredentialRefreshStatus.Succeeded and not CredentialRefreshStatus.NotSent)
+                {
+                    session.RefreshBlocked = true;
+                }
+
+                throw;
+            }
         }
         finally
         {
@@ -301,4 +343,7 @@ internal static class BffEndpoints
 
     private static IResult Unauthorized() =>
         Results.Json(new ApiError("The session has ended. Log in again."), statusCode: StatusCodes.Status401Unauthorized);
+
+    private static IResult RefreshBlocked() =>
+        Results.Json(new ApiError("Credential refresh failed. Log out and sign in again."), statusCode: StatusCodes.Status503ServiceUnavailable);
 }

@@ -44,7 +44,7 @@ public partial class AtProtoAgent
                 throw new ArgumentException("An authorization provider must supply its own client attestation.", nameof(options));
             }
 
-            Did? accountDid = sessionOptions.AuthorizationProvider is null && sessionOptions.UseAccountDelegation && IsAuthenticated ? Did : null;
+            Did? accountDid = sessionOptions.AuthorizationProvider is null && sessionOptions.UseAccountDelegation && HasCredentials ? Did : null;
 
             SpaceSession session = new(
                 agent: this,

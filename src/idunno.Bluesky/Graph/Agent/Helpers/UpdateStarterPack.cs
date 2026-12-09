@@ -81,12 +81,12 @@ public partial class BlueskyAgent
         ArgumentNullException.ThrowIfNull(uri.RecordKey);
         ArgumentOutOfRangeException.ThrowIfNotEqual(uri.Collection, CollectionNsid.StarterPack);
 
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }
 
-        if (!await IsRecordOwnedBy(uri, Did, cancellationToken).ConfigureAwait(false))
+        if (!await IsRecordOwnedBy(uri, RequireAccountDid(), cancellationToken).ConfigureAwait(false))
         {
             throw new ArgumentException("Starter pack was not created by the current user.", nameof(uri));
         }

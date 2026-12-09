@@ -53,7 +53,7 @@ public class AtProtoHttpClientMetricsTest
         AtProtoHttpClient client = new(serviceProxy: null, loggerFactory: null, meterFactory: meterFactory);
         DPoPAccessCredentials credentials = new(
             service: TestServerBuilder.DefaultUri,
-            accessJwt: JwtBuilder.CreateJwt(new Did("did:plc:test"), TestServerBuilder.DefaultUri.ToString()),
+            accessToken: JwtBuilder.CreateJwt(new Did("did:plc:test"), TestServerBuilder.DefaultUri.ToString()),
             refreshToken: "refreshToken",
             dPoPProofKey: JsonWebKeys.CreateRsaJson(),
             dPoPNonce: "initialNonce");
@@ -217,7 +217,7 @@ public class AtProtoHttpClientMetricsTest
         AccessCredentials expectedCredentials = new(
                 service: TestServerBuilder.DefaultUri,
                 authenticationType: AuthenticationType.UsernamePassword,
-                accessJwt: JwtBuilder.CreateJwt(expectedDid, TestServerBuilder.DefaultUri.ToString()),
+                accessToken: JwtBuilder.CreateJwt(expectedDid, TestServerBuilder.DefaultUri.ToString()),
                 refreshToken: "refreshToken");
 
         TestServer testServer = CreateTestServer(
@@ -331,7 +331,7 @@ public class AtProtoHttpClientMetricsTest
         AccessCredentials expectedCredentials = new(
                 service: TestServerBuilder.DefaultUri,
                 authenticationType: AuthenticationType.UsernamePassword,
-                accessJwt: JwtBuilder.CreateJwt(expectedDid, TestServerBuilder.DefaultUri.ToString()),
+                accessToken: JwtBuilder.CreateJwt(expectedDid, TestServerBuilder.DefaultUri.ToString()),
                 refreshToken: "refreshToken");
 
         TestServer testServer = CreateTestServer(
@@ -425,7 +425,7 @@ public class AtProtoHttpClientMetricsTest
         AccessCredentials expectedCredentials = new(
                 service: TestServerBuilder.DefaultUri,
                 authenticationType: AuthenticationType.UsernamePassword,
-                accessJwt: JwtBuilder.CreateJwt(expectedDid, TestServerBuilder.DefaultUri.ToString()),
+                accessToken: JwtBuilder.CreateJwt(expectedDid, TestServerBuilder.DefaultUri.ToString()),
                 refreshToken: "refreshToken");
 
         TestServer testServer = CreateTestServer(
@@ -545,7 +545,7 @@ public class AtProtoHttpClientMetricsTest
         AccessCredentials expectedCredentials = new(
                 service: TestServerBuilder.DefaultUri,
                 authenticationType: AuthenticationType.UsernamePassword,
-                accessJwt: JwtBuilder.CreateJwt(expectedDid, TestServerBuilder.DefaultUri.ToString()),
+                accessToken: JwtBuilder.CreateJwt(expectedDid, TestServerBuilder.DefaultUri.ToString()),
                 refreshToken: "refreshToken");
 
         TestServer testServer = CreateTestServer(
@@ -644,7 +644,7 @@ public class AtProtoHttpClientMetricsTest
 
         DPoPAccessCredentials expectedCredentials = new(
                 service: TestServerBuilder.DefaultUri,
-                accessJwt: JwtBuilder.CreateJwt(expectedDid, TestServerBuilder.DefaultUri.ToString()),
+                accessToken: JwtBuilder.CreateJwt(expectedDid, TestServerBuilder.DefaultUri.ToString()),
                 refreshToken: "refreshToken",
                 dPoPProofKey: dPoProofKey,
                 dPoPNonce: "initialNonce");
@@ -771,7 +771,7 @@ public class AtProtoHttpClientMetricsTest
         AccessCredentials expectedCredentials = new(
                 service: TestServerBuilder.DefaultUri,
                 authenticationType: AuthenticationType.UsernamePassword,
-                accessJwt: JwtBuilder.CreateJwt(expectedDid, TestServerBuilder.DefaultUri.ToString()),
+                accessToken: JwtBuilder.CreateJwt(expectedDid, TestServerBuilder.DefaultUri.ToString()),
                 refreshToken: "refreshToken");
 
         TestServer testServer = CreateTestServer(
@@ -878,7 +878,7 @@ public class AtProtoHttpClientMetricsTest
         AccessCredentials expectedCredentials = new(
                 service: TestServerBuilder.DefaultUri,
                 authenticationType: AuthenticationType.UsernamePassword,
-                accessJwt: JwtBuilder.CreateJwt(expectedDid, TestServerBuilder.DefaultUri.ToString()),
+                accessToken: JwtBuilder.CreateJwt(expectedDid, TestServerBuilder.DefaultUri.ToString()),
                 refreshToken: "refreshToken");
 
         TestServer testServer = CreateTestServer(
@@ -994,7 +994,7 @@ public class AtProtoHttpClientMetricsTest
         AccessCredentials expectedCredentials = new(
                 service: TestServerBuilder.DefaultUri,
                 authenticationType: AuthenticationType.UsernamePassword,
-                accessJwt: JwtBuilder.CreateJwt(expectedDid, TestServerBuilder.DefaultUri.ToString()),
+                accessToken: JwtBuilder.CreateJwt(expectedDid, TestServerBuilder.DefaultUri.ToString()),
                 refreshToken: "refreshToken");
 
         TestServer testServer = CreateTestServer(
@@ -1097,7 +1097,7 @@ public class AtProtoHttpClientMetricsTest
         AccessCredentials expectedCredentials = new(
                 service: TestServerBuilder.DefaultUri,
                 authenticationType: AuthenticationType.UsernamePassword,
-                accessJwt: JwtBuilder.CreateJwt(expectedDid, TestServerBuilder.DefaultUri.ToString()),
+                accessToken: JwtBuilder.CreateJwt(expectedDid, TestServerBuilder.DefaultUri.ToString()),
                 refreshToken: "refreshToken");
 
         TestServer testServer = CreateTestServer(
@@ -1192,7 +1192,7 @@ public class AtProtoHttpClientMetricsTest
         AccessCredentials expectedCredentials = new(
                 service: TestServerBuilder.DefaultUri,
                 authenticationType: AuthenticationType.UsernamePassword,
-                accessJwt: JwtBuilder.CreateJwt(expectedDid, TestServerBuilder.DefaultUri.ToString()),
+                accessToken: JwtBuilder.CreateJwt(expectedDid, TestServerBuilder.DefaultUri.ToString()),
                 refreshToken: "refreshToken");
 
         TestServer testServer = CreateTestServer(
@@ -1314,7 +1314,7 @@ public class AtProtoHttpClientMetricsTest
         AccessCredentials expectedCredentials = new(
                 service: TestServerBuilder.DefaultUri,
                 authenticationType: AuthenticationType.UsernamePassword,
-                accessJwt: JwtBuilder.CreateJwt(expectedDid, TestServerBuilder.DefaultUri.ToString()),
+                accessToken: JwtBuilder.CreateJwt(expectedDid, TestServerBuilder.DefaultUri.ToString()),
                 refreshToken: "refreshToken");
 
         TestServer testServer = CreateTestServer(
@@ -1413,7 +1413,7 @@ public class AtProtoHttpClientMetricsTest
 
         DPoPAccessCredentials expectedCredentials = new(
                 service: TestServerBuilder.DefaultUri,
-                accessJwt: JwtBuilder.CreateJwt(expectedDid, TestServerBuilder.DefaultUri.ToString()),
+                accessToken: JwtBuilder.CreateJwt(expectedDid, TestServerBuilder.DefaultUri.ToString()),
                 refreshToken: "refreshToken",
                 dPoPProofKey: dPoProofKey,
                 dPoPNonce: "initialNonce");
@@ -1541,7 +1541,7 @@ public class AtProtoHttpClientMetricsTest
         AccessCredentials expectedCredentials = new(
                 service: TestServerBuilder.DefaultUri,
                 authenticationType: AuthenticationType.UsernamePassword,
-                accessJwt: JwtBuilder.CreateJwt(expectedDid, TestServerBuilder.DefaultUri.ToString()),
+                accessToken: JwtBuilder.CreateJwt(expectedDid, TestServerBuilder.DefaultUri.ToString()),
                 refreshToken: "refreshToken");
 
         TestServer testServer = CreateTestServer(
@@ -1691,7 +1691,7 @@ public class AtProtoHttpClientMetricsTest
                     return;
                 }
 
-                if (request.Headers.Authorization.ToString() != $"Bearer {expectedCredentials.AccessJwt}")
+                if (request.Headers.Authorization.ToString() != $"Bearer {expectedCredentials.AccessToken}")
                 {
                     response.StatusCode = 403;
                     return;

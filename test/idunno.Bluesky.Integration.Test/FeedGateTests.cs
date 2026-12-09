@@ -29,8 +29,9 @@ public class FeedGateTests
     private static AccessCredentials CreateCredentials() => new(
         service: TestServerBuilder.DefaultUri,
         authenticationType: AuthenticationType.UsernamePassword,
-        accessJwt: JwtBuilder.CreateJwt(s_did, TestServerBuilder.DefaultUri.ToString()),
-        refreshToken: "refreshToken");
+        accessToken: JwtBuilder.CreateJwt(s_did, TestServerBuilder.DefaultUri.ToString()),
+        refreshToken: "refreshToken",
+        did: s_did);
 
     private static TestServer CreatePutRecordServer(Action<string> captureBody)
     {

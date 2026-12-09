@@ -1140,7 +1140,7 @@ public sealed class SpaceSession : IAsyncDisposable
     /// <returns>The new credential, or the failed delegation or authorization result.</returns>
     private async Task<AtProtoHttpResult<SpaceCredential>> RefreshCredentialAsync(CancellationToken cancellationToken)
     {
-        if (_accountDid is not null && (!_agent.IsAuthenticated || _agent.Did != _accountDid))
+        if (_accountDid is not null && (!_agent.HasCredentials || _agent.Did != _accountDid))
         {
             throw new AuthenticationRequiredException();
         }

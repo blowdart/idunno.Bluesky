@@ -278,8 +278,11 @@ public class PolicyCliTests
             $$"""{"sub":"{{Issuer}}","exp":{{instant.AddHours(1).ToUnixTimeSeconds()}}}"""))
             .TrimEnd('=').Replace('+', '-').Replace('/', '_');
         labeler.Credentials = new(
-            service: pds, authenticationType: AuthenticationType.UsernamePassword,
-            accessJwt: $"{header}.{claims}.", refreshToken: "test-refresh");
+            service: pds,
+            authenticationType: AuthenticationType.UsernamePassword,
+            accessToken: $"{header}.{claims}.",
+            refreshToken: "test-refresh",
+            did: new Did(Issuer));
         (bool succeeded, HttpStatusCode status, string? error) = await Program.WritePolicyRecordAsync(
             labeler: labeler, policy: Definition().ToPolicy(), previousCid: create ? null : RecordCid,
             cancellationToken: TestContext.Current.CancellationToken);
@@ -340,7 +343,7 @@ public class PolicyCliTests
         : AtProtoAgent(service, httpClientFactory, new() { EnableBackgroundTokenRefresh = false })
     {
         /// <inheritdoc/>
-        public override bool IsAuthenticated => Credentials is not null && Did is not null;
+        public override bool HasCredentials => Credentials is not null && Did is not null;
     }
 
     /// <summary>Checks the actual SDK request and supplies deterministic conditional-write outcomes.</summary>

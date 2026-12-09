@@ -24,13 +24,13 @@ public partial class BlueskyAgent
     public async Task<AtProtoHttpResult<AtProtoRepositoryRecord<Service>>> GetLabelerDeclarationRecord(
         CancellationToken cancellationToken = default)
     {
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }
 
         return await GetRecord<Service>(
-            new AtUri($"at://{Did}/{CollectionNsid.LabelerDeclaration}/self"),
+            new AtUri($"at://{RequireAccountDid()}/{CollectionNsid.LabelerDeclaration}/self"),
             service: Service,
             jsonSerializerOptions: BlueskyServer.BlueskyJsonSerializerOptions,
             cancellationToken: cancellationToken).ConfigureAwait(false);

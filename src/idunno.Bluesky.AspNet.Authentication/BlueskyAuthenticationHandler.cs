@@ -686,7 +686,7 @@ public class BlueskyAuthenticationHandler : SignInAuthenticationHandler<BlueskyA
         {
             using BlueskyAgent agent = new(new ClaimsPrincipal(storedIdentity), HttpClientFactory, CreateAgentOptions());
 
-            if (!agent.IsAuthenticated)
+            if (!agent.HasCredentials)
             {
                 return;
             }
@@ -822,8 +822,8 @@ public class BlueskyAuthenticationHandler : SignInAuthenticationHandler<BlueskyA
 
                         try
                         {
-                            bool refreshCredentialsResult = await agent.RefreshCredentials(cancellationToken: CancellationToken.None).ConfigureAwait(false);
-                            if (!refreshCredentialsResult || !agent.IsAuthenticated)
+                            CredentialRefreshResult refreshCredentialsResult = await agent.RefreshCredentials(cancellationToken: CancellationToken.None).ConfigureAwait(false);
+                            if (!refreshCredentialsResult.Succeeded || !agent.HasCredentials)
                             {
                                 // A refresh can fail because another request refreshed concurrently and consumed the single use refresh token, so
                                 // check whether the store now holds usable credentials before signing the user out.
@@ -844,8 +844,12 @@ public class BlueskyAuthenticationHandler : SignInAuthenticationHandler<BlueskyA
                                     return AuthenticateResult.Success(hydratedTicket);
                                 }
 
-                                CurrentUserDid = null;
-                                await IdentityStore.Remove(refreshingFor).ConfigureAwait(false);
+                                if (refreshCredentialsResult.Status == CredentialRefreshStatus.Rejected &&
+                                    string.Equals(refreshCredentialsResult.Error?.Error, "invalid_grant", StringComparison.Ordinal))
+                                {
+                                    CurrentUserDid = null;
+                                    await IdentityStore.Remove(refreshingFor).ConfigureAwait(false);
+                                }
                                 _metrics.AccessTokensRefreshFailures.Add(1);
 
                                 return AuthenticateResults.s_tokenRefreshFailed;

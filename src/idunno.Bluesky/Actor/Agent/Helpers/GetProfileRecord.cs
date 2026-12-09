@@ -27,12 +27,12 @@ public partial class BlueskyAgent
     public async Task<AtProtoHttpResult<AtProtoRepositoryRecord<Profile>>> GetProfileRecord(
         CancellationToken cancellationToken = default)
     {
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }
 
-        AtUri profileUri = new($"at://{Did}/{CollectionNsid.Profile}/self");
+        AtUri profileUri = new($"at://{RequireAccountDid()}/{CollectionNsid.Profile}/self");
 
         return await GetRecord<Profile>(
             profileUri,

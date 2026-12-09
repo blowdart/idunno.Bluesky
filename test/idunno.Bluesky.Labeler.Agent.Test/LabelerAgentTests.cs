@@ -59,7 +59,7 @@ public sealed class LabelerAgentTests
 
         labeler.Dispose();
 
-        Assert.False(labeler.AccountAgent.IsAuthenticated);
+        Assert.False(labeler.AccountAgent.HasCredentials);
     }
 
     [Fact]
@@ -75,7 +75,7 @@ public sealed class LabelerAgentTests
 
         labeler.Dispose();
 
-        Assert.True(accountAgent.IsAuthenticated);
+        Assert.True(accountAgent.HasCredentials);
     }
 
     [Fact]
@@ -477,7 +477,7 @@ public sealed class LabelerAgentTests
             cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.True(result.Succeeded);
-        Assert.True(agent.IsAuthenticated);
+        Assert.True(agent.HasCredentials);
     }
 
     private static TestServerFixture CreateServer(Func<HttpContext, Task>? handler = null)

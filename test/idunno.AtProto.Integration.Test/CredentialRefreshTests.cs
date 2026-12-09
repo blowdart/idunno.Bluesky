@@ -2,6 +2,7 @@
 // Licensed under the MIT License.
 
 using System.Diagnostics.CodeAnalysis;
+using System.Net;
 using System.Reflection;
 using System.Text.Json;
 
@@ -45,7 +46,7 @@ public class CredentialRefreshTests
 
             for (int i = 0; i < 4; i++)
             {
-                Assert.True(await agent.RefreshCredentials(TestContext.Current.CancellationToken));
+                Assert.True((await agent.RefreshCredentials(TestContext.Current.CancellationToken)).Succeeded);
 
                 Assert.Same(initialTimer, GetRefreshTimer(agent));
             }
@@ -55,14 +56,14 @@ public class CredentialRefreshTests
     [Fact]
     public async Task AQueuedRefreshTimerCallbackDoesNotDisableANewerSchedule()
     {
-        FakeTimeProvider timeProvider = new(DateTimeOffset.UtcNow);
+        FakeTimeProvider timeProvider = new(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
         RefreshTestServer refreshTestServer = new(this, timeProvider);
 
         using AtProtoAgent agent = CreateAgent(refreshTestServer, timeProvider);
         await Login(agent);
 
         Assert.True(IsRefreshTimerEnabled(agent));
-        Assert.True(await agent.RefreshCredentials(TestContext.Current.CancellationToken));
+        Assert.True((await agent.RefreshCredentials(TestContext.Current.CancellationToken)).Succeeded);
         Assert.True(IsRefreshTimerEnabled(agent));
 
         int refreshCount = refreshTestServer.RefreshCount;
@@ -84,14 +85,14 @@ public class CredentialRefreshTests
         {
             await Login(agent);
 
-            Assert.True(await agent.RefreshCredentials(TestContext.Current.CancellationToken));
+            Assert.True((await agent.RefreshCredentials(TestContext.Current.CancellationToken)).Succeeded);
 
             Assert.True(IsRefreshTimerEnabled(agent));
         }
     }
 
     [Fact]
-    public async Task AFailedBackgroundRefreshRestartsTheRefreshTimerSoTheRefreshIsRetried()
+    public async Task ARejectedBackgroundRefreshDoesNotRetryTheSentRequest()
     {
         RefreshTestServer refreshTestServer = new(this);
 
@@ -103,51 +104,96 @@ public class CredentialRefreshTests
 
             await InvokeBackgroundRefresh(agent);
 
-            // A single transient failure must not silently end background refresh for the lifetime of the agent.
             ITimer? timer = GetRefreshTimer(agent);
 
             Assert.NotNull(timer);
-            Assert.True(IsRefreshTimerEnabled(agent));
+            Assert.False(IsRefreshTimerEnabled(agent));
+            Assert.Equal(1, refreshTestServer.RefreshAttemptCount);
         }
     }
 
     [Fact]
-    public async Task AFailedRefreshOfANearExpiryTokenIssuedAtLoginStillSchedulesARetry()
+    public async Task ABackgroundRefreshQueuedBehindASentFailureDoesNotReuseTheToken()
     {
-        FakeTimeProvider timeProvider = new(DateTimeOffset.UtcNow);
+        RefreshTestServer server = new(this) { GateRefresh = true, FailRefresh = true };
+        using AtProtoAgent agent = CreateAgent(server);
+        await Login(agent);
+
+        Task<CredentialRefreshResult> manualRefresh = agent.RefreshCredentials(TestContext.Current.CancellationToken);
+        await server.RefreshEntered.Task.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+
+        TaskCompletionSource backgroundQueued = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        agent.CredentialRefreshQueueing = () =>
+        {
+            backgroundQueued.TrySetResult();
+            return Task.CompletedTask;
+        };
+        Task backgroundRefresh = InvokeBackgroundRefresh(agent);
+        await backgroundQueued.Task.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+
+        server.ReleaseRefresh.TrySetResult();
+        Assert.Equal(CredentialRefreshStatus.Rejected, (await manualRefresh).Status);
+        await backgroundRefresh.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+
+        Assert.Equal(1, server.RefreshAttemptCount);
+        Assert.False(IsRefreshTimerEnabled(agent));
+    }
+
+    [Fact]
+    public async Task PasswordRefreshUsesTheFallbackIntervalRatherThanTokenExpiry()
+    {
+        FakeTimeProvider timeProvider = new(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
         RefreshTestServer refreshTestServer = new(this, timeProvider)
         {
-            // Short enough that StartTokenRefreshTimer refreshes immediately instead of creating the timer.
-            AccessJwtLifetime = TimeSpan.FromSeconds(30),
-            FailRefresh = true,
-            GateRefresh = true
+            AccessJwtLifetime = TimeSpan.FromSeconds(30)
         };
 
         using (AtProtoAgent agent = CreateAgent(refreshTestServer, timeProvider))
         {
-            TaskCompletionSource refreshFailed = new(TaskCreationOptions.RunContinuationsAsynchronously);
-            agent.TokenRefreshFailed += (_, _) => refreshFailed.TrySetResult();
-
-            try
-            {
-                await Login(agent);
-
-                timeProvider.Advance(TimeSpan.FromSeconds(1));
-                await refreshTestServer.RefreshEntered.Task.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
-            }
-            finally
-            {
-                refreshTestServer.ReleaseRefresh.TrySetResult();
-            }
-
-            await refreshFailed.Task.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
-            await WaitForRefreshTimerEnabled(agent, TestContext.Current.CancellationToken);
-
-            ITimer? timer = GetRefreshTimer(agent);
-
-            Assert.NotNull(timer);
+            await Login(agent);
             Assert.True(IsRefreshTimerEnabled(agent));
+            Assert.Equal(TimeSpan.FromHours(1).TotalMilliseconds, GetRefreshTimerInterval(agent));
+            Assert.Equal(0, refreshTestServer.RefreshAttemptCount);
         }
+    }
+
+    [Fact]
+    public async Task ALongFallbackIntervalDoesNotRefreshBeforeItsDeadline()
+    {
+        FakeTimeProvider clock = new(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
+        RefreshTestServer server = new(this, clock) { GateRefresh = true };
+        using AtProtoAgent agent = CreateAgent(server, clock);
+        agent.Options!.CredentialRefreshFallbackInterval = TimeSpan.FromDays(60);
+        TaskCompletionSource refreshQueued = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource credentialsUpdated = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        agent.CredentialRefreshQueueing = () =>
+        {
+            refreshQueued.TrySetResult();
+            return Task.CompletedTask;
+        };
+        agent.CredentialsUpdatedAsync = (_, _) =>
+        {
+            credentialsUpdated.TrySetResult();
+            return Task.CompletedTask;
+        };
+        await Login(agent);
+
+        try
+        {
+            clock.Advance(TimeSpan.FromDays(30));
+            Assert.False(refreshQueued.Task.IsCompleted);
+            clock.Advance(TimeSpan.FromDays(30) - TimeSpan.FromSeconds(1));
+            Assert.False(refreshQueued.Task.IsCompleted);
+            clock.Advance(TimeSpan.FromSeconds(1));
+            await server.RefreshEntered.Task.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        }
+        finally
+        {
+            server.ReleaseRefresh.TrySetResult();
+        }
+
+        await credentialsUpdated.Task.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        Assert.Equal(1, server.RefreshAttemptCount);
     }
 
     [Fact]
@@ -161,18 +207,18 @@ public class CredentialRefreshTests
 
             AccessCredentials originalCredentials = agent.Credentials!;
 
-            Assert.True(await agent.RefreshCredentials(originalCredentials, TestContext.Current.CancellationToken));
+            Assert.True((await agent.RefreshCredentials(originalCredentials, TestContext.Current.CancellationToken)).Succeeded);
             Assert.Equal(1, refreshTestServer.RefreshCount);
 
             for (int i = 0; i < 2; i++)
             {
-                Assert.True(await agent.RefreshCredentials(TestContext.Current.CancellationToken));
+                Assert.True((await agent.RefreshCredentials(TestContext.Current.CancellationToken)).Succeeded);
             }
 
             Assert.Equal(3, refreshTestServer.RefreshCount);
 
             // Remembering only the most recently spent token would let this stale credential present a spent token.
-            Assert.True(await agent.RefreshCredentials(originalCredentials, TestContext.Current.CancellationToken));
+            Assert.True((await agent.RefreshCredentials(originalCredentials, TestContext.Current.CancellationToken)).Succeeded);
             Assert.Equal(3, refreshTestServer.RefreshCount);
         }
     }
@@ -186,7 +232,7 @@ public class CredentialRefreshTests
         {
             await Login(agent);
 
-            Assert.True(await agent.RefreshCredentials(TestContext.Current.CancellationToken));
+            Assert.True((await agent.RefreshCredentials(TestContext.Current.CancellationToken)).Succeeded);
             Assert.NotEmpty(GetExchangedRefreshTokens(agent));
 
             await agent.Logout(TestContext.Current.CancellationToken);
@@ -194,6 +240,139 @@ public class CredentialRefreshTests
             // A spent refresh token must not outlive the session it belonged to.
             Assert.Empty(GetExchangedRefreshTokens(agent));
         }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ReplacingCredentialsDoesNotApplyAnotherServicesRefreshHistory(bool replaceDuringRefresh)
+    {
+        RefreshTestServer server = new(this) { GateRefresh = replaceDuringRefresh };
+        using AtProtoAgent agent = CreateAgent(server);
+        await Login(agent);
+        AccessCredentials originalCredentials = agent.Credentials!;
+        Task<CredentialRefreshResult> originalRefresh = agent.RefreshCredentials(TestContext.Current.CancellationToken);
+
+        try
+        {
+            if (replaceDuringRefresh)
+            {
+                await server.RefreshEntered.Task.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+            }
+            else
+            {
+                Assert.True((await originalRefresh).Succeeded);
+            }
+
+            agent.Credentials = new AccessCredentials(
+                service: new Uri("https://other.invalid"),
+                authenticationType: AuthenticationType.UsernamePassword,
+                accessToken: "replacement-access-token",
+                refreshToken: originalCredentials.RefreshToken,
+                did: new Did(ExpectedDid));
+        }
+        finally
+        {
+            server.ReleaseRefresh.TrySetResult();
+        }
+
+        if (replaceDuringRefresh)
+        {
+            Assert.Equal(CredentialRefreshStatus.Superseded, (await originalRefresh).Status);
+        }
+
+        Assert.True((await agent.RefreshCredentials(TestContext.Current.CancellationToken)).Succeeded);
+        Assert.Equal(2, server.RefreshAttemptCount);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ReassigningEquivalentCredentialsKeepsSpentRefreshTokensProtected(bool replaceDuringRefresh)
+    {
+        RefreshTestServer server = new(this) { GateRefresh = replaceDuringRefresh };
+        using AtProtoAgent agent = CreateAgent(server);
+        await Login(agent);
+        AccessCredentials originalCredentials = agent.Credentials!;
+        Task<CredentialRefreshResult> originalRefresh = agent.RefreshCredentials(TestContext.Current.CancellationToken);
+
+        try
+        {
+            if (replaceDuringRefresh)
+            {
+                await server.RefreshEntered.Task.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+            }
+            else
+            {
+                Assert.True((await originalRefresh).Succeeded);
+            }
+
+            AccessCredentials current = agent.Credentials!;
+            agent.Credentials = new AccessCredentials(
+                service: current.Service,
+                authenticationType: current.AuthenticationType,
+                accessToken: current.AccessToken,
+                refreshToken: current.RefreshToken,
+                did: current.Did,
+                expiresOn: current.ExpiresOn);
+        }
+        finally
+        {
+            server.ReleaseRefresh.TrySetResult();
+        }
+
+        if (replaceDuringRefresh)
+        {
+            Assert.Equal(CredentialRefreshStatus.Superseded, (await originalRefresh).Status);
+        }
+
+        await agent.RefreshCredentials(originalCredentials, TestContext.Current.CancellationToken);
+        Assert.Equal(1, server.RefreshAttemptCount);
+    }
+
+    [Fact]
+    public async Task SuppliedRefreshCredentialsAreNotConfusedWithAnotherServicesSpentToken()
+    {
+        RefreshTestServer server = new(this);
+        using AtProtoAgent agent = CreateAgent(server);
+        await Login(agent);
+        string originalRefreshToken = agent.Credentials!.RefreshToken;
+        Assert.True((await agent.RefreshCredentials(TestContext.Current.CancellationToken)).Succeeded);
+
+        RefreshCredential otherService = new(
+            service: new Uri("https://other.invalid"),
+            authenticationType: AuthenticationType.UsernamePassword,
+            value: originalRefreshToken);
+        CredentialRefreshResult result = await agent.RefreshCredentials(otherService, TestContext.Current.CancellationToken);
+
+        Assert.True(result.Succeeded);
+        Assert.Equal(2, server.RefreshAttemptCount);
+        Assert.Equal(otherService.Service, agent.Credentials!.Service);
+    }
+
+    [Fact]
+    public async Task MutatingASuppliedRefreshCredentialDoesNotChangeTheExchangeInFlight()
+    {
+        RefreshTestServer server = new(this) { GateRefresh = true };
+        using AtProtoAgent agent = CreateAgent(server);
+        await Login(agent);
+        AccessCredentials original = agent.Credentials!;
+        RefreshCredential supplied = new(original);
+        Task<CredentialRefreshResult> refresh = agent.RefreshCredentials(supplied, TestContext.Current.CancellationToken);
+
+        try
+        {
+            await server.RefreshEntered.Task.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+            supplied.RefreshToken = "different-refresh-token";
+        }
+        finally
+        {
+            server.ReleaseRefresh.TrySetResult();
+        }
+
+        Assert.True((await refresh).Succeeded);
+        Assert.True((await agent.RefreshCredentials(original, TestContext.Current.CancellationToken)).Succeeded);
+        Assert.Equal(1, server.RefreshAttemptCount);
     }
 
     [Fact]
@@ -207,11 +386,11 @@ public class CredentialRefreshTests
 
             AccessCredentials originalCredentials = agent.Credentials!;
 
-            Assert.True(await agent.RefreshCredentials(originalCredentials, TestContext.Current.CancellationToken));
+            Assert.True((await agent.RefreshCredentials(originalCredentials, TestContext.Current.CancellationToken)).Succeeded);
             Assert.Equal(1, refreshTestServer.RefreshCount);
 
             // Refresh tokens are single use, so a caller which lost the race to refresh must not present the spent token.
-            Assert.True(await agent.RefreshCredentials(originalCredentials, TestContext.Current.CancellationToken));
+            Assert.True((await agent.RefreshCredentials(originalCredentials, TestContext.Current.CancellationToken)).Succeeded);
             Assert.Equal(1, refreshTestServer.RefreshCount);
         }
     }
@@ -227,16 +406,16 @@ public class CredentialRefreshTests
 
             AccessCredentials originalCredentials = agent.Credentials!;
 
-            Task<bool>[] refreshes =
+            Task<CredentialRefreshResult>[] refreshes =
             [
                 .. Enumerable.Range(0, 8).Select(_ => Task.Run(
                     () => agent.RefreshCredentials(originalCredentials, TestContext.Current.CancellationToken),
                     TestContext.Current.CancellationToken))
             ];
 
-            bool[] results = await Task.WhenAll(refreshes);
+            CredentialRefreshResult[] results = await Task.WhenAll(refreshes);
 
-            Assert.All(results, Assert.True);
+            Assert.All(results, result => Assert.True(result.Succeeded));
             Assert.Equal(1, refreshTestServer.RefreshCount);
         }
     }
@@ -252,7 +431,7 @@ public class CredentialRefreshTests
 
             AccessCredentials originalCredentials = agent.Credentials!;
 
-            Task<bool> refresh = Task.Run(
+            Task<CredentialRefreshResult> refresh = Task.Run(
                 () => agent.RefreshCredentials(originalCredentials, TestContext.Current.CancellationToken),
                 TestContext.Current.CancellationToken);
 
@@ -262,7 +441,8 @@ public class CredentialRefreshTests
                 new Uri($"https://{DomainName}"),
                 AuthenticationType.UsernamePassword,
                 JwtBuilder.CreateJwt(new Did(ExpectedDid), $"did:web:{DomainName}"),
-                "replacementRefreshToken");
+                "replacementRefreshToken",
+                new Did(ExpectedDid));
 
             agent.Credentials = replacementCredentials;
 
@@ -270,7 +450,7 @@ public class CredentialRefreshTests
 
             // The refresh started against credentials which have since been replaced, so what it was issued is discarded
             // rather than published over whatever replaced them.
-            Assert.False(await refresh);
+            Assert.Equal(CredentialRefreshStatus.Superseded, (await refresh).Status);
             Assert.Same(replacementCredentials, agent.Credentials);
         }
     }
@@ -284,7 +464,7 @@ public class CredentialRefreshTests
         {
             await Login(agent);
 
-            Task<bool> refresh = Task.Run(
+            Task<CredentialRefreshResult> refresh = Task.Run(
                 () => agent.RefreshCredentials(agent.Credentials!, TestContext.Current.CancellationToken),
                 TestContext.Current.CancellationToken);
 
@@ -306,17 +486,17 @@ public class CredentialRefreshTests
                 await Task.WhenAll(refresh, logout).WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
             }
 
-            Assert.True(await refresh);
+            Assert.True((await refresh).Succeeded);
 
             await logout;
 
-            Assert.False(agent.IsAuthenticated);
+            Assert.False(agent.HasCredentials);
             Assert.Null(agent.Credentials);
         }
     }
 
     [Fact]
-    public async Task AFailedUserInitiatedRefreshRestartsTheRefreshTimerSoTheRefreshIsRetried()
+    public async Task ARejectedManualRefreshDoesNotScheduleARepeatExchange()
     {
         RefreshTestServer refreshTestServer = new(this);
 
@@ -326,19 +506,17 @@ public class CredentialRefreshTests
 
             refreshTestServer.FailRefresh = true;
 
-            Assert.False(await agent.RefreshCredentials(TestContext.Current.CancellationToken));
+            Assert.Equal(CredentialRefreshStatus.Rejected, (await agent.RefreshCredentials(TestContext.Current.CancellationToken)).Status);
 
-            // A refresh started by the caller stops the timer just as a background refresh does, so a failure must not
-            // leave it stopped either, otherwise one failed call silently ends background refresh for the agent's lifetime.
             ITimer? timer = GetRefreshTimer(agent);
 
             Assert.NotNull(timer);
-            Assert.True(IsRefreshTimerEnabled(agent));
+            Assert.False(IsRefreshTimerEnabled(agent));
         }
     }
 
     [Fact]
-    public async Task ARefreshWhichThrowsRestartsTheRefreshTimerSoTheRefreshIsRetried()
+    public async Task ARefreshAcceptsAnOpaqueAccessToken()
     {
         RefreshTestServer refreshTestServer = new(this);
 
@@ -346,20 +524,42 @@ public class CredentialRefreshTests
         {
             await Login(agent);
 
-            refreshTestServer.IssueUnvalidatableAccessJwtOnRefresh = true;
+            refreshTestServer.IssueOpaqueAccessTokenOnRefresh = true;
 
-            await Assert.ThrowsAsync<SecurityTokenValidationException>(
-                () => agent.RefreshCredentials(TestContext.Current.CancellationToken));
+            Assert.True((await agent.RefreshCredentials(TestContext.Current.CancellationToken)).Succeeded);
 
-            ITimer? timer = GetRefreshTimer(agent);
-
-            Assert.NotNull(timer);
+            Assert.Equal("opaque-access-token", agent.Credentials!.AccessToken);
             Assert.True(IsRefreshTimerEnabled(agent));
         }
     }
 
+    [Theory]
+    [InlineData("", "new-refresh-token")]
+    [InlineData("  ", "new-refresh-token")]
+    [InlineData("new-access-token", "")]
+    [InlineData("new-access-token", "  ")]
+    public async Task ARefreshWithInvalidTokenValuesDoesNotPublishCredentials(string accessToken, string refreshToken)
+    {
+        RefreshTestServer server = new(this)
+        {
+            RefreshAccessToken = accessToken,
+            RefreshToken = refreshToken
+        };
+        using AtProtoAgent agent = CreateAgent(server);
+        await Login(agent);
+        AccessCredentials originalCredentials = agent.Credentials!;
+
+        CredentialRefreshResult result = await agent.RefreshCredentials(TestContext.Current.CancellationToken);
+
+        Assert.Equal(CredentialRefreshStatus.InvalidResponse, result.Status);
+        Assert.Same(originalCredentials, agent.Credentials);
+        Assert.False(IsRefreshTimerEnabled(agent));
+        Assert.False((await agent.RefreshCredentials(TestContext.Current.CancellationToken)).Succeeded);
+        Assert.Equal(1, server.RefreshAttemptCount);
+    }
+
     [Fact]
-    public async Task ARefreshTokenTheServerHasSpentIsRememberedEvenWhenTheIssuedTokenCannotBeValidated()
+    public async Task ARefreshTokenTheServerHasSpentIsRememberedWhenTheResponseHasADifferentDid()
     {
         RefreshTestServer refreshTestServer = new(this);
 
@@ -369,10 +569,11 @@ public class CredentialRefreshTests
 
             string spentRefreshToken = agent.Credentials!.RefreshToken;
 
-            refreshTestServer.IssueUnvalidatableAccessJwtOnRefresh = true;
+            refreshTestServer.IssuedDid = new Did(OtherDid);
 
-            await Assert.ThrowsAsync<SecurityTokenValidationException>(
-                () => agent.RefreshCredentials(TestContext.Current.CancellationToken));
+            CredentialRefreshResult result = await agent.RefreshCredentials(TestContext.Current.CancellationToken);
+            Assert.Equal(CredentialRefreshStatus.InvalidResponse, result.Status);
+            Assert.IsType<SecurityTokenValidationException>(result.Exception);
 
             // The server exchanged the token before the response failed validation. Forgetting that leaves the retry
             // presenting a spent token, which on a server which revokes on reuse ends the session.
@@ -393,7 +594,7 @@ public class CredentialRefreshTests
 
             refreshTestServer.FailRefresh = true;
 
-            Assert.False(await agent.RefreshCredentials(TestContext.Current.CancellationToken));
+            Assert.Equal(CredentialRefreshStatus.Rejected, (await agent.RefreshCredentials(TestContext.Current.CancellationToken)).Status);
 
             // The server never exchanged this token, so it must remain usable.
             Assert.DoesNotContain(refreshToken, GetExchangedRefreshTokens(agent));
@@ -409,22 +610,21 @@ public class CredentialRefreshTests
         {
             await Login(agent);
 
-            refreshTestServer.IssueUnvalidatableAccessJwtOnRefresh = true;
+            refreshTestServer.IssuedDid = new Did(OtherDid);
 
-            await Assert.ThrowsAsync<SecurityTokenValidationException>(
-                () => agent.RefreshCredentials(TestContext.Current.CancellationToken));
+            Assert.Equal(CredentialRefreshStatus.InvalidResponse, (await agent.RefreshCredentials(TestContext.Current.CancellationToken)).Status);
 
-            refreshTestServer.IssueUnvalidatableAccessJwtOnRefresh = false;
+            refreshTestServer.IssuedDid = new Did(ExpectedDid);
 
             // The token is remembered before the exchange completes, so that a failure part way through cannot let a retry
             // re-present it. Treating that as a completed refresh tells the caller the agent holds fresh credentials when
             // it is still holding the ones which could not be refreshed.
-            Assert.False(await agent.RefreshCredentials(TestContext.Current.CancellationToken));
+            Assert.False((await agent.RefreshCredentials(TestContext.Current.CancellationToken)).Succeeded);
         }
     }
 
     [Fact]
-    public async Task ABackgroundRefreshOfATokenSpentByAnExchangeWhichNeverCompletedKeepsRetrying()
+    public async Task ABackgroundRefreshDoesNotRetryATokenSpentByAnInvalidResponse()
     {
         RefreshTestServer refreshTestServer = new(this);
 
@@ -432,24 +632,22 @@ public class CredentialRefreshTests
         {
             await Login(agent);
 
-            refreshTestServer.IssueUnvalidatableAccessJwtOnRefresh = true;
+            refreshTestServer.IssuedDid = new Did(OtherDid);
 
-            await Assert.ThrowsAsync<SecurityTokenValidationException>(
-                () => agent.RefreshCredentials(TestContext.Current.CancellationToken));
+            Assert.Equal(CredentialRefreshStatus.InvalidResponse, (await agent.RefreshCredentials(TestContext.Current.CancellationToken)).Status);
 
             StopRefreshTimer(agent);
             Assert.False(IsRefreshTimerEnabled(agent));
 
             await InvokeBackgroundRefresh(agent);
 
-            // Reporting the remembered token as a completed refresh leaves the timer stopped, so the agent sits on
-            // credentials it never refreshed until they expire.
-            Assert.True(IsRefreshTimerEnabled(agent));
+            Assert.False(IsRefreshTimerEnabled(agent));
+            Assert.Equal(1, refreshTestServer.RefreshAttemptCount);
         }
     }
 
     [Fact]
-    public async Task ARefreshWhoseIssuedAccessTokenCannotBeValidatedRaisesTokenRefreshFailed()
+    public async Task ARefreshWhoseResponseHasADifferentDidRaisesTokenRefreshFailed()
     {
         RefreshTestServer refreshTestServer = new(this);
 
@@ -460,10 +658,9 @@ public class CredentialRefreshTests
             TokenRefreshFailedEventArgs? failure = null;
             agent.TokenRefreshFailed += (sender, e) => failure = e;
 
-            refreshTestServer.IssueUnvalidatableAccessJwtOnRefresh = true;
+            refreshTestServer.IssuedDid = new Did(OtherDid);
 
-            await Assert.ThrowsAsync<SecurityTokenValidationException>(
-                () => agent.RefreshCredentials(TestContext.Current.CancellationToken));
+            Assert.Equal(CredentialRefreshStatus.InvalidResponse, (await agent.RefreshCredentials(TestContext.Current.CancellationToken)).Status);
 
             // Without this the application has no signal that the session is over, and no chance to authenticate again.
             Assert.NotNull(failure);
@@ -498,56 +695,69 @@ public class CredentialRefreshTests
                 }
             };
 
-            Task<bool> refresh = agent.RefreshCredentials(cancellationToken);
+            Task<CredentialRefreshResult> refresh = agent.RefreshCredentials(cancellationToken);
 
             Assert.Same(refresh, await Task.WhenAny(refresh, Task.Delay(TimeSpan.FromSeconds(30), cancellationToken)));
-            Assert.False(await refresh);
+            Assert.False((await refresh).Succeeded);
             Assert.True(reentered);
         }
     }
 
     [Fact]
-    public async Task AnAccessTokenWhichIsAlreadyCloseToExpiryIsRefreshedThroughTheTimerRatherThanInline()
+    public void FallbackRefreshIntervalRejectsValuesBelowFifteenMinutes()
     {
-        FakeTimeProvider timeProvider = new(DateTimeOffset.UtcNow);
-        RefreshTestServer refreshTestServer = new(this, timeProvider)
-        {
-            // Short enough that the refresh timer start refreshes immediately rather than waiting.
-            AccessJwtLifetime = TimeSpan.FromSeconds(30)
-        };
+        AtProtoAgentOptions options = new();
+        TimeSpan belowMinimum = TimeSpan.FromMinutes(15) - TimeSpan.FromTicks(1);
+
+        Assert.Throws<ArgumentOutOfRangeException>("value", () => options.CredentialRefreshFallbackInterval = belowMinimum);
+    }
+
+    [Fact]
+    public async Task AnOpaquePasswordTokenUsesTheFallbackTimer()
+    {
+        FakeTimeProvider timeProvider = new(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
+        RefreshTestServer refreshTestServer = new(this, timeProvider);
 
         using (AtProtoAgent agent = CreateAgent(refreshTestServer, timeProvider))
         {
-            await Login(agent);
+            Assert.True(await agent.Login(new AccessCredentials(
+                service: new Uri($"https://{DomainName}"),
+                authenticationType: AuthenticationType.UsernamePassword,
+                accessToken: "opaque-access-token",
+                refreshToken: "opaque-refresh-token",
+                did: new Did(ExpectedDid)), TestContext.Current.CancellationToken));
 
-            // Refreshing inline recurses, because the refresh starts the timer whilst it still holds the refresh
-            // semaphore, and a server issuing tokens this short lived never lets that chain end.
             ITimer? timer = GetRefreshTimer(agent);
 
             Assert.NotNull(timer);
             Assert.True(IsRefreshTimerEnabled(agent));
-            Assert.Equal(TimeSpan.FromSeconds(1).TotalMilliseconds, GetRefreshTimerInterval(agent));
+            Assert.Equal(TimeSpan.FromHours(1).TotalMilliseconds, GetRefreshTimerInterval(agent));
         }
     }
 
-    [Fact]
-    public async Task IsAuthenticatedChangesToFalseWhenTheConfiguredTimeProviderReachesTheTokenExpiry()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void HasCredentialsReflectsLocalPresenceEvenWithoutAnAccountOrAfterExpiry(bool hasDid)
     {
-        FakeTimeProvider timeProvider = new(DateTimeOffset.UtcNow);
-        RefreshTestServer refreshTestServer = new(this, timeProvider)
-        {
-            AccessJwtLifetime = TimeSpan.FromMinutes(5)
-        };
-
+        FakeTimeProvider timeProvider = new(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
+        RefreshTestServer refreshTestServer = new(this, timeProvider);
         using AtProtoAgent agent = CreateAgent(refreshTestServer, timeProvider, enableBackgroundTokenRefresh: false);
 
-        await Login(agent);
+        agent.Credentials = new AccessCredentials(
+            service: new Uri($"https://{DomainName}"),
+            authenticationType: AuthenticationType.UsernamePassword,
+            accessToken: "opaque access token",
+            refreshToken: "opaque refresh token",
+            did: hasDid ? new Did(ExpectedDid) : null,
+            expiresOn: timeProvider.GetUtcNow().AddMinutes(5));
 
-        Assert.True(agent.IsAuthenticated);
-
+        Assert.True(agent.HasCredentials);
         timeProvider.Advance(TimeSpan.FromMinutes(5));
+        Assert.True(agent.HasCredentials);
 
-        Assert.False(agent.IsAuthenticated);
+        agent.Credentials = null;
+        Assert.False(agent.HasCredentials);
     }
 
     [Fact]
@@ -595,9 +805,12 @@ public class CredentialRefreshTests
 
     private static IEnumerable<string> GetExchangedRefreshTokens(AtProtoAgent agent)
     {
-        return (Queue<string>)typeof(AtProtoAgent)
+        System.Collections.IEnumerable exchanges = (System.Collections.IEnumerable)typeof(AtProtoAgent)
             .GetField("_exchangedRefreshTokens", BindingFlags.Instance | BindingFlags.NonPublic)!
             .GetValue(agent)!;
+
+        return exchanges.Cast<object>()
+            .Select(exchange => (string)exchange.GetType().GetProperty("Token")!.GetValue(exchange)!);
     }
 
     private static async Task InvokeBackgroundRefresh(AtProtoAgent agent)
@@ -622,8 +835,9 @@ public class CredentialRefreshTests
 
             refreshTestServer.IssuedDid = new Did(OtherDid);
 
-            await Assert.ThrowsAsync<SecurityTokenValidationException>(
-                () => agent.RefreshCredentials(TestContext.Current.CancellationToken));
+            CredentialRefreshResult result = await agent.RefreshCredentials(TestContext.Current.CancellationToken);
+            Assert.Equal(CredentialRefreshStatus.InvalidResponse, result.Status);
+            Assert.IsType<SecurityTokenValidationException>(result.Exception);
 
             // A server which answers with a session for another account must not re-point the agent, and everything
             // built on it, at that account.
@@ -649,12 +863,13 @@ public class CredentialRefreshTests
         {
             refreshTestServer.IssuedDid = new Did(OtherDid);
 
-            await Assert.ThrowsAsync<SecurityTokenValidationException>(
-                () => restoringAgent.RefreshCredentials(storedCredentials, TestContext.Current.CancellationToken));
+            CredentialRefreshResult result = await restoringAgent.RefreshCredentials(storedCredentials, TestContext.Current.CancellationToken);
+            Assert.Equal(CredentialRefreshStatus.InvalidResponse, result.Status);
+            Assert.IsType<SecurityTokenValidationException>(result.Exception);
 
             // An agent which holds no credentials has no current actor to compare the result against, so restoring a
             // stored credential is the one path where nothing downstream can catch a session issued for the wrong one.
-            Assert.False(restoringAgent.IsAuthenticated);
+            Assert.False(restoringAgent.HasCredentials);
         }
     }
 
@@ -673,7 +888,8 @@ public class CredentialRefreshTests
                 new Uri($"https://{DomainName}"),
                 AuthenticationType.UsernamePassword,
                 JwtBuilder.CreateJwt(new Did(OtherDid), $"did:web:{DomainName}", expiresIn: TimeSpan.FromMinutes(15)),
-                "otherActorRefreshToken");
+                "otherActorRefreshToken",
+                new Did(OtherDid));
 
             // Models a login which commits whilst this refresh is queued for the refresh semaphore, after the check
             // made before queueing said the agent was still the actor being refreshed.
@@ -685,7 +901,7 @@ public class CredentialRefreshTests
                 return Task.CompletedTask;
             };
 
-            Assert.False(await agent.RefreshCredentials(credentials, TestContext.Current.CancellationToken));
+            Assert.Equal(CredentialRefreshStatus.Superseded, (await agent.RefreshCredentials(credentials, TestContext.Current.CancellationToken)).Status);
 
             // Exchanging on the stale check would spend the caller's single use refresh token and then discard what it
             // was exchanged for, destroying the stored session the call was asked to refresh.
@@ -948,7 +1164,7 @@ public class CredentialRefreshTests
             await refresh.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
 
             Assert.True(loggedBackIn);
-            Assert.True(agent.IsAuthenticated);
+            Assert.True(agent.HasCredentials);
         }
     }
 
@@ -1228,7 +1444,7 @@ public class CredentialRefreshTests
             // notification turn, and this call never returns.
             await Login(agent).WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
 
-            Assert.True(agent.IsAuthenticated);
+            Assert.True(agent.HasCredentials);
         }
     }
 
@@ -1282,7 +1498,7 @@ public class CredentialRefreshTests
             // Without holding the refresh semaphore across taking the turn and clearing, the failed login could read
             // and discard the session the concurrent login had, by then, already committed, leaving the agent
             // unauthenticated even though the concurrent login reported success.
-            Assert.True(agent.IsAuthenticated);
+            Assert.True(agent.HasCredentials);
         }
     }
 
@@ -1320,6 +1536,315 @@ public class CredentialRefreshTests
         Assert.Empty((IEnumerable<KeyValuePair<long, TaskCompletionSource?>>)waiters.GetValue(agent)!);
     }
 
+    [Theory]
+    [InlineData("ExpiredToken", true)]
+    [InlineData("InvalidToken", false)]
+    [InlineData("AuthenticationRequired", false)]
+    public async Task OnlyAnExpiredTokenResponseTriggersARefresh(string error, bool refreshExpected)
+    {
+        RefreshTestServer server = new(this);
+        using AtProtoAgent agent = CreateAgent(server);
+        await Login(agent);
+
+        AccessCredentials originalCredentials = agent.Credentials!;
+        server.GetSessionError = error;
+
+        AtProtoHttpResult<Session> result = await agent.GetSession(TestContext.Current.CancellationToken);
+
+        Assert.False(result.Succeeded);
+        Assert.Equal(HttpStatusCode.Unauthorized, result.StatusCode);
+        Assert.Equal(error, result.AtErrorDetail?.Error);
+        Assert.Equal("Original request failed.", result.AtErrorDetail?.Message);
+        Assert.Equal(1, server.GetSessionAttemptCount);
+        Assert.Equal(refreshExpected ? 1 : 0, server.RefreshAttemptCount);
+        if (refreshExpected)
+        {
+            Assert.Equal(CredentialRefreshStatus.Succeeded, result.CredentialRefresh?.Status);
+            Assert.NotSame(originalCredentials, agent.Credentials);
+        }
+        else
+        {
+            Assert.Null(result.CredentialRefresh);
+            Assert.Same(originalCredentials, agent.Credentials);
+        }
+    }
+
+    [Theory]
+    [InlineData(400, CredentialRefreshStatus.Rejected)]
+    [InlineData(503, CredentialRefreshStatus.OutcomeUnknown)]
+    public async Task AnExpiredTokenResponsePreservesRefreshFailureDetails(
+        int refreshStatus,
+        CredentialRefreshStatus expectedRefreshStatus)
+    {
+        RefreshTestServer server = new(this);
+        using AtProtoAgent agent = CreateAgent(server);
+        await Login(agent);
+
+        AccessCredentials originalCredentials = agent.Credentials!;
+        server.GetSessionError = "ExpiredToken";
+        server.RefreshFailureStatus = refreshStatus;
+
+        AtProtoHttpResult<Session> result = await agent.GetSession(TestContext.Current.CancellationToken);
+
+        Assert.False(result.Succeeded);
+        Assert.Equal(HttpStatusCode.Unauthorized, result.StatusCode);
+        Assert.Equal("ExpiredToken", result.AtErrorDetail?.Error);
+        Assert.Equal("Original request failed.", result.AtErrorDetail?.Message);
+        Assert.Equal(expectedRefreshStatus, result.CredentialRefresh?.Status);
+        Assert.Equal((HttpStatusCode)refreshStatus, result.CredentialRefresh?.StatusCode);
+        Assert.Equal(1, server.GetSessionAttemptCount);
+        Assert.Equal(1, server.RefreshAttemptCount);
+        Assert.Same(originalCredentials, agent.Credentials);
+    }
+
+    [Fact]
+    public async Task AnExpiredResponseFromAReplacedSessionDoesNotRefreshTheNewSession()
+    {
+        RefreshTestServer server = new(this);
+        using AtProtoAgent agent = CreateAgent(server);
+        await Login(agent);
+
+        AccessCredentials originalCredentials = agent.Credentials!;
+        server.GetSessionError = "ExpiredToken";
+        server.GateGetSession = true;
+
+        Task<AtProtoHttpResult<Session>> request = agent.GetSession(TestContext.Current.CancellationToken);
+        await server.GetSessionEntered.Task.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+
+        AccessCredentials replacementCredentials = new(
+            service: originalCredentials.Service,
+            authenticationType: AuthenticationType.UsernamePassword,
+            accessToken: originalCredentials.AccessToken,
+            refreshToken: "replacement-refresh-token",
+            did: new Did(OtherDid));
+        agent.Credentials = replacementCredentials;
+        server.ReleaseGetSession.TrySetResult();
+
+        AtProtoHttpResult<Session> result = await request.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+
+        Assert.Equal(CredentialRefreshStatus.Superseded, result.CredentialRefresh?.Status);
+        Assert.Equal(0, server.RefreshAttemptCount);
+        Assert.Same(replacementCredentials, agent.Credentials);
+    }
+
+    [Theory]
+    [InlineData(false, CredentialRefreshStatus.Succeeded)]
+    [InlineData(true, CredentialRefreshStatus.Superseded)]
+    public async Task ADelayedExpiredResponseRecognizesOnlyARefreshOfItsOwnSession(
+        bool replaceSession,
+        CredentialRefreshStatus expectedStatus)
+    {
+        RefreshTestServer server = new(this) { GetSessionError = "ExpiredToken", GateGetSession = true };
+        using AtProtoAgent agent = CreateAgent(server);
+        await Login(agent);
+
+        Task<AtProtoHttpResult<Session>> request = agent.GetSession(TestContext.Current.CancellationToken);
+        await server.GetSessionEntered.Task.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        Assert.True((await agent.RefreshCredentials(TestContext.Current.CancellationToken)).Succeeded);
+
+        AccessCredentials refreshed = agent.Credentials!;
+        if (replaceSession)
+        {
+            agent.Credentials = new AccessCredentials(
+                service: refreshed.Service,
+                authenticationType: refreshed.AuthenticationType,
+                accessToken: refreshed.AccessToken,
+                refreshToken: refreshed.RefreshToken,
+                did: refreshed.Did,
+                expiresOn: refreshed.ExpiresOn);
+        }
+
+        server.ReleaseGetSession.TrySetResult();
+        AtProtoHttpResult<Session> result = await request.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+
+        Assert.False(result.Succeeded);
+        Assert.Equal("ExpiredToken", result.AtErrorDetail?.Error);
+        Assert.Equal(expectedStatus, result.CredentialRefresh?.Status);
+        Assert.Equal(1, server.RefreshAttemptCount);
+        Assert.Equal(1, server.GetSessionAttemptCount);
+    }
+
+    [Fact]
+    public async Task ConcurrentExpiredResponsesExchangeTheRefreshTokenOnceWithoutReplayingRequests()
+    {
+        RefreshTestServer server = new(this);
+        using AtProtoAgent agent = CreateAgent(server);
+        await Login(agent);
+
+        server.GetSessionError = "ExpiredToken";
+        server.GateGetSession = true;
+        server.GetSessionRequestsBeforeRelease = 2;
+
+        Task<AtProtoHttpResult<Session>> first = agent.GetSession(TestContext.Current.CancellationToken);
+        Task<AtProtoHttpResult<Session>> second = agent.GetSession(TestContext.Current.CancellationToken);
+        await server.GetSessionEntered.Task.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        server.ReleaseGetSession.TrySetResult();
+
+        AtProtoHttpResult<Session>[] results = await Task.WhenAll(first, second)
+            .WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+
+        Assert.All(results, result =>
+        {
+            Assert.False(result.Succeeded);
+            Assert.Equal("ExpiredToken", result.AtErrorDetail?.Error);
+            Assert.NotNull(result.CredentialRefresh);
+        });
+        Assert.Contains(results, result => result.CredentialRefresh!.Succeeded);
+        Assert.Equal(2, server.GetSessionAttemptCount);
+        Assert.Equal(1, server.RefreshAttemptCount);
+    }
+
+    [Fact]
+    public async Task PersistenceFailurePropagatesAfterRotatedCredentialsArePublished()
+    {
+        RefreshTestServer server = new(this);
+        using AtProtoAgent agent = CreateAgent(server);
+        await Login(agent);
+
+        AccessCredentials originalCredentials = agent.Credentials!;
+        agent.CredentialsUpdatedAsync = (_, _) => Task.FromException(new InvalidOperationException("Persistence failed."));
+
+        InvalidOperationException exception = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => agent.RefreshCredentials(TestContext.Current.CancellationToken));
+
+        Assert.Equal("Persistence failed.", exception.Message);
+        Assert.NotSame(originalCredentials, agent.Credentials);
+        Assert.NotEqual(originalCredentials.RefreshToken, agent.Credentials!.RefreshToken);
+        Assert.Equal(1, server.RefreshAttemptCount);
+        Assert.True(IsRefreshTimerEnabled(agent));
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task AConcurrentRefreshWaitsForPersistenceAndObservesItsFailure(bool rejectedRequest, bool persistenceFails)
+    {
+        RefreshTestServer server = new(this);
+        using AtProtoAgent agent = CreateAgent(server);
+        await Login(agent);
+
+        AccessCredentials originalCredentials = agent.Credentials!;
+        TaskCompletionSource persistenceEntered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource releasePersistence = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        agent.CredentialsUpdatedAsync = async (_, _) =>
+        {
+            persistenceEntered.TrySetResult();
+            await releasePersistence.Task;
+
+            if (persistenceFails)
+            {
+                throw new InvalidOperationException("Persistence failed.");
+            }
+        };
+
+        Task<CredentialRefreshResult> first = agent.RefreshCredentials(TestContext.Current.CancellationToken);
+        Task<CredentialRefreshResult> concurrent;
+        bool completedBeforePersistence;
+        try
+        {
+            await persistenceEntered.Task.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+
+            concurrent = rejectedRequest
+                ? agent.RefreshRejectedCredentials(originalCredentials, originalCredentials.AccessToken, TestContext.Current.CancellationToken)
+                : agent.RefreshCredentials(originalCredentials, TestContext.Current.CancellationToken);
+            completedBeforePersistence = concurrent.IsCompleted;
+        }
+        finally
+        {
+            releasePersistence.TrySetResult();
+        }
+
+        if (persistenceFails)
+        {
+            await Assert.ThrowsAsync<InvalidOperationException>(() => first);
+            await Assert.ThrowsAsync<InvalidOperationException>(() => concurrent);
+        }
+        else
+        {
+            Assert.True((await first).Succeeded);
+            Assert.True((await concurrent).Succeeded);
+        }
+
+        Assert.False(completedBeforePersistence);
+        Assert.Equal(1, server.RefreshAttemptCount);
+        Assert.NotSame(originalCredentials, agent.Credentials);
+    }
+
+    [Fact]
+    public async Task ReplacingTheSessionReleasesAConcurrentRefreshWaitingForPersistence()
+    {
+        RefreshTestServer server = new(this);
+        using AtProtoAgent agent = CreateAgent(server);
+        await Login(agent);
+
+        AccessCredentials originalCredentials = agent.Credentials!;
+        TaskCompletionSource persistenceEntered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource releasePersistence = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        agent.CredentialsUpdatedAsync = async (_, _) =>
+        {
+            persistenceEntered.TrySetResult();
+            await releasePersistence.Task;
+        };
+
+        Task<CredentialRefreshResult> first = agent.RefreshCredentials(TestContext.Current.CancellationToken);
+        try
+        {
+            await persistenceEntered.Task.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+            Task<CredentialRefreshResult> concurrent = agent.RefreshRejectedCredentials(
+                originalCredentials,
+                originalCredentials.AccessToken,
+                TestContext.Current.CancellationToken);
+            Assert.False(concurrent.IsCompleted);
+
+            agent.Credentials = new AccessCredentials(
+                service: originalCredentials.Service,
+                authenticationType: originalCredentials.AuthenticationType,
+                accessToken: "replacement-access-token",
+                refreshToken: "replacement-refresh-token",
+                did: originalCredentials.Did);
+
+            Assert.Equal(
+                CredentialRefreshStatus.Superseded,
+                (await concurrent.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken)).Status);
+        }
+        finally
+        {
+            releasePersistence.TrySetResult();
+        }
+
+        Assert.True((await first).Succeeded);
+        Assert.Equal(1, server.RefreshAttemptCount);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ARefreshRequestedByItsOwnPersistenceCallbackDoesNotDeadlock(bool rejectedRequest)
+    {
+        RefreshTestServer server = new(this);
+        using AtProtoAgent agent = CreateAgent(server);
+        await Login(agent);
+
+        AccessCredentials originalCredentials = agent.Credentials!;
+        CredentialRefreshResult? nestedResult = null;
+        agent.CredentialsUpdatedAsync = async (_, cancellationToken) =>
+        {
+            Task<CredentialRefreshResult> nested = rejectedRequest
+                ? agent.RefreshRejectedCredentials(originalCredentials, originalCredentials.AccessToken, cancellationToken)
+                : agent.RefreshCredentials(originalCredentials, cancellationToken);
+            nestedResult = await nested.WaitAsync(TimeSpan.FromSeconds(30), cancellationToken);
+        };
+
+        CredentialRefreshResult result = await agent.RefreshCredentials(TestContext.Current.CancellationToken)
+            .WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+
+        Assert.True(result.Succeeded);
+        Assert.True(nestedResult?.Succeeded);
+        Assert.Equal(1, server.RefreshAttemptCount);
+    }
+
     private static AtProtoAgent CreateAgent(
         RefreshTestServer refreshTestServer,
         TimeProvider? timeProvider = null,
@@ -1336,17 +1861,6 @@ public class CredentialRefreshTests
             });
     }
 
-    private static async Task WaitForRefreshTimerEnabled(AtProtoAgent agent, CancellationToken cancellationToken)
-    {
-        using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(10));
-        using CancellationTokenSource linkedToken = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
-
-        while (!agent.CredentialRefreshTimerEnabled)
-        {
-            await Task.Delay(TimeSpan.FromMilliseconds(10), linkedToken.Token);
-        }
-    }
-
     private static async Task Login(AtProtoAgent agent)
     {
         AtProtoHttpResult<bool> loginResult = await agent.Login(
@@ -1357,7 +1871,7 @@ public class CredentialRefreshTests
             cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.True(loginResult.Succeeded);
-        Assert.True(agent.IsAuthenticated);
+        Assert.True(agent.HasCredentials);
     }
 
     /// <summary>
@@ -1367,6 +1881,7 @@ public class CredentialRefreshTests
     {
         private int _refreshCount;
         private int _refreshAttemptCount;
+        private int _getSessionAttemptCount;
         private int _tokenSerialNumber;
 
         internal RefreshTestServer(CredentialRefreshTests test, TimeProvider? timeProvider = null)
@@ -1381,13 +1896,29 @@ public class CredentialRefreshTests
 
         internal bool FailRefresh { get; set; }
 
+        internal int? RefreshFailureStatus { get; set; }
+
+        internal string? GetSessionError { get; set; }
+
+        internal bool GateGetSession { get; set; }
+
+        internal int GetSessionRequestsBeforeRelease { get; set; } = 1;
+
+        internal TaskCompletionSource GetSessionEntered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        internal TaskCompletionSource ReleaseGetSession { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
         /// <summary>
         /// When <see langword="true"/>, the next <c>createSession</c> call fails with a 400 and the flag resets itself,
         /// so a test can fail exactly one login attempt without affecting any which follow it.
         /// </summary>
         internal bool FailNextCreateSession { get; set; }
 
-        internal bool IssueUnvalidatableAccessJwtOnRefresh { get; set; }
+        internal bool IssueOpaqueAccessTokenOnRefresh { get; set; }
+
+        internal string? RefreshAccessToken { get; set; }
+
+        internal string? RefreshToken { get; set; }
 
         /// <summary>
         /// The DID the server issues a refreshed session for. Set to something other than the account being refreshed
@@ -1412,6 +1943,8 @@ public class CredentialRefreshTests
         internal int RefreshCount => Volatile.Read(ref _refreshCount);
 
         internal int RefreshAttemptCount => Volatile.Read(ref _refreshAttemptCount);
+
+        internal int GetSessionAttemptCount => Volatile.Read(ref _getSessionAttemptCount);
 
         private async Task Handle(CredentialRefreshTests test, HttpContext context)
         {
@@ -1456,10 +1989,12 @@ public class CredentialRefreshTests
                     await ReleaseRefresh.Task.ConfigureAwait(false);
                 }
 
-                if (FailRefresh)
+                if (FailRefresh || RefreshFailureStatus is not null)
                 {
                     Interlocked.Increment(ref _refreshAttemptCount);
-                    response.StatusCode = 400;
+                    response.StatusCode = RefreshFailureStatus ?? 400;
+                    response.ContentType = "application/json";
+                    await response.WriteAsync("""{"error":"InvalidToken","message":"Refresh failed."}""");
                     return;
                 }
 
@@ -1470,8 +2005,8 @@ public class CredentialRefreshTests
 
                 await response.WriteAsJsonAsync(
                     new RefreshSessionResponse(
-                        accessJwt: IssueUnvalidatableAccessJwtOnRefresh ? CreateUnvalidatableAccessJwt() : CreateAccessJwt(),
-                        refreshJwt: NextRefreshToken(),
+                        accessJwt: RefreshAccessToken ?? (IssueOpaqueAccessTokenOnRefresh ? "opaque-access-token" : CreateAccessJwt()),
+                        refreshJwt: RefreshToken ?? NextRefreshToken(),
                         handle: new Handle(DomainName),
                         did: IssuedDid,
                         didDoc: null,
@@ -1486,6 +2021,25 @@ public class CredentialRefreshTests
             }
             else if (request.Path == "/xrpc/com.atproto.server.getSession")
             {
+                int attempt = Interlocked.Increment(ref _getSessionAttemptCount);
+                if (GateGetSession)
+                {
+                    if (attempt == GetSessionRequestsBeforeRelease)
+                    {
+                        GetSessionEntered.TrySetResult();
+                    }
+
+                    await ReleaseGetSession.Task.WaitAsync(context.RequestAborted);
+                }
+
+                if (GetSessionError is string error)
+                {
+                    response.StatusCode = StatusCodes.Status401Unauthorized;
+                    response.ContentType = "application/json";
+                    await response.WriteAsync($$"""{"error":"{{error}}","message":"Original request failed."}""");
+                    return;
+                }
+
                 response.StatusCode = 200;
 
                 await response.WriteAsJsonAsync(
@@ -1509,15 +2063,6 @@ public class CredentialRefreshTests
         private string CreateAccessJwt() => JwtBuilder.CreateJwt(
             IssuedDid,
             $"did:web:{DomainName}",
-            expiresIn: AccessJwtLifetime,
-            timeProvider: TimeProvider);
-
-        /// <summary>
-        /// Creates an access token whose audience is not the service it was requested from, so validation of it fails.
-        /// </summary>
-        private string CreateUnvalidatableAccessJwt() => JwtBuilder.CreateJwt(
-            new Did(ExpectedDid),
-            "did:web:elsewhere.invalid",
             expiresIn: AccessJwtLifetime,
             timeProvider: TimeProvider);
 

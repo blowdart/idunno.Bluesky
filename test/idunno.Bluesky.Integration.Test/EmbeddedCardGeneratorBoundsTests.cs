@@ -131,7 +131,7 @@ public class EmbeddedCardGeneratorBoundsTests
         AccessCredentials credentials = new(
             service: TestServerBuilder.DefaultUri,
             authenticationType: AuthenticationType.UsernamePassword,
-            accessJwt: JwtBuilder.CreateJwt("did:plc:test", TestServerBuilder.DefaultUri.ToString()),
+            accessToken: JwtBuilder.CreateJwt("did:plc:test", TestServerBuilder.DefaultUri.ToString()),
             refreshToken: "refreshToken");
 
         using (var agent = new BlueskyAgent(new TestHttpClientFactory(testServer)))

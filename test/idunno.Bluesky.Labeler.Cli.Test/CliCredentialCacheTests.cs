@@ -2,6 +2,7 @@
 // Licensed under the MIT License.
 
 using System.Net;
+using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -62,7 +63,7 @@ public sealed class CliCredentialCacheTests : IDisposable
         CliCredentialCacheEntry entry = new(
             Version: 1,
             Binding: binding,
-            AccessJwt: credentials.AccessJwt,
+            AccessJwt: credentials.AccessToken,
             RefreshToken: credentials.RefreshToken,
             DPoPProofKey: credentials.DPoPProofKey,
             DPoPNonce: credentials.DPoPNonce,
@@ -97,7 +98,7 @@ public sealed class CliCredentialCacheTests : IDisposable
         Assert.Contains("https://labeler.example", text, StringComparison.Ordinal);
         Assert.Contains(binding.RequestedScope, text, StringComparison.Ordinal);
         Assert.DoesNotContain(binding.Service.AbsoluteUri, text, StringComparison.Ordinal);
-        Assert.DoesNotContain(credentials.AccessJwt, text, StringComparison.Ordinal);
+        Assert.DoesNotContain(credentials.AccessToken, text, StringComparison.Ordinal);
         Assert.DoesNotContain(credentials.RefreshToken, text, StringComparison.Ordinal);
         Assert.DoesNotContain(credentials.DPoPProofKey, text, StringComparison.Ordinal);
         Assert.DoesNotContain(credentials.DPoPNonce, text, StringComparison.Ordinal);
@@ -105,7 +106,13 @@ public sealed class CliCredentialCacheTests : IDisposable
         Assert.Equal(["operator.example"], accounts);
         Assert.Equal(legacyBytes, await File.ReadAllBytesAsync(path, TestContext.Current.CancellationToken));
         Assert.Equal(filesBefore, Directory.GetFiles(_directory).Order(StringComparer.Ordinal));
-        Assert.NotNull(await cache.LoadAsync(TestContext.Current.CancellationToken));
+        DPoPAccessCredentials? restored = await cache.LoadAsync(TestContext.Current.CancellationToken);
+        Assert.NotNull(restored);
+        Assert.Equal(binding.Actor, restored.Did?.ToString());
+        Assert.Equal(DateTimeOffset.MaxValue, restored.ExpiresOn);
+        Assert.Null(restored.GrantedScope);
+        Assert.True(await cache.SaveAsync(credentials, TestContext.Current.CancellationToken));
+        Assert.Equal(s_expiration, (await cache.LoadAsync(TestContext.Current.CancellationToken))?.ExpiresOn);
     }
 
     [Theory]
@@ -137,7 +144,7 @@ public sealed class CliCredentialCacheTests : IDisposable
     }
 
     [Fact]
-    public async Task ListingMergesKnownOriginsWithoutReplacingNewerCredentials()
+    public async Task ListingMergesKnownOriginsWithoutChangingCredentials()
     {
         CliCredentialCacheBinding binding = CreateBinding() with { RequestedScope = "atproto identity:*" };
         DPoPAccessCredentials newer = CreateCredentials(binding, s_expiration);
@@ -160,8 +167,9 @@ public sealed class CliCredentialCacheTests : IDisposable
                 cancellationToken: TestContext.Current.CancellationToken,
                 labelerOrigin: new Uri("https://second.example"));
             Assert.NotNull(reused);
-            DPoPAccessCredentials older = CreateCredentials(binding, s_expiration.AddHours(-1));
-            Assert.False(await reused.SaveAsync(older, TestContext.Current.CancellationToken));
+            DPoPAccessCredentials? existing = await reused.LoadAsync(TestContext.Current.CancellationToken);
+            Assert.NotNull(existing);
+            Assert.True(await reused.SaveAsync(existing, TestContext.Current.CancellationToken));
 
             CliCredentialCache? reusedAgain = await lifetime.GetCacheAsync(
                 binding: binding,
@@ -169,7 +177,7 @@ public sealed class CliCredentialCacheTests : IDisposable
                 cancellationToken: TestContext.Current.CancellationToken,
                 labelerOrigin: new Uri("https://third.example"));
             Assert.Same(reused, reusedAgain);
-            Assert.False(await reusedAgain!.SaveAsync(older, TestContext.Current.CancellationToken));
+            Assert.True(await reusedAgain!.SaveAsync(existing, TestContext.Current.CancellationToken));
         }
 
         IReadOnlyList<CliCredentialCacheSummary> summaries = await CliCredentialCache.ListAsync(
@@ -324,8 +332,9 @@ public sealed class CliCredentialCacheTests : IDisposable
             DPoPAccessCredentials? credentials = await reused.LoadAsync(TestContext.Current.CancellationToken);
             Assert.NotNull(credentials);
             credentials.DPoPNonce = "renewed-nonce";
-            using BlueskyAgent agent = new();
+            using BlueskyAgent agent = new(new BlueskyAgentOptions { EnableBackgroundTokenRefresh = false });
             reused.Attach(agent);
+            Assert.True(await agent.Login(credentials, TestContext.Current.CancellationToken));
             Assert.NotNull(agent.CredentialsUpdatedAsync);
             await agent.CredentialsUpdatedAsync(
                 new CredentialsUpdatedEventArgs(new Did(binding.Actor), binding.Service, credentials),
@@ -382,13 +391,16 @@ public sealed class CliCredentialCacheTests : IDisposable
         CliCredentialCacheBinding binding = CreateBinding();
         DPoPAccessCredentials original = new(
             service: binding.Service,
-            accessJwt: CreateJwt(binding.Actor, s_expiration),
+            accessToken: CreateJwt(binding.Actor, s_expiration),
             refreshToken: "test-refresh-token",
             dPoPProofKey: "test-private-proof-key",
-            dPoPNonce: "test-nonce")
+            dPoPNonce: "test-nonce",
+            did: new Did(binding.Actor),
+            expiresOn: s_expiration)
         {
             OAuthClientId = binding.ClientMetadataId,
             RequestedScope = binding.RequestedScope,
+            GrantedScope = "atproto",
             ClientSigningKeyId = "original-client-signing-key",
             DPoPNonces = new Dictionary<string, string>
             {
@@ -404,7 +416,7 @@ public sealed class CliCredentialCacheTests : IDisposable
         await using CliCredentialCache restoredCache = CreateCache(binding);
         DPoPAccessCredentials? restored = await restoredCache.LoadAsync(TestContext.Current.CancellationToken);
         Assert.NotNull(restored);
-        Assert.Equal(original.AccessJwt, restored.AccessJwt);
+        Assert.Equal(original.AccessToken, restored.AccessToken);
         Assert.Equal(original.RefreshToken, restored.RefreshToken);
         Assert.Equal(original.DPoPProofKey, restored.DPoPProofKey);
         Assert.Equal(original.DPoPNonce, restored.DPoPNonce);
@@ -412,6 +424,7 @@ public sealed class CliCredentialCacheTests : IDisposable
         Assert.Equal(original.ClientSigningKeyId, restored.ClientSigningKeyId);
         Assert.Equal(original.OAuthClientId, restored.OAuthClientId);
         Assert.Equal(original.RequestedScope, restored.RequestedScope);
+        Assert.Equal(original.GrantedScope, restored.GrantedScope);
         Assert.Equal(original.Did, restored.Did);
         Assert.Equal(original.Service, restored.Service);
         Assert.Equal(original.ExpiresOn, restored.ExpiresOn);
@@ -521,27 +534,90 @@ public sealed class CliCredentialCacheTests : IDisposable
         Assert.False(Directory.Exists(_directory));
     }
 
-    [Fact]
-    public async Task ConcurrentWritesRetainNewestExpirationAndAllowNonceUpdates()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RotatedCredentialIsSavedWhenItsExpiryIsShorterOrUnknown(bool unknownExpiry)
     {
         CliCredentialCacheBinding binding = CreateBinding();
+        DPoPAccessCredentials original = CreateCredentials(binding, s_expiration);
+        DPoPAccessCredentials rotated = CreateRotatedCredentials(binding, unknownExpiry ? null : s_expiration.AddMinutes(-1));
         await using CliCredentialCache cache = CreateCache(binding);
-        DPoPAccessCredentials newest = CreateCredentials(binding, s_expiration.AddHours(3));
-        Task<bool>[] saves =
-        [
-            cache.SaveAsync(CreateCredentials(binding, s_expiration.AddHours(1)), TestContext.Current.CancellationToken),
-            cache.SaveAsync(newest, TestContext.Current.CancellationToken),
-            cache.SaveAsync(CreateCredentials(binding, s_expiration.AddHours(2)), TestContext.Current.CancellationToken)
-        ];
-        await Task.WhenAll(saves);
-        Assert.False(await cache.SaveAsync(CreateCredentials(binding, s_expiration), TestContext.Current.CancellationToken));
-        newest.DPoPNonce = "updated-nonce";
-        Assert.True(await cache.SaveAsync(newest, TestContext.Current.CancellationToken));
-        DPoPAccessCredentials? restored = await cache.LoadAsync(TestContext.Current.CancellationToken);
-        Assert.NotNull(restored);
-        Assert.Equal(newest.AccessJwt, restored.AccessJwt);
-        Assert.Equal("updated-nonce", restored.DPoPNonce);
-        Assert.Empty(Directory.GetFiles(_directory, "*.pending"));
+        await cache.SaveAsync(original, TestContext.Current.CancellationToken);
+
+        Assert.True(await cache.SaveAsync(rotated, TestContext.Current.CancellationToken));
+
+        DPoPAccessCredentials? saved = await cache.LoadAsync(TestContext.Current.CancellationToken);
+        Assert.NotNull(saved);
+        Assert.Equal(rotated.RefreshToken, saved.RefreshToken);
+        Assert.Equal(rotated.AccessToken, saved.AccessToken);
+        Assert.Equal(rotated.ExpiresOn, saved.ExpiresOn);
+    }
+
+    [Fact]
+    public async Task StaleUpdateCallbackSavesTheLiveSessionRatherThanItsSupersededSnapshot()
+    {
+        CliCredentialCacheBinding binding = CreateBinding();
+        DPoPAccessCredentials superseded = CreateCredentials(binding, s_expiration);
+        DPoPAccessCredentials current = CreateRotatedCredentials(binding, s_expiration.AddMinutes(-1));
+        await using CliCredentialCache cache = CreateCache(binding);
+        using BlueskyAgent agent = new(new BlueskyAgentOptions { EnableBackgroundTokenRefresh = false });
+        cache.Attach(agent);
+        Assert.True(await agent.Login(current, TestContext.Current.CancellationToken));
+        await cache.SaveAsync(current, TestContext.Current.CancellationToken);
+
+        await agent.CredentialsUpdatedAsync!(
+            new CredentialsUpdatedEventArgs(new Did(binding.Actor), binding.Service, superseded),
+            TestContext.Current.CancellationToken);
+
+        DPoPAccessCredentials? saved = await cache.LoadAsync(TestContext.Current.CancellationToken);
+        Assert.NotNull(saved);
+        Assert.Equal(current.AccessToken, saved.AccessToken);
+        Assert.Equal(current.RefreshToken, saved.RefreshToken);
+    }
+
+    [Fact]
+    public async Task QueuedDirectAndCallbackSavesPersistTheCurrentTokensAndNonce()
+    {
+        CliCredentialCacheBinding binding = CreateBinding();
+        DPoPAccessCredentials original = CreateCredentials(binding, s_expiration);
+        DPoPAccessCredentials rotated = CreateRotatedCredentials(binding, s_expiration.AddMinutes(-1));
+        await using CliCredentialCache cache = CreateCache(binding);
+        using BlueskyAgent agent = new(new BlueskyAgentOptions { EnableBackgroundTokenRefresh = false });
+        cache.Attach(agent);
+        Assert.True(await agent.Login(original, TestContext.Current.CancellationToken));
+        Assert.True(await cache.SaveCurrentAsync(agent, TestContext.Current.CancellationToken));
+
+        SemaphoreSlim gate = (SemaphoreSlim)typeof(CliCredentialCache)
+            .GetField("_operationGate", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .GetValue(cache)!;
+        await gate.WaitAsync(TestContext.Current.CancellationToken);
+        Task<bool> directSave;
+        Task callbackSave;
+        try
+        {
+            directSave = cache.SaveCurrentAsync(agent, TestContext.Current.CancellationToken);
+            callbackSave = agent.CredentialsUpdatedAsync!(
+                new CredentialsUpdatedEventArgs(new Did(binding.Actor), binding.Service, original),
+                TestContext.Current.CancellationToken);
+            Assert.False(directSave.IsCompleted);
+            Assert.False(callbackSave.IsCompleted);
+
+            rotated.DPoPNonce = "latest-nonce";
+            agent.Credentials = rotated;
+        }
+        finally
+        {
+            gate.Release();
+        }
+
+        await Task.WhenAll(directSave, callbackSave).WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        Assert.True(await directSave);
+        DPoPAccessCredentials? saved = await cache.LoadAsync(TestContext.Current.CancellationToken);
+        Assert.NotNull(saved);
+        Assert.Equal(rotated.AccessToken, saved.AccessToken);
+        Assert.Equal(rotated.RefreshToken, saved.RefreshToken);
+        Assert.Equal("latest-nonce", saved.DPoPNonce);
     }
 
     [Fact]
@@ -575,7 +651,7 @@ public sealed class CliCredentialCacheTests : IDisposable
     {
         CliCredentialCacheBinding binding = CreateBinding();
         await using CliCredentialCache cache = CreateCache(binding);
-        using BlueskyAgent agent = new();
+        using BlueskyAgent agent = new(new BlueskyAgentOptions { EnableBackgroundTokenRefresh = false });
         bool previousCalled = false;
         agent.CredentialsUpdatedAsync = (_, _) =>
         {
@@ -584,6 +660,7 @@ public sealed class CliCredentialCacheTests : IDisposable
         };
         cache.Attach(agent);
         DPoPAccessCredentials credentials = CreateCredentials(binding, s_expiration);
+        Assert.True(await agent.Login(credentials, TestContext.Current.CancellationToken));
         Assert.NotNull(agent.CredentialsUpdatedAsync);
         await agent.CredentialsUpdatedAsync(
             new CredentialsUpdatedEventArgs(new Did(binding.Actor), binding.Service, credentials),
@@ -684,7 +761,6 @@ public sealed class CliCredentialCacheTests : IDisposable
     [Theory]
     [InlineData("invalid-json")]
     [InlineData("version")]
-    [InlineData("subject")]
     [InlineData("missing-binding")]
     [InlineData("missing-refresh-token")]
     [InlineData("missing-proof-key")]
@@ -701,7 +777,7 @@ public sealed class CliCredentialCacheTests : IDisposable
         CliCredentialCacheEntry entry = new(
             Version: 1,
             Binding: binding,
-            AccessJwt: credentials.AccessJwt,
+            AccessJwt: credentials.AccessToken,
             RefreshToken: credentials.RefreshToken,
             DPoPProofKey: credentials.DPoPProofKey,
             DPoPNonce: credentials.DPoPNonce,
@@ -709,7 +785,6 @@ public sealed class CliCredentialCacheTests : IDisposable
         entry = corruption switch
         {
             "version" => entry with { Version = 2 },
-            "subject" => entry with { AccessJwt = CreateJwt("did:plc:other", s_expiration) },
             "invalid-origin" => entry with { LabelerOrigins = ["http://labeler.example"] },
             "mismatched-origin" => entry with { LabelerOrigins = ["https://other.example"] },
             _ => entry
@@ -845,13 +920,34 @@ public sealed class CliCredentialCacheTests : IDisposable
         DateTimeOffset expiration,
         string? proofKey = null) => new(
         service: binding.Service,
-        accessJwt: CreateJwt(binding.Actor, expiration),
+        accessToken: CreateJwt(binding.Actor, expiration),
         refreshToken: "test-refresh-token",
         dPoPProofKey: proofKey ?? "test-private-proof-key",
-        dPoPNonce: "test-nonce")
+        dPoPNonce: "test-nonce",
+        did: new Did(binding.Actor),
+        expiresOn: expiration)
     {
         OAuthClientId = binding.ClientMetadataId,
         RequestedScope = binding.RequestedScope,
+        GrantedScope = binding.RequestedScope,
+        ClientSigningKeyId = "original-client-signing-key"
+    };
+
+    /// <summary>Creates a rotated opaque credential with independently supplied expiry metadata.</summary>
+    private static DPoPAccessCredentials CreateRotatedCredentials(
+        CliCredentialCacheBinding binding,
+        DateTimeOffset? expiration) => new(
+        service: binding.Service,
+        accessToken: "rotated-opaque-access",
+        refreshToken: "rotated-refresh-token",
+        dPoPProofKey: "test-private-proof-key",
+        dPoPNonce: "rotated-nonce",
+        did: new Did(binding.Actor),
+        expiresOn: expiration)
+    {
+        OAuthClientId = binding.ClientMetadataId,
+        RequestedScope = binding.RequestedScope,
+        GrantedScope = binding.RequestedScope,
         ClientSigningKeyId = "original-client-signing-key"
     };
 

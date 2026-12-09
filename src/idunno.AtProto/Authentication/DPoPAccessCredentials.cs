@@ -46,6 +46,14 @@ public sealed class DPoPAccessCredentials : AccessCredentials, IDPoPBoundCredent
     public string? RequestedScope { get; init; }
 
     /// <summary>
+    /// Gets the scope granted by the authorization server, or <see langword="null"/> for credentials saved without it.
+    /// </summary>
+    /// <remarks>
+    /// <para>Persist this value with the credentials. A requested scope does not establish that it was granted.</para>
+    /// </remarks>
+    public string? GrantedScope { get; init; }
+
+    /// <summary>
     /// Gets the identifier of the client signing key the session authenticates with, or <see langword="null"/> for a public client or older credentials.
     /// </summary>
     /// <remarks>
@@ -67,22 +75,31 @@ public sealed class DPoPAccessCredentials : AccessCredentials, IDPoPBoundCredent
     private DefaultDPoPProofTokenFactory? _proofTokenFactory;
 
     /// <summary>
-    /// Creates a new instance of <see cref="DPoPAccessCredentials"/> with the specified <paramref name="accessJwt"/>, <paramref name="refreshToken"/>,
+    /// Creates a new instance of <see cref="DPoPAccessCredentials"/> with the specified <paramref name="accessToken"/>, <paramref name="refreshToken"/>,
     /// <paramref name="dPoPProofKey"/> and <paramref name="dPoPNonce"/>.
     /// </summary>
     /// <param name="service">The <see cref="Uri"/> of the service the credentials were issued from.</param>
-    /// <param name="accessJwt">A string representation of the JWT to use when making authenticated access requests.</param>
+    /// <param name="accessToken">The opaque access token to use when making authenticated access requests.</param>
     /// <param name="refreshToken">A string representation of the refresh token to use when a new access token is required.</param>
     /// <param name="dPoPProofKey">An optional string representation of the DPoP proof key to use when signing requests.</param>
     /// <param name="dPoPNonce">An optional string representation of the DPoP nonce to use when signing requests.</param>
+    /// <param name="did">The DID supplied by the authentication response.</param>
+    /// <param name="expiresOn">The expiry supplied by the authentication response, if available.</param>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="service"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException">
-    /// Thrown when <paramref name="accessJwt"/>, <paramref name="refreshToken"/>, <paramref name="dPoPProofKey"/> or <paramref name="dPoPNonce"/> is <see langword="null"/> or whitespace.
+    /// Thrown when <paramref name="accessToken"/>, <paramref name="refreshToken"/>, <paramref name="dPoPProofKey"/> or <paramref name="dPoPNonce"/> is <see langword="null"/> or whitespace.
     /// </exception>
-    public DPoPAccessCredentials(Uri service, string accessJwt, string refreshToken, string dPoPProofKey, string dPoPNonce) : base(service, AuthenticationType.OAuth, accessJwt, refreshToken)
+    public DPoPAccessCredentials(
+        Uri service,
+        string accessToken,
+        string refreshToken,
+        string dPoPProofKey,
+        string dPoPNonce,
+        Did? did = null,
+        DateTimeOffset? expiresOn = null) : base(service, AuthenticationType.OAuth, accessToken, refreshToken, did, expiresOn)
     {
         ArgumentNullException.ThrowIfNull(service);
-        ArgumentException.ThrowIfNullOrWhiteSpace(accessJwt);
+        ArgumentException.ThrowIfNullOrWhiteSpace(accessToken);
         ArgumentException.ThrowIfNullOrWhiteSpace(refreshToken);
         ArgumentException.ThrowIfNullOrWhiteSpace(dPoPProofKey);
         ArgumentException.ThrowIfNullOrWhiteSpace(dPoPNonce);
@@ -151,7 +168,7 @@ public sealed class DPoPAccessCredentials : AccessCredentials, IDPoPBoundCredent
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="httpRequestMessage"/> is <see langword="null"/>.</exception>
     /// <remarks>
     /// <para>
-    ///   The <see cref="AccessCredentials.AccessJwt">access token</see> is read once so that the proof token's <c>ath</c>
+    ///   The <see cref="AccessCredentials.AccessToken">access token</see> is read once so that the proof token's <c>ath</c>
     ///   claim and the token presented in the authorization header are always bound to the same value.
     /// </para>
     /// <para>
@@ -168,13 +185,13 @@ public sealed class DPoPAccessCredentials : AccessCredentials, IDPoPBoundCredent
     {
         ArgumentNullException.ThrowIfNull(httpRequestMessage);
 
-        string accessJwt = AccessJwt;
+        string accessToken = AccessToken;
 
         lock (_dPoPAccessCredentialsLock)
         {
             DPoPProofRequest dPoPProofRequest = new()
             {
-                AccessToken = accessJwt,
+                AccessToken = accessToken,
                 DPoPNonce = NonceStore.Get(httpRequestMessage.RequestUri!),
                 Method = httpRequestMessage.Method.ToString(),
                 Url = httpRequestMessage.GetDPoPUrl()
@@ -183,7 +200,7 @@ public sealed class DPoPAccessCredentials : AccessCredentials, IDPoPBoundCredent
             _proofTokenFactory ??= new DefaultDPoPProofTokenFactory(_dPoPProofKey);
             DPoPProof proofToken = _proofTokenFactory.CreateProofToken(dPoPProofRequest);
 
-            httpRequestMessage.SetDPoPToken(accessJwt, proofToken.ProofToken);
+            httpRequestMessage.SetDPoPToken(accessToken, proofToken.ProofToken);
         }
     }
 }

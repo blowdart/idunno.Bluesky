@@ -256,7 +256,7 @@ public class SuggestedStarterPackResponseTests
                 "refreshToken");
         }
 
-        Assert.Equal(authenticated, agent.IsAuthenticated);
+        Assert.Equal(authenticated, agent.HasCredentials);
         if (legacy)
         {
             AtProtoHttpResult<ICollection<StarterPackView>> result = await agent.GetSuggestedStarterPacks(

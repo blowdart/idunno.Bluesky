@@ -64,25 +64,8 @@ public sealed class Program
                     // Keyring for Apple platforms, and for Linux the user's profile directory and hope
                     // the permissions are correct.
                     //
-                    // Saving the access token is optional, as is saving the authentication type.
-                    //
-                    // When your app restarts you can then use the RestoreSession() method on the Agent
-                    // to try to restore the session you had.
-                    //
-                    // If you save the access token RestoreSession() will try to use that first, before
-                    // falling back to using the refresh token to create a new authenticated session.
-                    persistedLoginState = new StoredAuthenticationState(
-                        authenticationType: e.AccessCredentials.AuthenticationType,
-                        did: e.Did,
-                        service: e.Service,
-                        accessToken: e.AccessCredentials.AccessJwt,
-                        refreshToken: e.AccessCredentials.RefreshToken);
-
-                    if (e.AccessCredentials is DPoPAccessCredentials dPoPAccessCredentials)
-                    {
-                        persistedLoginState.DPoPProofKey = dPoPAccessCredentials.DPoPProofKey;
-                        persistedLoginState.DPoPNonce = dPoPAccessCredentials.DPoPNonce;
-                    }
+                    // Saving the access token is optional. Restore saved credentials with RefreshCredentials().
+                    persistedLoginState = new StoredAuthenticationState(e.Did, e.AccessCredentials);
 
                     Console.WriteLine($"EVENT: {e.Did} authenticated on {e.AccessCredentials.Service}");
                 };
@@ -91,24 +74,12 @@ public sealed class Program
                 {
                     // Here you update your saved state. Saving the access token is optional.
                     //
-                    // The agent awaits this handler, so asynchronous persistence completes before the updated credentials
-                    // are used, and an exception thrown here surfaces to the caller rather than being swallowed. There is
-                    // nothing to await in this sample, so it returns a completed task.
+                    // The agent awaits this handler before completing the refresh, and exceptions surface to the caller.
+                    // There is nothing to await in this sample, so it returns a completed task.
                     //
                     // When your app restarts you can then use the RefreshCredentials(AtProtoCredential, CancellationToken) method on the Agent
                     // to try to restore the session you had.
-                    persistedLoginState = new StoredAuthenticationState(
-                        authenticationType: e.AccessCredentials.AuthenticationType,
-                        did: e.Did,
-                        service: e.Service,
-                        accessToken: e.AccessCredentials.AccessJwt,
-                        refreshToken: e.AccessCredentials.RefreshToken);
-
-                    if (e.AccessCredentials is DPoPAccessCredentials dPoPAccessCredentials)
-                    {
-                        persistedLoginState.DPoPProofKey = dPoPAccessCredentials.DPoPProofKey;
-                        persistedLoginState.DPoPNonce = dPoPAccessCredentials.DPoPNonce;
-                    }
+                    persistedLoginState = new StoredAuthenticationState(e.Did, e.AccessCredentials);
 
                     Console.WriteLine($"EVENT: Credentials updated for : {e.Did}");
 
@@ -125,9 +96,7 @@ public sealed class Program
 
                 agent.TokenRefreshFailed += (sender, e) =>
                 {
-                    // Here you would clear any saved authentication state for the DID because the session
-                    // could not refresh and so any tokens you saved will be invalid.
-                    persistedLoginState = null;
+                    // A failure does not by itself mean the stored credentials are invalid.
 
                     Console.WriteLine($"EVENT: Token Refresh for {e.Did} failed API returned {e.StatusCode}");
 
@@ -150,9 +119,9 @@ public sealed class Program
 
                 Console.WriteLine("Refreshing credentials");
 
-                bool refreshSessionResult = await agent.RefreshCredentials(cancellationToken: cancellationToken);
+                CredentialRefreshResult refreshSessionResult = await agent.RefreshCredentials(cancellationToken: cancellationToken);
 
-                Console.WriteLine($"Refresh credentials result: {refreshSessionResult}");
+                Console.WriteLine($"Refresh credentials result: {refreshSessionResult.Status}");
 
                 Console.WriteLine("Logging out");
 
@@ -163,7 +132,12 @@ public sealed class Program
                 // We know this will throw an exception.
                 try
                 {
-                    _ = await agent.RefreshCredentials(cancellationToken: cancellationToken);
+                    var refreshCredentialsResult = await agent.RefreshCredentials(cancellationToken: cancellationToken);
+
+                    if (refreshCredentialsResult.Status != CredentialRefreshStatus.Succeeded)
+                    {
+                        Console.WriteLine($"✔\tRefresh failed as expected, {refreshCredentialsResult.Status}.");
+                    }
                 }
                 catch (AuthenticationRequiredException e)
                 {
@@ -176,16 +150,15 @@ public sealed class Program
                 // Now mess with the refresh token to cause the refresh call to fail
                 if (agent.Credentials is not null)
                 {
-                    // First let's copy the persisted token, because when the refresh fails it'll clear it.
-                    StoredAuthenticationState? copiedLoginState = persistedLoginState;
-
                     agent.Credentials.RefreshToken = "invalid";
 
                     Console.WriteLine("Refreshing the credentials with an invalid refresh token.");
-                    await agent.RefreshCredentials(cancellationToken: cancellationToken);
+                    var refreshCredentialsResult = await agent.RefreshCredentials(cancellationToken: cancellationToken);
 
-                    // And now restore that good persisted state and pretend the refresh fail never happened.
-                    persistedLoginState = copiedLoginState;
+                    if (refreshCredentialsResult.Status != CredentialRefreshStatus.Succeeded)
+                    {
+                        Console.WriteLine($"✔\tRefresh failed as expected, {refreshCredentialsResult.Status}.");
+                    }
                 }
             }
 
@@ -213,25 +186,8 @@ public sealed class Program
                     // Keyring for Apple platforms, and for Linux the user's profile directory and hope
                     // the permissions are correct.
                     //
-                    // Saving the access token is optional, as is saving the authentication type.
-                    //
-                    // When your app restarts you can then use the RestoreSession() method on the Agent
-                    // to try to restore the session you had.
-                    //
-                    // If you save the access token RestoreSession() will try to use that first, before
-                    // falling back to using the refresh token to create a new authenticated session.
-                    persistedLoginState = new StoredAuthenticationState(
-                        authenticationType: e.AccessCredentials.AuthenticationType,
-                        did: e.Did,
-                        service: e.Service,
-                        accessToken: e.AccessCredentials.AccessJwt,
-                        refreshToken: e.AccessCredentials.RefreshToken);
-
-                    if (e.AccessCredentials is DPoPAccessCredentials dPoPAccessCredentials)
-                    {
-                        persistedLoginState.DPoPProofKey = dPoPAccessCredentials.DPoPProofKey;
-                        persistedLoginState.DPoPNonce = dPoPAccessCredentials.DPoPNonce;
-                    }
+                    // Saving the access token is optional. Restore saved credentials with RefreshCredentials().
+                    persistedLoginState = new StoredAuthenticationState(e.Did, e.AccessCredentials);
 
                     Console.WriteLine($"EVENT: {e.Did} authenticated on {e.Service}");
                 };
@@ -240,24 +196,12 @@ public sealed class Program
                 {
                     // Here you update your saved state. Saving the access token is optional.
                     //
-                    // The agent awaits this handler, so asynchronous persistence completes before the updated credentials
-                    // are used, and an exception thrown here surfaces to the caller rather than being swallowed. There is
-                    // nothing to await in this sample, so it returns a completed task.
+                    // The agent awaits this handler before completing the refresh, and exceptions surface to the caller.
+                    // There is nothing to await in this sample, so it returns a completed task.
                     //
                     // When your app restarts you can then use the RefreshCredentials(AtProtoCredential, CancellationToken) method on the Agent
                     // to try to restore the session you had.
-                    persistedLoginState = new StoredAuthenticationState(
-                        authenticationType: e.AccessCredentials.AuthenticationType,
-                        did: e.Did,
-                        service: e.Service,
-                        accessToken: e.AccessCredentials.AccessJwt,
-                        refreshToken: e.AccessCredentials.RefreshToken);
-
-                    if (e.AccessCredentials is DPoPAccessCredentials dPoPAccessCredentials)
-                    {
-                        persistedLoginState.DPoPProofKey = dPoPAccessCredentials.DPoPProofKey;
-                        persistedLoginState.DPoPNonce = dPoPAccessCredentials.DPoPNonce;
-                    }
+                    persistedLoginState = new StoredAuthenticationState(e.Did, e.AccessCredentials);
 
                     Console.WriteLine($"EVENT: Credentials updated for : {e.Did}");
 
@@ -274,9 +218,7 @@ public sealed class Program
 
                 agent.TokenRefreshFailed += (sender, e) =>
                 {
-                    // Here you would clear any saved authentication state for the DID because the session
-                    // could not refresh and so any tokens you saved will be invalid.
-                    persistedLoginState = null;
+                    // A failure does not by itself mean the stored credentials are invalid.
 
                     Console.WriteLine($"EVENT: Token Refresh for {e.Did} failed API returned {e.StatusCode}");
 
@@ -298,12 +240,14 @@ public sealed class Program
                 AtProtoCredential restoredCredential = AtProtoCredential.Create(
                     service: persistedLoginState.Service,
                     authenticationType: persistedLoginState.AuthenticationType,
-                    accessJwt: persistedLoginState.AccessToken,
+                    accessToken: persistedLoginState.AccessToken,
                     refreshToken: persistedLoginState.RefreshToken,
                     dPoPProofKey: persistedLoginState.DPoPProofKey,
-                    dPoPNonce: persistedLoginState.DPoPNonce);
+                    dPoPNonce: persistedLoginState.DPoPNonce,
+                    did: persistedLoginState.Did,
+                    expiresOn: persistedLoginState.ExpiresOn);
 
-                if (!await agent.RefreshCredentials(restoredCredential, cancellationToken) || !agent.IsAuthenticated)
+                if (!(await agent.RefreshCredentials(restoredCredential, cancellationToken)).Succeeded || !agent.HasCredentials)
                 {
                     Console.WriteLine("❌\tRestore failed for access/refresh pair");
                     return -1;
@@ -321,7 +265,9 @@ public sealed class Program
                     authenticationType: persistedLoginState.AuthenticationType,
                     refreshToken: persistedLoginState.RefreshToken);
 
-                if (!await agent.RefreshCredentials(restoredCredential, cancellationToken) || !agent.IsAuthenticated)
+                var refreshCredentialsResult = await agent.RefreshCredentials(refreshOnlyCredential, cancellationToken);
+
+                if (!refreshCredentialsResult.Succeeded || !agent.HasCredentials)
                 {
                     Console.WriteLine("❌\tRestore failed for refresh only");
                     return -1;
@@ -358,25 +304,8 @@ public sealed class Program
                     // Keyring for Apple platforms, and for Linux the user's profile directory and hope
                     // the permissions are correct.
                     //
-                    // Saving the access token is optional, as is saving the authentication type.
-                    //
-                    // When your app restarts you can then use the RestoreSession() method on the Agent
-                    // to try to restore the session you had.
-                    //
-                    // If you save the access token RestoreSession() will try to use that first, before
-                    // falling back to using the refresh token to create a new authenticated session.
-                    persistedLoginState = new StoredAuthenticationState(
-                        authenticationType: e.AccessCredentials.AuthenticationType,
-                        did: e.AccessCredentials.Did,
-                        service: e.AccessCredentials.Service,
-                        accessToken: e.AccessCredentials.AccessJwt,
-                        refreshToken: e.AccessCredentials.RefreshToken);
-
-                    if (e.AccessCredentials is DPoPAccessCredentials dPoPAccessCredentials)
-                    {
-                        persistedLoginState.DPoPProofKey = dPoPAccessCredentials.DPoPProofKey;
-                        persistedLoginState.DPoPNonce = dPoPAccessCredentials.DPoPNonce;
-                    }
+                    // Saving the access token is optional. Restore saved credentials with RefreshCredentials().
+                    persistedLoginState = new StoredAuthenticationState(e.Did, e.AccessCredentials);
 
                     Console.WriteLine($"EVENT: {e.AccessCredentials.Did} authenticated on {e.AccessCredentials.Service}");
                 };
@@ -385,24 +314,12 @@ public sealed class Program
                 {
                     // Here you update your saved state. Saving the access token is optional.
                     //
-                    // The agent awaits this handler, so asynchronous persistence completes before the updated credentials
-                    // are used, and an exception thrown here surfaces to the caller rather than being swallowed. There is
-                    // nothing to await in this sample, so it returns a completed task.
+                    // The agent awaits this handler before completing the refresh, and exceptions surface to the caller.
+                    // There is nothing to await in this sample, so it returns a completed task.
                     //
                     // When your app restarts you can then use the RefreshCredentials(AtProtoCredential, CancellationToken) method on the Agent
                     // to try to restore the session you had.
-                    persistedLoginState = new StoredAuthenticationState(
-                        authenticationType: e.AccessCredentials.AuthenticationType,
-                        did: e.AccessCredentials.Did,
-                        service: e.AccessCredentials.Service,
-                        accessToken: e.AccessCredentials.AccessJwt,
-                        refreshToken: e.AccessCredentials.RefreshToken);
-
-                    if (e.AccessCredentials is DPoPAccessCredentials dPoPAccessCredentials)
-                    {
-                        persistedLoginState.DPoPProofKey = dPoPAccessCredentials.DPoPProofKey;
-                        persistedLoginState.DPoPNonce = dPoPAccessCredentials.DPoPNonce;
-                    }
+                    persistedLoginState = new StoredAuthenticationState(e.Did, e.AccessCredentials);
 
                     Console.WriteLine($"EVENT: Credentials updated for : {e.AccessCredentials.Did}");
 
@@ -419,9 +336,7 @@ public sealed class Program
 
                 agent.TokenRefreshFailed += (sender, e) =>
                 {
-                    // Here you would clear any saved authentication state for the DID because the session
-                    // could not refresh and so any tokens you saved will be invalid.
-                    persistedLoginState = null;
+                    // A failure does not by itself mean the stored credentials are invalid.
 
                     Console.WriteLine($"EVENT: Token Refresh for  {e.Did}  failed API returned {e.StatusCode}");
 
@@ -459,7 +374,7 @@ public sealed class Program
 
                     Console.WriteLine("Logging in");
 
-                    if (!await agent.ProcessOAuth2LoginResponse(oAuthClient, callbackData, cancellationToken) || !agent.IsAuthenticated)
+                    if (!await agent.ProcessOAuth2LoginResponse(oAuthClient, callbackData, cancellationToken) || !agent.HasCredentials)
                     {
                         ConsoleColor oldColor = Console.ForegroundColor;
                         Console.ForegroundColor = ConsoleColor.Red;
@@ -471,9 +386,9 @@ public sealed class Program
 
                 Console.WriteLine("Refreshing credentials");
 
-                var refreshSessionResult = await agent.RefreshCredentials(cancellationToken: cancellationToken);
+                CredentialRefreshResult refreshSessionResult = await agent.RefreshCredentials(cancellationToken: cancellationToken);
 
-                Console.WriteLine($"Refresh credentials result: {refreshSessionResult}");
+                Console.WriteLine($"Refresh credentials result: {refreshSessionResult.Status}");
 
                 Console.WriteLine("Logging out");
 
@@ -484,7 +399,12 @@ public sealed class Program
                 // We know this will throw an exception.
                 try
                 {
-                    _ = await agent.RefreshCredentials(cancellationToken: cancellationToken);
+                    var refreshCredentialsResult = await agent.RefreshCredentials(cancellationToken: cancellationToken);
+
+                    if (refreshCredentialsResult.Status != CredentialRefreshStatus.Succeeded)
+                    {
+                        Console.WriteLine($"✔\tRefresh failed as expected, {refreshCredentialsResult.Status}.");
+                    }
                 }
                 catch (AuthenticationRequiredException e)
                 {
@@ -516,7 +436,7 @@ public sealed class Program
 
                     Console.WriteLine("Logging in");
 
-                    if (!await agent.ProcessOAuth2LoginResponse(oAuthClient, callbackData, cancellationToken) || !agent.IsAuthenticated)
+                    if (!await agent.ProcessOAuth2LoginResponse(oAuthClient, callbackData, cancellationToken) || !agent.HasCredentials)
                     {
                         ConsoleColor oldColor = Console.ForegroundColor;
                         Console.ForegroundColor = ConsoleColor.Red;
@@ -529,16 +449,17 @@ public sealed class Program
                 // Now mess with the refresh token to cause the refresh call to fail
                 if (agent.Credentials is not null)
                 {
-                    // First let's copy the persisted token, because when the refresh fails it'll clear it.
-                    StoredAuthenticationState? copiedLoginState = persistedLoginState;
-
                     agent.Credentials.RefreshToken = "invalid";
 
                     Console.WriteLine("Refreshing the credentials with an invalid refresh token.");
-                    await agent.RefreshCredentials(cancellationToken: cancellationToken);
 
-                    // And now restore that good persisted state and pretend the refresh fail never happened.
-                    persistedLoginState = copiedLoginState;
+                    var refreshCredentialsResult = await agent.RefreshCredentials(cancellationToken: cancellationToken);
+
+                    if (refreshCredentialsResult.Status != CredentialRefreshStatus.Succeeded)
+                    {
+                        Console.WriteLine($"✔\tRefresh failed as expected, {refreshCredentialsResult.Status}.");
+                    }
+
                 }
             }
 
@@ -586,25 +507,8 @@ public sealed class Program
                     // Keyring for Apple platforms, and for Linux the user's profile directory and hope
                     // the permissions are correct.
                     //
-                    // Saving the access token is optional, as is saving the authentication type.
-                    //
-                    // When your app restarts you can then use the RestoreSession() method on the Agent
-                    // to try to restore the session you had.
-                    //
-                    // If you save the access token RestoreSession() will try to use that first, before
-                    // falling back to using the refresh token to create a new authenticated session.
-                    persistedLoginState = new StoredAuthenticationState(
-                        authenticationType: e.AccessCredentials.AuthenticationType,
-                        did: e.AccessCredentials.Did,
-                        service: e.AccessCredentials.Service,
-                        accessToken: e.AccessCredentials.AccessJwt,
-                        refreshToken: e.AccessCredentials.RefreshToken);
-
-                    if (e.AccessCredentials is DPoPAccessCredentials dPoPAccessCredentials)
-                    {
-                        persistedLoginState.DPoPProofKey = dPoPAccessCredentials.DPoPProofKey;
-                        persistedLoginState.DPoPNonce = dPoPAccessCredentials.DPoPNonce;
-                    }
+                    // Saving the access token is optional. Restore saved credentials with RefreshCredentials().
+                    persistedLoginState = new StoredAuthenticationState(e.Did, e.AccessCredentials);
 
                     Console.WriteLine($"EVENT: {e.AccessCredentials.Did} authenticated on {e.AccessCredentials.Service}");
                 };
@@ -613,24 +517,12 @@ public sealed class Program
                 {
                     // Here you update your saved state. Saving the access token is optional.
                     //
-                    // The agent awaits this handler, so asynchronous persistence completes before the updated credentials
-                    // are used, and an exception thrown here surfaces to the caller rather than being swallowed. There is
-                    // nothing to await in this sample, so it returns a completed task.
+                    // The agent awaits this handler before completing the refresh, and exceptions surface to the caller.
+                    // There is nothing to await in this sample, so it returns a completed task.
                     //
                     // When your app restarts you can then use the RefreshCredentials(AtProtoCredential, CancellationToken) method on the Agent
                     // to try to restore the session you had.
-                    persistedLoginState = new StoredAuthenticationState(
-                        authenticationType: e.AccessCredentials.AuthenticationType,
-                        did: e.AccessCredentials.Did,
-                        service: e.AccessCredentials.Service,
-                        accessToken: e.AccessCredentials.AccessJwt,
-                        refreshToken: e.AccessCredentials.RefreshToken);
-
-                    if (e.AccessCredentials is DPoPAccessCredentials dPoPAccessCredentials)
-                    {
-                        persistedLoginState.DPoPProofKey = dPoPAccessCredentials.DPoPProofKey;
-                        persistedLoginState.DPoPNonce = dPoPAccessCredentials.DPoPNonce;
-                    }
+                    persistedLoginState = new StoredAuthenticationState(e.Did, e.AccessCredentials);
 
                     Console.WriteLine($"EVENT: Credentials updated for : {e.AccessCredentials.Did}");
 
@@ -647,9 +539,7 @@ public sealed class Program
 
                 agent.TokenRefreshFailed += (sender, e) =>
                 {
-                    // Here you would clear any saved authentication state for the DID because the session
-                    // could not refresh and so any tokens you saved will be invalid.
-                    persistedLoginState = null;
+                    // A failure does not by itself mean the stored credentials are invalid.
 
                     Console.WriteLine($"EVENT: Token Refresh failed API returned {e.StatusCode}");
 
@@ -668,15 +558,23 @@ public sealed class Program
 
                 StoredAuthenticationState savedState = persistedLoginState;
 
-                AtProtoCredential restoredCredential = AtProtoCredential.Create(
+                DPoPAccessCredentials restoredCredential = new(
                     service: persistedLoginState.Service,
-                    authenticationType: persistedLoginState.AuthenticationType,
-                    accessJwt: persistedLoginState.AccessToken,
+                    accessToken: persistedLoginState.AccessToken,
                     refreshToken: persistedLoginState.RefreshToken,
-                    dPoPProofKey: persistedLoginState.DPoPProofKey,
-                    dPoPNonce: persistedLoginState.DPoPNonce);
+                    dPoPProofKey: persistedLoginState.DPoPProofKey ?? throw new InvalidOperationException("The saved DPoP proof key is missing."),
+                    dPoPNonce: persistedLoginState.DPoPNonce ?? throw new InvalidOperationException("The saved DPoP nonce is missing."),
+                    did: persistedLoginState.Did,
+                    expiresOn: persistedLoginState.ExpiresOn)
+                {
+                    OAuthClientId = persistedLoginState.OAuthClientId,
+                    RequestedScope = persistedLoginState.RequestedScope,
+                    GrantedScope = persistedLoginState.GrantedScope,
+                    ClientSigningKeyId = persistedLoginState.ClientSigningKeyId,
+                    DPoPNonces = persistedLoginState.DPoPNonces
+                };
 
-                if (!await agent.RefreshCredentials(restoredCredential, cancellationToken) || !agent.IsAuthenticated)
+                if (!(await agent.RefreshCredentials(restoredCredential, cancellationToken)).Succeeded || !agent.HasCredentials)
                 {
                     Console.WriteLine("❌\tRestore failed for access/refresh pair");
                     return -1;
@@ -690,14 +588,19 @@ public sealed class Program
                     return -1;
                 }
 
-                AtProtoCredential refreshOnlyCredential = AtProtoCredential.Create(
+                DPoPRefreshCredential refreshOnlyCredential = new(
                     service: persistedLoginState.Service,
-                    authenticationType: persistedLoginState.AuthenticationType,
                     refreshToken: persistedLoginState.RefreshToken,
-                    dPoPProofKey: persistedLoginState.DPoPProofKey,
-                    dPoPNonce: persistedLoginState.DPoPNonce);
+                    dPoPProofKey: persistedLoginState.DPoPProofKey ?? throw new InvalidOperationException("The saved DPoP proof key is missing."),
+                    dPoPNonce: persistedLoginState.DPoPNonce ?? throw new InvalidOperationException("The saved DPoP nonce is missing."))
+                {
+                    OAuthClientId = persistedLoginState.OAuthClientId,
+                    RequestedScope = persistedLoginState.RequestedScope,
+                    ClientSigningKeyId = persistedLoginState.ClientSigningKeyId,
+                    DPoPNonces = persistedLoginState.DPoPNonces
+                };
 
-                if (!await agent.RefreshCredentials(refreshOnlyCredential, cancellationToken) || !agent.IsAuthenticated)
+                if (!(await agent.RefreshCredentials(refreshOnlyCredential, cancellationToken)).Succeeded || !agent.HasCredentials)
                 {
                     Console.WriteLine("❌\tRestore failed for refresh only");
                     return -1;
@@ -717,55 +620,100 @@ public sealed class Program
 /// </summary>
 sealed record StoredAuthenticationState
 {
-    public StoredAuthenticationState(Did did, Uri service, AuthenticationType authenticationType, string accessToken, string refreshToken, string? dPoPProofKey = null, string? dPoPNonce = null)
+    /// <summary>
+    /// Captures the session metadata needed to reconstruct credentials.
+    /// </summary>
+    /// <param name="did">The authenticated account.</param>
+    /// <param name="credentials">The credentials to capture.</param>
+    public StoredAuthenticationState(Did did, AccessCredentials credentials)
     {
         Did = did;
-        AccessToken = accessToken;
-        AuthenticationType = authenticationType;
-        RefreshToken = refreshToken;
-        Service = service;
-        DPoPProofKey = dPoPProofKey;
-        DPoPNonce = dPoPNonce;
+        AccessToken = credentials.AccessToken;
+        AuthenticationType = credentials.AuthenticationType;
+        RefreshToken = credentials.RefreshToken;
+        Service = credentials.Service;
+        ExpiresOn = credentials.ExpiresOn;
+
+        if (credentials is DPoPAccessCredentials dPoPCredentials)
+        {
+            DPoPProofKey = dPoPCredentials.DPoPProofKey;
+            DPoPNonce = dPoPCredentials.DPoPNonce;
+            DPoPNonces = dPoPCredentials.DPoPNonces;
+            OAuthClientId = dPoPCredentials.OAuthClientId;
+            RequestedScope = dPoPCredentials.RequestedScope;
+            GrantedScope = dPoPCredentials.GrantedScope;
+            ClientSigningKeyId = dPoPCredentials.ClientSigningKeyId;
+        }
     }
 
     /// <summary>
-    /// The <see cref="Did"/> the tokens belong to.
+    /// Gets the <see cref="Did"/> the tokens belong to.
     /// </summary>
-    public Did Did { get; set; }
+    public Did Did { get; }
 
     /// <summary>
-    /// The access token.
+    /// Gets the access token.
     /// </summary>
-    public string AccessToken { get; set; }
+    public string AccessToken { get; }
 
     /// <summary>
-    /// The type of authentication 
+    /// Gets the type of authentication.
     /// </summary>
-    public AuthenticationType AuthenticationType { get; set; }
+    public AuthenticationType AuthenticationType { get; }
 
     /// <summary>
-    /// A refresh token that is used to update the access token.
+    /// Gets the refresh token used to update the access token.
     /// </summary>
-    public string RefreshToken { get; set; }
+    public string RefreshToken { get; }
 
     /// <summary>
-    /// The <see cref="Uri"/> of the service that issued the tokens.
+    /// Gets the <see cref="Uri"/> of the service that issued the tokens.
     /// </summary>
-    public Uri Service { get; set; }
+    public Uri Service { get; }
 
     /// <summary>
-    /// The signing key to use when making API requests.
+    /// Gets the access-token expiry supplied by the server, or <see cref="DateTimeOffset.MaxValue"/> if unknown.
     /// </summary>
-    /// <remarks>
-    ///<para>This is only applicable if OAuth authentication was used to create the <see cref="AccessToken"/> and <see cref="RefreshToken"/>.</para>
-    /// </remarks>
-    public string? DPoPProofKey { get; set; }
+    public DateTimeOffset ExpiresOn { get; }
 
     /// <summary>
-    /// The nonce to use when making signed API requests.
+    /// Gets the DPoP proof key, if OAuth authentication was used.
     /// </summary>
-    /// <remarks>
-    ///<para>This is only applicable if OAuth authentication was used to create the <see cref="AccessToken"/> and <see cref="RefreshToken"/>.</para>
-    /// </remarks>
-    public string? DPoPNonce { get; set; }
+    public string? DPoPProofKey { get; }
+
+    /// <summary>
+    /// Gets the service's DPoP nonce, if OAuth authentication was used.
+    /// </summary>
+    public string? DPoPNonce { get; }
+
+    /// <summary>
+    /// Gets the captured DPoP nonces keyed by origin.
+    /// </summary>
+    public IReadOnlyDictionary<string, string> DPoPNonces { get; } = new Dictionary<string, string>(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Gets the OAuth client identifier, if known.
+    /// </summary>
+    public string? OAuthClientId { get; }
+
+    /// <summary>
+    /// Gets the originally requested OAuth scope, if known.
+    /// </summary>
+    public string? RequestedScope { get; }
+
+    /// <summary>
+    /// Gets the OAuth scope granted by the server, if known.
+    /// </summary>
+    public string? GrantedScope { get; }
+
+    /// <summary>
+    /// Gets the client signing-key identifier, if known.
+    /// </summary>
+    public string? ClientSigningKeyId { get; }
+
+    /// <summary>
+    /// Prevents credential values from being written when the state is formatted.
+    /// </summary>
+    /// <returns>A redacted representation.</returns>
+    public override string ToString() => "[REDACTED]";
 }

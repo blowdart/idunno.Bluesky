@@ -34,7 +34,7 @@ public class VideoTests
         AccessCredentials expectedCredentials = new(
                 service: TestServerBuilder.DefaultUri,
                 authenticationType: AuthenticationType.UsernamePassword,
-                accessJwt: JwtBuilder.CreateJwt(expectedDid, TestServerBuilder.DefaultUri.ToString()),
+                accessToken: JwtBuilder.CreateJwt(expectedDid, TestServerBuilder.DefaultUri.ToString()),
                 refreshToken: "refreshToken");
 
         byte[] expectedBlob = Encoding.ASCII.GetBytes("expectedBlob");
@@ -80,7 +80,7 @@ public class VideoTests
                         response.StatusCode = 401;
                         return;
                     }
-                    else if (request.Headers.Authorization.ToString() != $"Bearer {expectedCredentials.AccessJwt}")
+                    else if (request.Headers.Authorization.ToString() != $"Bearer {expectedCredentials.AccessToken}")
                     {
                         response.StatusCode = 403;
                         return;
@@ -358,7 +358,7 @@ public class VideoTests
         AccessCredentials expectedCredentials = new(
             service: TestServerBuilder.DefaultUri,
             authenticationType: AuthenticationType.UsernamePassword,
-            accessJwt: JwtBuilder.CreateJwt(expectedDid, TestServerBuilder.DefaultUri.ToString()),
+            accessToken: JwtBuilder.CreateJwt(expectedDid, TestServerBuilder.DefaultUri.ToString()),
             refreshToken: "refreshToken");
 
         TestServer testServer = TestServerBuilder.CreateServer(TestServerBuilder.DefaultUri, async context =>

@@ -96,7 +96,7 @@ public sealed class Program
                 await agent.ProcessOAuth2LoginResponse(oAuthClient, callbackData, cancellationToken);
             }
 
-            if (!agent.IsAuthenticated)
+            if (!agent.HasCredentials)
             {
                 ConsoleColor oldColor = Console.ForegroundColor;
 

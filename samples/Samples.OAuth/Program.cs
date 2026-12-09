@@ -144,23 +144,32 @@ public sealed class Program
 
             Debugger.Break();
 
-            if (agent.IsAuthenticated)
+            if (agent.HasCredentials)
             {
                 Console.WriteLine($"Credentials issued for   : {agent.Credentials.Service}");
                 Console.WriteLine();
 
                 string accessCredentialsHash;
 
-                accessCredentialsHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(agent.Credentials.AccessJwt)));
-                Console.WriteLine($"Access JWT hash          : {accessCredentialsHash}");
-                Console.WriteLine($"Access JWT hash          : {agent.Credentials.ExpiresOn:G}");
+                accessCredentialsHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(agent.Credentials.AccessToken)));
+                Console.WriteLine($"Access token hash        : {accessCredentialsHash}");
+                Console.WriteLine(agent.Credentials.ExpiresOn == DateTimeOffset.MaxValue
+                    ? "Access token expiry      : unknown"
+                    : $"Access token expiry      : {agent.Credentials.ExpiresOn:G}");
 
-
-                await agent.RefreshCredentials(cancellationToken: cancellationToken);
-
-                accessCredentialsHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(agent.Credentials.AccessJwt)));
-                Console.WriteLine($"Refreshed JWT hash       : {accessCredentialsHash}");
-                Console.WriteLine($"Refreshed JWT expires on : {agent.Credentials.ExpiresOn:G}");
+                CredentialRefreshResult refresh = await agent.RefreshCredentials(cancellationToken: cancellationToken);
+                if (refresh.Succeeded && agent.HasCredentials)
+                {
+                    accessCredentialsHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(agent.Credentials.AccessToken)));
+                    Console.WriteLine($"Refreshed token hash     : {accessCredentialsHash}");
+                    Console.WriteLine(agent.Credentials.ExpiresOn == DateTimeOffset.MaxValue
+                        ? "Refreshed token expiry   : unknown"
+                        : $"Refreshed token expiry   : {agent.Credentials.ExpiresOn:G}");
+                }
+                else
+                {
+                    Console.WriteLine($"Could not refresh credentials: {refresh.Status}.");
+                }
             }
             else
             {

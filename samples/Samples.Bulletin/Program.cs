@@ -92,7 +92,8 @@ internal static class Program
 
         if (string.IsNullOrEmpty(callbackData) ||
             !await agent.ProcessOAuth2LoginResponse(client, callbackData, cancellationToken) ||
-            !agent.IsAuthenticated)
+            !agent.HasCredentials ||
+            agent.Credentials?.Did is not Did did)
         {
             Console.Error.WriteLine("Could not sign in.");
             return 1;
@@ -101,7 +102,6 @@ internal static class Program
         try
         {
             // Check that you already have a Bulletin board.
-            Did did = agent.Credentials.Did;
             SpaceAtUri board = new(did, boardType, "self");
             AtProtoHttpResult<SpaceDescription> boardResult = await agent.GetSpace(board, cancellationToken: cancellationToken);
             if (!boardResult.Succeeded)

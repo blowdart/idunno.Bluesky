@@ -177,7 +177,7 @@ public partial class AtProtoAgent
     /// <summary>Requires the current account identity before taking the account-only read path.</summary>
     private SpaceAccountRead GetSpaceAccountRead(Did repo)
     {
-        if (!IsAuthenticated || Credentials.Did != repo)
+        if (!HasCredentials || Credentials.Did != repo)
         {
             throw new AuthenticationRequiredException();
         }
