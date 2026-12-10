@@ -25,6 +25,10 @@
 
 ### 🟢 Changed
 
+#### idunno.AtProto
+
+* Require security-patched `Microsoft.Bcl.Cryptography` and .NET 10 `System.Formats.Cbor` dependencies for GHSA-jhxf-6qff-p2jg.
+
 #### Samples
 
 * Display access-token expiry from authentication metadata without decoding the token, and demonstrate background refresh without modifying the agent's internal timer.
