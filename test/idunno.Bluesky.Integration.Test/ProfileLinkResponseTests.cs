@@ -105,9 +105,10 @@ public class ProfileLinkResponseTests
     {
         Service = TestServerBuilder.DefaultUri,
         Credentials = new AccessCredentials(
-            TestServerBuilder.DefaultUri,
-            AuthenticationType.UsernamePassword,
-            JwtBuilder.CreateJwt(new Did("did:plc:test"), TestServerBuilder.DefaultUri.ToString()),
-            "refreshToken")
+            service: TestServerBuilder.DefaultUri,
+            authenticationType: AuthenticationType.UsernamePassword,
+            accessToken: JwtBuilder.CreateJwt(new Did("did:plc:test"), TestServerBuilder.DefaultUri.ToString()),
+            refreshToken: "refreshToken",
+            did: new Did("did:plc:test"))
     };
 }

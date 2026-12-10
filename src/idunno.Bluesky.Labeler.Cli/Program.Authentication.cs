@@ -250,9 +250,10 @@ internal static partial class Program
             if (saved is not null)
             {
                 await WriteVerboseNoticeAsync($"🔒  Validating the remembered session for {handle} with its PDS.").ConfigureAwait(false);
+                bool needsScopeRefresh = string.IsNullOrWhiteSpace(saved.GrantedScope);
                 if (!await agent.Login(saved, cancellationToken).ConfigureAwait(false) ||
-                    !await agent.RefreshCredentials(cancellationToken).ConfigureAwait(false) ||
-                    !agent.IsAuthenticated || agent.Did != expectedDid)
+                    (!needsScopeRefresh && !(await agent.RefreshCredentials(cancellationToken).ConfigureAwait(false)).Succeeded) ||
+                    !agent.HasCredentials || agent.Did != expectedDid)
                 {
                     await Console.Error.WriteLineAsync("✖   The remembered session could not be renewed. No command was sent. Revoke or remove this saved session before signing in again.").ConfigureAwait(false);
                     return false;
@@ -287,14 +288,14 @@ internal static partial class Program
         }
         if (string.IsNullOrWhiteSpace(callbackData) ||
             !await agent.ProcessOAuth2LoginResponse(loginClient, callbackData, cancellationToken).ConfigureAwait(false) ||
-            !agent.IsAuthenticated || agent.Did != expectedDid)
+            !agent.HasCredentials || agent.Did != expectedDid)
         {
             await Console.Error.WriteLineAsync("✖   OAuth sign-in was denied or incomplete. No further workflow steps will run.").ConfigureAwait(false);
             return false;
         }
-        if (cache is not null && agent.Credentials is { } credentials)
+        if (cache is not null && !await cache.SaveCurrentAsync(agent, cancellationToken).ConfigureAwait(false))
         {
-            await cache.SaveAsync(credentials, cancellationToken).ConfigureAwait(false);
+            throw new InvalidOperationException("The authenticated session ended before its credentials could be saved.");
         }
 
         await WriteVerboseNoticeAsync($"✔   Signed in as {handle}. Authentication succeeded; the command has not yet completed.").ConfigureAwait(false);

@@ -43,7 +43,7 @@ public partial class BlueskyAgent
             throw new ArgumentException("Uri authority is not a DID", nameof(status));
         }
 
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }

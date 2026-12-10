@@ -87,6 +87,36 @@ public partial class ProfileTests
     }
 
     [Theory]
+    [InlineData("2100-01-01T00:00:00.0000000+00:00", true)]
+    [InlineData(null, false)]
+    [InlineData("invalid-expiry", false)]
+    public async Task ClaimsPageUsesExpiryMetadataWithOpaqueTokens(string? expiry, bool displaysExpiry)
+    {
+        await using SampleFactory factory = new();
+        using HttpClient browser = factory.CreateClient(new() { AllowAutoRedirect = false });
+        await Login(browser);
+        IIdentityStore store = factory.Services.GetRequiredService<IOptionsMonitor<BlueskyAuthenticationOptions>>()
+            .Get(BlueskyAuthenticationDefaults.AuthenticationScheme).IdentityStore!;
+        ClaimsIdentity identity = (await store.GetIdentity(new Did(DidValue), TestContext.Current.CancellationToken))!;
+        identity.RemoveClaim(identity.FindFirst(AtProtoClaims.AccessToken)!);
+        identity.AddClaim(new Claim(AtProtoClaims.AccessToken, "opaque-secret-token", ClaimValueTypes.String, "https://pds.example"));
+        identity.RemoveClaim(identity.FindFirst(AtProtoClaims.AccessTokenExpiresOn)!);
+        if (expiry is not null)
+        {
+            identity.AddClaim(new Claim(AtProtoClaims.AccessTokenExpiresOn, expiry, ClaimValueTypes.String, "https://pds.example"));
+        }
+
+        await store.Update(identity, TestContext.Current.CancellationToken);
+        string html = await browser.GetStringAsync("/Claims", TestContext.Current.CancellationToken);
+        Assert.Equal(displaysExpiry, html.Contains("Access token expires on", StringComparison.Ordinal));
+        Assert.DoesNotContain("opaque-secret-token", html, StringComparison.Ordinal);
+        Assert.DoesNotContain($">{AtProtoClaims.AccessToken}<", html, StringComparison.Ordinal);
+        Assert.DoesNotContain($">{AtProtoClaims.RefreshToken}<", html, StringComparison.Ordinal);
+        Assert.DoesNotContain($">{AtProtoClaims.DPoPProof}<", html, StringComparison.Ordinal);
+        Assert.DoesNotContain($">{AtProtoClaims.DPoPNonce}<", html, StringComparison.Ordinal);
+    }
+
+    [Theory]
     [InlineData("http")]
     [InlineData("https")]
     public async Task ProductionMetadataUsesTransportMiddleware(string scheme)
@@ -118,10 +148,11 @@ public partial class ProfileTests
     {
         DPoPAccessCredentials tokenCredentials = Credentials(granted);
         var credentials = new DPoPAccessCredentials(
-            tokenCredentials.Service, tokenCredentials.AccessJwt, tokenCredentials.RefreshToken,
+            tokenCredentials.Service, "opaque-access-token", tokenCredentials.RefreshToken,
             tokenCredentials.DPoPProofKey, tokenCredentials.DPoPNonce)
         {
-            RequestedScope = string.Join(' ', ProfilePermissions.MaximumScopes)
+            RequestedScope = string.Join(' ', ProfilePermissions.MaximumScopes),
+            GrantedScope = granted
         };
         Assert.Equal(canUpdate, ProfilePermissions.CanUpdate(credentials));
         Assert.Equal(ProfilePermissions.MaximumScopes, ProfilePermissions.ExpandedScopes(credentials));
@@ -772,8 +803,8 @@ public partial class ProfileTests
         string payload = Convert.ToBase64String(Encoding.UTF8.GetBytes(
             $$"""{"sub":"{{did}}","exp":4102444800,"scope":"{{scope}}"}""")).TrimEnd('=').Replace('+', '-').Replace('/', '_');
         return new(new Uri("https://pds.example"), "eyJhbGciOiJub25lIn0." + payload + ".",
-            "refresh", JsonWebKeys.CreateRsaJson(), "nonce")
-        { RequestedScope = scope };
+            "refresh", JsonWebKeys.CreateRsaJson(), "nonce", new Did(did), DateTimeOffset.FromUnixTimeSeconds(4102444800))
+        { RequestedScope = scope, GrantedScope = scope };
     }
 
     private sealed class SampleFactory : WebApplicationFactory<Program>

@@ -77,7 +77,7 @@ public partial class AtProtoAgent : Agent
             ArgumentOutOfRangeException.ThrowIfGreaterThan(reason.GetGraphemeLength(), 2000);
         }
 
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             Logger.ApplyWritesFailedAsSessionIsAnonymous(_logger);
             throw new AuthenticationRequiredException();

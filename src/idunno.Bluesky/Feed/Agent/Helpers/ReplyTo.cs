@@ -34,7 +34,7 @@ public partial class BlueskyAgent
 
         ArgumentNullException.ThrowIfNull(parent);
 
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }
@@ -75,7 +75,7 @@ public partial class BlueskyAgent
         ArgumentOutOfRangeException.ThrowIfGreaterThan(text.GetGraphemeLength(), Maximum.PostLengthInGraphemes);
         ArgumentNullException.ThrowIfNull(parent);
 
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }
@@ -133,7 +133,7 @@ public partial class BlueskyAgent
             }
         }
 
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }
@@ -241,7 +241,7 @@ public partial class BlueskyAgent
             }
         }
 
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }
@@ -295,7 +295,7 @@ public partial class BlueskyAgent
             }
         }
 
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }
@@ -341,7 +341,7 @@ public partial class BlueskyAgent
             }
         }
 
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }

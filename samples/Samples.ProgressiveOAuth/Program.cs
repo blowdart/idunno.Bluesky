@@ -79,13 +79,14 @@ internal static class Program
         try
         {
             if (!await Authorize(agent, handle, initialScopes, did, loggerFactory, cancellationToken) ||
-                !agent.IsAuthenticated)
+                !agent.HasCredentials)
             {
                 Console.Error.WriteLine("Could not establish the initial OAuth session.");
                 return;
             }
 
-            Did originalDid = agent.Credentials.Did;
+            Did originalDid = agent.Credentials.Did ??
+                throw new InvalidOperationException("The OAuth credentials do not identify an account.");
             Console.WriteLine($"Authenticated DID: {originalDid}");
             Console.WriteLine("Reading the authenticated user's timeline with only getTimeline permission.");
 
@@ -132,7 +133,7 @@ internal static class Program
             string[] expandedScopes = ExpandedScopes(initialScopes);
             Console.WriteLine("Adding app.bsky.authCreatePosts and app.bsky.authDeleteContent, retaining getTimeline.");
             if (!await Authorize(agent, handle, expandedScopes, originalDid, loggerFactory, cancellationToken) ||
-                !agent.IsAuthenticated)
+                !agent.HasCredentials)
             {
                 Console.Error.WriteLine("Scope upgrade failed; the post will not be retried.");
                 return;
@@ -175,7 +176,7 @@ internal static class Program
                     Console.WriteLine($"Cleaning up the public post: {createdPost.Uri}");
                     Console.WriteLine("An unsuccessful or interrupted cleanup leaves this post on your account; delete it manually.");
 
-                    if (agent.IsAuthenticated && agent.Credentials.Did == did)
+                    if (agent.HasCredentials && agent.Credentials.Did == did)
                     {
                         using CancellationTokenSource cleanupTimeout = new(TimeSpan.FromSeconds(30));
                         AtProtoHttpResult<DeleteResult> deleteResult = await agent.DeletePost(
@@ -198,7 +199,7 @@ internal static class Program
             }
             finally
             {
-                if (agent.IsAuthenticated)
+                if (agent.HasCredentials)
                 {
                     await agent.Logout(cancellationToken: CancellationToken.None);
                 }
@@ -277,10 +278,10 @@ internal static class Program
         }
 
         OAuthClient restoredClient = agent.CreateOAuthClient(savedState);
-        bool authenticated = await agent.ProcessOAuth2LoginResponse(
+        bool loginSucceeded = await agent.ProcessOAuth2LoginResponse(
             restoredClient, callbackData, expectedDid, cancellationToken);
 
-        return authenticated;
+        return loginSucceeded;
     }
 
     static void PrintResult<TResult>(string operation, AtProtoHttpResult<TResult> result)

@@ -130,21 +130,16 @@ public class StandaloneHostTests
         app.MapPost("/token", async context =>
         {
             Interlocked.Increment(ref tokenRequests);
-            string authority = $"{context.Request.Scheme}://{context.Request.Host}";
-            string header = Base64UrlEncoder.Encode(Encoding.UTF8.GetBytes("""{"alg":"none","typ":"at+jwt"}"""));
-            long expiration = clock.GetUtcNow().AddMinutes(15).ToUnixTimeSeconds();
-            string payload = Base64UrlEncoder.Encode(Encoding.UTF8.GetBytes(
-                $$"""{"iss":"{{authority}}","aud":"did:web:localhost","sub":"{{did}}","exp":{{expiration}}}"""));
-            string accessToken = $"{header}.{payload}.signature";
             context.Response.Headers["DPoP-Nonce"] = "server-issued-nonce";
             context.Response.ContentType = "application/json";
             await context.Response.WriteAsync(
                 $$"""
                 {
-                  "access_token": "{{accessToken}}",
+                  "access_token": "opaque-access-token",
                   "token_type": "{{tokenType}}",
                   "expires_in": 900,
                   "refresh_token": "test-refresh-token",
+                  "sub": "{{did}}",
                   "scope": "{{scope}}"
                 }
                 """,

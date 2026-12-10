@@ -231,14 +231,17 @@ Resume SDK processing using the original state, not a fresh login:
 
 ```csharp
 OAuthClient responseClient = agent.CreateOAuthClient(pendingState);
-bool authenticated = await agent.ProcessOAuth2LoginResponse(
+bool loginSucceeded = await agent.ProcessOAuth2LoginResponse(
     responseClient, callback.OriginalString, cancellationToken);
 ```
 
-Here `callback` is the accepted managed URI. Check `authenticated` and
-`agent.IsAuthenticated` before displaying a signed-in UI.
-The SDK performs its own response/state processing, PKCE token exchange and
-token validation, including issuer, DPoP token type and audience checks.
+Here `callback` is the accepted managed URI. Check `loginSucceeded` and
+`agent.HasCredentials` before displaying a signed-in UI. `loginSucceeded` reports
+whether the login completed successfully; `HasCredentials` reports local
+credential presence, not whether the server currently accepts those credentials.
+The SDK performs its own response/state processing and PKCE token exchange,
+checks the DPoP token type, and takes identity and granted scope from the token
+response rather than parsing the access token.
 The app's activation checks supplement that processing; they do not replace it.
 Display fixed, understandable errors rather than raw provider exceptions or
 callback query strings, which may expose sensitive data.
@@ -251,17 +254,19 @@ To obtain the signed-in user's detailed profile, pass their DID explicitly:
 AccessCredentials credentials = agent.Credentials
     ?? throw new AuthenticationRequiredException();
 
-if (!agent.IsAuthenticated)
+if (!agent.HasCredentials)
 {
     throw new AuthenticationRequiredException();
 }
 
+Did did = credentials.Did ?? throw new AuthenticationRequiredException();
+
 AtProtoHttpResult<ProfileViewDetailed> result = await agent.GetProfile(
-    credentials.Did, cancellationToken: cancellationToken);
+    did, cancellationToken: cancellationToken);
 ```
 
 Snapshot credentials before taking their non-null DID rather than reading
-`agent.Did` after a separate authentication check; the session may end between reads.
+`agent.Did` after a separate credential-presence check; the session may end between reads.
 Check
 `result.Succeeded` before reading `result.Result`.
 The parameterless `GetProfile()` retrieves a repository profile record rather

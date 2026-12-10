@@ -28,6 +28,7 @@ public static partial class AtProtoServer
     /// <exception cref="ArgumentNullException">A required argument is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException">The access token is empty or whitespace.</exception>
     /// <exception cref="ArgumentOutOfRangeException">The specified lifetime is zero or negative.</exception>
+    /// <exception cref="AccessTokenException">The credentials were issued for a different service.</exception>
     [SuppressMessage("ApiDesign", "RS0026:Do not add multiple public overloads with optional parameters", Justification = "The required audience parameter distinguishes a service reference from a bare DID.")]
     public static Task<AtProtoHttpResult<ServiceCredential>> GetServiceAuth(
         AtProtoServiceReference audience,

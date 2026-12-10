@@ -15,7 +15,7 @@ public partial class BlueskyAgent
     /// <exception cref="AuthenticationRequiredException">Thrown when the current agent is not authenticated.</exception>
     public async Task<AtProtoHttpResult<AtProtoRepositoryRecord<Chat.Actor.Declaration>>> GetConversationDeclaration()
     {
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }
@@ -31,12 +31,12 @@ public partial class BlueskyAgent
     /// <exception cref="AuthenticationRequiredException">Thrown when the current agent is not authenticated.</exception>
     public async Task<AtProtoHttpResult<AtProtoRepositoryRecord<Chat.Actor.Declaration>>> GetConversationDeclaration(CancellationToken cancellationToken)
     {
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }
 
-        return await GetConversationDeclaration(Did, cancellationToken).ConfigureAwait(false);
+        return await GetConversationDeclaration(RequireAccountDid(), cancellationToken).ConfigureAwait(false);
     }
 
 

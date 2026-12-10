@@ -28,13 +28,12 @@ public class AuthenticationTests
     }
 
     [Fact]
-    public async Task CreateSessionSendsCorrectRequestParsesResponseAndSetsAgentCredentialsAndDid()
+    public async Task CreateSessionAcceptsOpaqueTokensFromTheLegacyWireFields()
     {
         const string domainName = "test.invalid";
         const string expectedDid = "did:plc:ec72yg6n2sydzjvtovvdlxrk";
-        const string expectedRefreshToken = "refreshToken";
-
-        string expectedJwt = JwtBuilder.CreateJwt(expectedDid, $"did:web:{domainName}");
+        const string expectedAccessToken = "opaque-access-token";
+        const string expectedRefreshToken = "opaque-refresh-token";
 
         string? sentIdentifier;
         string? sentPassword;
@@ -98,13 +97,15 @@ public class AuthenticationTests
                 sentPassword = createSessionRequest.Password;
                 authFactorToken = createSessionRequest.AuthFactorToken;
 
-                var createSessionResponse = new CreateSessionResponse(
-                    accessJwt: expectedJwt,
-                    refreshJwt: expectedRefreshToken,
-                    handle: "test.invalid",
-                    did: expectedDid);
-
-                await response.WriteAsJsonAsync(createSessionResponse, _jsonSerializerOptions);
+                response.ContentType = "application/json";
+                await response.WriteAsync($$"""
+                    {
+                      "accessJwt": "{{expectedAccessToken}}",
+                      "refreshJwt": "{{expectedRefreshToken}}",
+                      "handle": "{{domainName}}",
+                      "did": "{{expectedDid}}"
+                    }
+                    """, context.RequestAborted);
             }
         });
 
@@ -125,8 +126,10 @@ public class AuthenticationTests
 
             Assert.True(loginResult.Succeeded);
             Assert.True(loginResult.Result);
-            Assert.True(agent.IsAuthenticated);
-            Assert.Equal(expectedDid, agent.Did);
+            Assert.True(agent.HasCredentials);
+            Assert.Equal(expectedDid, agent.Did?.ToString());
+            Assert.Equal(expectedAccessToken, agent.Credentials?.AccessToken);
+            Assert.Equal(expectedRefreshToken, agent.Credentials?.RefreshToken);
         }
     }
 
@@ -270,10 +273,11 @@ public class AuthenticationTests
             var credential = AtProtoCredential.Create(
                 server,
                 authenticationType: AuthenticationType.OAuth,
-                accessJwt: JwtBuilder.CreateJwt(new Did("did:plc:identifier")),
+                accessToken: JwtBuilder.CreateJwt(new Did("did:plc:identifier")),
                 refreshToken: "refreshToken",
                 dPoPProofKey: JsonWebKeys.CreateRsaJson(),
-                dPoPNonce: "nonce");
+                dPoPNonce: "nonce",
+                did: new Did("did:plc:identifier"));
 
             agent.CredentialsUpdated += (sender, args) =>
             {
@@ -355,10 +359,11 @@ public class AuthenticationTests
         DPoPAccessCredentials credentials = (DPoPAccessCredentials)AtProtoCredential.Create(
             server,
             authenticationType: AuthenticationType.OAuth,
-            accessJwt: JwtBuilder.CreateJwt(new Did(repo)),
+            accessToken: JwtBuilder.CreateJwt(new Did(repo)),
             refreshToken: "refreshToken",
             dPoPProofKey: JsonWebKeys.CreateRsaJson(),
-            dPoPNonce: "nonce");
+            dPoPNonce: "nonce",
+            did: new Did(repo));
 
         using HttpClient httpClient = testServer.CreateClient();
 
@@ -482,10 +487,11 @@ public class AuthenticationTests
             var credential = AtProtoCredential.Create(
                 server,
                 authenticationType: AuthenticationType.OAuth,
-                accessJwt: JwtBuilder.CreateJwt(new Did("did:plc:identifier")),
+                accessToken: JwtBuilder.CreateJwt(new Did("did:plc:identifier")),
                 refreshToken: "refreshToken",
                 dPoPProofKey: JsonWebKeys.CreateRsaJson(),
-                dPoPNonce: "nonce");
+                dPoPNonce: "nonce",
+                did: new Did("did:plc:identifier"));
 
             agent.Credentials = (DPoPAccessCredentials)credential;
 
@@ -509,7 +515,7 @@ public class AuthenticationTests
     }
 
     [Fact]
-    public async Task UsingCredentialsIssuedFromADifferentServiceThrowsAccessTokenException()
+    public async Task CreateRecordUsesTheCredentialServiceWhenTheAgentServiceDiffers()
     {
         Uri server = TestServerBuilder.DefaultUri;
         const string endpoint = "/xrpc/com.atproto.repo.createRecord";
@@ -517,10 +523,14 @@ public class AuthenticationTests
         const string repo = "did:plc:identifier";
         const string collection = "test.idunno.lexiconType";
 
+        string? requestHost = null;
+        string? authorization = null;
         TestServer testServer = TestServerBuilder.CreateServer(server, async context =>
         {
             HttpRequest request = context.Request;
             HttpResponse response = context.Response;
+            requestHost = request.Host.Host;
+            authorization = request.Headers.Authorization.ToString();
 
             if (request.Headers.Authorization.Count == 0)
             {
@@ -581,8 +591,9 @@ public class AuthenticationTests
             AtProtoCredential credential = AtProtoCredential.Create(
                 new Uri("https://server.invalid"),
                 authenticationType: AuthenticationType.UsernamePassword,
-                accessJwt: JwtBuilder.CreateJwt(new Did("did:plc:identifier")),
-                refreshToken: "refreshToken");
+                accessToken: "opaque-access-token",
+                refreshToken: "refreshToken",
+                did: new Did("did:plc:identifier"));
 
             agent.Credentials = credential as AccessCredentials;
 
@@ -590,7 +601,11 @@ public class AuthenticationTests
 
             TestRecord recordValue = new() { TestValue = "test" };
 
-            await Assert.ThrowsAsync<AccessTokenException>(async () => await agent.CreateRecord(recordValue, collection, cancellationToken: TestContext.Current.CancellationToken));
+            AtProtoHttpResult<CreateRecordResult> result = await agent.CreateRecord(recordValue, collection, cancellationToken: TestContext.Current.CancellationToken);
+
+            Assert.True(result.Succeeded);
+            Assert.Equal("server.invalid", requestHost);
+            Assert.Equal("Bearer opaque-access-token", authorization);
         }
     }
 
@@ -644,8 +659,9 @@ public class AuthenticationTests
             AtProtoCredential credential = AtProtoCredential.Create(
                 new Uri("https://server.invalid"),
                 authenticationType: AuthenticationType.UsernamePassword,
-                accessJwt: JwtBuilder.CreateJwt(new Did("did:plc:identifier")),
-                refreshToken: "refreshToken");
+                accessToken: JwtBuilder.CreateJwt(new Did("did:plc:identifier")),
+                refreshToken: "refreshToken",
+                did: new Did("did:plc:identifier"));
 
             agent.Credentials = credential as AccessCredentials;
 
@@ -743,10 +759,11 @@ public class AuthenticationTests
         return (DPoPAccessCredentials)AtProtoCredential.Create(
             server,
             authenticationType: AuthenticationType.OAuth,
-            accessJwt: JwtBuilder.CreateJwt(new Did("did:plc:identifier")),
+            accessToken: JwtBuilder.CreateJwt(new Did("did:plc:identifier")),
             refreshToken: "refreshToken",
             dPoPProofKey: JsonWebKeys.CreateRsaJson(),
-            dPoPNonce: "nonce");
+            dPoPNonce: "nonce",
+            did: new Did("did:plc:identifier"));
     }
 
     private TestServer CreateNonceRotatingServer(Uri server)

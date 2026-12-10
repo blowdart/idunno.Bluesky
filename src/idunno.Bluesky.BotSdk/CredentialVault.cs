@@ -21,7 +21,7 @@ internal sealed class CredentialVault(BotOptions options)
     /// <exception cref="InvalidOperationException">The credentials belong to a different account.</exception>
     public byte[] Encrypt(AccessCredentials credentials)
     {
-        if (credentials.Did.ToString() != options.Did)
+        if (credentials.Did?.ToString() != options.Did)
         {
             throw new InvalidOperationException("The authenticated account does not match Bot:Did.");
         }
@@ -30,8 +30,8 @@ internal sealed class CredentialVault(BotOptions options)
         // that will soon expire. Encrypting a token does not remove the need to protect backups.
         byte[] plaintext = JsonSerializer.SerializeToUtf8Bytes(
             new SavedCredentials(
-    credentials.Service.AbsoluteUri,
-    credentials.RefreshToken),
+                credentials.Service.AbsoluteUri,
+                credentials.RefreshToken),
             BotJsonContext.Default.SavedCredentials);
 
         byte[] key = Convert.FromBase64String(options.CredentialEncryptionKey);

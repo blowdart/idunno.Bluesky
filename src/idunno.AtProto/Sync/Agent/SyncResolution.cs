@@ -10,12 +10,12 @@ public partial class AtProtoAgent
     // Only forward access credentials if the session is authenticated and the service being called is the service the session is authenticated to.
     private AccessCredentials? GetSyncCredentials(Uri service)
     {
-        if (IsAuthenticated && service == Service)
+        if (HasCredentials && service == Service)
         {
             return Credentials;
         }
 
-        if (IsAuthenticated)
+        if (HasCredentials)
         {
             Logger.CredentialsNotForwarded(_logger, Credentials.Service, service);
         }

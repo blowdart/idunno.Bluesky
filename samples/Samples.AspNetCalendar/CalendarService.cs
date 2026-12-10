@@ -234,12 +234,12 @@ public sealed class CalendarService(
     /// <exception cref="CalendarAccessDeniedException">The authenticated agent does not have the required role.</exception>
     private Did RequireRole(CalendarRole minimum)
     {
-        if (!agent.IsAuthenticated || grants.GetRole(agent.Did) < minimum)
+        if (agent.Credentials?.Did is not Did did || grants.GetRole(did) < minimum)
         {
             throw new CalendarAccessDeniedException();
         }
 
-        return agent.Did;
+        return did;
     }
 
     /// <summary>Surfaces an HTTP failure instead of displaying an empty calendar or claiming a write succeeded.</summary>

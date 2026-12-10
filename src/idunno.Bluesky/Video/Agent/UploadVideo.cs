@@ -47,7 +47,7 @@ public partial class BlueskyAgent
 
         using (_logger.BeginScope($"Uploading media for {Did}"))
         {
-            if (!IsAuthenticated)
+            if (!HasCredentials)
             {
                 throw new AuthenticationRequiredException();
             }

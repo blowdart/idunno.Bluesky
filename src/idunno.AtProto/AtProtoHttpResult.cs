@@ -54,6 +54,11 @@ public class AtProtoHttpResult<TResult>
     public AtErrorDetail? AtErrorDetail { get; internal set; }
 
     /// <summary>
+    /// Gets the outcome of an automatic credential refresh caused by this response, if one was attempted.
+    /// </summary>
+    public CredentialRefreshResult? CredentialRefresh => AtErrorDetail?.CredentialRefresh;
+
+    /// <summary>
     /// A flag indicating if the HTTP request returned a status code of OK, No Content, or Partial Content and a result is present.
     /// </summary>
     [MemberNotNullWhen(true, nameof(Result))]

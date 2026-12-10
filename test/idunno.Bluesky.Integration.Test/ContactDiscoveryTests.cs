@@ -534,10 +534,11 @@ public class ContactDiscoveryTests
         agent.Credentials = (DPoPAccessCredentials)AtProtoCredential.Create(
             agent.Service,
             authenticationType: AuthenticationType.OAuth,
-            accessJwt: JwtBuilder.CreateJwt(new Did("did:plc:test")),
+            accessToken: JwtBuilder.CreateJwt(new Did("did:plc:test")),
             refreshToken: "refreshToken",
             dPoPProofKey: JsonWebKeys.CreateRsaJson(),
-            dPoPNonce: "originalNonce");
+            dPoPNonce: "originalNonce",
+            did: new Did("did:plc:test"));
         string? persistedNonce = null;
         Task Persist(AtProtoCredential credentials, CancellationToken _)
         {
@@ -602,7 +603,12 @@ public class ContactDiscoveryTests
         })
         {
             Service = pds,
-            Credentials = new AccessCredentials(pds, AuthenticationType.UsernamePassword, JwtBuilder.CreateJwt(new Did("did:plc:test"), pds.ToString()), "refreshToken")
+            Credentials = new AccessCredentials(
+                service: pds,
+                authenticationType: AuthenticationType.UsernamePassword,
+                accessToken: JwtBuilder.CreateJwt(new Did("did:plc:test"), pds.ToString()),
+                refreshToken: "refreshToken",
+                did: new Did("did:plc:test"))
         };
     }
 

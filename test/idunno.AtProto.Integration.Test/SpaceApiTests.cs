@@ -32,8 +32,9 @@ public class SpaceApiTests
         agent.Credentials = new AccessCredentials(
             service: TestServerBuilder.DefaultUri,
             authenticationType: AuthenticationType.UsernamePassword,
-            accessJwt: JwtBuilder.CreateJwt(new Did("did:plc:owner")),
-            refreshToken: "refresh");
+            accessToken: JwtBuilder.CreateJwt(new Did("did:plc:owner")),
+            refreshToken: "refresh",
+            did: new Did("did:plc:owner"));
 
         await Assert.ThrowsAsync<JsonException>(() => agent.ListSpaces(
             limit: limit,
@@ -82,8 +83,9 @@ public class SpaceApiTests
         agent.Credentials = new AccessCredentials(
             service: TestServerBuilder.DefaultUri,
             authenticationType: AuthenticationType.UsernamePassword,
-            accessJwt: JwtBuilder.CreateJwt(new Did("did:plc:owner")),
-            refreshToken: "refresh");
+            accessToken: JwtBuilder.CreateJwt(new Did("did:plc:owner")),
+            refreshToken: "refresh",
+            did: new Did("did:plc:owner"));
         AtProtoHttpResult<EmptyResponse> result = await agent.UpdateSpacePolicy<MemberSpacePolicy>(
             space: new SpaceAtUri("at:space/did:plc:owner/app.bsky.bookmark/self"),
             update: current =>
@@ -135,8 +137,9 @@ public class SpaceApiTests
         agent.Credentials = new AccessCredentials(
             service: TestServerBuilder.DefaultUri,
             authenticationType: AuthenticationType.UsernamePassword,
-            accessJwt: JwtBuilder.CreateJwt(new Did("did:plc:owner")),
-            refreshToken: "refresh");
+            accessToken: JwtBuilder.CreateJwt(new Did("did:plc:owner")),
+            refreshToken: "refresh",
+            did: new Did("did:plc:owner"));
         SpaceAtUri space = new("at:space/did:plc:owner/app.bsky.bookmark/self");
         if (unknown)
         {
@@ -208,8 +211,9 @@ public class SpaceApiTests
         agent.Credentials = new AccessCredentials(
             service: service,
             authenticationType: AuthenticationType.UsernamePassword,
-            accessJwt: JwtBuilder.CreateJwt(new Did(repository), service.ToString()),
-            refreshToken: "refreshToken");
+            accessToken: JwtBuilder.CreateJwt(new Did(repository), service.ToString()),
+            refreshToken: "refreshToken",
+            did: new Did(repository));
 
         AtProtoHttpResult<SpaceAtUri> createSpace = await agent.CreateSpace(
             spaceType: "app.bsky.bookmark",
@@ -297,8 +301,9 @@ public class SpaceApiTests
         AccessCredentials credentials = new(
             service: service,
             authenticationType: AuthenticationType.UsernamePassword,
-            accessJwt: JwtBuilder.CreateJwt(new Did(repository), service.ToString()),
-            refreshToken: "refreshToken");
+            accessToken: JwtBuilder.CreateJwt(new Did(repository), service.ToString()),
+            refreshToken: "refreshToken",
+            did: new Did(repository));
 
         Dictionary<string, JsonElement> requestBodies = [];
         TestServer testServer = TestServerBuilder.CreateServer(service, async context =>
@@ -432,8 +437,9 @@ public class SpaceApiTests
         agent.Credentials = new AccessCredentials(
             service: TestServerBuilder.DefaultUri,
             authenticationType: AuthenticationType.UsernamePassword,
-            accessJwt: JwtBuilder.CreateJwt(did, TestServerBuilder.DefaultUri.ToString()),
-            refreshToken: "refreshToken");
+            accessToken: JwtBuilder.CreateJwt(did, TestServerBuilder.DefaultUri.ToString()),
+            refreshToken: "refreshToken",
+            did: did);
 
         SpaceAtUri space = new("at:space/did:plc:owner/app.bsky.bookmark/space-key");
         PersonalSpacePolicy policy = new();
@@ -538,8 +544,9 @@ public class SpaceApiTests
         agent.Credentials = new AccessCredentials(
             service: service,
             authenticationType: AuthenticationType.UsernamePassword,
-            accessJwt: JwtBuilder.CreateJwt(new Did(repository), service.ToString()),
-            refreshToken: "refreshToken");
+            accessToken: JwtBuilder.CreateJwt(new Did(repository), service.ToString()),
+            refreshToken: "refreshToken",
+            did: new Did(repository));
 
         JsonSerializerOptions jsonSerializerOptions = AtProtoJsonSerializerOptions.Create(
             options => options.TypeInfoResolverChain.Add(SourceGenerationContext.Default));
@@ -629,8 +636,9 @@ public class SpaceApiTests
         agent.Credentials = new AccessCredentials(
             service: TestServerBuilder.DefaultUri,
             authenticationType: AuthenticationType.UsernamePassword,
-            accessJwt: JwtBuilder.CreateJwt(new Did(repository), TestServerBuilder.DefaultUri.ToString()),
-            refreshToken: "refreshToken");
+            accessToken: JwtBuilder.CreateJwt(new Did(repository), TestServerBuilder.DefaultUri.ToString()),
+            refreshToken: "refreshToken",
+            did: new Did(repository));
         JsonSerializerOptions options = AtProtoJsonSerializerOptions.Create(
             options => options.TypeInfoResolverChain.Add(SourceGenerationContext.Default));
         SpaceAtUri space = new(spaceUri);
@@ -726,8 +734,9 @@ public class SpaceApiTests
         agent.Credentials = new AccessCredentials(
             service: TestServerBuilder.DefaultUri,
             authenticationType: AuthenticationType.UsernamePassword,
-            accessJwt: JwtBuilder.CreateJwt(new Did("did:plc:test"), TestServerBuilder.DefaultUri.ToString()),
-            refreshToken: "refreshToken");
+            accessToken: JwtBuilder.CreateJwt(new Did("did:plc:test"), TestServerBuilder.DefaultUri.ToString()),
+            refreshToken: "refreshToken",
+            did: new Did("did:plc:test"));
 
         AtProtoHttpResult<ApplyWritesResults> result = await agent.ApplySpaceWrites(
             space: new SpaceAtUri("at:space/did:plc:owner/app.bsky.bookmark/space-key"),
@@ -745,8 +754,9 @@ public class SpaceApiTests
         agent.Credentials = new AccessCredentials(
             service: TestServerBuilder.DefaultUri,
             authenticationType: AuthenticationType.UsernamePassword,
-            accessJwt: JwtBuilder.CreateJwt(new Did("did:plc:test"), TestServerBuilder.DefaultUri.ToString()),
-            refreshToken: "refreshToken");
+            accessToken: JwtBuilder.CreateJwt(new Did("did:plc:test"), TestServerBuilder.DefaultUri.ToString()),
+            refreshToken: "refreshToken",
+            did: new Did("did:plc:test"));
         SpaceAtUri recordUri = new("at:space/did:plc:owner/app.bsky.bookmark/space-key/did:plc:test/app.bsky.feed.post/record-key");
 
         await Assert.ThrowsAsync<ArgumentException>(() => agent.ApplySpaceWrites(
@@ -771,8 +781,9 @@ public class SpaceApiTests
         agent.Credentials = new AccessCredentials(
             service: TestServerBuilder.DefaultUri,
             authenticationType: AuthenticationType.UsernamePassword,
-            accessJwt: JwtBuilder.CreateJwt(new Did("did:plc:test"), TestServerBuilder.DefaultUri.ToString()),
-            refreshToken: "refreshToken");
+            accessToken: JwtBuilder.CreateJwt(new Did("did:plc:test"), TestServerBuilder.DefaultUri.ToString()),
+            refreshToken: "refreshToken",
+            did: new Did("did:plc:test"));
 
         Task<AtProtoHttpResult<ApplyWritesResults>> operation = agent.ApplySpaceWrites(
             space: new SpaceAtUri("at:space/did:plc:owner/app.bsky.bookmark/space-key"),
@@ -890,8 +901,9 @@ public class SpaceApiTests
         agent.Credentials = new AccessCredentials(
             service: TestServerBuilder.DefaultUri,
             authenticationType: AuthenticationType.UsernamePassword,
-            accessJwt: JwtBuilder.CreateJwt(new Did("did:plc:test"), TestServerBuilder.DefaultUri.ToString()),
-            refreshToken: "refreshToken");
+            accessToken: JwtBuilder.CreateJwt(new Did("did:plc:test"), TestServerBuilder.DefaultUri.ToString()),
+            refreshToken: "refreshToken",
+            did: new Did("did:plc:test"));
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;
 
         await Assert.ThrowsAsync<ArgumentException>(() => agent.ExportSpaceMeta(
@@ -913,8 +925,9 @@ public class SpaceApiTests
             Credentials = new AccessCredentials(
                 service: TestServerBuilder.DefaultUri,
                 authenticationType: AuthenticationType.UsernamePassword,
-                accessJwt: JwtBuilder.CreateJwt(new Did("did:plc:test"), TestServerBuilder.DefaultUri.ToString()),
-                refreshToken: "refreshToken")
+                accessToken: JwtBuilder.CreateJwt(new Did("did:plc:test"), TestServerBuilder.DefaultUri.ToString()),
+                refreshToken: "refreshToken",
+                did: new Did("did:plc:test"))
         };
         return agent;
     }
@@ -934,8 +947,9 @@ public class SpaceApiTests
         agent.Credentials = new AccessCredentials(
             service: TestServerBuilder.DefaultUri,
             authenticationType: AuthenticationType.UsernamePassword,
-            accessJwt: JwtBuilder.CreateJwt(new Did("did:plc:test"), TestServerBuilder.DefaultUri.ToString()),
-            refreshToken: "refreshToken");
+            accessToken: JwtBuilder.CreateJwt(new Did("did:plc:test"), TestServerBuilder.DefaultUri.ToString()),
+            refreshToken: "refreshToken",
+            did: new Did("did:plc:test"));
 
         AtProtoHttpResult<SpaceAtUri> result = await agent.CreateSpace(
             spaceType: "app.bsky.bookmark",
@@ -1009,8 +1023,9 @@ public class SpaceApiTests
         agent.Credentials = new AccessCredentials(
             service: service,
             authenticationType: AuthenticationType.UsernamePassword,
-            accessJwt: JwtBuilder.CreateJwt(new Did("did:plc:owner"), service.ToString()),
-            refreshToken: "refreshToken");
+            accessToken: JwtBuilder.CreateJwt(new Did("did:plc:owner"), service.ToString()),
+            refreshToken: "refreshToken",
+            did: new Did("did:plc:owner"));
 
         SpaceAtUri space = new(spaceUri);
         AtProtoHttpResult<SpaceDescription> getResult = await agent.GetSpace(space, cancellationToken: TestContext.Current.CancellationToken);
@@ -1132,8 +1147,9 @@ public class SpaceApiTests
         agent.Credentials = new AccessCredentials(
             service: service,
             authenticationType: AuthenticationType.UsernamePassword,
-            accessJwt: JwtBuilder.CreateJwt(new Did("did:plc:test"), service.ToString()),
-            refreshToken: "refreshToken");
+            accessToken: JwtBuilder.CreateJwt(new Did("did:plc:test"), service.ToString()),
+            refreshToken: "refreshToken",
+            did: new Did("did:plc:test"));
 
         SpaceAtUri space = new(spaceUri);
         AtProtoHttpResult<SpaceDescription> get = await agent.GetSpace(space, cancellationToken: TestContext.Current.CancellationToken);
@@ -1204,8 +1220,9 @@ public class SpaceApiTests
         agent.Credentials = new AccessCredentials(
             service: service,
             authenticationType: AuthenticationType.UsernamePassword,
-            accessJwt: JwtBuilder.CreateJwt(did, service.ToString()),
-            refreshToken: "refreshToken");
+            accessToken: JwtBuilder.CreateJwt(did, service.ToString()),
+            refreshToken: "refreshToken",
+            did: did);
 
         SpaceAtUri spaceRecord = new("at:space/did:plc:owner/app.bsky.bookmark/space-key/did:plc:test/app.bsky.feed.post/record-key");
         TestRecord record = new() { TestValue = "space record" };
@@ -1260,8 +1277,9 @@ public class SpaceApiTests
         agent.Credentials = new AccessCredentials(
             service: service,
             authenticationType: AuthenticationType.UsernamePassword,
-            accessJwt: JwtBuilder.CreateJwt(new Did("did:plc:test"), service.ToString()),
-            refreshToken: "refreshToken");
+            accessToken: JwtBuilder.CreateJwt(new Did("did:plc:test"), service.ToString()),
+            refreshToken: "refreshToken",
+            did: new Did("did:plc:test"));
 
         if (getSpace)
         {
@@ -1292,8 +1310,9 @@ public class SpaceApiTests
         agent.Credentials = new AccessCredentials(
             service: service,
             authenticationType: AuthenticationType.UsernamePassword,
-            accessJwt: JwtBuilder.CreateJwt(new Did("did:plc:test"), service.ToString()),
-            refreshToken: "refreshToken");
+            accessToken: JwtBuilder.CreateJwt(new Did("did:plc:test"), service.ToString()),
+            refreshToken: "refreshToken",
+            did: new Did("did:plc:test"));
 
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => agent.ListSpaces(
             limit: limit,

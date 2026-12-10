@@ -71,13 +71,13 @@ public partial class CallbackModel(BlueskySignInManager manager, ProfileOAuthCli
             DPoPAccessCredentials? credentials = await oauth.Authorize(state, Request.QueryString.Value![1..],
                 pendingId is not null ? new Did(owner!.Did) : null, HttpContext.RequestAborted);
 
-            if (credentials is null)
+            if (credentials?.Did is not Did credentialDid)
             {
                 return ConsentFailure(owner, pendingId, "Authorization was denied or canceled. Your edits have not been saved.");
             }
 
             // Keep this guard even though the real OAuth adapter rejects mismatches before publishing credentials.
-            if (pendingId is not null && credentials.Did.Value != owner!.Did)
+            if (pendingId is not null && credentialDid.Value != owner!.Did)
             {
                 return ConsentFailure(owner, pendingId, "Authorization used a different account. Your edits have not been saved.");
             }

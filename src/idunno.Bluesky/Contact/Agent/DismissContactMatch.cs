@@ -23,7 +23,7 @@ public partial class BlueskyAgent
         Did subject,
         CancellationToken cancellationToken = default)
     {
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }

@@ -57,7 +57,7 @@ public class IndexModel(BlueskyAgentFactory agentFactory) : PageModel
     {
         using BlueskyAgent agent = agentFactory.CreateAgent();
 
-        if (!await agent.RefreshCredentials(HttpContext.RequestAborted))
+        if (!(await agent.RefreshCredentials(HttpContext.RequestAborted)).Succeeded)
         {
             SetSessionDetails(agent);
             ModelState.AddModelError(string.Empty, "Credential refresh failed. Check the application logs for details; you may need to sign in again.");

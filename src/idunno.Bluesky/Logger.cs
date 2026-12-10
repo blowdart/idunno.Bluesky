@@ -20,7 +20,7 @@ internal static partial class Logger
     internal static partial void GetPostRecordSucceededButReturnedNullResult(ILogger logger, AtUri uri, Cid? cid, Uri service);
 
     [LoggerMessage(12, LogLevel.Information, "GetPostRecord succeeded for {uri} / {cid} from {service} for {did}")]
-    internal static partial void GetPostRecordSucceeded(ILogger logger, Did did, AtUri uri, Cid? cid, Uri service);
+    internal static partial void GetPostRecordSucceeded(ILogger logger, Did? did, AtUri uri, Cid? cid, Uri service);
 
     [LoggerMessage(13, LogLevel.Information, "Anonymous GetPostRecord succeeded for {uri} / {cid} from {service}")]
     internal static partial void GetPostRecordSucceededAnon(ILogger logger, AtUri uri, Cid? cid, Uri service);
@@ -36,10 +36,10 @@ internal static partial class Logger
     internal static partial void FollowFailedAsHandleCouldNotResolve(ILogger logger, Handle handle);
 
     [LoggerMessage(26, LogLevel.Information, "Follow() succeeded {user} is now following {followed}.")]
-    internal static partial void FollowSucceeded(ILogger logger, Did user, Did followed);
+    internal static partial void FollowSucceeded(ILogger logger, Did? user, Did followed);
 
     [LoggerMessage(27, LogLevel.Error, "Follow() failed for {user}, did not follow {followed}.")]
-    internal static partial void FollowFailedAtApiLayer(ILogger logger, Did user, Did followed);
+    internal static partial void FollowFailedAtApiLayer(ILogger logger, Did? user, Did followed);
 
     [LoggerMessage(30, LogLevel.Error, "Unfollow() failed as {handle} could not be resolved to a DID.")]
     internal static partial void UnfollowFailedAsHandleCouldNotResolve(ILogger logger, Handle handle);
@@ -66,20 +66,20 @@ internal static partial class Logger
     internal static partial void CreatePostWithGatesFailed(ILogger logger, HttpStatusCode statusCode, Did did, string? error, string? message);
 
     [LoggerMessage(50, LogLevel.Debug, "ImageUpload succeeded for {did} {link}")]
-    internal static partial void ImageUploadSucceed(ILogger logger, Did did, Cid link);
+    internal static partial void ImageUploadSucceed(ILogger logger, Did? did, Cid link);
 
     [LoggerMessage(51, LogLevel.Error, "ImageUpload for {did} with a status code {statusCode}, at error {error} message {message}")]
-    internal static partial void ImageUploadFailed(ILogger logger, HttpStatusCode statusCode, Did did, string? error, string? message);
+    internal static partial void ImageUploadFailed(ILogger logger, HttpStatusCode statusCode, Did? did, string? error, string? message);
 
     [LoggerMessage(55, LogLevel.Error, "GetServiceAuth for video failed failed with {statusCode} when getting service auth token for {did}, error {error} message {message}")]
     internal static partial void UploadVideoServiceTokenAcquisitionFailed(ILogger logger, HttpStatusCode statusCode, Did did, string? error, string? message);
 
     // CreatePost logging
     [LoggerMessage(60, LogLevel.Information, "CreatePost(Post) succeeded for {did}, created {uri} / {cid}")]
-    internal static partial void CreatePostWithPostSucceeded(ILogger logger, Did did, AtUri uri, Cid? cid);
+    internal static partial void CreatePostWithPostSucceeded(ILogger logger, Did? did, AtUri uri, Cid? cid);
 
     [LoggerMessage(61, LogLevel.Error, "CreatePost(Post) failed for {did} with a status code of {statusCode}, ATError {error} message {message}")]
-    internal static partial void CreatePostWithPostFailed(ILogger logger, HttpStatusCode statusCode, Did did, string? error, string? message);
+    internal static partial void CreatePostWithPostFailed(ILogger logger, HttpStatusCode statusCode, Did? did, string? error, string? message);
 
     // Upload video logging
     [LoggerMessage(70, LogLevel.Information, "UploadVideo succeeded for {did} with job #{jobId}.")]
@@ -122,16 +122,16 @@ internal static partial class Logger
     internal static partial void DeleteDraftFailed(ILogger logger, TimestampIdentifier draftId, HttpStatusCode statusCode, string? error, string? message);
 
     [LoggerMessage(105, LogLevel.Information, "UploadMedia succeeded for {did} with job #{jobId}.")]
-    internal static partial void UploadMediaSucceeded(ILogger logger, string jobId, Did did);
+    internal static partial void UploadMediaSucceeded(ILogger logger, string jobId, Did? did);
 
     [LoggerMessage(106, LogLevel.Error, "UploadMedia failed with {statusCode} when uploading media for {did}, error {error} message {message}")]
-    internal static partial void UploadMediaFailed(ILogger logger, HttpStatusCode statusCode, Did did, string? error, string? message);
+    internal static partial void UploadMediaFailed(ILogger logger, HttpStatusCode statusCode, Did? did, string? error, string? message);
 
     [LoggerMessage(107, LogLevel.Information, "UploadMedia started for {did} on {server}, filename: {fileName} length: {length} mimeType: {mimeType}")]
-    internal static partial void UploadMediaStarted(ILogger logger, Did did, Uri server, string fileName, long length, string mimeType);
+    internal static partial void UploadMediaStarted(ILogger logger, Did? did, Uri server, string fileName, long length, string mimeType);
 
     [LoggerMessage(108, LogLevel.Error, "GetServerDescription in UploadMedia for user {did}, service {service} failed with {statusCode} error {error} message {message}")]
-    internal static partial void UploadMediaGetServerDescriptionFailed(ILogger logger, Did did, Uri service, HttpStatusCode statusCode, string? error, string? message);
+    internal static partial void UploadMediaGetServerDescriptionFailed(ILogger logger, Did? did, Uri service, HttpStatusCode statusCode, string? error, string? message);
 
     [LoggerMessage(157, LogLevel.Error, "Draft media path {path} in draft {draftId} was rejected: {reason}")]
     internal static partial void DraftMediaPathRejected(ILogger logger, string path, TimestampIdentifier draftId, string reason);
@@ -198,7 +198,7 @@ internal static partial class Logger
     internal static partial void EmbeddedCardCanonicalUrlSchemeNotSupported(ILogger logger, Uri uri, string canonicalUrl);
 
     [LoggerMessage(135, LogLevel.Error, "StartUpload getServiceAuthFailed for user {did}, service {service} with {statusCode} error {error} message {message}")]
-    internal static partial void StartUploadServiceAuthFailed(ILogger logger, Did did, Uri service, HttpStatusCode statusCode, string? error, string? message);
+    internal static partial void StartUploadServiceAuthFailed(ILogger logger, Did? did, Uri service, HttpStatusCode statusCode, string? error, string? message);
 
     [LoggerMessage(136, LogLevel.Debug, "GetUploadStatus for jobId {jobId} succeeded, upload state is {state}, received parts count {receivedParts}")]
     internal static partial void GetUploadStatusSucceeded(ILogger logger, string jobId, UploadState state, int receivedParts);
@@ -210,13 +210,13 @@ internal static partial class Logger
     internal static partial void AbortUploadFailed(ILogger logger, string jobId, HttpStatusCode statusCode, string? error, string? message);
 
     [LoggerMessage(139, LogLevel.Error, "AbortUpload getServiceAuth failed for user {did}, service {service} with {statusCode} error {error} message {message}")]
-    internal static partial void AbortUploadServiceAuthFailed(ILogger logger, Did did, Uri service, HttpStatusCode statusCode, string? error, string? message);
+    internal static partial void AbortUploadServiceAuthFailed(ILogger logger, Did? did, Uri service, HttpStatusCode statusCode, string? error, string? message);
 
     [LoggerMessage(140, LogLevel.Error, "UploadPart getServiceAuthFailed for user {did}, service {service} with {statusCode} error {error} message {message}")]
-    internal static partial void UploadPartGetServiceAuthFailed(ILogger logger, Did did, Uri service, HttpStatusCode statusCode, string? error, string? message);
+    internal static partial void UploadPartGetServiceAuthFailed(ILogger logger, Did? did, Uri service, HttpStatusCode statusCode, string? error, string? message);
 
     [LoggerMessage(141, LogLevel.Error, "FinishUpload getServiceAuthFailed for user {did}, service {service} with {statusCode} error {error} message {message}")]
-    internal static partial void FinishUploadServiceAuthFailed(ILogger logger, Did did, Uri service, HttpStatusCode statusCode, string? error, string? message);
+    internal static partial void FinishUploadServiceAuthFailed(ILogger logger, Did? did, Uri service, HttpStatusCode statusCode, string? error, string? message);
 
     [LoggerMessage(142, LogLevel.Error, "FinishUpload failed for {jobId} with {statusCode} error {error} message {message}")]
     internal static partial void FinishUploadFailed(ILogger logger, string jobId, HttpStatusCode statusCode, string? error, string? message);
@@ -228,7 +228,7 @@ internal static partial class Logger
     internal static partial void UploadPartThrew(ILogger logger, long part, string jobId, Uri service, Exception ex);
 
     [LoggerMessage(145, LogLevel.Debug, "StartUpload succeeded on {service} for {did} with job #{jobId}, part count {partCount}, part size {partSize}.")]
-    internal static partial void StartUploadSucceeded(ILogger logger, Uri service, string jobId, Did did, long partCount, long partSize);
+    internal static partial void StartUploadSucceeded(ILogger logger, Uri service, string jobId, Did? did, long partCount, long partSize);
 
     [LoggerMessage(146, LogLevel.Debug, "UploadPart {part} succeeded for {jobId}")]
     internal static partial void UploadPartSucceeded(ILogger logger, long part, string jobId);
@@ -240,13 +240,13 @@ internal static partial class Logger
     internal static partial void FinishUploadSucceeded(ILogger logger, string jobId, string returnedJobId, JobState? state);
 
     [LoggerMessage(149, LogLevel.Error, "StartUpload failed on {service} for {did} with {statusCode} error {error} message {message}")]
-    internal static partial void StartUploadFailed(ILogger logger, Uri service, Did did, HttpStatusCode statusCode, string? error, string? message);
+    internal static partial void StartUploadFailed(ILogger logger, Uri service, Did? did, HttpStatusCode statusCode, string? error, string? message);
 
     [LoggerMessage(150, LogLevel.Error, "GetUploadLimits getServiceAuth failed for user {did}, service {service} with {statusCode} error {error} message {message}")]
-    internal static partial void GetUploadLimitsServiceAuthFailed(ILogger logger, Did did, Uri service, HttpStatusCode statusCode, string? error, string? message);
+    internal static partial void GetUploadLimitsServiceAuthFailed(ILogger logger, Did? did, Uri service, HttpStatusCode statusCode, string? error, string? message);
 
     [LoggerMessage(160, LogLevel.Error, "GetUploadStatus getServiceAuth failed for user {did}, service {service} with {statusCode} error {error} message {message}")]
-    internal static partial void GetUploadStatusServiceAuthFailed(ILogger logger, Did did, Uri service, HttpStatusCode statusCode, string? error, string? message);
+    internal static partial void GetUploadStatusServiceAuthFailed(ILogger logger, Did? did, Uri service, HttpStatusCode statusCode, string? error, string? message);
 
     // ListNotifications
     [LoggerMessage(154, LogLevel.Warning, "ListNotifications skipped a null notification returned by {service}")]
@@ -257,7 +257,7 @@ internal static partial class Logger
     internal static partial void SkippedNullCollectionEntries(ILogger logger, string caller, int skipped, string collection, Uri service);
 
     [LoggerMessage(156, LogLevel.Error, "UploadMedia for {did} returned already_exists but the jobId in the error detail was missing, was not a JSON string, or was empty")]
-    internal static partial void UploadMediaAlreadyExistsJobIdUnusable(ILogger logger, Did did);
+    internal static partial void UploadMediaAlreadyExistsJobIdUnusable(ILogger logger, Did? did);
 
     // Moderation list blocks
     [LoggerMessage(158, LogLevel.Error, "UnblockModList() failed as the list {listUri} could not be read.")]

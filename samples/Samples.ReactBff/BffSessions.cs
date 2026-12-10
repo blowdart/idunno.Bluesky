@@ -18,6 +18,10 @@ internal sealed class BffSession(ISessionClient client, DateTimeOffset expiresAt
     /// </summary>
     internal Action<Task>? GateWaiting { get; set; }
     internal bool Closed { get; set; }
+    /// <summary>
+    /// Gets or sets whether an unsuccessful refresh must not be repeated automatically.
+    /// </summary>
+    internal bool RefreshBlocked { get; set; }
     internal StrongReference? PostReference { get; set; }
     internal CreatedPost? CreatedPost { get; set; }
 }

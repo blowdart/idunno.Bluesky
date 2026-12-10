@@ -1,10 +1,10 @@
+using System.Globalization;
 using System.Security.Claims;
 
 using idunno.AtProto.Authentication;
 
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc.RazorPages;
-using Microsoft.IdentityModel.JsonWebTokens;
 
 namespace Samples.AspNetAuthentication.Pages;
 
@@ -28,14 +28,13 @@ public class ClaimsModel : PageModel
             }
         }
 
-        if (User.HasClaim(c => c.Type == AtProtoClaims.AccessToken))
+        if (DateTimeOffset.TryParse(
+            User.FindFirst(AtProtoClaims.AccessTokenExpiresOn)?.Value,
+            CultureInfo.InvariantCulture,
+            DateTimeStyles.None,
+            out DateTimeOffset expiresOn))
         {
-            var accessToken = User.FindFirst(c => c.Type == AtProtoClaims.AccessToken);
-            if (accessToken is not null)
-            {
-                JsonWebToken token = new(accessToken.Value);
-                ExpiresOn = DateTime.SpecifyKind(token.ValidTo, DateTimeKind.Utc);
-            }
+            ExpiresOn = expiresOn;
         }
     }
 }

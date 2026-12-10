@@ -26,7 +26,7 @@ public partial class AtProtoAgent
             throw new ArgumentOutOfRangeException(nameof(limit), limit, "limit must be between 1 and 1000.");
         }
 
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }

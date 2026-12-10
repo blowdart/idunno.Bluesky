@@ -508,7 +508,7 @@ public class ServiceAuthenticationTests
         using TestServer resolver = Resolver(DidDocumentFor(TestDid, "atproto", key));
         using HttpClient resolverClient = resolver.CreateClient();
         ServiceAuthenticationResult verified = await ServiceAuthentication.VerifyAsync(
-            token: acquired.Result.AccessJwt,
+            token: acquired.Result.AccessToken,
             audience: s_audience,
             method: s_method,
             httpClient: resolverClient,

@@ -3,6 +3,7 @@
 
 using System.Net;
 
+using idunno.AtProto;
 using idunno.Bluesky.BotSdk.DataProviders;
 
 namespace idunno.Bluesky.BotSdk;
@@ -273,6 +274,22 @@ public sealed class RemoteFailureException : Exception
             HttpStatusCode.TooManyRequests or HttpStatusCode.Conflict ||
             (int)status >= 500 || error is "RecordAlreadyExists" or "InvalidSwap" ||
             (retryMissing && status is HttpStatusCode.NotFound or HttpStatusCode.BadRequest);
+    }
+
+    /// <summary>Initializes a new instance of the <see cref="RemoteFailureException"/> class for a failed request that attempted credential refresh.</summary>
+    /// <param name="status">The original resource endpoint's HTTP status.</param>
+    /// <param name="error">The original resource endpoint's protocol error.</param>
+    /// <param name="operation">The operation being attempted, without secrets.</param>
+    /// <param name="refresh">The outcome of the credential refresh.</param>
+    internal RemoteFailureException(
+        HttpStatusCode status,
+        string? error,
+        string operation,
+        CredentialRefreshResult refresh)
+        : base($"HTTP {(int)status} ({error}) while {operation}; credential refresh: {refresh.Status}.", refresh.Exception)
+    {
+        Status = status;
+        Retryable = refresh.Status is CredentialRefreshStatus.Succeeded or CredentialRefreshStatus.NotSent;
     }
 
     /// <summary>Initializes a new instance of the <see cref="RemoteFailureException"/> class.</summary>

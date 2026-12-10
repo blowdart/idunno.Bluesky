@@ -28,15 +28,20 @@ public abstract class IdentityStoreTests
     public async Task StoredOAuthCredentialsPreserveTheOriginalClientRequestedScopeAndSigningKey()
     {
         IIdentityStore store = CreateStore();
+        Did did = TestData.NewDid();
+        DateTimeOffset expiry = new(2030, 1, 1, 0, 0, 0, TimeSpan.Zero);
         DPoPAccessCredentials credentials = new(
             new Uri("https://service.test/"),
-            TestData.Jwt(TestData.NewDid()),
+            TestData.Jwt(did),
             "refreshToken",
             "proofKey",
-            "nonce")
+            "nonce",
+            did,
+            expiry)
         {
             OAuthClientId = "http://localhost?scope=atproto",
             RequestedScope = "atproto",
+            GrantedScope = "atproto repo:app.bsky.feed.post",
             ClientSigningKeyId = "signing-key",
             DPoPNonces = new Dictionary<string, string>
             {
@@ -46,13 +51,15 @@ public abstract class IdentityStoreTests
         };
 
         await store.Add(IIdentityStore.BuildClaimsIdentity(credentials), TestContext.Current.CancellationToken);
-        ClaimsIdentity? identity = await store.GetIdentity(credentials.Did, TestContext.Current.CancellationToken);
+        ClaimsIdentity? identity = await store.GetIdentity(did, TestContext.Current.CancellationToken);
 
         Assert.NotNull(identity);
         Assert.True(AtProtoCredential.TryCreate(identity, out DPoPAccessCredentials? restored));
         Assert.NotNull(restored);
         Assert.Equal(credentials.OAuthClientId, restored.OAuthClientId);
         Assert.Equal(credentials.RequestedScope, restored.RequestedScope);
+        Assert.Equal(credentials.GrantedScope, restored.GrantedScope);
+        Assert.Equal(expiry, restored.ExpiresOn);
         Assert.Equal(credentials.ClientSigningKeyId, restored.ClientSigningKeyId);
         Assert.Equal(credentials.DPoPNonces, restored.DPoPNonces);
     }
@@ -443,19 +450,23 @@ public abstract class IdentityStoreTests
 
         DPoPAccessCredentials refreshed = new(
             service: service,
-            accessJwt: TestData.Jwt(did, TimeSpan.FromHours(2)),
+            accessToken: TestData.Jwt(did, TimeSpan.FromHours(2)),
             refreshToken: "refresh-token-from-the-refresh",
             dPoPProofKey: "proof-key",
-            dPoPNonce: "nonce-from-the-refresh");
+            dPoPNonce: "nonce-from-the-refresh",
+            did: did,
+            expiresOn: new DateTimeOffset(2030, 1, 1, 0, 0, 0, TimeSpan.Zero));
 
         await store.Add(IIdentityStore.BuildClaimsIdentity(refreshed), cancellationToken);
 
         DPoPAccessCredentials superseded = new(
             service: service,
-            accessJwt: TestData.Jwt(did, TimeSpan.FromHours(1)),
+            accessToken: TestData.Jwt(did, TimeSpan.FromHours(1)),
             refreshToken: "refresh-token-the-service-has-spent",
             dPoPProofKey: "proof-key",
-            dPoPNonce: "nonce-rotated-on-the-in-flight-request");
+            dPoPNonce: "nonce-rotated-on-the-in-flight-request",
+            did: did,
+            expiresOn: new DateTimeOffset(2029, 1, 1, 0, 0, 0, TimeSpan.Zero));
 
         await store.OnCredentialsUpdated(new CredentialsUpdatedEventArgs(did, service, superseded), cancellationToken);
 
@@ -463,7 +474,7 @@ public abstract class IdentityStoreTests
 
         Assert.NotNull(stored);
         Assert.Equal(refreshed.RefreshToken, stored.FindFirst(AtProtoClaims.RefreshToken)?.Value);
-        Assert.Equal(refreshed.AccessJwt, stored.FindFirst(AtProtoClaims.AccessToken)?.Value);
+        Assert.Equal(refreshed.AccessToken, stored.FindFirst(AtProtoClaims.AccessToken)?.Value);
     }
 
     [Fact]
@@ -477,19 +488,23 @@ public abstract class IdentityStoreTests
 
         DPoPAccessCredentials stale = new(
             service: service,
-            accessJwt: TestData.Jwt(did, TimeSpan.FromHours(1)),
+            accessToken: TestData.Jwt(did, TimeSpan.FromHours(1)),
             refreshToken: "refresh-token-about-to-be-spent",
             dPoPProofKey: "proof-key",
-            dPoPNonce: "nonce");
+            dPoPNonce: "nonce",
+            did: did,
+            expiresOn: new DateTimeOffset(2029, 1, 1, 0, 0, 0, TimeSpan.Zero));
 
         await store.Add(IIdentityStore.BuildClaimsIdentity(stale), cancellationToken);
 
         DPoPAccessCredentials refreshed = new(
             service: service,
-            accessJwt: TestData.Jwt(did, TimeSpan.FromHours(2)),
+            accessToken: TestData.Jwt(did, TimeSpan.FromHours(2)),
             refreshToken: "refresh-token-from-the-refresh",
             dPoPProofKey: "proof-key",
-            dPoPNonce: "nonce-from-the-refresh");
+            dPoPNonce: "nonce-from-the-refresh",
+            did: did,
+            expiresOn: new DateTimeOffset(2030, 1, 1, 0, 0, 0, TimeSpan.Zero));
 
         await store.OnCredentialsUpdated(new CredentialsUpdatedEventArgs(did, service, refreshed), cancellationToken);
 
@@ -497,7 +512,7 @@ public abstract class IdentityStoreTests
 
         Assert.NotNull(stored);
         Assert.Equal(refreshed.RefreshToken, stored.FindFirst(AtProtoClaims.RefreshToken)?.Value);
-        Assert.Equal(refreshed.AccessJwt, stored.FindFirst(AtProtoClaims.AccessToken)?.Value);
+        Assert.Equal(refreshed.AccessToken, stored.FindFirst(AtProtoClaims.AccessToken)?.Value);
         Assert.Equal(refreshed.DPoPNonce, stored.FindFirst(AtProtoClaims.DPoPNonce)?.Value);
     }
 
@@ -512,19 +527,23 @@ public abstract class IdentityStoreTests
 
         DPoPAccessCredentials stale = new(
             service: service,
-            accessJwt: TestData.Jwt(did, TimeSpan.FromHours(1)),
+            accessToken: TestData.Jwt(did, TimeSpan.FromHours(1)),
             refreshToken: "refresh-token-about-to-be-spent",
             dPoPProofKey: "proof-key",
-            dPoPNonce: "nonce");
+            dPoPNonce: "nonce",
+            did: did,
+            expiresOn: new DateTimeOffset(2029, 1, 1, 0, 0, 0, TimeSpan.Zero));
 
         await store.Add(IIdentityStore.BuildClaimsIdentity(stale), cancellationToken);
 
         DPoPAccessCredentials refreshed = new(
             service: service,
-            accessJwt: TestData.Jwt(did, TimeSpan.FromHours(2)),
+            accessToken: TestData.Jwt(did, TimeSpan.FromHours(2)),
             refreshToken: "refresh-token-from-the-refresh",
             dPoPProofKey: "proof-key",
-            dPoPNonce: "nonce-from-the-refresh");
+            dPoPNonce: "nonce-from-the-refresh",
+            did: did,
+            expiresOn: new DateTimeOffset(2030, 1, 1, 0, 0, 0, TimeSpan.Zero));
 
         Assert.True(await store.UpdateIfNewer(refreshed, cancellationToken));
     }
@@ -541,19 +560,23 @@ public abstract class IdentityStoreTests
 
         DPoPAccessCredentials refreshed = new(
             service: service,
-            accessJwt: TestData.Jwt(did, TimeSpan.FromHours(2)),
+            accessToken: TestData.Jwt(did, TimeSpan.FromHours(2)),
             refreshToken: "refresh-token-from-the-refresh",
             dPoPProofKey: "proof-key",
-            dPoPNonce: "nonce-from-the-refresh");
+            dPoPNonce: "nonce-from-the-refresh",
+            did: did,
+            expiresOn: new DateTimeOffset(2030, 1, 1, 0, 0, 0, TimeSpan.Zero));
 
         await store.Add(IIdentityStore.BuildClaimsIdentity(refreshed), cancellationToken);
 
         DPoPAccessCredentials superseded = new(
             service: service,
-            accessJwt: TestData.Jwt(did, TimeSpan.FromHours(1)),
+            accessToken: TestData.Jwt(did, TimeSpan.FromHours(1)),
             refreshToken: "refresh-token-the-service-has-spent",
             dPoPProofKey: "proof-key",
-            dPoPNonce: "nonce-rotated-on-the-in-flight-request");
+            dPoPNonce: "nonce-rotated-on-the-in-flight-request",
+            did: did,
+            expiresOn: new DateTimeOffset(2029, 1, 1, 0, 0, 0, TimeSpan.Zero));
 
         Assert.False(await store.UpdateIfNewer(superseded, cancellationToken));
     }

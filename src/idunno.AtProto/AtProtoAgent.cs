@@ -639,7 +639,7 @@ public partial class AtProtoAgent : Agent
         ArgumentNullException.ThrowIfNull(operations);
         ArgumentNullException.ThrowIfNull(repo);
 
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             Logger.ApplyWritesFailedAsSessionIsAnonymous(_logger);
             throw new AuthenticationRequiredException();
@@ -715,21 +715,22 @@ public partial class AtProtoAgent : Agent
         ArgumentNullException.ThrowIfNull(record);
         ArgumentNullException.ThrowIfNull(collection);
 
-        if (!IsAuthenticated)
+        AccessCredentials? credentials = Credentials;
+        if (credentials?.Did is not Did did)
         {
             Logger.CreateRecordFailedAsSessionIsAnonymous(_logger);
-            throw new AuthenticationRequiredException();
+            throw new AuthenticationRequiredException("The credentials do not identify an account.");
         }
 
         AtProtoHttpResult<CreateRecordResult> result = await AtProtoServer.CreateRecord(
             record: record,
             collection: collection,
-            creator: Credentials.Did,
+            creator: did,
             rKey: rKey,
             validate: validate,
             swapCommit: swapCommit,
-            service: Service,
-            accessCredentials: Credentials,
+            service: credentials.Service,
+            accessCredentials: credentials,
             httpClient: HttpClient,
             serviceProxy: serviceProxy,
             onCredentialsUpdated: InternalOnCredentialsUpdatedCallBack,
@@ -789,21 +790,22 @@ public partial class AtProtoAgent : Agent
         ArgumentNullException.ThrowIfNull(record);
         ArgumentNullException.ThrowIfNull(collection);
 
-        if (!IsAuthenticated)
+        AccessCredentials? credentials = Credentials;
+        if (credentials?.Did is not Did did)
         {
             Logger.CreateRecordFailedAsSessionIsAnonymous(_logger);
-            throw new AuthenticationRequiredException();
+            throw new AuthenticationRequiredException("The credentials do not identify an account.");
         }
 
         AtProtoHttpResult<CreateRecordResult> result = await AtProtoServer.CreateRecord(
             record: record,
             collection: collection,
-            creator: Credentials.Did,
+            creator: did,
             rKey: rKey,
             validate: validate,
             swapCommit: swapCommit,
-            service: Service,
-            accessCredentials: Credentials,
+            service: credentials.Service,
+            accessCredentials: credentials,
             httpClient: HttpClient,
             serviceProxy: serviceProxy,
             onCredentialsUpdated: InternalOnCredentialsUpdatedCallBack,
@@ -852,13 +854,13 @@ public partial class AtProtoAgent : Agent
         ArgumentNullException.ThrowIfNull(uri.Collection);
         ArgumentNullException.ThrowIfNull(uri.RecordKey);
 
-        if (!IsAuthenticated)
+        if (Credentials?.Did is not Did did)
         {
             Logger.DeleteRecordFailedAsSessionIsAnonymous(_logger);
-            throw new AuthenticationRequiredException();
+            throw new AuthenticationRequiredException("The credentials do not identify an account.");
         }
 
-        return await DeleteRecord(Did, uri.Collection, uri.RecordKey, null, null, serviceProxy, cancellationToken).ConfigureAwait(false);
+        return await DeleteRecord(did, uri.Collection, uri.RecordKey, null, null, serviceProxy, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>Deletes a record, referenced by the current authenticated user's <paramref name="collection"/> and <paramref name="rKey"/> from the specified service.</summary>
@@ -883,13 +885,13 @@ public partial class AtProtoAgent : Agent
         ArgumentNullException.ThrowIfNull(collection);
         ArgumentNullException.ThrowIfNull(rKey);
 
-        if (!IsAuthenticated)
+        if (Credentials?.Did is not Did did)
         {
             Logger.DeleteRecordFailedAsSessionIsAnonymous(_logger);
-            throw new AuthenticationRequiredException();
+            throw new AuthenticationRequiredException("The credentials do not identify an account.");
         }
 
-        return await DeleteRecord(Did, collection, rKey, swapRecord, swapCommit, serviceProxy, cancellationToken).ConfigureAwait(false);
+        return await DeleteRecord(did, collection, rKey, swapRecord, swapCommit, serviceProxy, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>Deletes a record, identified by the repo, collection and rKey from the specified service.</summary>
@@ -921,7 +923,7 @@ public partial class AtProtoAgent : Agent
         ArgumentNullException.ThrowIfNull(strongReference.Uri.Collection);
         ArgumentNullException.ThrowIfNull(strongReference.Uri.RecordKey);
 
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             Logger.DeleteRecordFailedAsSessionIsAnonymous(_logger);
             throw new AuthenticationRequiredException();
@@ -962,7 +964,7 @@ public partial class AtProtoAgent : Agent
         ArgumentNullException.ThrowIfNull(collection);
         ArgumentNullException.ThrowIfNull(rKey);
 
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             Logger.DeleteRecordFailedAsSessionIsAnonymous(_logger);
             throw new AuthenticationRequiredException();
@@ -1056,22 +1058,23 @@ public partial class AtProtoAgent : Agent
         ArgumentNullException.ThrowIfNull(collection);
         ArgumentNullException.ThrowIfNull(rKey);
 
-        if (!IsAuthenticated)
+        AccessCredentials? credentials = Credentials;
+        if (credentials?.Did is not Did did)
         {
             Logger.PutRecordFailedAsSessionIsAnonymous(_logger);
-            throw new AuthenticationRequiredException();
+            throw new AuthenticationRequiredException("The credentials do not identify an account.");
         }
 
         AtProtoHttpResult<PutRecordResult> result = await AtProtoServer.PutRecord(
             record: record,
             collection: collection,
-            creator: Did,
+            creator: did,
             rKey: rKey,
             validate: validate,
             swapCommit: swapCommit,
             swapRecord: swapRecord,
-            service: Service,
-            accessCredentials: Credentials,
+            service: credentials.Service,
+            accessCredentials: credentials,
             httpClient: HttpClient,
             serviceProxy: serviceProxy,
             onCredentialsUpdated: InternalOnCredentialsUpdatedCallBack,
@@ -1136,22 +1139,23 @@ public partial class AtProtoAgent : Agent
         ArgumentNullException.ThrowIfNull(collection);
         ArgumentNullException.ThrowIfNull(rKey);
 
-        if (!IsAuthenticated)
+        AccessCredentials? credentials = Credentials;
+        if (credentials?.Did is not Did did)
         {
             Logger.PutRecordFailedAsSessionIsAnonymous(_logger);
-            throw new AuthenticationRequiredException();
+            throw new AuthenticationRequiredException("The credentials do not identify an account.");
         }
 
         AtProtoHttpResult<PutRecordResult> result = await AtProtoServer.PutRecord(
             record: record,
             collection: collection,
-            creator: Did,
+            creator: did,
             rKey: rKey,
             validate: validate,
             swapCommit: swapCommit,
             swapRecord: swapRecord,
-            service: Service,
-            accessCredentials: Credentials,
+            service: credentials.Service,
+            accessCredentials: credentials,
             httpClient: HttpClient,
             serviceProxy: serviceProxy,
             jsonSerializerOptions: jsonSerializerOptions,
@@ -1208,7 +1212,7 @@ public partial class AtProtoAgent : Agent
         ArgumentNullException.ThrowIfNull(repositoryRecord.Uri.Collection);
         ArgumentNullException.ThrowIfNull(repositoryRecord.Uri.RecordKey);
 
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             Logger.PutRecordFailedAsSessionIsAnonymous(_logger);
             throw new AuthenticationRequiredException();
@@ -1276,7 +1280,7 @@ public partial class AtProtoAgent : Agent
         ArgumentNullException.ThrowIfNull(repositoryRecord.Uri.Collection);
         ArgumentNullException.ThrowIfNull(repositoryRecord.Uri.RecordKey);
 
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             Logger.PutRecordFailedAsSessionIsAnonymous(_logger);
             throw new AuthenticationRequiredException();
@@ -1416,11 +1420,11 @@ public partial class AtProtoAgent : Agent
         service ??= await ResolvePdsUriFromRepo(repo, cancellationToken: cancellationToken).ConfigureAwait(false);
 
         // Only send access credentials if the session is authenticated and the service being called is the service the session is authenticated to.
-        if (IsAuthenticated && service == Credentials.Service)
+        if (HasCredentials && service == Credentials.Service)
         {
             accessCredentials = Credentials;
         }
-        else if (IsAuthenticated)
+        else if (HasCredentials)
         {
             Logger.CredentialsNotForwarded(_logger, Credentials.Service, service);
         }
@@ -1533,11 +1537,11 @@ public partial class AtProtoAgent : Agent
         service ??= await ResolvePdsUriFromRepo(repo, cancellationToken: cancellationToken).ConfigureAwait(false);
 
         // Only send access credentials if the session is authenticated and the service being called is the service the session is authenticated to.
-        if (IsAuthenticated && service == Service)
+        if (HasCredentials && service == Service)
         {
             accessCredentials = Credentials;
         }
-        else if (IsAuthenticated)
+        else if (HasCredentials)
         {
             Logger.CredentialsNotForwarded(_logger, Credentials.Service, service);
         }
@@ -1601,7 +1605,7 @@ public partial class AtProtoAgent : Agent
 
         Uri? service = null;
 
-        if (IsAuthenticated)
+        if (HasCredentials)
         {
             service = Service;
         }
@@ -1642,7 +1646,7 @@ public partial class AtProtoAgent : Agent
 
         Uri? service = null;
 
-        if (IsAuthenticated)
+        if (HasCredentials)
         {
             service = Service;
         }
@@ -1718,7 +1722,7 @@ public partial class AtProtoAgent : Agent
 
         Uri? service = null;
 
-        if (IsAuthenticated)
+        if (HasCredentials)
         {
             service = Service;
         }
@@ -1761,7 +1765,7 @@ public partial class AtProtoAgent : Agent
 
         Uri? service = null;
 
-        if (IsAuthenticated)
+        if (HasCredentials)
         {
             service = Service;
         }
@@ -1840,11 +1844,11 @@ public partial class AtProtoAgent : Agent
         service ??= await ResolvePdsUriFromRepo(repo, cancellationToken: cancellationToken).ConfigureAwait(false);
 
         // Only send access credentials if the session is authenticated and the service being called is the service the session is authenticated to.
-        if (IsAuthenticated && service == Service)
+        if (HasCredentials && service == Service)
         {
             accessCredentials = Credentials;
         }
-        else if (IsAuthenticated)
+        else if (HasCredentials)
         {
             Logger.CredentialsNotForwarded(_logger, Credentials.Service, service);
         }
@@ -1906,13 +1910,13 @@ public partial class AtProtoAgent : Agent
     {
         ArgumentNullException.ThrowIfNull(collection);
 
-        if (!IsAuthenticated)
+        if (Credentials?.Did is not Did did)
         {
-            throw new AuthenticationRequiredException();
+            throw new AuthenticationRequiredException("The credentials do not identify an account.");
         }
 
         return await ListRecords<TRecord>(
-            repo: Credentials.Did,
+            repo: did,
             collection: collection,
             limit: limit,
             cursor: cursor,
@@ -1957,11 +1961,11 @@ public partial class AtProtoAgent : Agent
         service ??= await ResolvePdsUriFromRepo(repo, cancellationToken: cancellationToken).ConfigureAwait(false);
 
         // Only send access credentials if the session is authenticated and the service being called is the service the session is authenticated to.
-        if (IsAuthenticated && service == Service)
+        if (HasCredentials && service == Service)
         {
             accessCredentials = Credentials;
         }
-        else if (IsAuthenticated)
+        else if (HasCredentials)
         {
             Logger.CredentialsNotForwarded(_logger, Credentials.Service, service);
         }
@@ -2025,13 +2029,13 @@ public partial class AtProtoAgent : Agent
     {
         ArgumentNullException.ThrowIfNull(collection);
 
-        if (!IsAuthenticated)
+        if (Credentials?.Did is not Did did)
         {
-            throw new AuthenticationRequiredException();
+            throw new AuthenticationRequiredException("The credentials do not identify an account.");
         }
 
         return await ListRecords<TRecord>(
-            repo: Credentials.Did,
+            repo: did,
             collection: collection,
             jsonSerializerOptions: jsonSerializerOptions,
             limit: limit,
@@ -2079,11 +2083,11 @@ public partial class AtProtoAgent : Agent
         service ??= await ResolvePdsUriFromRepo(repo, cancellationToken: cancellationToken).ConfigureAwait(false);
 
         // Only send access credentials if the session is authenticated and the service being called is the service the session is authenticated to.
-        if (IsAuthenticated && service == Service)
+        if (HasCredentials && service == Service)
         {
             accessCredentials = Credentials;
         }
-        else if (IsAuthenticated)
+        else if (HasCredentials)
         {
             Logger.CredentialsNotForwarded(_logger, Credentials.Service, service);
         }
@@ -2145,7 +2149,7 @@ public partial class AtProtoAgent : Agent
 
         service ??= Service;
 
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             Logger.UploadBlobFailedAsSessionIsAnonymous(_logger, service);
 
@@ -2211,7 +2215,7 @@ public partial class AtProtoAgent : Agent
 
         service ??= Service;
 
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             Logger.UploadBlobFailedAsSessionIsAnonymous(_logger, service);
 

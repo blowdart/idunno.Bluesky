@@ -12,6 +12,15 @@ namespace idunno.AtProto;
 /// </summary>
 public class AtProtoAgentOptions
 {
+    /// <summary>
+    /// The default refresh interval used when token expiry is not supplied by the authentication response.
+    /// </summary>
+    internal static readonly TimeSpan s_defaultCredentialRefreshFallbackInterval = TimeSpan.FromHours(1);
+
+    /// <summary>
+    /// The minimum allowed refresh interval used when token expiry is not supplied by the authentication response.
+    /// </summary>
+    internal static readonly TimeSpan s_minimumCredentialRefreshFallbackInterval = TimeSpan.FromMinutes(15);
 
     /// <summary>
     /// Default configuration key.
@@ -81,6 +90,38 @@ public class AtProtoAgentOptions
     /// Specifies whether to enable background access token refresh.
     /// </summary>
     public bool EnableBackgroundTokenRefresh { get; set; } = true;
+
+    /// <summary>
+    /// Gets or sets the fallback interval between refreshes when the token response does not provide an expiry.
+    /// </summary>
+    /// <value>The fallback interval. The default is one hour.</value>
+    /// <exception cref="ArgumentOutOfRangeException">The value is less than 15 minutes.</exception>
+    public TimeSpan CredentialRefreshFallbackInterval
+    {
+        get;
+
+        set
+        {
+            ArgumentOutOfRangeException.ThrowIfLessThan(value, s_minimumCredentialRefreshFallbackInterval);
+            field = value;
+        }
+    } = s_defaultCredentialRefreshFallbackInterval;
+
+    /// <summary>
+    /// Gets or sets the maximum number of background attempts when the refresh request was not sent.
+    /// </summary>
+    /// <value>The maximum number of attempts, including the first attempt. The default is three.</value>
+    /// <exception cref="ArgumentOutOfRangeException">The value is less than one.</exception>
+    public int CredentialRefreshMaximumAttempts
+    {
+        get;
+
+        set
+        {
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(value);
+            field = value;
+        }
+    } = 3;
 
     /// <summary>
     /// Gets or sets the <see cref="TimeProvider"/> used for time-sensitive operations.

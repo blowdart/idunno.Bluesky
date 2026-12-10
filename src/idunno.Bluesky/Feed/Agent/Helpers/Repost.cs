@@ -49,7 +49,7 @@ public partial class BlueskyAgent
             throw new ArgumentException($"post uri does not point to an {CollectionNsid.Post} record.", nameof(post));
         }
 
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }
@@ -96,7 +96,7 @@ public partial class BlueskyAgent
         ArgumentNullException.ThrowIfNull(uri.Collection);
         ArgumentOutOfRangeException.ThrowIfNotEqual(uri.Collection, CollectionNsid.Post);
 
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }
@@ -137,7 +137,7 @@ public partial class BlueskyAgent
         ArgumentNullException.ThrowIfNull(postView.Uri.Collection);
         ArgumentOutOfRangeException.ThrowIfNotEqual(postView.Uri.Collection, CollectionNsid.Post);
 
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }
@@ -181,7 +181,7 @@ public partial class BlueskyAgent
         ArgumentNullException.ThrowIfNull(post.Post.Uri.Collection);
         ArgumentOutOfRangeException.ThrowIfNotEqual(post.Post.Uri.Collection, CollectionNsid.Post);
 
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }

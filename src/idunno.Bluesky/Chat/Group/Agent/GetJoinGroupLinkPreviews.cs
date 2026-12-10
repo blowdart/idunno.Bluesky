@@ -31,7 +31,7 @@ public partial class BlueskyAgent
             throw new ArgumentException("Codes cannot contain null values.", nameof(codes));
         }
 
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }

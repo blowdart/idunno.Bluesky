@@ -21,7 +21,7 @@ public class GetEmbedExternalViewTests
         return new AccessCredentials(
             service: TestServerBuilder.DefaultUri,
             authenticationType: AuthenticationType.UsernamePassword,
-            accessJwt: JwtBuilder.CreateJwt(did, TestServerBuilder.DefaultUri.ToString()),
+            accessToken: JwtBuilder.CreateJwt(did, TestServerBuilder.DefaultUri.ToString()),
             refreshToken: "refreshToken");
     }
 

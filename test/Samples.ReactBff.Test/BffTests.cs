@@ -196,24 +196,202 @@ public class BffTests
         Assert.NotEqual(first.SessionId, second.SessionId);
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task RefreshPersistsAcrossRequestsOrEndsTheSession(bool refreshSucceeds)
+    [Fact]
+    public async Task SuccessfulRefreshPersistsAcrossRequests()
+    {
+        await using var factory = new BffFactory();
+        var client = new FakeClient(factory.Clock)
+        {
+            TokenExpiresAt = factory.Clock.GetUtcNow()
+        };
+        using var browser = new Browser(factory, client);
+        using HttpResponseMessage first = await browser.Send(HttpMethod.Get, "/api/timeline");
+        using HttpResponseMessage second = await browser.Send(HttpMethod.Get, "/api/timeline");
+        Assert.Equal(HttpStatusCode.OK, first.StatusCode);
+        Assert.Equal(first.StatusCode, second.StatusCode);
+        Assert.Equal(1, client.RefreshCount);
+        Assert.False(client.Disposed);
+    }
+
+    [Fact]
+    public async Task UnsentRefreshRetainsTheSessionAndCanBeRetried()
     {
         await using var factory = new BffFactory();
         var client = new FakeClient(factory.Clock)
         {
             TokenExpiresAt = factory.Clock.GetUtcNow(),
-            RefreshSucceeds = refreshSucceeds
+            RefreshStatus = CredentialRefreshStatus.NotSent
+        };
+        using var browser = new Browser(factory, client);
+        using HttpResponseMessage first = await browser.Send(HttpMethod.Get, "/api/timeline");
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, first.StatusCode);
+        Assert.False(client.Disposed);
+
+        client.RefreshStatus = CredentialRefreshStatus.Succeeded;
+        using HttpResponseMessage second = await browser.Send(HttpMethod.Get, "/api/timeline");
+        Assert.Equal(HttpStatusCode.OK, second.StatusCode);
+        Assert.Equal(2, client.RefreshCount);
+    }
+
+    [Fact]
+    public async Task InvalidGrantEndsTheSession()
+    {
+        await using var factory = new BffFactory();
+        var client = new FakeClient(factory.Clock)
+        {
+            TokenExpiresAt = factory.Clock.GetUtcNow(),
+            RefreshStatus = CredentialRefreshStatus.Rejected,
+            RefreshError = "invalid_grant"
         };
         using var browser = new Browser(factory, client);
         using HttpResponseMessage first = await browser.Send(HttpMethod.Get, "/api/timeline");
         using HttpResponseMessage second = await browser.Send(HttpMethod.Get, "/api/timeline");
-        Assert.Equal(refreshSucceeds ? HttpStatusCode.OK : HttpStatusCode.Unauthorized, first.StatusCode);
-        Assert.Equal(first.StatusCode, second.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, first.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, second.StatusCode);
         Assert.Equal(1, client.RefreshCount);
-        Assert.Equal(!refreshSucceeds, client.Disposed);
+        Assert.True(client.Disposed);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CredentialsLostBeforeOrDuringRefreshEndTheSession(bool loseDuringRefresh)
+    {
+        await using var factory = new BffFactory();
+        var client = new FakeClient(factory.Clock)
+        {
+            TokenExpiresAt = factory.Clock.GetUtcNow(),
+            RefreshStatus = CredentialRefreshStatus.Superseded,
+            ClearCredentialsOnRefresh = loseDuringRefresh
+        };
+        using var browser = new Browser(factory, client);
+        if (!loseDuringRefresh)
+        {
+            client.HasCredentials = false;
+        }
+
+        using HttpResponseMessage timeline = await browser.Send(HttpMethod.Get, "/api/timeline");
+        using HttpResponseMessage session = await browser.Send(HttpMethod.Get, "/api/session");
+        Assert.Equal(HttpStatusCode.Unauthorized, timeline.StatusCode);
+        Assert.Contains("\"authenticated\":false", await session.Content.ReadAsStringAsync(TestContext.Current.CancellationToken), StringComparison.Ordinal);
+        Assert.Equal(loseDuringRefresh ? 1 : 0, client.RefreshCount);
+        Assert.True(client.Disposed);
+    }
+
+    [Theory]
+    [InlineData(CredentialRefreshStatus.Rejected, "rate_limit")]
+    [InlineData(CredentialRefreshStatus.OutcomeUnknown, null)]
+    [InlineData(CredentialRefreshStatus.InvalidResponse, null)]
+    [InlineData(CredentialRefreshStatus.Superseded, null)]
+    public async Task OtherRefreshFailuresRetainTheSessionWithoutRepeatingTheExchange(CredentialRefreshStatus status, string? error)
+    {
+        await using var factory = new BffFactory();
+        var client = new FakeClient(factory.Clock)
+        {
+            TokenExpiresAt = factory.Clock.GetUtcNow(),
+            RefreshStatus = status,
+            RefreshError = error
+        };
+        using var browser = new Browser(factory, client);
+        using HttpResponseMessage first = await browser.Send(HttpMethod.Get, "/api/timeline");
+        using HttpResponseMessage second = await browser.Send(HttpMethod.Get, "/api/timeline");
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, first.StatusCode);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, second.StatusCode);
+        Assert.Equal(1, client.RefreshCount);
+        Assert.False(client.Disposed);
+
+        using HttpResponseMessage logout = await browser.Send(HttpMethod.Post, "/api/logout");
+        Assert.Equal(HttpStatusCode.NoContent, logout.StatusCode);
+        Assert.True(client.Disposed);
+    }
+
+    [Fact]
+    public async Task RefreshExceptionDoesNotRepeatAnExchangeOfUnknownOutcome()
+    {
+        await using var factory = new BffFactory();
+        var client = new FakeClient(factory.Clock)
+        {
+            TokenExpiresAt = factory.Clock.GetUtcNow(),
+            RefreshException = new InvalidOperationException("Refresh failed")
+        };
+        using var browser = new Browser(factory, client);
+        using HttpResponseMessage first = await browser.Send(HttpMethod.Get, "/api/timeline");
+        using HttpResponseMessage second = await browser.Send(HttpMethod.Get, "/api/timeline");
+        Assert.Equal(HttpStatusCode.BadGateway, first.StatusCode);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, second.StatusCode);
+        Assert.Equal(1, client.RefreshCount);
+        Assert.False(client.Disposed);
+    }
+
+    [Theory]
+    [InlineData(CredentialRefreshStatus.Succeeded)]
+    [InlineData(CredentialRefreshStatus.NotSent)]
+    public async Task ResponseTriggeredRefreshDoesNotReplayTheOriginalRequest(CredentialRefreshStatus status)
+    {
+        await using var factory = new BffFactory();
+        var client = new FakeClient(factory.Clock) { TimelineRefreshStatus = status };
+        using var browser = new Browser(factory, client);
+        using HttpResponseMessage first = await browser.Send(HttpMethod.Get, "/api/timeline");
+        Assert.Equal(HttpStatusCode.BadGateway, first.StatusCode);
+        Assert.Equal(1, client.TimelineCount);
+        Assert.False(client.Disposed);
+
+        client.TimelineRefreshStatus = null;
+        using HttpResponseMessage second = await browser.Send(HttpMethod.Get, "/api/timeline");
+        Assert.Equal(HttpStatusCode.OK, second.StatusCode);
+        Assert.Equal(2, client.TimelineCount);
+    }
+
+    [Fact]
+    public async Task ResponseTriggeredRefreshDoesNotReplayAWrite()
+    {
+        await using var factory = new BffFactory();
+        var client = new FakeClient(factory.Clock) { PostRefreshStatus = CredentialRefreshStatus.Succeeded };
+        using var browser = new Browser(factory, client);
+        using HttpResponseMessage first = await browser.Send(HttpMethod.Post, "/api/posts", new { text = "Hello" });
+        Assert.Equal(HttpStatusCode.BadGateway, first.StatusCode);
+        Assert.Equal(1, client.CreateCount);
+
+        client.PostRefreshStatus = null;
+        using HttpResponseMessage second = await browser.Send(HttpMethod.Post, "/api/posts", new { text = "Hello" });
+        Assert.Equal(HttpStatusCode.OK, second.StatusCode);
+        Assert.Equal(2, client.CreateCount);
+    }
+
+    [Theory]
+    [InlineData(CredentialRefreshStatus.Rejected, "rate_limit")]
+    [InlineData(CredentialRefreshStatus.OutcomeUnknown, null)]
+    [InlineData(CredentialRefreshStatus.InvalidResponse, null)]
+    [InlineData(CredentialRefreshStatus.Superseded, null)]
+    public async Task ResponseTriggeredRefreshFailureDoesNotRepeatTheExchange(CredentialRefreshStatus status, string? error)
+    {
+        await using var factory = new BffFactory();
+        var client = new FakeClient(factory.Clock) { TimelineRefreshStatus = status, TimelineRefreshError = error };
+        using var browser = new Browser(factory, client);
+        using HttpResponseMessage first = await browser.Send(HttpMethod.Get, "/api/timeline");
+        using HttpResponseMessage second = await browser.Send(HttpMethod.Get, "/api/timeline");
+        Assert.Equal(HttpStatusCode.BadGateway, first.StatusCode);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, second.StatusCode);
+        Assert.Equal(1, client.TimelineCount);
+        Assert.False(client.Disposed);
+    }
+
+    [Fact]
+    public async Task ResponseTriggeredInvalidGrantEndsTheSession()
+    {
+        await using var factory = new BffFactory();
+        var client = new FakeClient(factory.Clock)
+        {
+            TimelineRefreshStatus = CredentialRefreshStatus.Rejected,
+            TimelineRefreshError = "invalid_grant"
+        };
+        using var browser = new Browser(factory, client);
+        using HttpResponseMessage first = await browser.Send(HttpMethod.Get, "/api/timeline");
+        using HttpResponseMessage second = await browser.Send(HttpMethod.Get, "/api/timeline");
+        Assert.Equal(HttpStatusCode.BadGateway, first.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, second.StatusCode);
+        Assert.Equal(1, client.TimelineCount);
+        Assert.True(client.Disposed);
     }
 
     [Fact]
@@ -477,8 +655,15 @@ internal sealed class Browser : IDisposable
 internal sealed class FakeClient(FakeTimeProvider clock) : ISessionClient
 {
     public string Did => "did:plc:testuser";
+    public bool HasCredentials { get; set; } = true;
     public DateTimeOffset TokenExpiresAt { get; set; } = clock.GetUtcNow().AddMinutes(10);
-    internal bool RefreshSucceeds { get; set; } = true;
+    internal CredentialRefreshStatus RefreshStatus { get; set; } = CredentialRefreshStatus.Succeeded;
+    internal string? RefreshError { get; set; }
+    internal Exception? RefreshException { get; set; }
+    internal bool ClearCredentialsOnRefresh { get; set; }
+    internal CredentialRefreshStatus? TimelineRefreshStatus { get; set; }
+    internal string? TimelineRefreshError { get; set; }
+    internal CredentialRefreshStatus? PostRefreshStatus { get; set; }
     internal bool Disposed { get; private set; }
     internal bool FailLogout { get; set; }
     internal bool FailDelete { get; set; }
@@ -487,13 +672,14 @@ internal sealed class FakeClient(FakeTimeProvider clock) : ISessionClient
     internal TaskCompletionSource RefreshEntered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     internal TaskCompletionSource ReleaseRefresh { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     internal int CreateCount { get; private set; }
+    internal int TimelineCount { get; private set; }
     internal int LogoutCount { get; private set; }
     internal StrongReference? DeletedReference { get; private set; }
     internal StrongReference Reference { get; init; } = new(
         new AtUri("at://did:plc:testuser/app.bsky.feed.post/3test"),
         new Cid("bafyreievgu2ty7qbiaaom5zhmkznsnajuzideek3lo7e65dwqlrvrxnmo4"));
 
-    public async Task<bool> RefreshAsync(CancellationToken cancellationToken)
+    public async Task<(CredentialRefreshStatus Status, string? Error)> RefreshAsync(CancellationToken cancellationToken)
     {
         RefreshCount++;
         if (GateRefresh)
@@ -501,16 +687,50 @@ internal sealed class FakeClient(FakeTimeProvider clock) : ISessionClient
             RefreshEntered.TrySetResult();
             await ReleaseRefresh.Task.WaitAsync(cancellationToken);
         }
-        TokenExpiresAt = clock.GetUtcNow().AddMinutes(10);
-        return RefreshSucceeds;
+        if (RefreshException is not null)
+        {
+            throw RefreshException;
+        }
+
+        if (RefreshStatus == CredentialRefreshStatus.Succeeded)
+        {
+            TokenExpiresAt = clock.GetUtcNow().AddMinutes(10);
+        }
+
+        if (ClearCredentialsOnRefresh)
+        {
+            HasCredentials = false;
+        }
+
+        return (RefreshStatus, RefreshError);
     }
 
-    public Task<TimelineResponse> GetTimelineAsync(CancellationToken cancellationToken) =>
-        Task.FromResult(new TimelineResponse([new TimelinePost(Reference.Uri.ToString(), "test.bsky.social", "Hello")]));
+    public Task<TimelineResponse> GetTimelineAsync(CancellationToken cancellationToken)
+    {
+        TimelineCount++;
+        if (TimelineRefreshStatus is not null)
+        {
+            throw new BffException(
+                statusCode: StatusCodes.Status502BadGateway,
+                message: "Timeline retrieval failed.",
+                refreshStatus: TimelineRefreshStatus,
+                refreshError: TimelineRefreshError);
+        }
+
+        return Task.FromResult(new TimelineResponse([new TimelinePost(Reference.Uri.ToString(), "test.bsky.social", "Hello")]));
+    }
 
     public Task<StrongReference> CreatePostAsync(string text, CancellationToken cancellationToken)
     {
         CreateCount++;
+        if (PostRefreshStatus is not null)
+        {
+            throw new BffException(
+                statusCode: StatusCodes.Status502BadGateway,
+                message: "Post creation failed.",
+                refreshStatus: PostRefreshStatus);
+        }
+
         return Task.FromResult(Reference);
     }
 

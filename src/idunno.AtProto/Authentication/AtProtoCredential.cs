@@ -1,6 +1,7 @@
 // Copyright (c) Barry Dorrans. All rights reserved.
 // Licensed under the MIT License.
 
+using System.Globalization;
 using System.Security.Claims;
 
 namespace idunno.AtProto.Authentication;
@@ -39,10 +40,12 @@ public abstract class AtProtoCredential(Uri service, AuthenticationType authenti
     /// </summary>
     /// <param name="service">The service the credentials were issued from.</param>
     /// <param name="authenticationType">The type of authentication used to acquire the credentials.</param>
-    /// <param name="accessJwt">A string representation of the access jwt to us when authenticating to the service.</param>
-    /// <param name="refreshToken">A string representation of the access jwt to us when request a new access token from the service.</param>
+    /// <param name="accessToken">The opaque access token to use when authenticating to the service.</param>
+    /// <param name="refreshToken">The opaque refresh token to use when requesting a new access token from the service.</param>
     /// <param name="dPoPProofKey">The string representation of the DPoP proof key to use when signing requests.</param>
     /// <param name="dPoPNonce">The string representation of the DPoP nonce to use when signing requests.</param>
+    /// <param name="did">The DID supplied by the authentication response when creating access credentials.</param>
+    /// <param name="expiresOn">The expiry supplied by the authentication response, if available.</param>
     /// <returns>An appropriate subtype of <see cref="AtProtoCredential"/>, depending on the combination of the specified parameters.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="service"/> is <see langword="null"/>.</exception>
     /// <exception cref="AtProtoException">Thrown when the combination of parameters does not match a known AtProtoCredentials subtype.</exception>
@@ -50,10 +53,12 @@ public abstract class AtProtoCredential(Uri service, AuthenticationType authenti
     public static AtProtoCredential Create(
         Uri service,
         AuthenticationType authenticationType,
-        string? accessJwt = null,
+        string? accessToken = null,
         string? refreshToken = null,
         string? dPoPProofKey = null,
-        string? dPoPNonce = null)
+        string? dPoPNonce = null,
+        Did? did = null,
+        DateTimeOffset? expiresOn = null)
     {
         ArgumentNullException.ThrowIfNull(service);
 
@@ -63,9 +68,9 @@ public abstract class AtProtoCredential(Uri service, AuthenticationType authenti
             case AuthenticationType.UsernamePasswordAuthFactorToken:
                 ArgumentException.ThrowIfNullOrWhiteSpace(refreshToken);
 
-                if (!string.IsNullOrWhiteSpace(accessJwt))
+                if (!string.IsNullOrWhiteSpace(accessToken))
                 {
-                    return new AccessCredentials(service, authenticationType, accessJwt, refreshToken);
+                    return new AccessCredentials(service, authenticationType, accessToken, refreshToken, did, expiresOn);
                 }
                 else
                 {
@@ -73,22 +78,24 @@ public abstract class AtProtoCredential(Uri service, AuthenticationType authenti
                 }
 
             case AuthenticationType.Service:
-                ArgumentException.ThrowIfNullOrWhiteSpace(accessJwt);
-                return new ServiceCredential(service, accessJwt);
+                ArgumentException.ThrowIfNullOrWhiteSpace(accessToken);
+                return new ServiceCredential(service, accessToken);
 
             case AuthenticationType.OAuth:
                 ArgumentException.ThrowIfNullOrWhiteSpace(refreshToken);
                 ArgumentException.ThrowIfNullOrWhiteSpace(dPoPProofKey);
                 ArgumentException.ThrowIfNullOrWhiteSpace(dPoPNonce);
 
-                if (!string.IsNullOrWhiteSpace(accessJwt))
+                if (!string.IsNullOrWhiteSpace(accessToken))
                 {
                     return new DPoPAccessCredentials(
                         service: service,
-                        accessJwt: accessJwt,
+                        accessToken: accessToken,
                         refreshToken: refreshToken,
                         dPoPProofKey: dPoPProofKey,
-                        dPoPNonce: dPoPNonce);
+                        dPoPNonce: dPoPNonce,
+                        did: did,
+                        expiresOn: expiresOn);
                 }
                 else
                 {
@@ -140,20 +147,10 @@ public abstract class AtProtoCredential(Uri service, AuthenticationType authenti
     /// <param name="credentials">When this method returns, contains the <see cref="DPoPAccessCredentials"/> created from the claims in the specified <paramref name="claimsIdentity"/>, or <see langword="null"/> if the creation failed.</param>
     /// <returns><see langword="true"/> if the <see cref="DPoPAccessCredentials"/> was successfully created; otherwise, <see langword="false"/>.</returns>
     /// <remarks>
-    /// <para>
-    ///   The <see cref="AtProtoClaims.Did"/> claim is required to agree with the subject of the access token the credentials
-    ///   are built from. An identity whose claims disagree describes two different actors, so it is rejected rather than
-    ///   allowing the token's subject to silently win.
-    /// </para>
+    /// <para>The access token is treated as opaque; identity and expiry are read only from persisted claims.</para>
     /// <para>
     ///   The service <see cref="Uri"/> is taken from the issuer of the did claim and is required to be an absolute http or
     ///   https <see cref="Uri"/>, so that a hostile issuer cannot direct requests at another scheme.
-    /// </para>
-    /// <para>
-    ///   An access token claim which cannot be parsed as a JWT, or whose subject is not a DID, is reported by returning
-    ///   <see langword="false"/> rather than by throwing. The claims come from whatever persisted the identity, so a
-    ///   corrupted or tampered with cookie or identity store entry must read as an identity which cannot be used rather
-    ///   than as an exception out of the middleware which reads it.
     /// </para>
     /// </remarks>
     public static bool TryCreate(ClaimsIdentity claimsIdentity, out DPoPAccessCredentials? credentials)
@@ -171,14 +168,14 @@ public abstract class AtProtoCredential(Uri service, AuthenticationType authenti
         }
 
         string? didAsString = claimsIdentity.Claims?.FirstOrDefault(x => x.Type.Equals(AtProtoClaims.Did, StringComparison.Ordinal))?.Value;
-        string? accessJwt = claimsIdentity.Claims?.FirstOrDefault(x => x.Type.Equals(AtProtoClaims.AccessToken, StringComparison.Ordinal))?.Value;
+        string? accessToken = claimsIdentity.Claims?.FirstOrDefault(x => x.Type.Equals(AtProtoClaims.AccessToken, StringComparison.Ordinal))?.Value;
         string? refreshToken = claimsIdentity.Claims?.FirstOrDefault(x => x.Type.Equals(AtProtoClaims.RefreshToken, StringComparison.Ordinal))?.Value;
         string? dPoPProofKey = claimsIdentity.Claims?.FirstOrDefault(x => x.Type.Equals(AtProtoClaims.DPoPProof, StringComparison.Ordinal))?.Value;
         string? dPoPNonce = claimsIdentity.Claims?.FirstOrDefault(x => x.Type.Equals(AtProtoClaims.DPoPNonce, StringComparison.Ordinal))?.Value;
         string? serviceAsString = claimsIdentity.Claims?.FirstOrDefault(x => x.Type.Equals(AtProtoClaims.Did, StringComparison.Ordinal))?.Issuer;
 
         if (didAsString is null ||
-            accessJwt is null ||
+            accessToken is null ||
             refreshToken is null ||
             dPoPProofKey is null ||
             dPoPNonce is null ||
@@ -212,13 +209,22 @@ public abstract class AtProtoCredential(Uri service, AuthenticationType authenti
         {
             createdCredentials = new(
                 service: service,
-                accessJwt: accessJwt,
+                did: did,
+                accessToken: accessToken,
                 refreshToken: refreshToken,
                 dPoPProofKey: dPoPProofKey,
-                dPoPNonce: dPoPNonce)
+                dPoPNonce: dPoPNonce,
+                expiresOn: DateTimeOffset.TryParse(
+                    claimsIdentity.FindFirst(AtProtoClaims.AccessTokenExpiresOn)?.Value,
+                    CultureInfo.InvariantCulture,
+                    DateTimeStyles.None,
+                    out DateTimeOffset expiresOn)
+                    ? expiresOn
+                    : null)
             {
                 OAuthClientId = claimsIdentity.FindFirst(AtProtoClaims.OAuthClientId)?.Value,
                 RequestedScope = claimsIdentity.FindFirst(AtProtoClaims.OAuthRequestedScope)?.Value,
+                GrantedScope = claimsIdentity.FindFirst(AtProtoClaims.OAuthGrantedScope)?.Value,
                 ClientSigningKeyId = claimsIdentity.FindFirst(AtProtoClaims.OAuthClientSigningKeyId)?.Value
             };
             Claim[] originNonces = [.. claimsIdentity.FindAll(AtProtoClaims.DPoPOriginNonce)];
@@ -233,12 +239,6 @@ public abstract class AtProtoCredential(Uri service, AuthenticationType authenti
         {
             // The claim values are whatever persisted the identity wrote, so a value the credential constructor rejects
             // is an identity which cannot be used rather than a programming error on the part of the caller.
-            credentials = null;
-            return false;
-        }
-
-        if (createdCredentials.Did != did)
-        {
             credentials = null;
             return false;
         }

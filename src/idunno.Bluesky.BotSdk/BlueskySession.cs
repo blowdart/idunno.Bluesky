@@ -26,7 +26,6 @@ internal sealed class BlueskySession(
 {
     private bool _credentialsPersistencePending;
     public BlueskyAgent Agent { get; } = agent;
-    public bool RefreshRequired { get; set; }
 
     /// <summary>Restores or refreshes the saved session before creating a new login and verifies the expected DID.</summary>
     /// <param name="cancellationToken">The active ownership/shutdown token.</param>
@@ -42,7 +41,7 @@ internal sealed class BlueskySession(
             BotLog.CredentialsSaved(logger, args.Did.ToString());
         };
 
-        if (Agent.IsAuthenticated)
+        if (Agent.HasCredentials)
         {
             if (_credentialsPersistencePending)
             {
@@ -55,13 +54,17 @@ internal sealed class BlueskySession(
                 _credentialsPersistencePending = false;
             }
 
-            if (RefreshRequired || Agent.Credentials?.ExpiresOn <= DateTimeOffset.UtcNow.AddMinutes(2))
+            if (Agent.Credentials?.ExpiresOn <= DateTimeOffset.UtcNow.AddMinutes(2))
             {
-                // Refresh before expiry and after a retryable 401, not on every reply.
-                if (!await Agent.RefreshCredentials(cancellationToken).ConfigureAwait(false))
+                CredentialRefreshResult refresh = await Agent.RefreshCredentials(cancellationToken).ConfigureAwait(false);
+                if (!refresh.Succeeded)
                 {
-                    await database.SaveCredentialsAsync(null, cancellationToken).ConfigureAwait(false);
-                    throw new InvalidOperationException("Session refresh was rejected. Check the bot account and its app password.");
+                    if (IsInvalidRefreshToken(refresh))
+                    {
+                        await database.SaveCredentialsAsync(null, cancellationToken).ConfigureAwait(false);
+                    }
+
+                    throw RefreshFailure(refresh);
                 }
 
                 await database.SaveCredentialsAsync(
@@ -69,7 +72,6 @@ internal sealed class BlueskySession(
                     ?? throw new InvalidOperationException("Refreshed without credentials.")),
                     cancellationToken).ConfigureAwait(false);
                 _credentialsPersistencePending = false;
-                RefreshRequired = false;
             }
 
             return;
@@ -80,12 +82,16 @@ internal sealed class BlueskySession(
 
         if (encrypted is not null)
         {
-            restored = await Agent.RefreshCredentials(vault.Decrypt(encrypted), cancellationToken).ConfigureAwait(false);
+            CredentialRefreshResult refresh = await Agent.RefreshCredentials(vault.Decrypt(encrypted), cancellationToken).ConfigureAwait(false);
+            restored = refresh.Succeeded;
 
             if (!restored)
             {
-                // An explicitly rejected stored token can require a new login. Transport failures
-                // propagate instead of being mistaken for proof that the saved session is invalid.
+                if (!IsInvalidRefreshToken(refresh))
+                {
+                    throw RefreshFailure(refresh);
+                }
+
                 await database.SaveCredentialsAsync(null, cancellationToken).ConfigureAwait(false);
                 BotLog.Recovering(logger, "sender", "stored refresh token rejected; creating a new session", DateTimeOffset.UtcNow);
             }
@@ -119,6 +125,30 @@ internal sealed class BlueskySession(
             ?? throw new InvalidOperationException("Login succeeded without credentials.")),
             cancellationToken).ConfigureAwait(false);
         BotLog.Authenticated(logger, options.Did, restored);
+    }
+
+    /// <summary>Identifies an explicit rejection of the password-session refresh token.</summary>
+    /// <param name="result">The failed credential refresh.</param>
+    /// <returns><see langword="true"/> if the server identified the refresh token as invalid or expired; otherwise, <see langword="false"/>.</returns>
+    private static bool IsInvalidRefreshToken(CredentialRefreshResult result) =>
+        result.Status == CredentialRefreshStatus.Rejected &&
+        result.Error?.Error is "InvalidToken" or "ExpiredToken";
+
+    /// <summary>Retains saved credentials after nonterminal failures and avoids retrying an uncertain exchange.</summary>
+    /// <param name="result">The failed credential refresh.</param>
+    /// <returns>An exception describing whether the failure is safe to retry.</returns>
+    private static Exception RefreshFailure(CredentialRefreshResult result)
+    {
+        string message = $"Bot session refresh failed ({result.Status}).";
+
+        if (result.Status == CredentialRefreshStatus.NotSent)
+        {
+            return result.Exception is null
+                ? new RemoteFailureException(message)
+                : new RemoteFailureException(message, result.Exception);
+        }
+
+        return new InvalidOperationException(message, result.Exception);
     }
 
     /// <inheritdoc/>

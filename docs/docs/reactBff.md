@@ -105,9 +105,13 @@ An agent's credentials are mutable live objects in server memory, not encrypted 
 These limitations are intentional sample boundaries, not a production-ready session infrastructure.
 
 Each session serializes API operations, refresh, logout and expiry cleanup. Background token refresh is disabled.
-Before timeline retrieval or writes, an access token expiring within one minute is refreshed using the existing SDK.
-The same agent retains the rotated refresh credentials and DPoP nonce between requests.
-A failed or throwing refresh invalidates the session instead of retrying a possibly spent refresh token.
+Before timeline retrieval or writes, an access token with a known expiry within one minute is refreshed using the SDK.
+When expiry is unknown, the SDK can refresh after an `ExpiredToken` response; it returns the original failure without
+replaying the request. The same agent retains rotated credentials and DPoP nonces between requests.
+
+An unsent refresh leaves the session available for a later request. An explicit OAuth `invalid_grant` or the loss of local
+credentials ends it. Other failed exchanges, and exceptions during a pre-request refresh, block further automatic
+attempts without deleting the session; log out and sign in again. This avoids repeating a potentially spent refresh token.
 Logout attempts SDK token revocation with a ten-second timeout, then always removes local credentials and expires the cookie,
 even if revocation throws. Replacing a session likewise treats revocation of the old session as best effort so a
 consumed OAuth callback can still establish the newly authorized session. Remote revocation is best effort and is not
@@ -128,7 +132,8 @@ Responses are `no-store`; the app sends `Referrer-Policy: no-referrer`, a same-o
 `X-Content-Type-Options: nosniff`. JSON request bodies are capped at 16 KiB. HTTP is accepted for loopback development;
 production must enforce HTTPS. Inputs are validated server-side, including 300-grapheme and 3000-byte post limits.
 API authentication failures return JSON HTTP 401, not redirects to HTML login pages.
-Upstream HTTP failures return a fixed operation description and numeric upstream status, not arbitrary upstream error bodies.
+Upstream HTTP failures return a fixed operation description, numeric upstream status and any sanitized refresh outcome,
+not arbitrary upstream error bodies.
 Unexpected exceptions produce a generic error and a status-only warning, never an exception payload.
 SDK, ASP.NET request and HTTP client logging is suppressed to avoid recording OAuth callback query strings or credentials.
 Do not add request-body/URL tracing, browser token storage, or token-bearing claims to cookie tickets.
@@ -150,8 +155,8 @@ GitHub Actions workflows that build the sample run the frontend tests in an expl
 CodeQL excludes the sample and does not run its frontend tests. CI Build includes their JUnit results in
 the existing test-result publication alongside the .NET results, while retaining Vitest's default reporting.
 Backend tests use ASP.NET TestServer, protected synthetic cookie tickets and an injectable session client.
-They exercise endpoint authentication, CSRF, cross-browser session isolation, create/delete restrictions, token-refresh
-serialization, absolute expiry, capacity, logout and session-replacement revocation failure cleanup, and error redaction.
+They exercise endpoint authentication, CSRF, cross-browser session isolation, create/delete restrictions, refresh-outcome
+handling and serialization, absolute expiry, capacity, logout and session-replacement revocation failure cleanup, and error redaction.
 They do not perform live OAuth consent.
 Existing library OAuth tests cover the SDK primitives the sample calls. Frontend tests cover mutation headers, failure
 handling, plain-text rendering, and the React create-then-delete interaction.

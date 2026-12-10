@@ -32,7 +32,7 @@ public partial class BlueskyAgent
             throw new ArgumentOutOfRangeException(nameof(limit), "Limit must be between 1 and 100.");
         }
 
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }

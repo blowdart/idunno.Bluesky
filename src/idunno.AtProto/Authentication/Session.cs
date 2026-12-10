@@ -32,6 +32,19 @@ public record Session
         EmailAuthFactor = createSessionResponse.EmailAuthFactor;
     }
 
+    internal Session(RefreshSessionResponse refreshSessionResponse)
+    {
+        ArgumentNullException.ThrowIfNull(refreshSessionResponse);
+
+        Handle = refreshSessionResponse.Handle;
+        Did = refreshSessionResponse.Did;
+        DidDoc = refreshSessionResponse.DidDoc;
+        Active = refreshSessionResponse.Active;
+        StatusValue = refreshSessionResponse.Status;
+        AccessJwt = refreshSessionResponse.AccessJwt;
+        RefreshJwt = refreshSessionResponse.RefreshJwt;
+    }
+
     internal Session(GetSessionResponse getSessionResponse, AccessCredentials accessCredentials)
     {
         ArgumentNullException.ThrowIfNull(getSessionResponse);
@@ -43,7 +56,7 @@ public record Session
 
         StatusValue = getSessionResponse.Status;
 
-        AccessJwt = accessCredentials.AccessJwt;
+        AccessJwt = accessCredentials.AccessToken;
         RefreshJwt = accessCredentials.RefreshToken;
         Email = getSessionResponse.Email;
         EmailConfirmed = getSessionResponse.EmailConfirmed;
@@ -111,12 +124,12 @@ public record Session
     public string? StatusValue { get; init; }
 
     /// <summary>
-    /// The Access JWT for the session.
+    /// The opaque access token for the session, named after the protocol's <c>accessJwt</c> field.
     /// </summary>
     public string AccessJwt { get; init; }
 
     /// <summary>
-    /// The Refresh JWT for the session.
+    /// The opaque refresh token for the session, named after the protocol's <c>refreshJwt</c> field.
     /// </summary>
     public string RefreshJwt { get; init; }
 
@@ -136,30 +149,26 @@ public record Session
     public bool? EmailAuthFactor { get; init; }
 
     /// <summary>
-    /// Creates an <see cref="AccessTokenCredential"/> from the session's Access JWT and Refresh JWT.
+    /// Creates <see cref="AccessCredentials"/> from the session's tokens and <paramref name="service"/>.
     /// </summary>
     /// <param name="service">The service <see cref="Uri"/> the credential was issued from.</param>
     /// <param name="authenticationType">The type of authentication that was used to acquire the credentials.</param>
     /// <returns>An <see cref="AccessCredentials"/> instance.</returns>
     public AccessCredentials ToAccessCredentials(Uri service, AuthenticationType authenticationType = AuthenticationType.Unknown)
     {
-        return new AccessCredentials(service, authenticationType, AccessJwt, RefreshJwt);
+        return new AccessCredentials(service, authenticationType, AccessJwt, RefreshJwt, Did);
     }
 
     /// <summary>
-    /// Creates an <see cref="AccessTokenCredential"/> from the session's Access JWT and Refresh JWT.
+    /// Creates an <see cref="AccessTokenCredential"/> from the session's access token.
     /// </summary>
     /// <param name="service">The service <see cref="Uri"/> the credential was issued from.</param>
     /// <returns>An <see cref="AccessTokenCredential"/> instance.</returns>
-    public AccessTokenCredential ToAccessTokenCredential(Uri? service = null)
+    /// <exception cref="ArgumentNullException"><paramref name="service"/> is <see langword="null"/>.</exception>
+    public AccessTokenCredential ToAccessTokenCredential(Uri service)
     {
-        if (service is null)
-        {
-            return new AccessTokenCredential(AccessJwt);
-        }
-        else
-        {
-            return new AccessTokenCredential(service, AccessJwt);
-        }
+        ArgumentNullException.ThrowIfNull(service);
+
+        return new AccessTokenCredential(service, Did, AccessJwt);
     }
 }

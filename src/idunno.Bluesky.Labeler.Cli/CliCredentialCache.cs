@@ -280,71 +280,97 @@ internal sealed class CliCredentialCache : IAsyncDisposable
         }
     }
 
-    /// <summary>Saves a complete matching credential atomically, retaining any credential with a later expiration.</summary>
-    /// <param name="credentials">The credential received from authentication or an awaited refresh notification.</param>
+    /// <summary>Saves a complete matching credential atomically.</summary>
+    /// <param name="credentials">The credential to save outside an attached agent workflow.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
-    /// <returns><see langword="true"/> when saved; otherwise, <see langword="false"/> when a newer credential already exists.</returns>
-    [SuppressMessage("Performance", "CA1849:Call async methods when in an async method", Justification = "Flush(true) is required for durable refresh-token storage; FlushAsync does not request an operating-system disk flush.")]
-    internal async Task<bool> SaveAsync(AccessCredentials credentials, CancellationToken cancellationToken = default)
+    /// <returns><see langword="true"/> when saved.</returns>
+    internal Task<bool> SaveAsync(AccessCredentials credentials, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(credentials);
-        if (!OperatingSystem.IsWindows() && !_allowUnencryptedStorage)
-        {
-            throw new InvalidOperationException("Explicit consent is required before saving unencrypted credentials.");
-        }
-
         if (credentials is not DPoPAccessCredentials oauth || !Matches(oauth))
         {
             throw new InvalidOperationException("Credentials do not match the resolved account, client, scope and personal data server.");
         }
 
-        // Snapshot all fields before awaiting so a later callback cannot change the pending write.
-        CliCredentialCacheEntry entry = new(
-            Version: 1,
-            Binding: _binding,
-            AccessJwt: oauth.AccessJwt,
-            RefreshToken: oauth.RefreshToken,
-            DPoPProofKey: oauth.DPoPProofKey,
-            DPoPNonce: oauth.DPoPNonce,
-            ClientSigningKeyId: oauth.ClientSigningKeyId,
-            DPoPNonces: oauth.DPoPNonces);
-        DPoPAccessCredentials snapshot = CreateCredentials(entry);
-        if (!Matches(snapshot))
+        return SaveCoreAsync(credentials, agent: null, cancellationToken);
+    }
+
+    /// <summary>Saves the agent's current credential rather than a potentially superseded snapshot.</summary>
+    /// <param name="agent">The agent whose live session is being persisted.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns><see langword="true"/> when saved; otherwise, <see langword="false"/> if the agent no longer has credentials.</returns>
+    internal Task<bool> SaveCurrentAsync(AtProtoAgent agent, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(agent);
+        return SaveCoreAsync(credentials: null, agent, cancellationToken);
+    }
+
+    /// <summary>Serializes and durably replaces the current entry while holding the session's operation gate.</summary>
+    /// <param name="credentials">The independent credential, when no agent is supplied.</param>
+    /// <param name="agent">The agent from which to select live credentials after taking the gate.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns><see langword="true"/> when saved; otherwise, <see langword="false"/> if the agent no longer has credentials.</returns>
+    [SuppressMessage("Performance", "CA1849:Call async methods when in an async method", Justification = "Flush(true) is required for durable refresh-token storage; FlushAsync does not request an operating-system disk flush.")]
+    private async Task<bool> SaveCoreAsync(
+        AccessCredentials? credentials,
+        AtProtoAgent? agent,
+        CancellationToken cancellationToken)
+    {
+        if (!OperatingSystem.IsWindows() && !_allowUnencryptedStorage)
         {
-            throw new InvalidOperationException("Credentials changed identity while being saved.");
+            throw new InvalidOperationException("Explicit consent is required before saving unencrypted credentials.");
+        }
+
+        if (agent is not null && agent.Credentials is null)
+        {
+            return false;
         }
 
         await AcquireSessionAsync(cancellationToken).ConfigureAwait(false);
         await _operationGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         byte[]? plaintext = null;
         byte[]? persisted = null;
-        bool savedIncoming = true;
         string stagingPath = Path.Combine(_directory, $".oauth-{Guid.NewGuid():N}.pending");
         try
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
+            AccessCredentials? selected = agent is null ? credentials : agent.Credentials;
+            if (selected is null)
+            {
+                return false;
+            }
+
+            if (selected is not DPoPAccessCredentials oauth || !Matches(oauth))
+            {
+                throw new InvalidOperationException("Credentials do not match the resolved account, client, scope and personal data server.");
+            }
+
+            CliCredentialCacheEntry entry = new(
+                Version: 1,
+                Binding: _binding,
+                AccessJwt: oauth.AccessToken,
+                RefreshToken: oauth.RefreshToken,
+                DPoPProofKey: oauth.DPoPProofKey,
+                DPoPNonce: oauth.DPoPNonce,
+                ClientSigningKeyId: oauth.ClientSigningKeyId,
+                DPoPNonces: oauth.DPoPNonces,
+                ExpiresOn: oauth.ExpiresOn == DateTimeOffset.MaxValue ? null : oauth.ExpiresOn,
+                GrantedScope: oauth.GrantedScope);
+            if (!Matches(CreateCredentials(entry)))
+            {
+                throw new InvalidOperationException("Credentials changed identity while being saved.");
+            }
+
             CliCredentialCacheEntry? storedEntry = await ReadBoundEntryAsync(cancellationToken).ConfigureAwait(false);
-            DPoPAccessCredentials? stored = storedEntry is null ? null : CreateCredentials(storedEntry);
             HashSet<string> origins = (storedEntry?.LabelerOrigins ?? [])
                 .Select(NormalizeLabelerOrigin)
                 .ToHashSet(StringComparer.OrdinalIgnoreCase);
-            bool addedOrigin = false;
             lock (_labelerOrigins)
             {
                 foreach (string origin in _labelerOrigins)
                 {
-                    addedOrigin |= origins.Add(origin);
+                    origins.Add(origin);
                 }
-            }
-            if (stored is not null && stored.ExpiresOn > snapshot.ExpiresOn)
-            {
-                savedIncoming = false;
-                if (!addedOrigin)
-                {
-                    return false;
-                }
-
-                entry = storedEntry!;
             }
 
             entry = entry with { LabelerOrigins = origins.Count == 0 ? null : [.. origins.Order(StringComparer.OrdinalIgnoreCase)] };
@@ -375,7 +401,7 @@ internal sealed class CliCredentialCache : IAsyncDisposable
             CompleteSave(plaintext, persisted, stagingPath);
         }
 
-        return savedIncoming;
+        return true;
     }
 
     /// <summary>Clears sensitive buffers and removes staging data before releasing the credential-operation gate.</summary>
@@ -505,7 +531,7 @@ internal sealed class CliCredentialCache : IAsyncDisposable
                 throw new InvalidOperationException("The refreshed session does not match the cache binding.");
             }
 
-            await SaveAsync(update.AccessCredentials, cancellationToken).ConfigureAwait(false);
+            await SaveCurrentAsync(agent, cancellationToken).ConfigureAwait(false);
             if (previous is not null)
             {
                 await previous(update, cancellationToken).ConfigureAwait(false);
@@ -528,7 +554,7 @@ internal sealed class CliCredentialCache : IAsyncDisposable
 
     /// <summary>Checks persisted credentials against the binding contained in their envelope.</summary>
     private static bool Matches(DPoPAccessCredentials credentials, CliCredentialCacheBinding binding) =>
-        credentials.Did.ToString().Equals(binding.Actor, StringComparison.Ordinal) &&
+        string.Equals(credentials.Did?.ToString(), binding.Actor, StringComparison.Ordinal) &&
         credentials.ExpiresOn != DateTimeOffset.MinValue &&
         credentials.Service.AbsoluteUri.Equals(binding.Service.AbsoluteUri, StringComparison.Ordinal) &&
         string.Equals(credentials.OAuthClientId, binding.ClientMetadataId, StringComparison.Ordinal) &&
@@ -537,13 +563,16 @@ internal sealed class CliCredentialCache : IAsyncDisposable
     /// <summary>Reconstructs every persisted OAuth credential field without inferring missing metadata.</summary>
     private static DPoPAccessCredentials CreateCredentials(CliCredentialCacheEntry entry) => new(
         service: entry.Binding.Service,
-        accessJwt: entry.AccessJwt,
+        accessToken: entry.AccessJwt,
         refreshToken: entry.RefreshToken,
         dPoPProofKey: entry.DPoPProofKey,
-        dPoPNonce: entry.DPoPNonce)
+        dPoPNonce: entry.DPoPNonce,
+        did: new Did(entry.Binding.Actor),
+        expiresOn: entry.ExpiresOn)
     {
         OAuthClientId = entry.Binding.ClientMetadataId,
         RequestedScope = entry.Binding.RequestedScope,
+        GrantedScope = entry.GrantedScope,
         ClientSigningKeyId = entry.ClientSigningKeyId,
         DPoPNonces = entry.DPoPNonces ?? new Dictionary<string, string>
         {
@@ -737,6 +766,8 @@ internal sealed class CredentialCacheSubscription(Action detach) : IDisposable
 /// <param name="ClientSigningKeyId">The original client signing key identifier.</param>
 /// <param name="LabelerOrigins">The optional labeler origins associated with this session.</param>
 /// <param name="DPoPNonces">The optional origin-bound nonce snapshot, absent in older caches.</param>
+/// <param name="ExpiresOn">The response-derived access-token expiry, absent when unknown or in older caches.</param>
+/// <param name="GrantedScope">The scope granted by the authorization server, absent in older caches.</param>
 internal sealed record CliCredentialCacheEntry(
     int Version,
     CliCredentialCacheBinding Binding,
@@ -746,7 +777,9 @@ internal sealed record CliCredentialCacheEntry(
     string DPoPNonce,
     string? ClientSigningKeyId,
     string[]? LabelerOrigins = null,
-    IReadOnlyDictionary<string, string>? DPoPNonces = null)
+    IReadOnlyDictionary<string, string>? DPoPNonces = null,
+    DateTimeOffset? ExpiresOn = null,
+    string? GrantedScope = null)
 {
     /// <summary>Prevents credential snapshots from exposing secrets in diagnostics.</summary>
     /// <returns>A constant redacted representation.</returns>

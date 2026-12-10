@@ -141,7 +141,7 @@ When the user returns to your application you take the callback data returned fr
 OAuthClient oAuthClient = agent.CreateOAuthClient(oAuthLoginState);
 
 // Process the response
-bool authenticated = await agent.ProcessOAuth2LoginResponse(oAuthClient, callbackData, cancellationToken);
+bool loginSucceeded = await agent.ProcessOAuth2LoginResponse(oAuthClient, callbackData, cancellationToken);
 ```
 
 The mechanisms for getting the login callback data, saving the state and restoring it vary due to application type.

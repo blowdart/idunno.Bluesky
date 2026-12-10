@@ -20,7 +20,7 @@ public partial class BlueskyAgent
         AtUri uri,
         CancellationToken cancellationToken = default)
     {
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }

@@ -20,7 +20,7 @@ public partial class BlueskyAgent
     public async Task<AtProtoHttpResult<EmptyResponse>> RemoveContactData(
         CancellationToken cancellationToken = default)
     {
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }

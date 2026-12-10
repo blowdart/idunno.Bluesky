@@ -70,7 +70,7 @@ public sealed class DPoPRefreshCredential : RefreshCredential, IDPoPBoundCredent
     /// Creates a new instance of <see cref="DPoPRefreshCredential"/> with the specified <paramref name="refreshToken"/>, <paramref name="dPoPProofKey"/> and <paramref name="dPoPNonce"/>.
     /// </summary>
     /// <param name="service">The <see cref="Uri"/> of the service the credentials were issued from.</param>
-    /// <param name="refreshToken">A string representation of the JWT to use when a new access token is required.</param>
+    /// <param name="refreshToken">The opaque token to use when a new access token is required.</param>
     /// <param name="dPoPProofKey">The string representation of the DPoP proof key to use when signing requests.</param>
     /// <param name="dPoPNonce">The string representation of the DPoP nonce to use when signing requests, if one is known.</param>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="service"/> is <see langword="null"/>.</exception>

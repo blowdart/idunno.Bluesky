@@ -22,7 +22,7 @@ public partial class BlueskyAgent
     {
         ArgumentNullException.ThrowIfNull(draft);
 
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }

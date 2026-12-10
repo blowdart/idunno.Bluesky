@@ -1,6 +1,7 @@
 // Copyright (c) Barry Dorrans. All rights reserved.
 // Licensed under the MIT License.
 
+using System.Globalization;
 using System.Security.Claims;
 using System.Text;
 
@@ -56,8 +57,8 @@ internal static class TestData
         bool signableProofKey = false,
         TimeProvider? timeProvider = null)
     {
-        // The service comes from the issuer of the DID claim, and the expiry from the access token, so both have to
-        // be set for AtProtoCredential.TryCreate to produce credentials which have not expired.
+        // The service comes from the DID claim's issuer; expiry is persisted independently of the opaque access token.
+        DateTimeOffset expiresOn = (timeProvider ?? TimeProvider.System).GetUtcNow().AddHours(1);
         List<Claim> claims =
         [
             new Claim(AtProtoClaims.Did, did, ClaimValueTypes.String, "https://bsky.social"),
@@ -69,6 +70,7 @@ internal static class TestData
                 ClaimValueTypes.String,
                 "https://bsky.social"),
             new Claim(AtProtoClaims.DPoPNonce, "nonce", ClaimValueTypes.String, "https://bsky.social"),
+            new Claim(AtProtoClaims.AccessTokenExpiresOn, expiresOn.ToString("O", CultureInfo.InvariantCulture), ClaimValueTypes.String, "https://bsky.social"),
         ];
 
         return new ClaimsIdentity(claims, authenticationType);
@@ -105,8 +107,7 @@ internal static class TestData
     /// Builds an unsigned token in JWS compact serialization with the supplied lifetime.
     /// </summary>
     /// <remarks>
-    /// The SDK reads the expiry out of an access token rather than validating it, so a token only has to be well
-    /// formed and carry an <c>exp</c> claim for code which depends on credentials not having expired to run.
+    /// The token is inert test data; the SDK reads identity and expiry from separately persisted metadata.
     /// </remarks>
     internal static string Jwt(Did did, TimeSpan? lifetime = null, TimeProvider? timeProvider = null)
     {

@@ -196,8 +196,9 @@ public partial class CalendarTests
         agent.Credentials = new AccessCredentials(
             service: new Uri("https://pds.example"),
             authenticationType: AuthenticationType.UsernamePassword,
-            accessJwt: $"eyJhbGciOiJub25lIn0.{payload}.",
-            refreshToken: "test-refresh");
+            accessToken: $"eyJhbGciOiJub25lIn0.{payload}.",
+            refreshToken: "test-refresh",
+            did: s_owner);
         using DidHandleCache didHandleResolver = new();
         CalendarService calendar = new(agent, fixture.Settings, fixture.Grants, TimeProvider.System, didHandleResolver);
 

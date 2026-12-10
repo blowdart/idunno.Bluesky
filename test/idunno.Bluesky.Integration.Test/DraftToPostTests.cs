@@ -42,8 +42,9 @@ public class DraftToPostTests
         AccessCredentials expectedCredentials = new(
                 service: TestServerBuilder.DefaultUri,
                 authenticationType: AuthenticationType.UsernamePassword,
-                accessJwt: JwtBuilder.CreateJwt(s_user, TestServerBuilder.DefaultUri.ToString()),
-                refreshToken: "refreshToken");
+                accessToken: JwtBuilder.CreateJwt(s_user, TestServerBuilder.DefaultUri.ToString()),
+                refreshToken: "refreshToken",
+                did: s_user);
 
         AtUri expectedAtUri = new($"at://{s_user}/app.bsky.feed.post/{TimestampIdentifier.Next()}");
         Cid expectedCid = "bafyreievgu2ty7qbiaaom5zhmkznsnajuzideek3lo7e65dwqlrvrxnmo4";
@@ -157,8 +158,9 @@ public class DraftToPostTests
         AccessCredentials expectedCredentials = new(
                 service: TestServerBuilder.DefaultUri,
                 authenticationType: AuthenticationType.UsernamePassword,
-                accessJwt: JwtBuilder.CreateJwt(s_user, TestServerBuilder.DefaultUri.ToString()),
-                refreshToken: "refreshToken");
+                accessToken: JwtBuilder.CreateJwt(s_user, TestServerBuilder.DefaultUri.ToString()),
+                refreshToken: "refreshToken",
+                did: s_user);
 
         Cid expectedCid = "bafyreievgu2ty7qbiaaom5zhmkznsnajuzideek3lo7e65dwqlrvrxnmo4";
 
@@ -298,8 +300,9 @@ public class DraftToPostTests
         AccessCredentials expectedCredentials = new(
                 service: TestServerBuilder.DefaultUri,
                 authenticationType: AuthenticationType.UsernamePassword,
-                accessJwt: JwtBuilder.CreateJwt(s_user, TestServerBuilder.DefaultUri.ToString()),
-                refreshToken: "refreshToken");
+                accessToken: JwtBuilder.CreateJwt(s_user, TestServerBuilder.DefaultUri.ToString()),
+                refreshToken: "refreshToken",
+                did: s_user);
 
         AtUri expectedAtUri = new($"at://{s_user}/app.bsky.feed.post/{TimestampIdentifier.Next()}");
         Cid expectedCid = "bafyreievgu2ty7qbiaaom5zhmkznsnajuzideek3lo7e65dwqlrvrxnmo4";
@@ -432,8 +435,9 @@ public class DraftToPostTests
         AccessCredentials expectedCredentials = new(
                 service: TestServerBuilder.DefaultUri,
                 authenticationType: AuthenticationType.UsernamePassword,
-                accessJwt: JwtBuilder.CreateJwt(s_user, TestServerBuilder.DefaultUri.ToString()),
-                refreshToken: "refreshToken");
+                accessToken: JwtBuilder.CreateJwt(s_user, TestServerBuilder.DefaultUri.ToString()),
+                refreshToken: "refreshToken",
+                did: s_user);
 
         bool createCalled = false;
         bool deleteCalled = false;
@@ -490,8 +494,9 @@ public class DraftToPostTests
         AccessCredentials expectedCredentials = new(
                 service: TestServerBuilder.DefaultUri,
                 authenticationType: AuthenticationType.UsernamePassword,
-                accessJwt: JwtBuilder.CreateJwt(s_user, TestServerBuilder.DefaultUri.ToString()),
-                refreshToken: "refreshToken");
+                accessToken: JwtBuilder.CreateJwt(s_user, TestServerBuilder.DefaultUri.ToString()),
+                refreshToken: "refreshToken",
+                did: s_user);
 
         AtUri expectedAtUri = new($"at://{s_user}/app.bsky.feed.post/{TimestampIdentifier.Next()}");
         Cid expectedCid = "bafyreievgu2ty7qbiaaom5zhmkznsnajuzideek3lo7e65dwqlrvrxnmo4";
@@ -634,8 +639,9 @@ public class DraftToPostTests
         AccessCredentials expectedCredentials = new(
                 service: TestServerBuilder.DefaultUri,
                 authenticationType: AuthenticationType.UsernamePassword,
-                accessJwt: JwtBuilder.CreateJwt(s_user, TestServerBuilder.DefaultUri.ToString()),
-                refreshToken: "refreshToken");
+                accessToken: JwtBuilder.CreateJwt(s_user, TestServerBuilder.DefaultUri.ToString()),
+                refreshToken: "refreshToken",
+                did: s_user);
 
         AtUri expectedAtUri = new($"at://{s_user}/app.bsky.feed.post/{TimestampIdentifier.Next()}");
         Cid expectedCid = "bafyreievgu2ty7qbiaaom5zhmkznsnajuzideek3lo7e65dwqlrvrxnmo4";
@@ -753,8 +759,9 @@ public class DraftToPostTests
         AccessCredentials expectedCredentials = new(
                 service: TestServerBuilder.DefaultUri,
                 authenticationType: AuthenticationType.UsernamePassword,
-                accessJwt: JwtBuilder.CreateJwt(s_user, TestServerBuilder.DefaultUri.ToString()),
-                refreshToken: "refreshToken");
+                accessToken: JwtBuilder.CreateJwt(s_user, TestServerBuilder.DefaultUri.ToString()),
+                refreshToken: "refreshToken",
+                did: s_user);
 
         AtUri expectedAtUri = new($"at://{s_user}/app.bsky.feed.post/{TimestampIdentifier.Next()}");
         Cid expectedCid = "bafyreievgu2ty7qbiaaom5zhmkznsnajuzideek3lo7e65dwqlrvrxnmo4";
@@ -874,8 +881,9 @@ public class DraftToPostTests
         AccessCredentials expectedCredentials = new(
                 service: TestServerBuilder.DefaultUri,
                 authenticationType: AuthenticationType.UsernamePassword,
-                accessJwt: JwtBuilder.CreateJwt(s_user, TestServerBuilder.DefaultUri.ToString()),
-                refreshToken: "refreshToken");
+                accessToken: JwtBuilder.CreateJwt(s_user, TestServerBuilder.DefaultUri.ToString()),
+                refreshToken: "refreshToken",
+                did: s_user);
 
         AtUri expectedAtUri = new($"at://{s_user}/app.bsky.feed.post/{TimestampIdentifier.Next()}");
         Cid expectedCid = "bafyreievgu2ty7qbiaaom5zhmkznsnajuzideek3lo7e65dwqlrvrxnmo4";
@@ -998,8 +1006,9 @@ public class DraftToPostTests
         AccessCredentials expectedCredentials = new(
                 service: TestServerBuilder.DefaultUri,
                 authenticationType: AuthenticationType.UsernamePassword,
-                accessJwt: JwtBuilder.CreateJwt(s_user, TestServerBuilder.DefaultUri.ToString()),
-                refreshToken: "refreshToken");
+                accessToken: JwtBuilder.CreateJwt(s_user, TestServerBuilder.DefaultUri.ToString()),
+                refreshToken: "refreshToken",
+                did: s_user);
 
         AtUri expectedAtUri = new($"at://{s_user}/app.bsky.feed.post/{TimestampIdentifier.Next()}");
         Cid expectedCid = "bafyreievgu2ty7qbiaaom5zhmkznsnajuzideek3lo7e65dwqlrvrxnmo4";
@@ -1122,8 +1131,9 @@ public class DraftToPostTests
         AccessCredentials expectedCredentials = new(
                 service: TestServerBuilder.DefaultUri,
                 authenticationType: AuthenticationType.UsernamePassword,
-                accessJwt: JwtBuilder.CreateJwt(s_user, TestServerBuilder.DefaultUri.ToString()),
-                refreshToken: "refreshToken");
+                accessToken: JwtBuilder.CreateJwt(s_user, TestServerBuilder.DefaultUri.ToString()),
+                refreshToken: "refreshToken",
+                did: s_user);
 
         AtUri expectedAtUri = new($"at://{s_user}/app.bsky.feed.post/{TimestampIdentifier.Next()}");
         Cid expectedCid = "bafyreievgu2ty7qbiaaom5zhmkznsnajuzideek3lo7e65dwqlrvrxnmo4";
@@ -1243,8 +1253,9 @@ public class DraftToPostTests
         AccessCredentials expectedCredentials = new(
                 service: TestServerBuilder.DefaultUri,
                 authenticationType: AuthenticationType.UsernamePassword,
-                accessJwt: JwtBuilder.CreateJwt(s_user, TestServerBuilder.DefaultUri.ToString()),
-                refreshToken: "refreshToken");
+                accessToken: JwtBuilder.CreateJwt(s_user, TestServerBuilder.DefaultUri.ToString()),
+                refreshToken: "refreshToken",
+                did: s_user);
 
         AtUri expectedAtUri = new($"at://{s_user}/app.bsky.feed.post/{TimestampIdentifier.Next()}");
         Cid expectedCid = "bafyreievgu2ty7qbiaaom5zhmkznsnajuzideek3lo7e65dwqlrvrxnmo4";
@@ -1376,8 +1387,9 @@ public class DraftToPostTests
         AccessCredentials expectedCredentials = new(
                 service: TestServerBuilder.DefaultUri,
                 authenticationType: AuthenticationType.UsernamePassword,
-                accessJwt: JwtBuilder.CreateJwt(s_user, TestServerBuilder.DefaultUri.ToString()),
-                refreshToken: "refreshToken");
+                accessToken: JwtBuilder.CreateJwt(s_user, TestServerBuilder.DefaultUri.ToString()),
+                refreshToken: "refreshToken",
+                did: s_user);
 
         TestServer testServer = BuildTestServer(expectedCredentials);
 
@@ -1405,8 +1417,9 @@ public class DraftToPostTests
         AccessCredentials expectedCredentials = new(
                 service: TestServerBuilder.DefaultUri,
                 authenticationType: AuthenticationType.UsernamePassword,
-                accessJwt: JwtBuilder.CreateJwt(s_user, TestServerBuilder.DefaultUri.ToString()),
-                refreshToken: "refreshToken");
+                accessToken: JwtBuilder.CreateJwt(s_user, TestServerBuilder.DefaultUri.ToString()),
+                refreshToken: "refreshToken",
+                did: s_user);
 
         TestServer testServer = BuildTestServer(expectedCredentials);
 
@@ -1450,8 +1463,9 @@ public class DraftToPostTests
             AccessCredentials expectedCredentials = new(
                     service: TestServerBuilder.DefaultUri,
                     authenticationType: AuthenticationType.UsernamePassword,
-                    accessJwt: JwtBuilder.CreateJwt(s_user, TestServerBuilder.DefaultUri.ToString()),
-                    refreshToken: "refreshToken");
+                    accessToken: JwtBuilder.CreateJwt(s_user, TestServerBuilder.DefaultUri.ToString()),
+                    refreshToken: "refreshToken",
+                    did: s_user);
 
             TestServer testServer = BuildTestServer(expectedCredentials);
 
@@ -1484,8 +1498,9 @@ public class DraftToPostTests
         AccessCredentials expectedCredentials = new(
                 service: TestServerBuilder.DefaultUri,
                 authenticationType: AuthenticationType.UsernamePassword,
-                accessJwt: JwtBuilder.CreateJwt(s_user, TestServerBuilder.DefaultUri.ToString()),
-                refreshToken: "refreshToken");
+                accessToken: JwtBuilder.CreateJwt(s_user, TestServerBuilder.DefaultUri.ToString()),
+                refreshToken: "refreshToken",
+                did: s_user);
 
         AtUri expectedAtUri = new($"at://{s_user}/app.bsky.feed.post/{TimestampIdentifier.Next()}");
         Cid expectedCid = "bafyreievgu2ty7qbiaaom5zhmkznsnajuzideek3lo7e65dwqlrvrxnmo4";
@@ -1586,7 +1601,7 @@ public class DraftToPostTests
                         response.StatusCode = 401;
                         return;
                     }
-                    else if (request.Headers.Authorization.ToString() != $"Bearer {expectedCredentials.AccessJwt}")
+                    else if (request.Headers.Authorization.ToString() != $"Bearer {expectedCredentials.AccessToken}")
                     {
                         response.StatusCode = 403;
                         return;
@@ -1609,7 +1624,7 @@ public class DraftToPostTests
                         response.StatusCode = 401;
                         return;
                     }
-                    else if (request.Headers.Authorization.ToString() != $"Bearer {expectedCredentials.AccessJwt}")
+                    else if (request.Headers.Authorization.ToString() != $"Bearer {expectedCredentials.AccessToken}")
                     {
                         response.StatusCode = 403;
                         return;
@@ -1625,7 +1640,7 @@ public class DraftToPostTests
                         response.StatusCode = 401;
                         return;
                     }
-                    else if (request.Headers.Authorization.ToString() != $"Bearer {expectedCredentials.AccessJwt}")
+                    else if (request.Headers.Authorization.ToString() != $"Bearer {expectedCredentials.AccessToken}")
                     {
                         response.StatusCode = 403;
                         return;
@@ -1640,7 +1655,7 @@ public class DraftToPostTests
                         response.StatusCode = 401;
                         return;
                     }
-                    else if (request.Headers.Authorization.ToString() != $"Bearer {expectedCredentials.AccessJwt}")
+                    else if (request.Headers.Authorization.ToString() != $"Bearer {expectedCredentials.AccessToken}")
                     {
                         response.StatusCode = 403;
                         return;
@@ -1656,7 +1671,7 @@ public class DraftToPostTests
                         response.StatusCode = 401;
                         return;
                     }
-                    else if (request.Headers.Authorization.ToString() != $"Bearer {expectedCredentials.AccessJwt}")
+                    else if (request.Headers.Authorization.ToString() != $"Bearer {expectedCredentials.AccessToken}")
                     {
                         response.StatusCode = 403;
                         return;

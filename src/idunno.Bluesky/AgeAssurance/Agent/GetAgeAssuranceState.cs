@@ -23,7 +23,7 @@ public partial class BlueskyAgent
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(countryCode);
 
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new idunno.AtProto.AuthenticationRequiredException();
         }

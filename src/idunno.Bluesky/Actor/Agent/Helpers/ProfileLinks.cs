@@ -20,12 +20,12 @@ public partial class BlueskyAgent
     public async Task<AtProtoHttpResult<IReadOnlyCollection<ProfileLinkView>>> GetProfileLinks(
         CancellationToken cancellationToken = default)
     {
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }
 
-        AtProtoHttpResult<ProfileViewDetailed> response = await GetProfile(Did, cancellationToken: cancellationToken).ConfigureAwait(false);
+        AtProtoHttpResult<ProfileViewDetailed> response = await GetProfile(RequireAccountDid(), cancellationToken: cancellationToken).ConfigureAwait(false);
         IReadOnlyCollection<ProfileLinkView>? links = response.Succeeded
             ? Array.AsReadOnly(response.Result.Links?.ToArray() ?? [])
             : null;
@@ -65,7 +65,7 @@ public partial class BlueskyAgent
     {
         ArgumentNullException.ThrowIfNull(link);
 
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }
@@ -139,7 +139,7 @@ public partial class BlueskyAgent
     {
         ArgumentNullException.ThrowIfNull(link);
 
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }

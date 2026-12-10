@@ -25,6 +25,12 @@ public partial class BlueskyAgent : AtProtoAgent
     internal TimeProvider RecordTimeProvider { get; set; } = TimeProvider.System;
 
     /// <summary>
+    /// Gets the account DID required by operations that address the current user's repository.
+    /// </summary>
+    private Did RequireAccountDid() =>
+        Credentials?.Did ?? throw new AuthenticationRequiredException("The credentials do not identify an account.");
+
+    /// <summary>
     /// Creates a new instance of <see cref="BlueskyAgent"/>.
     /// </summary>
     /// <param name="options"><see cref="BlueskyAgentOptions"/> for the use in the creation of this instance of <see cref="BlueskyAgent"/>.</param>
@@ -311,7 +317,7 @@ public partial class BlueskyAgent : AtProtoAgent
     {
         get
         {
-            if (!IsAuthenticated)
+            if (!HasCredentials)
             {
                 return ReadOnlyServiceUri;
             }

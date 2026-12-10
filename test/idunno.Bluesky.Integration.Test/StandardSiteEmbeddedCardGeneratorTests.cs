@@ -36,7 +36,7 @@ public class StandardSiteEmbeddedCardGeneratorTests
         AccessCredentials expectedCredentials = new(
                 service: TestServerBuilder.DefaultUri,
                 authenticationType: AuthenticationType.UsernamePassword,
-                accessJwt: JwtBuilder.CreateJwt(expectedDid, TestServerBuilder.DefaultUri.ToString()),
+                accessToken: JwtBuilder.CreateJwt(expectedDid, TestServerBuilder.DefaultUri.ToString()),
                 refreshToken: "refreshToken");
 
         TestServer testServer = TestServerBuilder.CreateServer(TestServerBuilder.DefaultUri, async context =>
@@ -119,7 +119,7 @@ public class StandardSiteEmbeddedCardGeneratorTests
         AccessCredentials expectedCredentials = new(
                 service: TestServerBuilder.DefaultUri,
                 authenticationType: AuthenticationType.UsernamePassword,
-                accessJwt: JwtBuilder.CreateJwt(expectedDid, TestServerBuilder.DefaultUri.ToString()),
+                accessToken: JwtBuilder.CreateJwt(expectedDid, TestServerBuilder.DefaultUri.ToString()),
                 refreshToken: "refreshToken");
 
         int didDocumentRequestCount = 0;
@@ -274,7 +274,7 @@ public class StandardSiteEmbeddedCardGeneratorTests
         AccessCredentials expectedCredentials = new(
                 service: TestServerBuilder.DefaultUri,
                 authenticationType: AuthenticationType.UsernamePassword,
-                accessJwt: JwtBuilder.CreateJwt(expectedDid, TestServerBuilder.DefaultUri.ToString()),
+                accessToken: JwtBuilder.CreateJwt(expectedDid, TestServerBuilder.DefaultUri.ToString()),
                 refreshToken: "refreshToken");
 
         int didDocumentRequestCount = 0;
@@ -428,7 +428,7 @@ public class StandardSiteEmbeddedCardGeneratorTests
         AccessCredentials expectedCredentials = new(
                 service: TestServerBuilder.DefaultUri,
                 authenticationType: AuthenticationType.UsernamePassword,
-                accessJwt: JwtBuilder.CreateJwt(expectedDid, TestServerBuilder.DefaultUri.ToString()),
+                accessToken: JwtBuilder.CreateJwt(expectedDid, TestServerBuilder.DefaultUri.ToString()),
                 refreshToken: "refreshToken");
 
         int didDocumentRequestCount = 0;
@@ -557,7 +557,7 @@ public class StandardSiteEmbeddedCardGeneratorTests
         AccessCredentials expectedCredentials = new(
                 service: TestServerBuilder.DefaultUri,
                 authenticationType: AuthenticationType.UsernamePassword,
-                accessJwt: JwtBuilder.CreateJwt(expectedDid, TestServerBuilder.DefaultUri.ToString()),
+                accessToken: JwtBuilder.CreateJwt(expectedDid, TestServerBuilder.DefaultUri.ToString()),
                 refreshToken: "refreshToken");
 
         int didDocumentRequestCount = 0;

@@ -31,7 +31,7 @@ public partial class BlueskyAgent
         ICollection<string> contacts,
         CancellationToken cancellationToken = default)
     {
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }

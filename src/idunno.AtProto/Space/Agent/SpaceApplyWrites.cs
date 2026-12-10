@@ -82,7 +82,7 @@ public partial class AtProtoAgent
         ArgumentNullException.ThrowIfNull(operations);
         ArgumentNullException.ThrowIfNull(jsonSerializerOptions);
 
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }

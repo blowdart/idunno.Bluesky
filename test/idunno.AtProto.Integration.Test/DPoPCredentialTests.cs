@@ -28,7 +28,7 @@ public class DPoPCredentialTests
     {
         DPoPAccessCredentials access = new(
             service: s_service,
-            accessJwt: JwtBuilder.CreateJwt(new Did("did:plc:identifier")),
+            accessToken: JwtBuilder.CreateJwt(new Did("did:plc:identifier")),
             refreshToken: "refresh",
             dPoPProofKey: Duende.IdentityModel.OidcClient.DPoP.JsonWebKeys.CreateECDsaJson(),
             dPoPNonce: "legacy-nonce")
@@ -56,7 +56,7 @@ public class DPoPCredentialTests
         Dictionary<string, string> persisted = new() { ["https://pds.test.internal"] = "original" };
         DPoPAccessCredentials access = new(
             service: s_service,
-            accessJwt: JwtBuilder.CreateJwt(new Did("did:plc:identifier")),
+            accessToken: JwtBuilder.CreateJwt(new Did("did:plc:identifier")),
             refreshToken: "refresh",
             dPoPProofKey: JwtBuilder.CreateProofKey(),
             dPoPNonce: "legacy-nonce")
@@ -77,7 +77,7 @@ public class DPoPCredentialTests
     {
         DPoPAccessCredentials credentials = new(
             service: s_service,
-            accessJwt: JwtBuilder.CreateJwt(new Did("did:plc:identifier")),
+            accessToken: JwtBuilder.CreateJwt(new Did("did:plc:identifier")),
             refreshToken: "refresh",
             dPoPProofKey: JwtBuilder.CreateProofKey(),
             dPoPNonce: "nonce");
@@ -85,7 +85,7 @@ public class DPoPCredentialTests
         using HttpRequestMessage request = new(HttpMethod.Post, s_service);
         credentials.SetAuthenticationHeaders(request);
 
-        Assert.Equal(AccessTokenHash(credentials.AccessJwt), ProofAccessTokenHash(request));
+        Assert.Equal(AccessTokenHash(credentials.AccessToken), ProofAccessTokenHash(request));
     }
 
     [Fact]
@@ -111,7 +111,7 @@ public class DPoPCredentialTests
 
         DPoPAccessCredentials credentials = new(
             service: s_service,
-            accessJwt: first,
+            accessToken: first,
             refreshToken: "refresh",
             dPoPProofKey: JwtBuilder.CreateProofKey(),
             dPoPNonce: "nonce");
@@ -124,7 +124,7 @@ public class DPoPCredentialTests
 
             while (!stop.IsSet)
             {
-                credentials.AccessJwt = useFirst ? first : second;
+                credentials.AccessToken = useFirst ? first : second;
                 useFirst = !useFirst;
             }
         })

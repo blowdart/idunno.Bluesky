@@ -129,6 +129,12 @@ internal static partial class Logger
     [LoggerMessage(49, LogLevel.Error, "Background token refresh failed, the refresh timer has been restarted to retry in {retryIn}ms")]
     internal static partial void BackgroundTokenRefreshFailed(ILogger logger, double retryIn, Exception? ex);
 
+    [LoggerMessage(1126, LogLevel.Error, "Background token refresh stopped with outcome {status}")]
+    internal static partial void BackgroundTokenRefreshStopped(ILogger logger, CredentialRefreshStatus status, Exception? ex);
+
+    [LoggerMessage(1127, LogLevel.Error, "Background token refresh or its notification threw")]
+    internal static partial void BackgroundTokenRefreshThrew(ILogger logger, Exception exception);
+
     // Resolution methods logging
     [LoggerMessage(50, LogLevel.Debug, "ResolveHandle called for {handle}")]
     internal static partial void ResolveHandleCalled(ILogger logger, string handle);
@@ -310,11 +316,11 @@ internal static partial class Logger
     [LoggerMessage(250, LogLevel.Debug, "Requesting {lxm} service token from {endpoint} for {audience} with a validity of {expires}")]
     internal static partial void RequestingServiceAuthToken(ILogger logger, Uri endpoint, Did audience, string expires, Nsid lxm);
 
-    [LoggerMessage(255, LogLevel.Debug, "Acquired service token for {audience}/{lxm} from {endpoint}, valid for {validity}")]
-    internal static partial void ServiceAuthTokenAcquired(ILogger logger, Uri endpoint, Did audience, string validity, Nsid lxm);
+    [LoggerMessage(255, LogLevel.Debug,     "Acquired service token for {audience}/{lxm} from {endpoint}, requested lifetime {requestedLifetime}")]
+        internal static partial void ServiceAuthTokenAcquired(ILogger logger, Uri endpoint, Did audience, string requestedLifetime, Nsid lxm);
 
     [LoggerMessage(260, LogLevel.Error, "Service token acquisition failed for user {user}, for {audience}/{lxm} from {endpoint} with status code {status}, \"{error}\" \"{message}\" ")]
-    internal static partial void ServiceAuthTokenAcquisitionFailed(ILogger logger, Uri endpoint, Did user, Did audience, Nsid lxm, HttpStatusCode status, string? error, string? message);
+    internal static partial void ServiceAuthTokenAcquisitionFailed(ILogger logger, Uri endpoint, Did? user, Did audience, Nsid lxm, HttpStatusCode status, string? error, string? message);
 
     [LoggerMessage(300, LogLevel.Debug, "Agent credentials updated via OnCredentialsUpdatedCallBack().")]
     internal static partial void OnCredentialUpdatedCallbackCalled(ILogger logger);

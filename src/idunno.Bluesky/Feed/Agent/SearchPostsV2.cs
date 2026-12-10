@@ -123,7 +123,7 @@ public partial class BlueskyAgent
             following,
             queryLanguage,
             // The public AppView rejects search requests; the agent's service may still be a former PDS after logout.
-            IsAuthenticated ? Service : DefaultServiceUris.BlueskyApiUri,
+            HasCredentials ? Service : DefaultServiceUris.BlueskyApiUri,
             accessCredentials: Credentials,
             httpClient: HttpClient,
             onCredentialsUpdated: InternalOnCredentialsUpdatedCallBack,

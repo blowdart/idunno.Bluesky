@@ -55,7 +55,7 @@ public sealed class LabelerAgentBuilder
     public LabelerAgentBuilder WithAccountAgent(AtProtoAgent agent)
     {
         ArgumentNullException.ThrowIfNull(agent);
-        if (!agent.IsAuthenticated)
+        if (!agent.HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }

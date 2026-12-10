@@ -16,7 +16,8 @@ avoids the use of exceptions should the HTTP call fail, and allows you to view a
 * The `Succeeded` property, a `boolean` indicating whether the API call was successful or not,
 * The `StatusCode` property containing the HTTP status code from the API call,
 * The `Result` property, containing the result of the API call. This may be null if a call was unsuccessful,
-* The `AtErrorDetail` property, containing any detailed error messages from the API if any were returned.
+* The `AtErrorDetail` property, containing any detailed error messages from the API if any were returned,
+* The `CredentialRefresh` property, containing the outcome if an `ExpiredToken` response triggered a refresh.
 
 If a request is **successful** the `Succeeded` property on the returned result instance will be `true`, the `Result` property will not be null, and
 the `StatusCode` property will be `HttpStatusCode.OK`.
@@ -24,6 +25,11 @@ the `StatusCode` property will be `HttpStatusCode.OK`.
 If a request has **failed**, either at the HTTP or the API layer then the `Succeeded` property on the returned result will be `false`, and
 the `Result` property will likely be `null`. The `StatusCode` property will contain the HTTP status code that was returned by the API call, and,
 if the API call reached the API endpoint the `AtErrorDetail` property will probably contain any error message returned by the endpoint.
+
+When an agent receives `ExpiredToken` for its current credentials, it may refresh them before returning the original failure.
+The original request is **not replayed**. Check `CredentialRefresh.Status` before deciding whether to retry; an
+`OutcomeUnknown` refresh may have spent the refresh token. Persistence callback exceptions propagate even though the
+new credentials have already been published.
 
 For example, a login call returns an `AtProtoHttpResult<bool>`. To check the login succeeded you would
 

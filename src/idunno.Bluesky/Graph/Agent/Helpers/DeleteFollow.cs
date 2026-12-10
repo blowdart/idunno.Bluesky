@@ -29,7 +29,7 @@ public partial class BlueskyAgent
             throw SpaceUriGuard.NotSupported(uri, nameof(uri));
         }
 
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }
@@ -60,7 +60,7 @@ public partial class BlueskyAgent
     {
         ArgumentNullException.ThrowIfNull(strongReference);
 
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }

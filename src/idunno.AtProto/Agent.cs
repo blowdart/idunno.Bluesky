@@ -113,9 +113,9 @@ public abstract class Agent : IDisposable
     public HttpClient HttpClient => HttpClientFactory.CreateClient(HttpClientName);
 
     /// <summary>
-    /// Gets a value indicating whether the agent has an active session.
+    /// Gets a value indicating whether credentials are currently set on the agent.
     /// </summary>
-    public virtual bool IsAuthenticated { get; }
+    public virtual bool HasCredentials { get; }
 
     /// <summary>
     /// Releases the unmanaged resources used by the <see cref="Agent"/> and optionally disposes of the managed resources.

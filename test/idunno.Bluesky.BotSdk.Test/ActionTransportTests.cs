@@ -12,6 +12,7 @@ using idunno.Bluesky;
 using idunno.Bluesky.BotSdk.DataProviders;
 
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
 
 using Xunit;
 
@@ -65,7 +66,7 @@ public sealed class ActionTransportTests
             return Json(new { uri, cid = TestRecords.CidValue, value = payload.RootElement });
         });
         await transport.AuthenticateAsync();
-        Assert.True(transport.Remote.Agent.IsAuthenticated);
+        Assert.True(transport.Remote.Agent.HasCredentials);
         Assert.Equal(TestRecords.BotDid, transport.Remote.Agent.Did!.ToString());
         BotActionResult created = await transport.Remote.CreateRecordAsync(action, CancellationToken.None);
         Assert.True(created.Succeeded);
@@ -146,6 +147,163 @@ public sealed class ActionTransportTests
         await transport.AuthenticateAsync();
         await Assert.ThrowsAsync<RemoteFailureException>(() =>
             transport.Remote.CreateBookmarkAsync(Source(), CancellationToken.None));
+    }
+
+    /// <summary>Schedules the original action for reconciliation after an expired credential is successfully refreshed.</summary>
+    /// <param name="statusCode">The original resource endpoint's expired-token response status.</param>
+    /// <param name="target">Whether the failing operation is the target lookup instead of a bookmark write.</param>
+    [Theory]
+    [InlineData(400, false)]
+    [InlineData(401, false)]
+    [InlineData(400, true)]
+    [InlineData(401, true)]
+    public async Task ExpiredActionIsRetryableAfterSuccessfulCredentialRefresh(int statusCode, bool target)
+    {
+        int resourceRequests = 0;
+        int refreshRequests = 0;
+        using Transport transport = new(request =>
+        {
+            if (request.RequestUri!.AbsolutePath == "/xrpc/com.atproto.server.refreshSession")
+            {
+                refreshRequests++;
+                return Task.FromResult(Json(new
+                {
+                    accessJwt = "rotated-opaque-access",
+                    refreshJwt = "rotated-refresh",
+                    handle = "bot.example.test",
+                    did = TestRecords.BotDid
+                }));
+            }
+
+            resourceRequests++;
+            return Task.FromResult(Json(new { error = "ExpiredToken" }, (HttpStatusCode)statusCode));
+        });
+        await transport.AuthenticateAsync();
+
+        RemoteFailureException failure = await Assert.ThrowsAsync<RemoteFailureException>(() => target
+            ? transport.Remote.TargetAsync(Source().Uri, CancellationToken.None)
+            : transport.Remote.CreateBookmarkAsync(Source(), CancellationToken.None));
+
+        Assert.True(failure.Retryable);
+        Assert.Equal((HttpStatusCode)statusCode, failure.Status);
+        Assert.Equal(1, resourceRequests);
+        Assert.Equal(1, refreshRequests);
+    }
+
+    /// <summary>Does not schedule another request when the refresh token may already have been consumed.</summary>
+    /// <param name="target">Whether the failing operation is the target lookup instead of a bookmark write.</param>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AmbiguousCredentialRefreshDoesNotScheduleAnotherActionAttempt(bool target)
+    {
+        int resourceRequests = 0;
+        int refreshRequests = 0;
+        using Transport transport = new(request =>
+        {
+            if (request.RequestUri!.AbsolutePath == "/xrpc/com.atproto.server.refreshSession")
+            {
+                refreshRequests++;
+                return Task.FromResult(Json(new { error = "UpstreamFailure" }, HttpStatusCode.ServiceUnavailable));
+            }
+
+            resourceRequests++;
+            return Task.FromResult(Json(new { error = "ExpiredToken" }, HttpStatusCode.Unauthorized));
+        });
+        await transport.AuthenticateAsync();
+
+        RemoteFailureException failure = await Assert.ThrowsAsync<RemoteFailureException>(() => target
+            ? transport.Remote.TargetAsync(Source().Uri, CancellationToken.None)
+            : transport.Remote.CreateBookmarkAsync(Source(), CancellationToken.None));
+
+        Assert.False(failure.Retryable);
+        Assert.Equal(HttpStatusCode.Unauthorized, failure.Status);
+        Assert.Contains(nameof(CredentialRefreshStatus.OutcomeUnknown), failure.Message, StringComparison.Ordinal);
+        Assert.Equal(1, resourceRequests);
+        Assert.Equal(1, refreshRequests);
+    }
+
+    /// <summary>Retains stored bot credentials for a rejected refresh unless the server identifies the refresh token as invalid.</summary>
+    /// <param name="statusCode">The token endpoint's HTTP status.</param>
+    /// <param name="error">The token endpoint's protocol error.</param>
+    /// <param name="invalidToken">Whether the error establishes that the saved refresh token is unusable.</param>
+    /// <param name="liveSession">Whether the agent has an expired live session instead of restoring from storage.</param>
+    [Theory]
+    [InlineData(429, "RateLimitExceeded", false, false)]
+    [InlineData(400, "InvalidRequest", false, false)]
+    [InlineData(401, "InvalidToken", true, false)]
+    [InlineData(401, "ExpiredToken", true, false)]
+    [InlineData(429, "RateLimitExceeded", false, true)]
+    [InlineData(401, "InvalidToken", true, true)]
+    public async Task RejectedBotRefreshOnlyRemovesExplicitlyInvalidCredentials(
+        int statusCode,
+        string error,
+        bool invalidToken,
+        bool liveSession)
+    {
+        BotOptions options = TestRecords.Options();
+        options.Handle = "bot.example.test";
+        options.AppPassword = "test-password";
+        FakeTimeProvider time = new(TestRecords.Start);
+        InMemoryDatabaseProvider database = new(options, time, NullLogger<InMemoryDatabaseProvider>.Instance);
+        await database.InitializeAsync(CancellationToken.None);
+        await database.AcquireOrRenewAsync(CancellationToken.None);
+        time.Advance(TimeSpan.FromSeconds(40));
+        CredentialVault vault = new(options);
+        AccessCredentials credentials = new(
+            service: new Uri("https://pds.example.test"),
+            authenticationType: AuthenticationType.UsernamePassword,
+            accessToken: "opaque-access-token",
+            refreshToken: "saved-refresh-token",
+            did: new Did(TestRecords.BotDid),
+            expiresOn: DateTimeOffset.UnixEpoch);
+        byte[] saved = vault.Encrypt(credentials);
+        await database.SaveCredentialsAsync(saved, CancellationToken.None);
+        int refreshRequests = 0;
+        int loginRequests = 0;
+        using Handler handler = new(request =>
+        {
+            if (request.RequestUri!.AbsolutePath == "/xrpc/com.atproto.server.refreshSession")
+            {
+                refreshRequests++;
+                return Task.FromResult(Json(new { error }, (HttpStatusCode)statusCode));
+            }
+
+            loginRequests++;
+            return Task.FromResult(Json(new { error = "InvalidRequest" }, HttpStatusCode.BadRequest));
+        });
+        BlueskyAgent agent = new(new ClientFactory(handler), new BlueskyAgentOptions { EnableBackgroundTokenRefresh = false });
+        using BlueskySession session = new(
+            agent: agent,
+            database: database,
+            vault: vault,
+            options: options,
+            logger: NullLogger<BlueskySession>.Instance);
+        if (liveSession)
+        {
+            Assert.True(await agent.Login(credentials, CancellationToken.None));
+        }
+
+        if (invalidToken && !liveSession)
+        {
+            await Assert.ThrowsAsync<RemoteFailureException>(() => session.AuthenticateAsync(CancellationToken.None));
+        }
+        else
+        {
+            await Assert.ThrowsAsync<InvalidOperationException>(() => session.AuthenticateAsync(CancellationToken.None));
+        }
+
+        byte[]? remaining = await database.LoadCredentialsAsync(CancellationToken.None);
+        if (invalidToken)
+        {
+            Assert.Null(remaining);
+        }
+        else
+        {
+            Assert.Equal(saved, remaining);
+        }
+        Assert.Equal(1, refreshRequests);
+        Assert.Equal(invalidToken && !liveSession ? 1 : 0, loginRequests);
     }
 
     /// <summary>Finds manual author membership on a later page of an owned curation list.</summary>
@@ -332,20 +490,12 @@ public sealed class ActionTransportTests
 
         public async Task AuthenticateAsync()
         {
-            static string Segment(object value) => Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(value))
-                .TrimEnd('=').Replace('+', '-').Replace('/', '_');
-            string header = Segment(new { alg = "HS256", typ = "JWT" });
-            string payload = Segment(new
-            {
-                sub = TestRecords.BotDid,
-                exp = DateTimeOffset.UtcNow.AddHours(1).ToUnixTimeSeconds(),
-                scope = "com.atproto.access"
-            });
             AccessCredentials credentials = new(
                 new Uri("https://pds.example.test"),
                 AuthenticationType.UsernamePassword,
-                $"{header}.{payload}.dGVzdA",
-                "synthetic-refresh-token");
+                "opaque-access-token",
+                "synthetic-refresh-token",
+                new Did(TestRecords.BotDid));
             await _session.Agent.Login(credentials);
         }
 

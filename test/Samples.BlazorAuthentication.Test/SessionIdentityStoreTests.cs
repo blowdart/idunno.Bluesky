@@ -23,9 +23,14 @@ public class SessionIdentityStoreTests
     public async Task CredentialCommitAndSessionMutationsAreAtomic(bool replacement, bool mutationFirst)
     {
         const string did = "did:plc:ewvi7nxzyoun6zhxrhs64oiz";
-        const string accessToken = "eyJhbGciOiJub25lIn0.eyJzdWIiOiJkaWQ6cGxjOmV3dmk3bnh6eW91bjZ6aHhyaHM2NG9peiIsImV4cCI6NDEwMjQ0NDgwMH0.";
-        var credentials = new DPoPAccessCredentials(new Uri("https://pds.example"), accessToken,
-            "refresh", JsonWebKeys.CreateRsaJson(), "nonce");
+        DPoPAccessCredentials credentials = new(
+            service: new Uri("https://pds.example"),
+            accessToken: "opaque-access-token",
+            refreshToken: "refresh",
+            dPoPProofKey: JsonWebKeys.CreateRsaJson(),
+            dPoPNonce: "nonce",
+            did: new Did(did),
+            expiresOn: DateTimeOffset.FromUnixTimeSeconds(4102444800));
         ClaimsIdentity original = IIdentityStore.BuildClaimsIdentity(credentials);
         var newer = new ClaimsIdentity(original);
         newer.RemoveClaim(newer.FindFirst(AtProtoClaims.DPoPProof)!);

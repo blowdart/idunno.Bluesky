@@ -2,15 +2,23 @@
 // Licensed under the MIT License.
 
 using System.Collections.Concurrent;
+using System.Globalization;
 using System.Security.Claims;
+using System.Security.Cryptography;
+using System.Text.Json;
 using System.Threading.Channels;
 
 using idunno.AtProto;
 using idunno.AtProto.Authentication;
 using idunno.Bluesky.AspNet.Authentication.Events;
 
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Diagnostics.Metrics.Testing;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
+using Microsoft.IdentityModel.Tokens;
 
 namespace idunno.Bluesky.AspNet.Authentication.Test;
 
@@ -27,6 +35,27 @@ namespace idunno.Bluesky.AspNet.Authentication.Test;
 /// </remarks>
 public class TokenRefreshTests
 {
+    /// <summary>
+    /// Creates clients for the loopback server used by refresh tests.
+    /// </summary>
+    private sealed class LoopbackHttpClientFactory(Uri endpoint) : IHttpClientFactory
+    {
+        public HttpClient CreateClient(string name) => new(new LoopbackHandler(endpoint));
+    }
+
+    /// <summary>
+    /// Routes protected-resource discovery to the local HTTP server.
+    /// </summary>
+    private sealed class LoopbackHandler(Uri endpoint) : DelegatingHandler(new HttpClientHandler())
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            request.RequestUri = new Uri(endpoint, request.RequestUri!.PathAndQuery);
+
+            return base.SendAsync(request, cancellationToken);
+        }
+    }
+
     private sealed class RefreshClock : TimeProvider
     {
         private readonly FakeTimeProvider _clock = new(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
@@ -128,8 +157,7 @@ public class TokenRefreshTests
 
     private static ClaimsIdentity IdentityWithExpiredCredentials(Did did, TimeProvider timeProvider)
     {
-        // The handler decides a refresh is needed from the expiry inside the access token, so the token has to be well
-        // formed and already expired.
+        // The handler reads expiry from persisted response metadata, not from the opaque access token.
         List<Claim> claims =
         [
             new Claim(AtProtoClaims.Did, did, ClaimValueTypes.String, "https://bsky.social"),
@@ -137,6 +165,7 @@ public class TokenRefreshTests
             new Claim(AtProtoClaims.RefreshToken, TestData.Jwt(did, timeProvider: timeProvider), ClaimValueTypes.String, "https://bsky.social"),
             new Claim(AtProtoClaims.DPoPProof, "proof-key", ClaimValueTypes.String, "https://bsky.social"),
             new Claim(AtProtoClaims.DPoPNonce, "nonce", ClaimValueTypes.String, "https://bsky.social"),
+            new Claim(AtProtoClaims.AccessTokenExpiresOn, timeProvider.GetUtcNow().AddMinutes(-30).ToString("O", CultureInfo.InvariantCulture), ClaimValueTypes.String, "https://bsky.social"),
         ];
 
         return new ClaimsIdentity(claims, AuthenticationTestHost.Scheme);
@@ -323,5 +352,101 @@ public class TokenRefreshTests
         Assert.Equal(
             BlueskyAuthenticationMetrics.IdentityStoreMissPhaseTokenRefresh,
             Assert.Single(misses.GetMeasurementSnapshot()).Tags[BlueskyAuthenticationMetrics.IdentityStoreMissPhaseTagName]);
+    }
+
+    [Theory]
+    [InlineData(StatusCodes.Status400BadRequest, "invalid_grant", true)]
+    [InlineData(StatusCodes.Status400BadRequest, "invalid_client", false)]
+    [InlineData(StatusCodes.Status429TooManyRequests, "temporarily_unavailable", false)]
+    [InlineData(StatusCodes.Status503ServiceUnavailable, "invalid_grant", false)]
+    public async Task OnlyAnInvalidGrantRejectionRemovesStoredCredentials(int statusCode, string error, bool removed)
+    {
+        using RSA rsa = RSA.Create(2048);
+        JsonWebKey proofKey = JsonWebKeyConverter.ConvertFromSecurityKey(new RsaSecurityKey(rsa));
+        proofKey.Alg = "PS256";
+        string proofKeyJson = JsonSerializer.Serialize(proofKey);
+        RSAParameters publicKey = rsa.ExportParameters(false);
+        string signingKey = $$"""{"kty":"RSA","use":"sig","alg":"RS256","kid":"test","n":"{{Base64UrlEncoder.Encode(publicKey.Modulus!)}}","e":"{{Base64UrlEncoder.Encode(publicKey.Exponent!)}}"}""";
+
+        WebApplicationBuilder builder = WebApplication.CreateBuilder();
+        builder.WebHost.UseUrls("http://127.0.0.1:0");
+        builder.Logging.ClearProviders();
+        await using WebApplication app = builder.Build();
+        int tokenRequests = 0;
+        app.MapGet("/.well-known/oauth-protected-resource", (HttpContext context) =>
+            Results.Content($$"""{"authorization_servers":["{{context.Request.Scheme}}://{{context.Request.Host}}"]}""", "application/json"));
+        app.MapGet("/.well-known/oauth-authorization-server", (HttpContext context) =>
+        {
+            string authority = $"{context.Request.Scheme}://{context.Request.Host}";
+            return Results.Content($$"""
+                {
+                  "issuer": "{{authority}}",
+                  "authorization_endpoint": "{{authority}}/authorize",
+                  "token_endpoint": "{{authority}}/token",
+                  "jwks_uri": "{{authority}}/jwks",
+                  "response_types_supported": ["code"],
+                  "grant_types_supported": ["authorization_code", "refresh_token"]
+                }
+                """, "application/json");
+        });
+        app.MapGet("/jwks", () => Results.Content($$"""{"keys":[{{signingKey}}]}""", "application/json"));
+        app.MapPost("/token", () =>
+        {
+            Interlocked.Increment(ref tokenRequests);
+            return Results.Json(new { error }, statusCode: statusCode);
+        });
+        await app.StartAsync(TestContext.Current.CancellationToken);
+
+        FakeTimeProvider time = new(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
+        Uri service = new(app.Urls.Single());
+        OAuthOptions oAuthOptions = new("http://localhost", new Uri("http://localhost/callback"))
+        {
+            AllowInsecureProtocols = true,
+            AllowLoopback = true
+        };
+        await using AuthenticationTestHost host = await AuthenticationTestHost.Create(
+            configureOptions: options => options.TimeProvider = time,
+            httpClientFactory: new LoopbackHttpClientFactory(service),
+            oAuthOptions: oAuthOptions);
+
+        Did did = TestData.NewDid();
+        DPoPAccessCredentials current = new(
+            service: service,
+            accessToken: "opaque-access-token",
+            refreshToken: "opaque-refresh-token",
+            dPoPProofKey: proofKeyJson,
+            dPoPNonce: "nonce",
+            did: did,
+            expiresOn: time.GetUtcNow().AddHours(1))
+        {
+            GrantedScope = "atproto"
+        };
+        string cookie = await host.SignInAndCaptureCookie(IIdentityStore.BuildClaimsIdentity(current, AuthenticationTestHost.Scheme));
+
+        DPoPAccessCredentials expired = new(
+            service: service,
+            accessToken: current.AccessToken,
+            refreshToken: current.RefreshToken,
+            dPoPProofKey: proofKeyJson,
+            dPoPNonce: "nonce",
+            did: did,
+            expiresOn: time.GetUtcNow().AddMinutes(-30))
+        {
+            GrantedScope = "atproto"
+        };
+        await host.IdentityStore.Update(
+            IIdentityStore.BuildClaimsIdentity(expired, AuthenticationTestHost.Scheme),
+            TestContext.Current.CancellationToken);
+
+        using HttpResponseMessage response = await host.GetWithCookie("/test/authenticate", cookie);
+
+        Assert.Contains("succeeded=False", await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken), StringComparison.Ordinal);
+        Assert.Equal(1, tokenRequests);
+        ClaimsIdentity? stored = await host.IdentityStore.GetIdentity(did, TestContext.Current.CancellationToken);
+        Assert.Equal(removed, stored is null);
+        if (stored is not null)
+        {
+            Assert.Equal(expired.RefreshToken, stored.FindFirst(AtProtoClaims.RefreshToken)?.Value);
+        }
     }
 }

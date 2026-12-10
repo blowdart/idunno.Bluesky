@@ -84,7 +84,7 @@ public partial class AtProtoAgent
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(space);
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }

@@ -43,7 +43,7 @@ public partial class BlueskyAgent
         ArgumentNullException.ThrowIfNull(draftWithId);
         ArgumentNullException.ThrowIfNull(draftWithId.Draft);
 
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }
@@ -412,7 +412,7 @@ public partial class BlueskyAgent
         ArgumentNullException.ThrowIfNull(draftWithId);
         ArgumentNullException.ThrowIfNull(draftWithId.Draft);
 
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }
@@ -442,7 +442,7 @@ public partial class BlueskyAgent
         ArgumentNullException.ThrowIfNull(draftWithId);
         ArgumentNullException.ThrowIfNull(draftWithId.Draft);
 
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }

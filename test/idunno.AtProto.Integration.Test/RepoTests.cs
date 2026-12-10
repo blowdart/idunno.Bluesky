@@ -140,8 +140,9 @@ public class RepoTests
         AccessCredentials expectedCredentials = new(
                 service: TestServerBuilder.DefaultUri,
                 authenticationType: AuthenticationType.UsernamePassword,
-                accessJwt: JwtBuilder.CreateJwt(expectedDid, TestServerBuilder.DefaultUri.ToString()),
-                refreshToken: "refreshToken");
+                accessToken: JwtBuilder.CreateJwt(expectedDid, TestServerBuilder.DefaultUri.ToString()),
+                refreshToken: "refreshToken",
+                did: expectedDid);
 
         JsonElement capturedRecordValue = default;
 
@@ -158,7 +159,7 @@ public class RepoTests
                     return;
                 }
 
-                if (request.Headers.Authorization.ToString() != $"Bearer {expectedCredentials.AccessJwt}")
+                if (request.Headers.Authorization.ToString() != $"Bearer {expectedCredentials.AccessToken}")
                 {
                     response.StatusCode = 403;
                     return;
@@ -237,8 +238,9 @@ public class RepoTests
         AccessCredentials expectedCredentials = new(
                 service: TestServerBuilder.DefaultUri,
                 authenticationType: AuthenticationType.UsernamePassword,
-                accessJwt: JwtBuilder.CreateJwt(expectedDid, TestServerBuilder.DefaultUri.ToString()),
-                refreshToken: "refreshToken");
+                accessToken: JwtBuilder.CreateJwt(expectedDid, TestServerBuilder.DefaultUri.ToString()),
+                refreshToken: "refreshToken",
+                did: expectedDid);
 
         JsonElement capturedRecordValue = default;
 
@@ -255,7 +257,7 @@ public class RepoTests
                     return;
                 }
 
-                if (request.Headers.Authorization.ToString() != $"Bearer {expectedCredentials.AccessJwt}")
+                if (request.Headers.Authorization.ToString() != $"Bearer {expectedCredentials.AccessToken}")
                 {
                     response.StatusCode = 403;
                     return;
@@ -335,8 +337,9 @@ public class RepoTests
         AccessCredentials expectedCredentials = new(
                 service: TestServerBuilder.DefaultUri,
                 authenticationType: AuthenticationType.UsernamePassword,
-                accessJwt: JwtBuilder.CreateJwt(expectedDid, TestServerBuilder.DefaultUri.ToString()),
-                refreshToken: "refreshToken");
+                accessToken: JwtBuilder.CreateJwt(expectedDid, TestServerBuilder.DefaultUri.ToString()),
+                refreshToken: "refreshToken",
+                did: expectedDid);
 
         JsonElement capturedRecordValue = default;
 
@@ -353,7 +356,7 @@ public class RepoTests
                     return;
                 }
 
-                if (request.Headers.Authorization.ToString() != $"Bearer {expectedCredentials.AccessJwt}")
+                if (request.Headers.Authorization.ToString() != $"Bearer {expectedCredentials.AccessToken}")
                 {
                     response.StatusCode = 403;
                     return;
@@ -422,8 +425,9 @@ public class RepoTests
         AccessCredentials expectedCredentials = new(
                 service: TestServerBuilder.DefaultUri,
                 authenticationType: AuthenticationType.UsernamePassword,
-                accessJwt: JwtBuilder.CreateJwt(expectedDid, TestServerBuilder.DefaultUri.ToString()),
-                refreshToken: "refreshToken");
+                accessToken: JwtBuilder.CreateJwt(expectedDid, TestServerBuilder.DefaultUri.ToString()),
+                refreshToken: "refreshToken",
+                did: expectedDid);
 
         JsonElement capturedRecordValue = default;
 
@@ -440,7 +444,7 @@ public class RepoTests
                     return;
                 }
 
-                if (request.Headers.Authorization.ToString() != $"Bearer {expectedCredentials.AccessJwt}")
+                if (request.Headers.Authorization.ToString() != $"Bearer {expectedCredentials.AccessToken}")
                 {
                     response.StatusCode = 403;
                     return;
@@ -557,8 +561,9 @@ public class RepoTests
         AccessCredentials expectedCredentials = new(
                 service: TestServerBuilder.DefaultUri,
                 authenticationType: AuthenticationType.UsernamePassword,
-                accessJwt: JwtBuilder.CreateJwt(expectedDid, TestServerBuilder.DefaultUri.ToString()),
-                refreshToken: "refreshToken");
+                accessToken: JwtBuilder.CreateJwt(expectedDid, TestServerBuilder.DefaultUri.ToString()),
+                refreshToken: "refreshToken",
+                did: expectedDid);
 
         JsonElement capturedRecordValue = default;
 
@@ -575,7 +580,7 @@ public class RepoTests
                     return;
                 }
 
-                if (request.Headers.Authorization.ToString() != $"Bearer {expectedCredentials.AccessJwt}")
+                if (request.Headers.Authorization.ToString() != $"Bearer {expectedCredentials.AccessToken}")
                 {
                     response.StatusCode = 403;
                     return;
@@ -655,8 +660,9 @@ public class RepoTests
         AccessCredentials expectedCredentials = new(
                 service: TestServerBuilder.DefaultUri,
                 authenticationType: AuthenticationType.UsernamePassword,
-                accessJwt: JwtBuilder.CreateJwt(expectedDid, TestServerBuilder.DefaultUri.ToString()),
-                refreshToken: "refreshToken");
+                accessToken: JwtBuilder.CreateJwt(expectedDid, TestServerBuilder.DefaultUri.ToString()),
+                refreshToken: "refreshToken",
+                did: expectedDid);
 
         JsonElement capturedRecordValue = default;
 
@@ -673,7 +679,7 @@ public class RepoTests
                     return;
                 }
 
-                if (request.Headers.Authorization.ToString() != $"Bearer {expectedCredentials.AccessJwt}")
+                if (request.Headers.Authorization.ToString() != $"Bearer {expectedCredentials.AccessToken}")
                 {
                     response.StatusCode = 403;
                     return;
@@ -755,8 +761,9 @@ public class RepoTests
         AccessCredentials expectedCredentials = new(
                 service: TestServerBuilder.DefaultUri,
                 authenticationType: AuthenticationType.UsernamePassword,
-                accessJwt: JwtBuilder.CreateJwt(expectedDid, TestServerBuilder.DefaultUri.ToString()),
-                refreshToken: "refreshToken");
+                accessToken: JwtBuilder.CreateJwt(expectedDid, TestServerBuilder.DefaultUri.ToString()),
+                refreshToken: "refreshToken",
+                did: expectedDid);
 
         JsonElement capturedRecordValue = default;
 
@@ -773,7 +780,7 @@ public class RepoTests
                     return;
                 }
 
-                if (request.Headers.Authorization.ToString() != $"Bearer {expectedCredentials.AccessJwt}")
+                if (request.Headers.Authorization.ToString() != $"Bearer {expectedCredentials.AccessToken}")
                 {
                     response.StatusCode = 403;
                     return;
@@ -849,8 +856,9 @@ public class RepoTests
         AccessCredentials expectedCredentials = new(
                 service: TestServerBuilder.DefaultUri,
                 authenticationType: AuthenticationType.UsernamePassword,
-                accessJwt: JwtBuilder.CreateJwt(expectedDid, TestServerBuilder.DefaultUri.ToString()),
-                refreshToken: "refreshToken");
+                accessToken: JwtBuilder.CreateJwt(expectedDid, TestServerBuilder.DefaultUri.ToString()),
+                refreshToken: "refreshToken",
+                did: expectedDid);
 
         JsonElement capturedRecordValue = default;
 
@@ -867,7 +875,7 @@ public class RepoTests
                     return;
                 }
 
-                if (request.Headers.Authorization.ToString() != $"Bearer {expectedCredentials.AccessJwt}")
+                if (request.Headers.Authorization.ToString() != $"Bearer {expectedCredentials.AccessToken}")
                 {
                     response.StatusCode = 403;
                     return;
@@ -952,8 +960,9 @@ public class RepoTests
         AccessCredentials expectedCredentials = new(
                 service: TestServerBuilder.DefaultUri,
                 authenticationType: AuthenticationType.UsernamePassword,
-                accessJwt: JwtBuilder.CreateJwt(expectedDid, TestServerBuilder.DefaultUri.ToString()),
-                refreshToken: "refreshToken");
+                accessToken: JwtBuilder.CreateJwt(expectedDid, TestServerBuilder.DefaultUri.ToString()),
+                refreshToken: "refreshToken",
+                did: expectedDid);
 
         JsonElement capturedRecordValue = default;
 
@@ -970,7 +979,7 @@ public class RepoTests
                     return;
                 }
 
-                if (request.Headers.Authorization.ToString() != $"Bearer {expectedCredentials.AccessJwt}")
+                if (request.Headers.Authorization.ToString() != $"Bearer {expectedCredentials.AccessToken}")
                 {
                     response.StatusCode = 403;
                     return;
@@ -1050,8 +1059,9 @@ public class RepoTests
         AccessCredentials expectedCredentials = new(
                 service: TestServerBuilder.DefaultUri,
                 authenticationType: AuthenticationType.UsernamePassword,
-                accessJwt: JwtBuilder.CreateJwt(expectedDid, TestServerBuilder.DefaultUri.ToString()),
-                refreshToken: "refreshToken");
+                accessToken: JwtBuilder.CreateJwt(expectedDid, TestServerBuilder.DefaultUri.ToString()),
+                refreshToken: "refreshToken",
+                did: expectedDid);
 
         JsonElement capturedRecordValue = default;
 
@@ -1068,7 +1078,7 @@ public class RepoTests
                     return;
                 }
 
-                if (request.Headers.Authorization.ToString() != $"Bearer {expectedCredentials.AccessJwt}")
+                if (request.Headers.Authorization.ToString() != $"Bearer {expectedCredentials.AccessToken}")
                 {
                     response.StatusCode = 403;
                     return;
@@ -1145,8 +1155,9 @@ public class RepoTests
         AccessCredentials expectedCredentials = new(
                 service: TestServerBuilder.DefaultUri,
                 authenticationType: AuthenticationType.UsernamePassword,
-                accessJwt: JwtBuilder.CreateJwt(expectedDid, TestServerBuilder.DefaultUri.ToString()),
-                refreshToken: "refreshToken");
+                accessToken: JwtBuilder.CreateJwt(expectedDid, TestServerBuilder.DefaultUri.ToString()),
+                refreshToken: "refreshToken",
+                did: expectedDid);
 
         JsonElement capturedRecordValue = default;
 
@@ -1163,7 +1174,7 @@ public class RepoTests
                     return;
                 }
 
-                if (request.Headers.Authorization.ToString() != $"Bearer {expectedCredentials.AccessJwt}")
+                if (request.Headers.Authorization.ToString() != $"Bearer {expectedCredentials.AccessToken}")
                 {
                     response.StatusCode = 403;
                     return;
@@ -1246,8 +1257,9 @@ public class RepoTests
         AccessCredentials expectedCredentials = new(
                 service: TestServerBuilder.DefaultUri,
                 authenticationType: AuthenticationType.UsernamePassword,
-                accessJwt: JwtBuilder.CreateJwt(expectedDid, TestServerBuilder.DefaultUri.ToString()),
-                refreshToken: "refreshToken");
+                accessToken: JwtBuilder.CreateJwt(expectedDid, TestServerBuilder.DefaultUri.ToString()),
+                refreshToken: "refreshToken",
+                did: expectedDid);
 
         JsonElement capturedRecordValue = default;
 
@@ -1264,7 +1276,7 @@ public class RepoTests
                     return;
                 }
 
-                if (request.Headers.Authorization.ToString() != $"Bearer {expectedCredentials.AccessJwt}")
+                if (request.Headers.Authorization.ToString() != $"Bearer {expectedCredentials.AccessToken}")
                 {
                     response.StatusCode = 403;
                     return;
@@ -1443,8 +1455,9 @@ public class RepoTests
         AccessCredentials expectedCredentials = new(
                 service: TestServerBuilder.DefaultUri,
                 authenticationType: AuthenticationType.UsernamePassword,
-                accessJwt: JwtBuilder.CreateJwt(expectedDid, TestServerBuilder.DefaultUri.ToString()),
-                refreshToken: "refreshToken");
+                accessToken: JwtBuilder.CreateJwt(expectedDid, TestServerBuilder.DefaultUri.ToString()),
+                refreshToken: "refreshToken",
+                did: expectedDid);
 
         TestServer testServer = TestServerBuilder.CreateServer(TestServerBuilder.DefaultUri, async context =>
         {
@@ -1459,7 +1472,7 @@ public class RepoTests
                     return;
                 }
 
-                if (request.Headers.Authorization.ToString() != $"Bearer {expectedCredentials.AccessJwt}")
+                if (request.Headers.Authorization.ToString() != $"Bearer {expectedCredentials.AccessToken}")
                 {
                     response.StatusCode = 403;
                     return;
@@ -1554,8 +1567,9 @@ public class RepoTests
         AccessCredentials expectedCredentials = new(
                 service: TestServerBuilder.DefaultUri,
                 authenticationType: AuthenticationType.UsernamePassword,
-                accessJwt: JwtBuilder.CreateJwt(expectedDid, TestServerBuilder.DefaultUri.ToString()),
-                refreshToken: "refreshToken");
+                accessToken: JwtBuilder.CreateJwt(expectedDid, TestServerBuilder.DefaultUri.ToString()),
+                refreshToken: "refreshToken",
+                did: expectedDid);
 
         TestServer testServer = TestServerBuilder.CreateServer(TestServerBuilder.DefaultUri, async context =>
         {
@@ -1570,7 +1584,7 @@ public class RepoTests
                     return;
                 }
 
-                if (request.Headers.Authorization.ToString() != $"Bearer {expectedCredentials.AccessJwt}")
+                if (request.Headers.Authorization.ToString() != $"Bearer {expectedCredentials.AccessToken}")
                 {
                     response.StatusCode = 403;
                     return;
@@ -1670,8 +1684,9 @@ public class RepoTests
         AccessCredentials expectedCredentials = new(
                 service: TestServerBuilder.DefaultUri,
                 authenticationType: AuthenticationType.UsernamePassword,
-                accessJwt: JwtBuilder.CreateJwt(expectedDid, TestServerBuilder.DefaultUri.ToString()),
-                refreshToken: "refreshToken");
+                accessToken: JwtBuilder.CreateJwt(expectedDid, TestServerBuilder.DefaultUri.ToString()),
+                refreshToken: "refreshToken",
+                did: expectedDid);
 
         TestServer testServer = TestServerBuilder.CreateServer(TestServerBuilder.DefaultUri, async context =>
         {
@@ -1686,7 +1701,7 @@ public class RepoTests
                     return;
                 }
 
-                if (request.Headers.Authorization.ToString() != $"Bearer {expectedCredentials.AccessJwt}")
+                if (request.Headers.Authorization.ToString() != $"Bearer {expectedCredentials.AccessToken}")
                 {
                     response.StatusCode = 403;
                     return;
@@ -1779,8 +1794,9 @@ public class RepoTests
         AccessCredentials expectedCredentials = new(
                 service: TestServerBuilder.DefaultUri,
                 authenticationType: AuthenticationType.UsernamePassword,
-                accessJwt: JwtBuilder.CreateJwt(expectedDid, TestServerBuilder.DefaultUri.ToString()),
-                refreshToken: "refreshToken");
+                accessToken: JwtBuilder.CreateJwt(expectedDid, TestServerBuilder.DefaultUri.ToString()),
+                refreshToken: "refreshToken",
+                did: expectedDid);
 
         TestServer testServer = TestServerBuilder.CreateServer(TestServerBuilder.DefaultUri, async context =>
         {
@@ -1795,7 +1811,7 @@ public class RepoTests
                     return;
                 }
 
-                if (request.Headers.Authorization.ToString() != $"Bearer {expectedCredentials.AccessJwt}")
+                if (request.Headers.Authorization.ToString() != $"Bearer {expectedCredentials.AccessToken}")
                 {
                     response.StatusCode = 403;
                     return;
@@ -2194,8 +2210,9 @@ public class RepoTests
         AccessCredentials expectedCredentials = new(
                 service: TestServerBuilder.DefaultUri,
                 authenticationType: AuthenticationType.UsernamePassword,
-                accessJwt: JwtBuilder.CreateJwt(expectedRepo, TestServerBuilder.DefaultUri.ToString()),
-                refreshToken: "refreshToken");
+                accessToken: JwtBuilder.CreateJwt(expectedRepo, TestServerBuilder.DefaultUri.ToString()),
+                refreshToken: "refreshToken",
+                did: expectedRepo);
 
         ICollection<WriteOperation> operations = [];
         operations.Add(new CreateOperation(expectedCollection, new TestRecord() { TestValue = "testValue" }));

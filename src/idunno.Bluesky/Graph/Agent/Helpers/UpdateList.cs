@@ -40,7 +40,7 @@ public partial class BlueskyAgent
         ArgumentNullException.ThrowIfNull(uri.RecordKey);
         ArgumentOutOfRangeException.ThrowIfNotEqual(uri.Collection, CollectionNsid.List);
 
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }
@@ -110,7 +110,7 @@ public partial class BlueskyAgent
         ArgumentNullException.ThrowIfNull(list.Uri.RecordKey);
         ArgumentOutOfRangeException.ThrowIfNotEqual(list.Uri.Collection, CollectionNsid.List);
 
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }
@@ -142,7 +142,7 @@ public partial class BlueskyAgent
         ArgumentNullException.ThrowIfNull(list.Uri.RecordKey);
         ArgumentOutOfRangeException.ThrowIfNotEqual(list.Uri.Collection, CollectionNsid.List);
 
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }
@@ -180,7 +180,7 @@ public partial class BlueskyAgent
         ArgumentNullException.ThrowIfNull(uri.RecordKey);
         ArgumentOutOfRangeException.ThrowIfNotEqual(uri.Collection, CollectionNsid.List);
 
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }

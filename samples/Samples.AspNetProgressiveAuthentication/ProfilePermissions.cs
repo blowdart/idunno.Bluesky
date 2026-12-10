@@ -5,7 +5,6 @@ using idunno.AtProto.Authentication;
 using idunno.Bluesky;
 
 using Microsoft.AspNetCore.WebUtilities;
-using Microsoft.IdentityModel.JsonWebTokens;
 
 namespace Samples.AspNetProgressiveAuthentication;
 
@@ -48,8 +47,7 @@ internal static class ProfilePermissions
 
     internal static string[] EffectiveScopes(DPoPAccessCredentials credentials)
     {
-        JsonWebToken token = new(credentials.AccessJwt);
-        string? scope = token.TryGetClaim("scope", out var claim) ? claim.Value : null;
+        string? scope = credentials.GrantedScope;
 
         // A reference grant cannot be expanded locally. The write API remains authoritative.
         if (scope?.StartsWith("ref:", StringComparison.Ordinal) == true)

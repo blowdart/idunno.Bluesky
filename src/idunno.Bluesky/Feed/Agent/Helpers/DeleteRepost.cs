@@ -39,7 +39,7 @@ public partial class BlueskyAgent
             throw new ArgumentException($"uri does not point to an {CollectionNsid.Post} or {CollectionNsid.Repost} record", nameof(uri));
         }
 
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }
@@ -112,7 +112,7 @@ public partial class BlueskyAgent
     {
         ArgumentNullException.ThrowIfNull(strongReference);
 
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }

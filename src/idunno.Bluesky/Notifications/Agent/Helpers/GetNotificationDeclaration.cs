@@ -17,12 +17,12 @@ public partial class BlueskyAgent
     /// <exception cref="AuthenticationRequiredException">Thrown when the current agent is not authenticated.</exception>
     public async Task<AtProtoHttpResult<AtProtoRepositoryRecord<Declaration>>> GetNotificationDeclaration(CancellationToken cancellationToken = default)
     {
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }
 
-        return await GetNotificationDeclaration(Did, cancellationToken).ConfigureAwait(false);
+        return await GetNotificationDeclaration(RequireAccountDid(), cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>

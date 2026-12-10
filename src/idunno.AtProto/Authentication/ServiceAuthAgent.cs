@@ -21,6 +21,7 @@ public partial class AtProtoAgent
     /// <exception cref="ArgumentNullException">A required argument is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentOutOfRangeException">The specified lifetime is zero or negative.</exception>
     /// <exception cref="AuthenticationRequiredException">The agent is not authenticated.</exception>
+    /// <exception cref="AccessTokenException">The agent's credentials were issued for a different service.</exception>
     [SuppressMessage("ApiDesign", "RS0026:Do not add multiple public overloads with optional parameters", Justification = "The required audience parameter distinguishes a service reference from a bare DID.")]
     public Task<AtProtoHttpResult<ServiceCredential>> GetServiceAuth(
         Uri service,
@@ -37,7 +38,7 @@ public partial class AtProtoAgent
             ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(expiry.Value.TotalSeconds, 0);
         }
 
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }

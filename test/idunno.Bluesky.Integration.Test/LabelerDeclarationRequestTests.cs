@@ -38,8 +38,11 @@ public class LabelerDeclarationRequestTests
     {
         Service = TestServerBuilder.DefaultUri,
         Credentials = new AccessCredentials(
-            TestServerBuilder.DefaultUri, AuthenticationType.UsernamePassword,
-            JwtBuilder.CreateJwt(s_did, TestServerBuilder.DefaultUri.ToString()), "refreshToken")
+            service: TestServerBuilder.DefaultUri,
+            authenticationType: AuthenticationType.UsernamePassword,
+            accessToken: JwtBuilder.CreateJwt(s_did, TestServerBuilder.DefaultUri.ToString()),
+            refreshToken: "refreshToken",
+            did: s_did)
     };
 
     [Theory]

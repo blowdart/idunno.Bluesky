@@ -91,7 +91,7 @@ internal static class Capture
             }
 
             string viewerDid = agent.Did.ToString();
-            string[] secrets = [handle, password, viewerDid, agent.Credentials.AccessJwt, agent.Credentials.RefreshToken];
+            string[] secrets = [handle, password, viewerDid, agent.Credentials.AccessToken, agent.Credentials.RefreshToken];
 
             byte[] body = CaptureScrubber.ScrubFeed(recorder.Body, viewerDid, [handle, password], out int removed);
 

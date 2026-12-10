@@ -276,7 +276,7 @@ public partial class IndexModel(BlueskyAgent agent, ProfileEditStore edits, Prof
         var session = await HttpContext.AuthenticateAsync(BlueskyAuthenticationDefaults.AuthenticationScheme);
         ProfileEditOwner? owner = CallbackModel.GetOwner(session);
 
-        return owner is not null && agent.IsAuthenticated && agent.Did.Value == owner.Did ? owner : null;
+        return owner is not null && agent.Credentials?.Did?.Value == owner.Did ? owner : null;
     }
 
     /// <summary>

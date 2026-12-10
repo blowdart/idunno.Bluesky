@@ -19,7 +19,7 @@ public partial class BlueskyAgent
         bool includeGroupChats = true,
         CancellationToken cancellationToken = default)
     {
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }

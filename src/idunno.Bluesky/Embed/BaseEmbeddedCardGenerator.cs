@@ -272,7 +272,7 @@ public abstract class BaseEmbeddedCardGenerator : IEmbeddedCardGenerator, IDispo
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxDownloadSize);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(bufferSize);
 
-        if (!Agent.IsAuthenticated)
+        if (!Agent.HasCredentials)
         {
             throw new UnauthorizedAccessException();
         }

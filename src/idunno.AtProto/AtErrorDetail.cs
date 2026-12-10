@@ -46,6 +46,7 @@ public class AtErrorDetail
         ExtensionData = other.ExtensionData is null ? null : new Dictionary<string, JsonElement>(other.ExtensionData);
         Instance = other.Instance;
         HttpMethod = other.HttpMethod;
+        CredentialRefresh = other.CredentialRefresh;
     }
 
     /// <summary>
@@ -84,4 +85,10 @@ public class AtErrorDetail
     /// </summary>
     [JsonIgnore]
     public HttpMethod? HttpMethod { get; internal set; }
+
+    /// <summary>
+    /// Gets the outcome of an automatic credential refresh caused by this error, if one was attempted.
+    /// </summary>
+    [JsonIgnore]
+    public CredentialRefreshResult? CredentialRefresh { get; internal set; }
 }

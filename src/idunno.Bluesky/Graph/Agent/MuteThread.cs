@@ -21,7 +21,7 @@ public partial class BlueskyAgent
     {
         ArgumentNullException.ThrowIfNull(rootUri);
 
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }

@@ -13,7 +13,7 @@ public partial class BlueskyAgent
     /// <exception cref="idunno.AtProto.AuthenticationRequiredException">Thrown when the agent is not authenticated.</exception>
     public async Task<global::idunno.AtProto.AtProtoHttpResult<global::idunno.AtProto.EmptyResponse>> DeleteChatAccount(CancellationToken cancellationToken = default)
     {
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new idunno.AtProto.AuthenticationRequiredException();
         }

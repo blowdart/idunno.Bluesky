@@ -1,6 +1,7 @@
 // Copyright (c) Barry Dorrans. All rights reserved.
 // Licensed under the MIT License.
 
+using System.Globalization;
 using System.Security.Claims;
 
 using idunno.AtProto;
@@ -119,8 +120,8 @@ public interface IIdentityStore
     /// </returns>
     /// <remarks>
     /// <para>
-    ///   Implementations must acquire the lock atomically. AT Proto refresh tokens are single use, so if two callers are allowed to refresh the same
-    ///   <see cref="Did"/> concurrently the loser's refresh will fail against a token the winner has already consumed.
+    ///   Implementations must acquire the lock atomically. AT Proto refresh tokens can be single use, so if two callers are allowed to refresh the same
+    ///   <see cref="Did"/> concurrently the loser's refresh can fail against a token the winner has already consumed.
     /// </para>
     /// <para>
     ///   The returned token must be passed to <see cref="EndRefresh(Did, string?, CancellationToken)"/> so that a caller can only release a lock it still
@@ -169,17 +170,20 @@ public interface IIdentityStore
     /// <returns>The task object representing the asynchronous operation.</returns>
     /// <remarks>
     /// <para>
-    /// This is awaited by the agent, so a failure to persist the updated credentials propagates to the caller rather than
-    /// being silently lost. AT Proto refresh tokens are single use, so a swallowed failure here would leave the store
-    /// holding a refresh token the service has already invalidated.
+    /// This is awaited by the agent, so an exception thrown while persisting credentials propagates to the caller. A skipped
+    /// write is not reported as an exception; see <see cref="UpdateIfNewer"/>. AT Proto refresh tokens are generally single use,
+    /// so a missed update can leave the store holding a refresh token the service has already invalidated.
     /// </para>
     /// <para>
     /// An agent raises this for a rotated DPoP nonce as well as for a token refresh, and it writes back the whole credential,
     /// not just the part which changed. A request which picks up a nonce is not holding the refresh lock, so the stored
-    /// identity is read back first and left alone when it carries a later expiry than the credentials being written. Without
-    /// that check a long running request could restore the tokens it started with over a refresh another request had already
-    /// stored, putting back a refresh token the service had spent and signing the user out at the next refresh. The nonce is
-    /// dropped in that case rather than merged, which costs at most one <c>use_dpop_nonce</c> challenge on a later request.
+    /// identity is read back first and left alone when it carries a later expiry than the credentials being written. When
+    /// expiry increases on rotation, this can prevent a long running request from restoring its old tokens over newer ones.
+    /// The nonce is dropped in that case rather than merged and may require another <c>use_dpop_nonce</c> challenge.
+    /// </para>
+    /// <para>
+    ///   Expiry is not a credential revision. If expiry is unknown, unchanged, or decreases after a refresh, this comparison
+    ///   can discard rotated credentials or allow an older update to overwrite them.
     /// </para>
     /// </remarks>
     public virtual async Task OnCredentialsUpdated(CredentialsUpdatedEventArgs e, CancellationToken cancellationToken = default)
@@ -199,26 +203,27 @@ public interface IIdentityStore
     /// <param name="cancellationToken">A cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
     /// <returns>
     ///   The task object representing the asynchronous operation. The task result contains <see langword="true"/> if the credentials were written;
-    ///   otherwise <see langword="false"/>, meaning the store already held a later set of credentials which were left in place.
+    ///   otherwise <see langword="false"/>, meaning the store held credentials with a later expiry which were left in place.
     /// </returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="credentials"/> is <see langword="null" />.</exception>
+    /// <exception cref="CredentialException">The credentials do not identify an account.</exception>
     /// <remarks>
     /// <para>
     ///   The refresh lock is advisory. It stops two callers starting a refresh at the same time, but nothing revalidates it at the point the resulting
-    ///   credentials are written, so a caller whose lock expired mid refresh can still reach the write. This resolves that race on expiry rather than on
-    ///   lock ownership, so the newest credentials win regardless of which caller produced them.
+    ///   credentials are written, so a caller whose lock expired mid refresh can still reach the write. This method compares expiry rather than lock
+    ///   ownership or a credential revision, and cannot reliably determine which credentials are newer.
     /// </para>
     /// <para>
-    ///   Refusing the write instead would be worse than allowing it. AT Proto refresh tokens are single use, so once a refresh has succeeded the tokens it
-    ///   returned are the only usable ones and the tokens they replaced are already spent. Discarding them because a lock had expired would throw away the
-    ///   only credentials which still work and sign the user out.
+    ///   A shorter expiry, or a previously unknown expiry, can cause a newer rotation to be discarded. Equal or unknown expiries
+    ///   can allow an older update to overwrite it. Either can leave the store with a refresh token that has already been spent.
     /// </para>
     /// </remarks>
     async Task<bool> UpdateIfNewer(AccessCredentials credentials, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(credentials);
 
-        ClaimsIdentity? storedIdentity = await GetIdentity(credentials.Did, cancellationToken).ConfigureAwait(false);
+        Did did = credentials.Did ?? throw new CredentialException("The credentials do not identify an account.");
+        ClaimsIdentity? storedIdentity = await GetIdentity(did, cancellationToken).ConfigureAwait(false);
 
         if (storedIdentity is not null &&
             AtProtoCredential.TryCreate(storedIdentity, out DPoPAccessCredentials? storedCredentials) &&
@@ -240,10 +245,12 @@ public interface IIdentityStore
     /// <param name="scheme">The authentication scheme.</param>
     /// <returns>A <see cref="ClaimsIdentity"/> from the specified <see cref="AccessCredentials"/></returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="credentials"/> is <see langword="null" />.</exception>
+    /// <exception cref="CredentialException">The credentials do not identify an account.</exception>
     static ClaimsIdentity BuildClaimsIdentity(AccessCredentials credentials, string? scheme = null)
     {
         ArgumentNullException.ThrowIfNull(credentials);
 
+        Did did = credentials.Did ?? throw new CredentialException("The credentials do not identify an account.");
         scheme ??= BlueskyAuthenticationDefaults.AuthenticationScheme;
 
         List<Claim> claims =
@@ -254,17 +261,17 @@ public interface IIdentityStore
             // token issued while signed in fail validation once those values change (an HTTP 400 on POST).
             new Claim(
                 System.Security.Claims.ClaimTypes.NameIdentifier,
-                credentials.Did,
+                did,
                 ClaimValueTypes.String,
                 credentials.Service.ToString()),
             new Claim(
                 AtProtoClaims.Did,
-                credentials.Did,
+                did,
                 ClaimValueTypes.String,
                 credentials.Service.ToString()),
             new Claim(
                 AtProtoClaims.AccessToken,
-                credentials.AccessJwt,
+                credentials.AccessToken,
                 ClaimValueTypes.String,
                 credentials.Service.ToString()),
             new Claim(
@@ -273,6 +280,15 @@ public interface IIdentityStore
                 ClaimValueTypes.String,
                 credentials.Service.ToString()),
         ];
+
+        if (credentials.ExpiresOn != DateTimeOffset.MaxValue)
+        {
+            claims.Add(new Claim(
+                AtProtoClaims.AccessTokenExpiresOn,
+                credentials.ExpiresOn.ToString("O", CultureInfo.InvariantCulture),
+                ClaimValueTypes.String,
+                credentials.Service.ToString()));
+        }
 
         if (credentials is DPoPAccessCredentials dPoPAccessCredentials)
         {
@@ -289,6 +305,11 @@ public interface IIdentityStore
             if (dPoPAccessCredentials.RequestedScope is string requestedScope)
             {
                 claims.Add(new Claim(AtProtoClaims.OAuthRequestedScope, requestedScope, ClaimValueTypes.String, credentials.Service.ToString()));
+            }
+
+            if (dPoPAccessCredentials.GrantedScope is string grantedScope)
+            {
+                claims.Add(new Claim(AtProtoClaims.OAuthGrantedScope, grantedScope, ClaimValueTypes.String, credentials.Service.ToString()));
             }
 
             if (dPoPAccessCredentials.ClientSigningKeyId is string clientSigningKeyId)

@@ -17,8 +17,6 @@ using idunno.Security;
 
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.Logging;
-using Microsoft.IdentityModel.JsonWebTokens;
-using Microsoft.IdentityModel.Tokens;
 
 namespace idunno.AtProto;
 
@@ -92,7 +90,7 @@ namespace idunno.AtProto;
 //
 // Committed credentials.
 //
-// Once an exchange has happened the refresh token the agent was holding is spent, whatever happens next. A
+// Once an exchange has happened the refresh token the agent was holding may be spent, whatever happens next. A
 // notification for credentials in that state is marked committed, cannot be cancelled, and is drained even if the
 // handler which triggered it throws, because it is the only opportunity to persist tokens which actually work.
 //
@@ -403,7 +401,13 @@ public partial class AtProtoAgent
     private long _credentialGeneration;
 
     /// <summary>
-    /// The number of recently exchanged refresh tokens remembered by <see cref="HasRefreshTokenAlreadyBeenExchanged(string, string)"/>.
+    /// The credential generation for which a sent refresh must not be retried by the background timer.
+    /// </summary>
+    /// <remarks><para>Guarded by <see cref="_credentialLock"/>.</para></remarks>
+    private long _backgroundRefreshSuppressedGeneration = -1;
+
+    /// <summary>
+    /// The number of recently exchanged refresh tokens remembered by <see cref="HasRefreshTokenAlreadyBeenExchanged"/>.
     /// </summary>
     /// <remarks>
     /// <para>
@@ -413,7 +417,39 @@ public partial class AtProtoAgent
     /// </remarks>
     private const int MaximumRememberedRefreshTokens = 4;
 
-    private readonly Queue<string> _exchangedRefreshTokens = new(MaximumRememberedRefreshTokens);
+    private readonly Queue<ExchangedRefreshToken> _exchangedRefreshTokens = new(MaximumRememberedRefreshTokens);
+
+    /// <summary>
+    /// Identifies a spent refresh token together with its issuer and proof-key binding.
+    /// </summary>
+    private sealed record ExchangedRefreshToken(Uri Service, AuthenticationType AuthenticationType, string Token, string? ProofKeyHash);
+
+    /// <summary>
+    /// Recently replaced credentials belonging to the current session, guarded by <see cref="_credentialLock"/>.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Weak references do not retain old credential objects, and access-token hashes distinguish a request sent before
+    /// a mutable credential was changed from one sent with the token which was actually refreshed.
+    /// </para>
+    /// </remarks>
+    private readonly Queue<RefreshedCredentialHistoryEntry> _refreshedCredentialHistory = new(MaximumRememberedRefreshTokens);
+
+    /// <summary>
+    /// Identifies a refresh without retaining its old credentials and tracks notification of the credentials it published.
+    /// </summary>
+    private sealed class RefreshedCredentialHistoryEntry(AccessCredentials previous, AccessCredentials published)
+    {
+        public WeakReference<AccessCredentials> Previous { get; } = new(previous);
+        public WeakReference<AccessCredentials> Published { get; } = new(published);
+        public string AccessTokenHash { get; } = HashToken(previous.AccessToken);
+        public string RefreshTokenHash { get; } = HashToken(previous.RefreshToken);
+        public Uri Service { get; } = previous.Service;
+        public AuthenticationType AuthenticationType { get; } = previous.AuthenticationType;
+        public Did? Did { get; } = previous.Did;
+        public string? ProofKeyHash { get; } = previous is IDPoPBoundCredential dPoP ? HashToken(dPoP.DPoPProofKey) : null;
+        public TaskCompletionSource<Exception?> NotificationCompleted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
 
 #if NET9_0_OR_GREATER
     private readonly Lock _exchangedRefreshTokenLock = new();
@@ -422,8 +458,6 @@ public partial class AtProtoAgent
 #endif
 
     internal readonly bool _enableTokenRefresh = true;
-    private readonly TimeSpan _refreshAccessTokenInterval = new(1, 0, 0);
-    private readonly TimeSpan _backgroundRefreshRetryInterval = new(0, 1, 0);
 
     /// <summary>
     /// The delay used when an access token is already at or close to expiry when the refresh timer is started.
@@ -440,6 +474,7 @@ public partial class AtProtoAgent
     private ITimer? _credentialRefreshTimer;
     private long _credentialRefreshTimerScheduledAt;
     private TimeSpan _credentialRefreshTimerDueTime;
+    private int _backgroundRefreshAttempts;
 
     internal double CredentialRefreshTimerInterval { get; private set; }
 
@@ -484,8 +519,17 @@ public partial class AtProtoAgent
 
             lock (_credentialLock)
             {
+                if (_credentials is not AccessCredentials current ||
+                    value is null ||
+                    current.Did != value.Did ||
+                    !IsMatchingRefreshCredential(current, value))
+                {
+                    ForgetExchangedRefreshTokens();
+                }
+
                 _credentials = value;
                 _credentialGeneration++;
+                ClearRefreshedCredentialHistory();
 
                 if (_credentials is not null)
                 {
@@ -520,6 +564,7 @@ public partial class AtProtoAgent
     /// not been replaced since <paramref name="expectedGeneration"/> was read.
     /// </summary>
     /// <param name="refreshedCredentials">The credentials a refresh produced.</param>
+    /// <param name="refreshCredential">The credential exchanged to produce the refreshed credentials.</param>
     /// <param name="expectedGeneration">The <see cref="CredentialGeneration"/> read when the refresh started.</param>
     /// <param name="sessionStarted">
     /// Whether the credentials started a session on an agent which did not have one, as a refresh of stored credentials
@@ -544,9 +589,15 @@ public partial class AtProtoAgent
     ///   be silent.
     /// </para>
     /// </remarks>
-    private bool TryPublishRefreshedCredentials(AccessCredentials refreshedCredentials, long expectedGeneration, out bool sessionStarted)
+    private bool TryPublishRefreshedCredentials(
+        AccessCredentials refreshedCredentials,
+        RefreshCredential refreshCredential,
+        long expectedGeneration,
+        out bool sessionStarted)
     {
         ArgumentNullException.ThrowIfNull(refreshedCredentials);
+        Did refreshedDid = refreshedCredentials.Did ??
+            throw new SecurityTokenValidationException("The refreshed credentials did not identify an account.");
 
         sessionStarted = false;
 
@@ -554,7 +605,7 @@ public partial class AtProtoAgent
         {
             // The generation moved, so a login, a logout or another refresh landed while this one was talking to the
             // server. Whatever did that is more recent than this, so these credentials are history and are dropped.
-            // The refresh token they replaced is spent either way, which is why the caller treats this as a failure
+            // The refresh token they replaced may be spent either way, which is why the caller treats this as a failure
             // and ends the session rather than retrying.
             if (_atProtoAgentDisposed || _credentialGeneration != expectedGeneration)
             {
@@ -565,11 +616,11 @@ public partial class AtProtoAgent
             // the result is only published if it belongs to the account the agent is authenticated as.
             if (_credentials is AccessCredentials currentCredentials &&
                 currentCredentials.Did is Did currentDid &&
-                currentDid != refreshedCredentials.Did)
+                currentDid != refreshedDid)
             {
                 Logger.RefreshedCredentialsDiscardedAsTheyAreForADifferentActor(
                     _logger,
-                    refreshedCredentials.Did,
+                    refreshedDid,
                     currentDid);
 
                 return false;
@@ -591,6 +642,19 @@ public partial class AtProtoAgent
                 refreshedDPoPCredentials.DPoPNonce = currentDPoPCredentials.DPoPNonce;
             }
 
+            if (_credentials is AccessCredentials previousCredentials && IsMatchingRefreshCredential(previousCredentials, refreshCredential))
+            {
+                _refreshedCredentialHistory.Enqueue(new RefreshedCredentialHistoryEntry(previousCredentials, refreshedCredentials));
+                while (_refreshedCredentialHistory.Count > MaximumRememberedRefreshTokens)
+                {
+                    _refreshedCredentialHistory.Dequeue().NotificationCompleted.TrySetResult(null);
+                }
+            }
+            else
+            {
+                ClearRefreshedCredentialHistory();
+            }
+
             _credentials = refreshedCredentials;
             _credentialGeneration++;
             Service = refreshedCredentials.Service;
@@ -598,6 +662,139 @@ public partial class AtProtoAgent
             return true;
         }
     }
+
+    /// <summary>
+    /// Determines whether an exchange used the active session's refresh credential.
+    /// </summary>
+    private static bool IsMatchingRefreshCredential(AccessCredentials current, RefreshCredential refresh) =>
+        HasMatchingCredentialBinding(current, refresh) &&
+        string.Equals(current.RefreshToken, refresh.RefreshToken, StringComparison.Ordinal);
+
+    /// <summary>
+    /// Determines whether credentials have the same issuer, authentication type, and proof-key binding.
+    /// </summary>
+    private static bool HasMatchingCredentialBinding(AccessCredentials current, RefreshCredential refresh) =>
+        current.Service == refresh.Service &&
+        current.AuthenticationType == refresh.AuthenticationType &&
+        (refresh is IDPoPBoundCredential refreshDPoP
+            ? current is IDPoPBoundCredential currentDPoP &&
+              string.Equals(currentDPoP.DPoPProofKey, refreshDPoP.DPoPProofKey, StringComparison.Ordinal)
+            : current is not IDPoPBoundCredential);
+
+    /// <summary>
+    /// Finds a refresh published for a particular credential and access token in the current session.
+    /// </summary>
+    private RefreshedCredentialHistoryEntry? FindPublishedRefreshOf(AccessCredentials credentials, string? accessToken)
+    {
+        string? tokenHash = accessToken is null ? null : HashToken(accessToken);
+
+        lock (_credentialLock)
+        {
+            if (_atProtoAgentDisposed || _credentials is null)
+            {
+                return null;
+            }
+
+            return _refreshedCredentialHistory.FirstOrDefault(entry =>
+                    entry.Previous.TryGetTarget(out AccessCredentials? prior) &&
+                    ReferenceEquals(prior, credentials) &&
+                    (tokenHash is null || string.Equals(entry.AccessTokenHash, tokenHash, StringComparison.Ordinal)));
+        }
+    }
+
+    /// <summary>
+    /// Finds a refresh published for an equivalent refresh credential in the current session.
+    /// </summary>
+    private RefreshedCredentialHistoryEntry? FindPublishedRefreshOf(RefreshCredential credentials, Did? expectedDid)
+    {
+        string tokenHash = HashToken(credentials.RefreshToken);
+        string? proofKeyHash = credentials is IDPoPBoundCredential dPoP ? HashToken(dPoP.DPoPProofKey) : null;
+
+        lock (_credentialLock)
+        {
+            if (_atProtoAgentDisposed || _credentials is null)
+            {
+                return null;
+            }
+
+            return _refreshedCredentialHistory.FirstOrDefault(entry =>
+                entry.Service == credentials.Service &&
+                entry.AuthenticationType == credentials.AuthenticationType &&
+                (expectedDid is null || entry.Did == expectedDid) &&
+                string.Equals(entry.RefreshTokenHash, tokenHash, StringComparison.Ordinal) &&
+                string.Equals(entry.ProofKeyHash, proofKeyHash, StringComparison.Ordinal));
+        }
+    }
+
+    /// <summary>
+    /// Waits for the current session's latest refresh notification without holding the refresh semaphore.
+    /// </summary>
+    private async Task<CredentialRefreshResult> AwaitPublishedRefreshNotification(
+        RefreshedCredentialHistoryEntry entry,
+        CancellationToken cancellationToken)
+    {
+        while (true)
+        {
+            RefreshedCredentialHistoryEntry latest;
+
+            lock (_credentialLock)
+            {
+                if (_atProtoAgentDisposed || !_refreshedCredentialHistory.Contains(entry))
+                {
+                    return new CredentialRefreshResult(CredentialRefreshStatus.Superseded);
+                }
+
+                // A notification handler cannot wait for the notification that it is itself preventing from running.
+                if (_raisingCredentialNotification.Value is { Active: true })
+                {
+                    return new CredentialRefreshResult(CredentialRefreshStatus.Succeeded);
+                }
+
+                latest = _refreshedCredentialHistory.Last();
+            }
+
+            Exception? exception = await latest.NotificationCompleted.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+
+            lock (_credentialLock)
+            {
+                if (_atProtoAgentDisposed || !_refreshedCredentialHistory.Contains(entry))
+                {
+                    return new CredentialRefreshResult(CredentialRefreshStatus.Superseded);
+                }
+
+                if (!ReferenceEquals(latest, _refreshedCredentialHistory.Last()))
+                {
+                    continue;
+                }
+            }
+
+            if (exception is not null)
+            {
+                ExceptionDispatchInfo.Capture(exception).Throw();
+            }
+
+            return new CredentialRefreshResult(CredentialRefreshStatus.Succeeded);
+        }
+    }
+
+    /// <summary>
+    /// Forgets the old session's refreshes and releases callers waiting for their notifications.
+    /// </summary>
+    /// <remarks><para>Must be called while holding <see cref="_credentialLock"/>.</para></remarks>
+    private void ClearRefreshedCredentialHistory()
+    {
+        foreach (RefreshedCredentialHistoryEntry entry in _refreshedCredentialHistory)
+        {
+            entry.NotificationCompleted.TrySetResult(null);
+        }
+
+        _refreshedCredentialHistory.Clear();
+    }
+
+    /// <summary>
+    /// Computes a SHA-256 identifier for an opaque token.
+    /// </summary>
+    private static string HashToken(string token) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(token)));
 
     /// <summary>
     /// Gets the current <see cref="Did"/> of the agent's authenticated session, if any, otherwise returns <see langword="null"/>.
@@ -625,37 +822,6 @@ public partial class AtProtoAgent
     }
 
     /// <summary>
-    /// Gets a value indicating whether the agent has current authentication tokens.
-    /// </summary>
-    /// <remarks>
-    /// <para>
-    ///   The value is a snapshot. Another thread can log the agent out, or a background refresh can replace the
-    ///   credentials, between this being read and <see cref="Credentials"/> being read. Callers which need both must
-    ///   read <see cref="Credentials"/> into a local and test that, rather than relying on the guarantee this
-    ///   property gives the compiler.
-    /// </para>
-    /// </remarks>
-    [MemberNotNullWhen(true, nameof(Credentials))]
-    [MemberNotNullWhen(true, nameof(Did))]
-    public override bool IsAuthenticated
-    {
-        get
-        {
-            if (_atProtoAgentDisposed)
-            {
-                return false;
-            }
-
-            lock (_credentialLock)
-            {
-                return _credentials is IAccessCredential accessCredential &&
-                    accessCredential.Did is not null &&
-                    !accessCredential.IsExpiredAt(Clock);
-            }
-        }
-    }
-
-    /// <summary>
     /// Gets a flag indicating whether the agent has access credentials.
     /// </summary>
     /// <remarks>
@@ -665,10 +831,13 @@ public partial class AtProtoAgent
     ///   read <see cref="Credentials"/> into a local and test that, rather than relying on the guarantee this
     ///   property gives the compiler.
     /// </para>
+    /// <para>
+    ///   This indicates only that credentials are present locally. It does not imply that they identify an account,
+    ///   have not expired, or will be accepted by the service.
+    /// </para>
     /// </remarks>
     [MemberNotNullWhen(true, nameof(Credentials))]
-    [MemberNotNullWhen(true, nameof(Did))]
-    public bool HasCredentials
+    public override bool HasCredentials
     {
         get
         {
@@ -679,7 +848,7 @@ public partial class AtProtoAgent
 
             lock (_credentialLock)
             {
-                return _credentials is IAccessCredential accessCredential && accessCredential.Did is not null;
+                return _credentials is not null;
             }
         }
     }
@@ -723,7 +892,7 @@ public partial class AtProtoAgent
                 if (_atProtoAgentDisposed ||
                     _credentials is not AccessCredentials currentCredentials ||
                     currentCredentials is not IDPoPBoundCredential currentDPoPCredential ||
-                    !string.Equals(currentCredentials.AccessJwt, updatedAccessCredentials.AccessJwt, StringComparison.Ordinal) ||
+                    !string.Equals(currentCredentials.AccessToken, updatedAccessCredentials.AccessToken, StringComparison.Ordinal) ||
                     !string.Equals(currentCredentials.RefreshToken, updatedAccessCredentials.RefreshToken, StringComparison.Ordinal) ||
                     !string.Equals(currentDPoPCredential.DPoPProofKey, updatedDPoPCredential.DPoPProofKey, StringComparison.Ordinal) ||
                     currentCredentials.Service != updatedAccessCredentials.Service)
@@ -1200,6 +1369,7 @@ public partial class AtProtoAgent
     private async Task RaiseCredentialsUpdatedIfCurrent(AccessCredentials credentials, CancellationToken cancellationToken)
     {
         bool agentStillHoldsCredentials;
+        RefreshedCredentialHistoryEntry? refreshEntry;
 
         lock (_credentialLock)
         {
@@ -1207,14 +1377,29 @@ public partial class AtProtoAgent
             // which outlived a handler can fill it at any point, so clearing it here would discard a notification
             // which nothing else is going to raise.
             agentStillHoldsCredentials = !_atProtoAgentDisposed && ReferenceEquals(_credentials, credentials);
+            refreshEntry = _refreshedCredentialHistory.FirstOrDefault(entry =>
+                entry.Published.TryGetTarget(out AccessCredentials? published) && ReferenceEquals(published, credentials));
         }
 
-        if (agentStillHoldsCredentials)
+        try
         {
-            await OnCredentialsUpdatedAsync(
-                new CredentialsUpdatedEventArgs(credentials.Did, credentials.Service, credentials),
-                cancellationToken).ConfigureAwait(false);
+            if (agentStillHoldsCredentials)
+            {
+                Did did = credentials.Did ??
+                    throw new AuthenticationRequiredException("The updated credentials do not identify an account.");
+
+                await OnCredentialsUpdatedAsync(
+                    new CredentialsUpdatedEventArgs(did, credentials.Service, credentials),
+                    cancellationToken).ConfigureAwait(false);
+            }
         }
+        catch (Exception exception)
+        {
+            refreshEntry?.NotificationCompleted.TrySetResult(exception);
+            throw;
+        }
+
+        refreshEntry?.NotificationCompleted.TrySetResult(null);
     }
 
     /// <summary>
@@ -1774,6 +1959,7 @@ public partial class AtProtoAgent
 
             _credentials = null;
             _credentialGeneration++;
+            ClearRefreshedCredentialHistory();
             Service = OriginalService;
         }
 
@@ -1812,20 +1998,25 @@ public partial class AtProtoAgent
     }
 
     /// <summary>
-    /// Clears the agent credentials if it is still holding <paramref name="refreshToken"/>, which the server has spent
+    /// Clears the agent credentials if it is still holding <paramref name="refreshCredential"/>, which the server may have spent
     /// without the agent receiving anything in return.
     /// </summary>
-    /// <param name="refreshToken">The refresh token which has already been exchanged.</param>
+    /// <param name="refreshCredential">The credential which has already been exchanged.</param>
+    /// <param name="expectedDid">The expected account, if known.</param>
     /// <param name="unauthenticatedEventArgs">The event args to raise for the session which has ended, if any.</param>
     /// <returns><see langword="true"/> if the credentials were cleared, otherwise <see langword="false"/>.</returns>
-    private bool TryClearCredentialsForSpentRefreshToken(string refreshToken, out UnauthenticatedEventArgs? unauthenticatedEventArgs)
+    private bool TryClearCredentialsForSpentRefreshToken(
+        RefreshCredential refreshCredential,
+        Did? expectedDid,
+        out UnauthenticatedEventArgs? unauthenticatedEventArgs)
     {
         bool cleared;
 
         lock (_credentialLock)
         {
             if (_credentials is not AccessCredentials currentCredentials ||
-                !string.Equals(currentCredentials.RefreshToken, refreshToken, StringComparison.Ordinal))
+                (expectedDid is not null && currentCredentials.Did != expectedDid) ||
+                !IsMatchingRefreshCredential(currentCredentials, refreshCredential))
             {
                 unauthenticatedEventArgs = null;
                 return false;
@@ -1833,6 +2024,7 @@ public partial class AtProtoAgent
 
             _credentials = null;
             _credentialGeneration++;
+            ClearRefreshedCredentialHistory();
             Service = OriginalService;
 
             unauthenticatedEventArgs = currentCredentials.Did is Did did
@@ -1861,7 +2053,7 @@ public partial class AtProtoAgent
     /// <remarks>
     /// <para>
     ///   Checked before the token endpoint is called, and not only afterwards in
-    ///   <see cref="TryPublishRefreshedCredentials(AccessCredentials, long, out bool)"/>. By the time the result comes back
+    ///   <see cref="TryPublishRefreshedCredentials(AccessCredentials, RefreshCredential, long, out bool)"/>. By the time the result comes back
     ///   the refresh token has been exchanged and recorded as spent, so rejecting only at that point would leave the
     ///   caller's stored session destroyed rather than untouched: the old token no longer works and its replacement has
     ///   been discarded. Declining up front leaves the supplied credential exactly as it was and still usable elsewhere.
@@ -1922,8 +2114,11 @@ public partial class AtProtoAgent
         {
             if (sessionStarted)
             {
+                Did did = credentials.Did ??
+                    throw new AuthenticationRequiredException("The authenticated credentials do not identify an account.");
+
                 await RaiseAuthenticatedAsync(new AuthenticatedEventArgs(
-                    credentials.Did,
+                    did,
                     credentials.Service,
                     credentials), notificationTurn).ConfigureAwait(false);
             }
@@ -1991,7 +2186,7 @@ public partial class AtProtoAgent
     /// loopback addresses respectively, but will still apply SSRF protections to all other endpoints.
     /// </summary>
     /// <returns>A preconfigured <see cref="HttpMessageHandler"/> instance.</returns>
-    private HttpMessageHandler OAuthProxyHttpMessageHandlerBuilder()
+    internal HttpMessageHandler OAuthProxyHttpMessageHandlerBuilder()
     {
         SslClientAuthenticationOptions? sslOptions = null;
 
@@ -2169,7 +2364,7 @@ public partial class AtProtoAgent
         Uri? returnUri = null,
         CancellationToken cancellationToken = default)
     {
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }
@@ -2185,8 +2380,9 @@ public partial class AtProtoAgent
             throw new OAuthException("OAuth options are not configured.");
         }
 
-        Uri? pds = await ResolvePds(Credentials.Did, cancellationToken).ConfigureAwait(false) ?? throw new OAuthException($"Could not resolve PDS for {Credentials.Did}.");
-        Uri? authorizationServer = await ResolveAuthorizationServer(pds, cancellationToken).ConfigureAwait(false) ?? throw new OAuthException($"Could not discover authorization server for {Credentials.Did}.");
+        Did did = Did ?? throw new AuthenticationRequiredException();
+        Uri? pds = await ResolvePds(did, cancellationToken).ConfigureAwait(false) ?? throw new OAuthException($"Could not resolve PDS for {did}.");
+        Uri? authorizationServer = await ResolveAuthorizationServer(pds, cancellationToken).ConfigureAwait(false) ?? throw new OAuthException($"Could not discover authorization server for {did}.");
 
         returnUri ??= Options.OAuthOptions.ReturnUri;
         ArgumentNullException.ThrowIfNull(returnUri);
@@ -2277,6 +2473,7 @@ public partial class AtProtoAgent
     /// </exception>
     /// <exception cref="ArgumentOutOfRangeException">Thrown when <paramref name="expiry"/> is specified but is zero or negative.</exception>
     /// <exception cref="AuthenticationRequiredException">Thrown when the agent is not authenticated.</exception>
+    /// <exception cref="AccessTokenException">The agent's credentials were issued for a different service.</exception>
     public async Task<AtProtoHttpResult<ServiceCredential>> GetServiceAuth(
         Uri service,
         Nsid lxm,
@@ -2318,6 +2515,7 @@ public partial class AtProtoAgent
     /// </exception>
     /// <exception cref="ArgumentOutOfRangeException">Thrown when <paramref name="expiry"/> is specified but is zero or negative.</exception>
     /// <exception cref="AuthenticationRequiredException">Thrown when the agent is not authenticated.</exception>
+    /// <exception cref="AccessTokenException">The agent's credentials were issued for a different service.</exception>
     public async Task<AtProtoHttpResult<ServiceCredential>> GetServiceAuth(
         Uri service,
         Did audience,
@@ -2339,7 +2537,7 @@ public partial class AtProtoAgent
             TimeSpan requestedExpiry = expiry ?? AtProtoServer.s_defaultServiceAuthExpiry;
             Logger.RequestingServiceAuthToken(_logger, Service, audience, requestedExpiry.ToString("c"), lxm);
 
-            if (!IsAuthenticated)
+            if (!HasCredentials)
             {
                 Logger.GetServiceAuthFailedAsSessionIsAnonymous(_logger, Service);
 
@@ -2359,10 +2557,9 @@ public partial class AtProtoAgent
                 maximumResponseSize: MaximumResponseSize,
                 cancellationToken: cancellationToken).ConfigureAwait(false);
 
-            if (serviceCredentialResult.Succeeded && serviceCredentialResult.Result.AccessJwt is not null)
+            if (serviceCredentialResult.Succeeded && serviceCredentialResult.Result.AccessToken is not null)
             {
-                TimeSpan expiresIn = GetTimeToJwtTokenExpiry(serviceCredentialResult.Result.AccessJwt);
-                Logger.ServiceAuthTokenAcquired(_logger, service, audience, expiresIn.ToString("c"), lxm);
+                Logger.ServiceAuthTokenAcquired(_logger, service, audience, requestedExpiry.ToString("c"), lxm);
             }
             else
             {
@@ -2390,7 +2587,7 @@ public partial class AtProtoAgent
     public async Task<AtProtoHttpResult<Session>> GetSession(
         CancellationToken cancellationToken = default)
     {
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             Logger.GetSessionFailedAsSessionIsAnonymous(_logger, Service);
 
@@ -2407,13 +2604,13 @@ public partial class AtProtoAgent
     /// <param name="cancellationToken">An optional cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
     /// <returns>The task object representing the asynchronous operation.</returns>
     /// <exception cref="ArgumentException">Thrown when the <paramref name="accessCredentials"/> is <see langword="null"/>.</exception>
-    /// <exception cref="ArgumentNullException">Thrown when the <paramref name="accessCredentials"/>'s AccessJwt is <see langword="null"/> or empty.</exception>
+    /// <exception cref="ArgumentNullException">Thrown when the <paramref name="accessCredentials"/>'s access token is <see langword="null"/> or empty.</exception>
     public async Task<AtProtoHttpResult<Session>> GetSession(
         AccessCredentials accessCredentials,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(accessCredentials);
-        ArgumentException.ThrowIfNullOrEmpty(accessCredentials.AccessJwt);
+        ArgumentException.ThrowIfNullOrEmpty(accessCredentials.AccessToken);
 
         ShareNonceStoreWithMatchingCredentials(accessCredentials);
 
@@ -2437,7 +2634,7 @@ public partial class AtProtoAgent
                 currentCredentials is IOriginBoundDPoPCredential currentOriginCredential &&
                 currentCredentials is IDPoPBoundCredential currentDPoPCredential &&
                 currentCredentials.Service == accessCredentials.Service &&
-                string.Equals(currentCredentials.AccessJwt, accessCredentials.AccessJwt, StringComparison.Ordinal) &&
+                string.Equals(currentCredentials.AccessToken, accessCredentials.AccessToken, StringComparison.Ordinal) &&
                 string.Equals(currentCredentials.RefreshToken, accessCredentials.RefreshToken, StringComparison.Ordinal) &&
                 string.Equals(currentDPoPCredential.DPoPProofKey, updatedDPoPCredential.DPoPProofKey, StringComparison.Ordinal))
             {
@@ -2638,12 +2835,6 @@ public partial class AtProtoAgent
 
                 if (createSessionResult.Succeeded)
                 {
-                    if (!await ValidateJwtToken(createSessionResult.Result.AccessJwt, createSessionResult.Result.Did, service).ConfigureAwait(false))
-                    {
-                        Logger.CreateSessionJwtValidationFailed(_logger);
-                        throw new SecurityTokenValidationException("The issued access token could not be validated.");
-                    }
-
                     AuthenticationType authenticationType = AuthenticationType.UsernamePassword;
                     if (!string.IsNullOrWhiteSpace(authFactorToken))
                     {
@@ -2654,7 +2845,8 @@ public partial class AtProtoAgent
                             service,
                             authenticationType,
                             createSessionResult.Result.AccessJwt,
-                            createSessionResult.Result.RefreshJwt);
+                            createSessionResult.Result.RefreshJwt,
+                            createSessionResult.Result.Did);
 
                     await InternalLogin(accessCredentials).ConfigureAwait(false);
 
@@ -2758,12 +2950,6 @@ public partial class AtProtoAgent
 
                 if (createSessionResult.Succeeded)
                 {
-                    if (!await ValidateJwtToken(createSessionResult.Result.AccessJwt, createSessionResult.Result.Did, service).ConfigureAwait(false))
-                    {
-                        Logger.CreateSessionJwtValidationFailed(_logger);
-                        throw new SecurityTokenValidationException("The issued access token could not be validated.");
-                    }
-
                     AuthenticationType authenticationType = AuthenticationType.UsernamePassword;
                     if (!string.IsNullOrWhiteSpace(authFactorToken))
                     {
@@ -2774,7 +2960,8 @@ public partial class AtProtoAgent
                             service,
                             authenticationType,
                             createSessionResult.Result.AccessJwt,
-                            createSessionResult.Result.RefreshJwt);
+                            createSessionResult.Result.RefreshJwt,
+                            createSessionResult.Result.Did);
 
                     await InternalLogin(accessCredentials).ConfigureAwait(false);
 
@@ -2826,7 +3013,7 @@ public partial class AtProtoAgent
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(accessCredentials);
-        ArgumentNullException.ThrowIfNull(accessCredentials.AccessJwt);
+        ArgumentNullException.ThrowIfNull(accessCredentials.AccessToken);
         ArgumentNullException.ThrowIfNull(accessCredentials.Did);
         ArgumentNullException.ThrowIfNull(accessCredentials.RefreshToken);
         ArgumentNullException.ThrowIfNull(accessCredentials.Service);
@@ -2850,18 +3037,30 @@ public partial class AtProtoAgent
     /// <param name="cancellationToken">An optional cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
     /// <returns>The task object representing the asynchronous operation.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="dPoPAccessCredentials"/> or any of its properties are <see langword="null"/>.</exception>
-    [SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Matching other login methods.")]
+    /// <remarks>
+    /// <para>Credentials saved without a granted scope are refreshed before they are installed.</para>
+    /// </remarks>
     public async Task<bool> Login(
         DPoPAccessCredentials dPoPAccessCredentials,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(dPoPAccessCredentials);
-        ArgumentNullException.ThrowIfNull(dPoPAccessCredentials.AccessJwt);
+        ArgumentNullException.ThrowIfNull(dPoPAccessCredentials.AccessToken);
         ArgumentNullException.ThrowIfNull(dPoPAccessCredentials.Did);
         ArgumentNullException.ThrowIfNull(dPoPAccessCredentials.RefreshToken);
         ArgumentNullException.ThrowIfNull(dPoPAccessCredentials.Service);
         ArgumentNullException.ThrowIfNull(dPoPAccessCredentials.DPoPProofKey);
         ArgumentNullException.ThrowIfNull(dPoPAccessCredentials.DPoPNonce);
+
+        if (string.IsNullOrWhiteSpace(dPoPAccessCredentials.GrantedScope))
+        {
+            CredentialRefreshResult refresh = await RefreshOAuthIssuedCredentials(
+                new DPoPRefreshCredential(dPoPAccessCredentials),
+                dPoPAccessCredentials.Did,
+                cancellationToken: cancellationToken).ConfigureAwait(false);
+
+            return refresh.Succeeded;
+        }
 
         Logger.AgentAuthenticatedWithDPoPOAuthCredentials(_logger, dPoPAccessCredentials.Did, dPoPAccessCredentials.Service);
 
@@ -3108,13 +3307,13 @@ public partial class AtProtoAgent
                 // Now revoke the access token.
                 // Some authorization servers may not require this second call if revoking the refresh token also invalidates the access token,
                 // but some may require both to be revoked to ensure the session is fully revoked, so calling both to be safe.
-                dPoPRevokeCredentials.Token = accessCredentials.AccessJwt;
+                dPoPRevokeCredentials.Token = accessCredentials.AccessToken;
 
                 AtProtoHttpResult<EmptyResponse> accessTokenRevokeResponse = await revokeRequest.Post(
                     service: authorizationService,
                     endpoint: revocationEndpoint.AbsolutePath,
                     contentFactory: () => new FormUrlEncodedContent(
-                        BuildRevocationForm(accessCredentials.AccessJwt, "access_token", clientId, authorizationService, revocationSigningKey)),
+                        BuildRevocationForm(accessCredentials.AccessToken, "access_token", clientId, authorizationService, revocationSigningKey)),
                     requestHeaders: null,
                     jsonSerializerOptions: AtProtoServer.AtProtoJsonSerializerOptions,
                     credentials: dPoPRevokeCredentials,
@@ -3200,49 +3399,23 @@ public partial class AtProtoAgent
     /// Acquires a new access and refresh token for the agent, and updates the agent <see cref="Credentials"/>.
     /// </summary>
     /// <param name="cancellationToken">An optional cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
-    /// <returns>The task object representing the asynchronous operation.</returns>
+    /// <returns>The outcome and any available failure details.</returns>
     /// <exception cref="AuthenticationRequiredException">Thrown when agent is not authenticated.</exception>
     /// <exception cref="CredentialException">Thrown when agent credentials are not valid for refreshing.</exception>
-    /// <exception cref="SecurityTokenValidationException">
-    ///   Thrown when the issued access token could not be validated, or was issued for a different actor to the one the
-    ///   agent is currently authenticated as.
-    /// </exception>
     /// <remarks>
     /// <para>
     ///   The agent <see cref="Credentials"/> are read once. Reading them repeatedly would allow a background refresh
     ///   landing part way through to have the type checked on one credential and the refresh performed with another.
     /// </para>
     /// </remarks>
-    public async Task<bool> RefreshCredentials(CancellationToken cancellationToken = default)
+    [SuppressMessage("ApiDesign", "RS0026:Do not add multiple public overloads with optional parameters", Justification = "The overloads preserve the existing refresh entry points.")]
+    public Task<CredentialRefreshResult> RefreshCredentials(CancellationToken cancellationToken = default)
     {
-        AccessCredentials? credentials = Credentials;
-
-        if (credentials is null || credentials.RefreshToken is null)
-        {
-            Logger.RefreshCredentialsFailedNoSession(_logger);
-            throw new AuthenticationRequiredException();
-        }
-
-        if (credentials.AuthenticationType == AuthenticationType.UsernamePassword ||
-            credentials.AuthenticationType == AuthenticationType.UsernamePasswordAuthFactorToken)
-        {
-            return await RefreshSessionIssuedCredentials(credentials, credentials.Did, cancellationToken).ConfigureAwait(false);
-        }
-        else if (credentials.AuthenticationType == AuthenticationType.OAuth)
-        {
-            if (credentials is not DPoPAccessCredentials accessCredentials)
-            {
-                throw new CredentialException("Credential type is OAuth but it cannot be converted to DPoPAccessCredentials.");
-            }
-
-            DPoPRefreshCredential refreshCredential = new(accessCredentials);
-
-            return await RefreshOAuthIssuedCredentials(refreshCredential, accessCredentials.Did, cancellationToken).ConfigureAwait(false);
-        }
-        else
-        {
-            throw new CredentialException(credentials);
-        }
+        return RefreshCurrentCredentials(
+            background: false,
+            credentials: null,
+            requiredAccessToken: null,
+            cancellationToken: cancellationToken);
     }
 
     /// <summary>
@@ -3250,15 +3423,18 @@ public partial class AtProtoAgent
     /// </summary>
     /// <param name="credential">The credential to refresh.</param>
     /// <param name="cancellationToken">An optional cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
-    /// <returns>The task object representing the asynchronous operation.</returns>
+    /// <returns>The outcome and any available failure details.</returns>
     /// <exception cref="AuthenticationRequiredException">Thrown when agent is not authenticated.</exception>
     /// <exception cref="CredentialException">Thrown when agent credentials are not valid for refreshing.</exception>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="credential"/> is <see langword="null"/>.</exception>
-    /// <exception cref="SecurityTokenValidationException">
-    ///   Thrown when the issued access token could not be validated, or was issued for a different actor to the one
-    ///   <paramref name="credential"/> identifies.
-    /// </exception>
-    public async Task<bool> RefreshCredentials(AtProtoCredential credential, CancellationToken cancellationToken = default)
+    /// <remarks>
+    /// <para>
+    ///   Built-in refresh credentials are captured for the exchange. A custom <see cref="RefreshCredential"/> subclass
+    ///   retains its authentication-header behavior and must not be changed while a refresh is in progress.
+    /// </para>
+    /// </remarks>
+    [SuppressMessage("ApiDesign", "RS0026:Do not add multiple public overloads with optional parameters", Justification = "The overloads preserve the existing refresh entry points.")]
+    public async Task<CredentialRefreshResult> RefreshCredentials(AtProtoCredential credential, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(credential);
 
@@ -3275,13 +3451,147 @@ public partial class AtProtoAgent
         {
             credential = new RefreshCredential(accessCredentials);
         }
-
-        return credential switch
+        else if (credential is DPoPRefreshCredential dPoPRefreshCredential)
         {
-            DPoPRefreshCredential dPoPRefreshCredential => await RefreshOAuthIssuedCredentials(dPoPRefreshCredential, expectedDid, cancellationToken).ConfigureAwait(false),
-            RefreshCredential refreshCredential => await RefreshSessionIssuedCredentials(refreshCredential, expectedDid, cancellationToken).ConfigureAwait(false),
+            DPoPRefreshCredential snapshot = new(
+                service: dPoPRefreshCredential.Service,
+                refreshToken: dPoPRefreshCredential.RefreshToken,
+                dPoPProofKey: dPoPRefreshCredential.DPoPProofKey,
+                dPoPNonce: dPoPRefreshCredential.DPoPNonce)
+            {
+                OAuthClientId = dPoPRefreshCredential.OAuthClientId,
+                RequestedScope = dPoPRefreshCredential.RequestedScope,
+                ClientSigningKeyId = dPoPRefreshCredential.ClientSigningKeyId
+            };
+            ((IOriginBoundDPoPCredential)snapshot).NonceStore = ((IOriginBoundDPoPCredential)dPoPRefreshCredential).NonceStore;
+            credential = snapshot;
+        }
+        else if (credential is RefreshCredential refreshCredential && credential.GetType() == typeof(RefreshCredential))
+        {
+            // Custom subclasses may override how authentication headers are added.
+            credential = new RefreshCredential(refreshCredential.Service, refreshCredential.AuthenticationType, refreshCredential.RefreshToken);
+        }
+
+        CredentialRefreshResult result = credential switch
+        {
+            DPoPRefreshCredential dPoPRefreshCredential => await RefreshOAuthIssuedCredentials(dPoPRefreshCredential, expectedDid, cancellationToken: cancellationToken).ConfigureAwait(false),
+            RefreshCredential refreshCredential => await RefreshSessionIssuedCredentials(refreshCredential, expectedDid, cancellationToken: cancellationToken).ConfigureAwait(false),
             _ => throw new CredentialException(credential, "Cannot refresh credentials of this type."),
         };
+
+        if (result.Succeeded &&
+            credential is RefreshCredential exchanged &&
+            FindPublishedRefreshOf(exchanged, expectedDid) is RefreshedCredentialHistoryEntry entry)
+        {
+            return await AwaitPublishedRefreshNotification(entry, cancellationToken).ConfigureAwait(false);
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// Refreshes the credentials currently held by the agent.
+    /// </summary>
+    private async Task<CredentialRefreshResult> RefreshCurrentCredentials(
+        bool background,
+        AccessCredentials? credentials,
+        string? requiredAccessToken,
+        CancellationToken cancellationToken)
+    {
+        credentials ??= Credentials;
+
+        if (credentials is null || credentials.RefreshToken is null)
+        {
+            Logger.RefreshCredentialsFailedNoSession(_logger);
+            throw new AuthenticationRequiredException();
+        }
+
+        CredentialRefreshResult result;
+
+        if (credentials.AuthenticationType == AuthenticationType.UsernamePassword ||
+            credentials.AuthenticationType == AuthenticationType.UsernamePasswordAuthFactorToken)
+        {
+            result = await RefreshSessionIssuedCredentials(
+                refreshCredential: credentials,
+                expectedDid: credentials.Did,
+                background: background,
+                requiredCurrentCredentials: credentials,
+                requiredAccessToken: requiredAccessToken,
+                cancellationToken: cancellationToken).ConfigureAwait(false);
+        }
+        else if (credentials.AuthenticationType == AuthenticationType.OAuth)
+        {
+            if (credentials is not DPoPAccessCredentials accessCredentials)
+            {
+                throw new CredentialException("Credential type is OAuth but it cannot be converted to DPoPAccessCredentials.");
+            }
+
+            DPoPRefreshCredential refreshCredential = new(accessCredentials);
+
+            result = await RefreshOAuthIssuedCredentials(
+                refreshCredential: refreshCredential,
+                expectedDid: accessCredentials.Did,
+                background: background,
+                requiredCurrentCredentials: credentials,
+                requiredAccessToken: requiredAccessToken,
+                cancellationToken: cancellationToken).ConfigureAwait(false);
+        }
+        else
+        {
+            throw new CredentialException(credentials);
+        }
+
+        if (result.Succeeded &&
+            FindPublishedRefreshOf(credentials, requiredAccessToken) is RefreshedCredentialHistoryEntry entry)
+        {
+            return await AwaitPublishedRefreshNotification(entry, cancellationToken).ConfigureAwait(false);
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// Refreshes the current credentials only if they are the credentials rejected by a resource request.
+    /// </summary>
+    internal Task<CredentialRefreshResult> RefreshRejectedCredentials(
+        AtProtoCredential rejectedCredential,
+        string? accessToken,
+        CancellationToken cancellationToken)
+    {
+        if (rejectedCredential is not AccessCredentials rejected || string.IsNullOrEmpty(accessToken))
+        {
+            return Task.FromResult(new CredentialRefreshResult(CredentialRefreshStatus.Superseded));
+        }
+
+        if (FindPublishedRefreshOf(rejected, accessToken) is RefreshedCredentialHistoryEntry entry)
+        {
+            return AwaitPublishedRefreshNotification(entry, cancellationToken);
+        }
+
+        AccessCredentials? current = Credentials;
+
+        if (current is null ||
+            rejected.Service != current.Service ||
+            rejected.AuthenticationType != current.AuthenticationType ||
+            rejected.Did != current.Did ||
+            !string.Equals(rejected.RefreshToken, current.RefreshToken, StringComparison.Ordinal) ||
+            (rejected is IDPoPBoundCredential rejectedDPoP &&
+             (current is not IDPoPBoundCredential currentDPoP ||
+              !string.Equals(rejectedDPoP.DPoPProofKey, currentDPoP.DPoPProofKey, StringComparison.Ordinal))) ||
+            (rejected is not IDPoPBoundCredential && current is IDPoPBoundCredential) ||
+            !string.Equals(current.AccessToken, accessToken, StringComparison.Ordinal))
+        {
+            RefreshedCredentialHistoryEntry? published = FindPublishedRefreshOf(rejected, accessToken);
+            return published is null
+                ? Task.FromResult(new CredentialRefreshResult(CredentialRefreshStatus.Superseded))
+                : AwaitPublishedRefreshNotification(published, cancellationToken);
+        }
+
+        return RefreshCurrentCredentials(
+            background: false,
+            credentials: current,
+            requiredAccessToken: accessToken,
+            cancellationToken: cancellationToken);
     }
 
     /// <summary>
@@ -3369,21 +3679,6 @@ public partial class AtProtoAgent
         return authorizationServer;
     }
 
-    private TimeSpan GetTimeToJwtTokenExpiry(string jwt)
-    {
-        if (string.IsNullOrEmpty(jwt))
-        {
-            throw new ArgumentNullException(nameof(jwt));
-        }
-
-        JsonWebToken token = new(jwt);
-
-        DateTimeOffset validUntil = DateTime.SpecifyKind(token.ValidTo, DateTimeKind.Utc);
-        TimeSpan validityPeriod = validUntil - Clock.GetUtcNow();
-
-        return validityPeriod;
-    }
-
     /// <summary>
     /// Publishes <paramref name="accessCredentials"/> as the agent credentials and starts background refresh for them.
     /// </summary>
@@ -3400,7 +3695,7 @@ public partial class AtProtoAgent
     private async Task InternalLogin(AccessCredentials accessCredentials)
     {
         ArgumentNullException.ThrowIfNull(accessCredentials);
-        ArgumentNullException.ThrowIfNull(accessCredentials.AccessJwt);
+        ArgumentNullException.ThrowIfNull(accessCredentials.AccessToken);
         ArgumentNullException.ThrowIfNull(accessCredentials.Did);
         ArgumentNullException.ThrowIfNull(accessCredentials.RefreshToken);
         ArgumentNullException.ThrowIfNull(accessCredentials.Service);
@@ -3433,6 +3728,7 @@ public partial class AtProtoAgent
 
                     _credentials = accessCredentials;
                     _credentialGeneration++;
+                    ClearRefreshedCredentialHistory();
                     Service = accessCredentials.Service;
                 }
 
@@ -3509,7 +3805,13 @@ public partial class AtProtoAgent
         }
     }
 
-    internal async Task<bool> RefreshOAuthIssuedCredentials(DPoPRefreshCredential refreshCredential, Did? expectedDid = null, CancellationToken cancellationToken = default)
+    internal async Task<CredentialRefreshResult> RefreshOAuthIssuedCredentials(
+        DPoPRefreshCredential refreshCredential,
+        Did? expectedDid = null,
+        bool background = false,
+        AccessCredentials? requiredCurrentCredentials = null,
+        string? requiredAccessToken = null,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(refreshCredential);
         ArgumentNullException.ThrowIfNull(refreshCredential.Service);
@@ -3534,17 +3836,20 @@ public partial class AtProtoAgent
         {
             Logger.RefreshedCredentialsDiscardedAsTheyAreForADifferentActor(_logger, expectedDid!, agentDid);
 
-            return false;
+            return new CredentialRefreshResult(CredentialRefreshStatus.Superseded);
         }
 
-        string tokenHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(refreshCredential.RefreshToken)));
+        string tokenHash = HashToken(refreshCredential.RefreshToken);
 
         AccessCredentials? credentialsToNotify = null;
         bool sessionStartedByRefresh = false;
         TokenRefreshFailedEventArgs? tokenRefreshFailedEventArgs = null;
         UnauthenticatedEventArgs? unauthenticatedEventArgs = null;
-        bool timerStopped = false;
         bool succeeded = false;
+        TokenResponseCapture tokenResponse = new()
+        {
+            OnTokenRequestSending = () => StopTokenRefreshTimer()
+        };
 
         // Taken at whichever commit this refresh makes, so that what it publishes reaches a subscriber in the order it
         // was committed in rather than the order the raises happen to be reached in. Given up in the outer finally,
@@ -3577,14 +3882,27 @@ public partial class AtProtoAgent
                     {
                         Logger.RefreshedCredentialsDiscardedAsTheyAreForADifferentActor(_logger, expectedDid!, currentActor);
 
-                        return false;
+                        return new CredentialRefreshResult(CredentialRefreshStatus.Superseded);
+                    }
+
+                    if ((background && IsBackgroundRefreshSuppressed(credentialGeneration)) ||
+                        (requiredCurrentCredentials is not null &&
+                         (!ReferenceEquals(Credentials, requiredCurrentCredentials) ||
+                          (requiredAccessToken is not null && !string.Equals(requiredCurrentCredentials.AccessToken, requiredAccessToken, StringComparison.Ordinal)))))
+                    {
+                        bool exchanged = requiredCurrentCredentials is not null &&
+                            FindPublishedRefreshOf(requiredCurrentCredentials, requiredAccessToken) is not null;
+
+                        return new CredentialRefreshResult(exchanged
+                            ? CredentialRefreshStatus.Succeeded
+                            : CredentialRefreshStatus.Superseded);
                     }
 
                     ShareNonceStoreWithMatchingRefreshCredential(refreshCredential, expectedDid);
 
-                    if (HasRefreshTokenAlreadyBeenExchanged(refreshCredential.RefreshToken, tokenHash))
+                    if (HasRefreshTokenAlreadyBeenExchanged(refreshCredential, tokenHash))
                     {
-                        succeeded = HasExchangeOfRefreshTokenProducedNewCredentials(refreshCredential.RefreshToken, tokenHash);
+                        succeeded = HasExchangeOfRefreshTokenProducedNewCredentials(refreshCredential, expectedDid, tokenHash);
 
                         if (!succeeded)
                         {
@@ -3592,70 +3910,104 @@ public partial class AtProtoAgent
 
                             notificationTurn = TakeNotificationTurn();
 
-                            if (TryClearCredentialsForSpentRefreshToken(refreshCredential.RefreshToken, out unauthenticatedEventArgs))
+                            if (TryClearCredentialsForSpentRefreshToken(refreshCredential, expectedDid, out unauthenticatedEventArgs))
                             {
                                 StopTokenRefreshTimer();
                             }
                         }
 
-                        return succeeded;
+                        return new CredentialRefreshResult(succeeded
+                            ? CredentialRefreshStatus.Succeeded
+                            : CredentialRefreshStatus.Superseded);
                     }
 
-                    StopTokenRefreshTimer();
-                    timerStopped = true;
+                    Uri? authorizationServer;
+                    try
+                    {
+                        authorizationServer = await ResolveAuthorizationServer(refreshCredential.Service, cancellationToken).ConfigureAwait(false);
+                    }
+                    catch (Exception exception) when (IsRefreshPreparationFailure(exception, cancellationToken))
+                    {
+                        tokenRefreshFailedEventArgs = CreateTokenRefreshFailedEventArgs(refreshCredential, null, null);
+                        return new CredentialRefreshResult(CredentialRefreshStatus.NotSent, exception: exception);
+                    }
 
-                    // Get authorization server
-                    Uri? authorizationServer = await ResolveAuthorizationServer(refreshCredential.Service, cancellationToken).ConfigureAwait(false) ??
-                        throw new ArgumentException($"Authorization server cannot be found for {refreshCredential.Service}", nameof(refreshCredential));
+                    if (authorizationServer is null)
+                    {
+                        AtErrorDetail error = new("AuthorizationServerNotFound", "The authorization server could not be discovered.");
+                        tokenRefreshFailedEventArgs = CreateTokenRefreshFailedEventArgs(refreshCredential, null, error);
+                        return new CredentialRefreshResult(CredentialRefreshStatus.NotSent, error: error);
+                    }
 
                     OAuthClient oAuthClient = CreateOAuthClient();
 
-                    DPoPAccessCredentials? refreshedCredentials = await oAuthClient.RefreshCredentials(
-                        refreshCredential: refreshCredential,
-                        authority: authorizationServer,
-                        cancellationToken: cancellationToken).ConfigureAwait(false);
+                    DPoPAccessCredentials? refreshedCredentials;
+                    try
+                    {
+                        refreshedCredentials = await oAuthClient.RefreshCredentialsCore(
+                            refreshCredential: refreshCredential,
+                            authority: authorizationServer,
+                            tokenResponse: tokenResponse,
+                            cancellationToken: cancellationToken).ConfigureAwait(false);
+                    }
+                    catch (Exception exception) when (exception is OAuthException || IsRefreshPreparationFailure(exception, cancellationToken))
+                    {
+                        if (IsSuccessfulTokenResponse(tokenResponse.StatusCode))
+                        {
+                            RememberExchangedRefreshToken(refreshCredential, expectedDid, credentialGeneration);
+                        }
+
+                        tokenRefreshFailedEventArgs = CreateTokenRefreshFailedEventArgs(refreshCredential, tokenResponse.StatusCode, null);
+                        return CreateOAuthRefreshFailure(tokenResponse, exception);
+                    }
+
+                    if (IsSuccessfulTokenResponse(tokenResponse.StatusCode))
+                    {
+                        // A successful token response may have consumed the old token even if its body is unusable.
+                        RememberExchangedRefreshToken(refreshCredential, expectedDid, credentialGeneration);
+                    }
 
                     if (refreshedCredentials is null)
                     {
-                        tokenRefreshFailedEventArgs = CreateTokenRefreshFailedEventArgs(refreshCredential, null, null);
+                        CredentialRefreshResult failure = CreateOAuthRefreshFailure(tokenResponse);
+                        tokenRefreshFailedEventArgs = CreateTokenRefreshFailedEventArgs(refreshCredential, failure.StatusCode, failure.Error);
 
-                        return false;
+                        return failure;
                     }
-
-                    // The server has spent the refresh token by this point, so record it before anything which can fail, otherwise
-                    // a retry re-presents a token which has already been exchanged.
-                    RememberExchangedRefreshToken(refreshCredential.RefreshToken);
 
                     // The refresh token was issued to one actor, so the tokens it is exchanged for must belong to that same actor.
                     // Without this an authorization server which answered with a token for a different subject would silently
                     // re-point the agent, and everything built on it, at another account.
-                    if (expectedDid is not null && refreshedCredentials.Did != expectedDid)
+                    Did? refreshedDid = refreshedCredentials.Did;
+
+                    if (refreshedDid is null || (expectedDid is not null && refreshedDid != expectedDid))
                     {
-                        Logger.RefreshOAuthIssuedCredentialsReturnedUnexpectedDid(_logger, expectedDid, refreshedCredentials.Did, refreshCredential.Service);
+                        if (expectedDid is not null && refreshedDid is not null)
+                        {
+                            Logger.RefreshOAuthIssuedCredentialsReturnedUnexpectedDid(_logger, expectedDid, refreshedDid, refreshCredential.Service);
+                        }
 
                         tokenRefreshFailedEventArgs = CreateTokenRefreshFailedEventArgs(refreshCredential, null, null);
 
-                        throw new SecurityTokenValidationException("The issued access token was not issued for the account being refreshed.");
+                        return new CredentialRefreshResult(
+                            CredentialRefreshStatus.InvalidResponse,
+                            tokenResponse.StatusCode,
+                            exception: new SecurityTokenValidationException("The token response did not identify the account being refreshed."));
                     }
 
-                    if (!await ValidateJwtToken(refreshedCredentials.AccessJwt, refreshedCredentials.Did, refreshCredential.Service).ConfigureAwait(false))
-                    {
-                        Logger.RefreshOAuthIssuedCredentialsTokenValidationFailed(_logger, refreshedCredentials.Did, refreshCredential.Service);
-
-                        tokenRefreshFailedEventArgs = CreateTokenRefreshFailedEventArgs(refreshCredential, null, null);
-
-                        throw new SecurityTokenValidationException("The issued access token could not be validated.");
-                    }
-
-                    Logger.RefreshOAuthIssuedCredentialsSucceeded(_logger, refreshedCredentials.Did, refreshedCredentials.Service);
+                    Logger.RefreshOAuthIssuedCredentialsSucceeded(_logger, refreshedDid, refreshedCredentials.Service);
 
                     notificationTurn = TakeNotificationTurn();
 
-                    if (!TryPublishRefreshedCredentials(refreshedCredentials, credentialGeneration, out bool sessionStarted))
+                    if (!TryPublishRefreshedCredentials(
+                        refreshedCredentials: refreshedCredentials,
+                        refreshCredential: refreshCredential,
+                        expectedGeneration: credentialGeneration,
+                        sessionStarted: out bool sessionStarted))
                     {
-                        Logger.RefreshedCredentialsDiscardedAsAgentCredentialsChanged(_logger, refreshedCredentials.Did, refreshedCredentials.Service);
+                        Logger.RefreshedCredentialsDiscardedAsAgentCredentialsChanged(_logger, refreshedDid, refreshedCredentials.Service);
 
-                        return false;
+                        return new CredentialRefreshResult(CredentialRefreshStatus.Superseded);
                     }
 
                     StartTokenRefreshTimer();
@@ -3667,14 +4019,13 @@ public partial class AtProtoAgent
             }
             finally
             {
-                _credentialRefreshSemaphore.Release();
-
-                // A refresh which stopped the timer and then failed must not leave it stopped, otherwise a single failed or
-                // throwing call to RefreshCredentials() silently ends background refresh for the lifetime of the agent.
-                if (timerStopped && !succeeded)
+                // Once sent, the old token may have been spent. A queued timer callback must not present it again.
+                if (tokenResponse.RequestStarted && !succeeded)
                 {
-                    RestartTokenRefreshTimer(_backgroundRefreshRetryInterval, null);
+                    SuppressBackgroundRefresh(credentialGeneration);
                 }
+
+                _credentialRefreshSemaphore.Release();
 
                 // Raised outside the refresh semaphore so that a handler which calls back into the agent cannot deadlock it.
                 // The session ending is raised first: the credentials have already been cleared, so a failure subscriber
@@ -3702,11 +4053,11 @@ public partial class AtProtoAgent
             {
                 // A refresh of stored credentials on an agent which had no session starts one, so it is announced as a
                 // session starting before the credentials for it are notified. The notification is made even if that
-                // announcement fails, because the credentials are already live and the token they replaced is spent.
+                // announcement fails, because the credentials are already live and the token they replaced may be spent.
                 await RaiseSessionStartAndCredentialsUpdatedAsync(credentialsToNotify, sessionStartedByRefresh, cancellationToken, notificationTurn).ConfigureAwait(false);
             }
 
-            return true;
+            return new CredentialRefreshResult(CredentialRefreshStatus.Succeeded);
         }
         finally
         {
@@ -3740,7 +4091,13 @@ public partial class AtProtoAgent
         }
     }
 
-    internal async Task<bool> RefreshSessionIssuedCredentials(RefreshCredential refreshCredential, Did? expectedDid = null, CancellationToken cancellationToken = default)
+    internal async Task<CredentialRefreshResult> RefreshSessionIssuedCredentials(
+        RefreshCredential refreshCredential,
+        Did? expectedDid = null,
+        bool background = false,
+        AccessCredentials? requiredCurrentCredentials = null,
+        string? requiredAccessToken = null,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(refreshCredential);
         ArgumentNullException.ThrowIfNull(refreshCredential.Service);
@@ -3764,15 +4121,15 @@ public partial class AtProtoAgent
         {
             Logger.RefreshedCredentialsDiscardedAsTheyAreForADifferentActor(_logger, expectedDid!, agentDid);
 
-            return false;
+            return new CredentialRefreshResult(CredentialRefreshStatus.Superseded);
         }
 
-        string tokenHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(refreshCredential.RefreshToken)));
+        string tokenHash = HashToken(refreshCredential.RefreshToken);
 
         AccessCredentials? credentialsToNotify = null;
         bool sessionStartedByRefresh = false;
         TokenRefreshFailedEventArgs? tokenRefreshFailedEventArgs = null;
-        bool timerStopped = false;
+        bool requestStarted = false;
         bool succeeded = false;
 
         // Taken at the commit this refresh makes, so what it publishes reaches a subscriber in commit order. Given up
@@ -3805,42 +4162,69 @@ public partial class AtProtoAgent
                     {
                         Logger.RefreshedCredentialsDiscardedAsTheyAreForADifferentActor(_logger, expectedDid!, currentActor);
 
-                        return false;
+                        return new CredentialRefreshResult(CredentialRefreshStatus.Superseded);
                     }
 
-                    if (HasRefreshTokenAlreadyBeenExchanged(refreshCredential.RefreshToken, tokenHash))
+                    if ((background && IsBackgroundRefreshSuppressed(credentialGeneration)) ||
+                        (requiredCurrentCredentials is not null &&
+                         (!ReferenceEquals(Credentials, requiredCurrentCredentials) ||
+                          (requiredAccessToken is not null && !string.Equals(requiredCurrentCredentials.AccessToken, requiredAccessToken, StringComparison.Ordinal)))))
                     {
-                        succeeded = HasExchangeOfRefreshTokenProducedNewCredentials(refreshCredential.RefreshToken, tokenHash);
+                        bool exchanged = requiredCurrentCredentials is not null &&
+                            FindPublishedRefreshOf(requiredCurrentCredentials, requiredAccessToken) is not null;
+
+                        return new CredentialRefreshResult(exchanged
+                            ? CredentialRefreshStatus.Succeeded
+                            : CredentialRefreshStatus.Superseded);
+                    }
+
+                    if (HasRefreshTokenAlreadyBeenExchanged(refreshCredential, tokenHash))
+                    {
+                        succeeded = HasExchangeOfRefreshTokenProducedNewCredentials(refreshCredential, expectedDid, tokenHash);
 
                         if (!succeeded)
                         {
                             tokenRefreshFailedEventArgs = CreateTokenRefreshFailedEventArgs(refreshCredential, null, null);
                         }
 
-                        return succeeded;
+                        return new CredentialRefreshResult(succeeded
+                            ? CredentialRefreshStatus.Succeeded
+                            : CredentialRefreshStatus.Superseded);
                     }
-
-                    StopTokenRefreshTimer();
-                    timerStopped = true;
 
                     AtProtoHttpResult<Session> refreshSessionResult;
                     try
                     {
-                        refreshSessionResult = await AtProtoServer.RefreshSession(
-                            refreshCredential,
-                            HttpClient,
+                        refreshSessionResult = await AtProtoServer.RefreshSessionCore(
+                            refreshCredential: refreshCredential,
+                            httpClient: HttpClient,
                             credentialsUpdated: null,
                             loggerFactory: LoggerFactory,
                             maximumResponseSize: MaximumResponseSize,
+                            onSending: () =>
+                            {
+                                StopTokenRefreshTimer();
+                                requestStarted = true;
+                            },
                             cancellationToken: cancellationToken).ConfigureAwait(false);
                     }
-                    catch (Exception e)
+                    catch (Exception exception) when (IsRefreshPreparationFailure(exception, cancellationToken))
                     {
-                        Logger.TokenRefreshApiThrew(_logger, e);
-                        throw;
+                        Logger.TokenRefreshApiThrew(_logger, exception);
+                        tokenRefreshFailedEventArgs = CreateTokenRefreshFailedEventArgs(refreshCredential, null, null);
+                        return new CredentialRefreshResult(
+                            requestStarted ? CredentialRefreshStatus.OutcomeUnknown : CredentialRefreshStatus.NotSent,
+                            exception: exception);
                     }
 
-                    if (!refreshSessionResult.Succeeded || refreshSessionResult.Result.AccessJwt is null || refreshSessionResult.Result.RefreshJwt is null)
+                    if (IsSuccessfulTokenResponse(refreshSessionResult.StatusCode))
+                    {
+                        RememberExchangedRefreshToken(refreshCredential, expectedDid, credentialGeneration);
+                    }
+
+                    if (!refreshSessionResult.Succeeded ||
+                        string.IsNullOrWhiteSpace(refreshSessionResult.Result.AccessJwt) ||
+                        string.IsNullOrWhiteSpace(refreshSessionResult.Result.RefreshJwt))
                     {
                         Logger.RefreshSessionApiCallFailed(_logger, refreshCredential.Service, tokenHash, refreshSessionResult.StatusCode);
 
@@ -3849,51 +4233,54 @@ public partial class AtProtoAgent
                             refreshSessionResult.StatusCode,
                             refreshSessionResult.AtErrorDetail);
 
-                        return false;
+                        return new CredentialRefreshResult(
+                            GetRefreshFailureStatus(requestStarted, refreshSessionResult.StatusCode),
+                            refreshSessionResult.StatusCode,
+                            refreshSessionResult.AtErrorDetail);
                     }
-
-                    // The server has spent the refresh token by this point, so record it before anything which can fail, otherwise
-                    // a retry re-presents a token which has already been exchanged.
-                    RememberExchangedRefreshToken(refreshCredential.RefreshToken);
 
                     // The refresh token was issued to one actor, so the session it is exchanged for must belong to that
                     // same actor. Without this a server which answered with a session for a different subject would
                     // silently re-point the agent, and everything built on it, at another account. TryPublishRefreshedCredentials
                     // cannot catch this on its own: an agent which holds no credentials, which is how a stored credential is
                     // restored, has no current actor to compare against.
-                    if (expectedDid is not null && refreshSessionResult.Result.Did != expectedDid)
+                    Did? refreshedDid = refreshSessionResult.Result.Did;
+
+                    if (refreshedDid is null || (expectedDid is not null && refreshedDid != expectedDid))
                     {
-                        Logger.RefreshSessionIssuedCredentialsReturnedUnexpectedDid(_logger, expectedDid, refreshSessionResult.Result.Did, refreshCredential.Service);
+                        if (expectedDid is not null && refreshedDid is not null)
+                        {
+                            Logger.RefreshSessionIssuedCredentialsReturnedUnexpectedDid(_logger, expectedDid, refreshedDid, refreshCredential.Service);
+                        }
 
                         tokenRefreshFailedEventArgs = CreateTokenRefreshFailedEventArgs(refreshCredential, null, null);
 
-                        throw new SecurityTokenValidationException("The issued access token was not issued for the account being refreshed.");
-                    }
-
-                    if (!await ValidateJwtToken(refreshSessionResult.Result.AccessJwt, refreshSessionResult.Result.Did, refreshCredential.Service).ConfigureAwait(false))
-                    {
-                        Logger.RefreshSessionIssuedCredentialsTokenValidationFailed(_logger, refreshSessionResult.Result.Did, refreshCredential.Service);
-
-                        tokenRefreshFailedEventArgs = CreateTokenRefreshFailedEventArgs(refreshCredential, null, null);
-
-                        throw new SecurityTokenValidationException("The issued access token could not be validated.");
+                        return new CredentialRefreshResult(
+                            CredentialRefreshStatus.InvalidResponse,
+                            refreshSessionResult.StatusCode,
+                            exception: new SecurityTokenValidationException("The refreshed session did not identify the account being refreshed."));
                     }
 
                     AccessCredentials refreshedCredentials = new(
                             refreshCredential.Service,
                             refreshCredential.AuthenticationType,
                             refreshSessionResult.Result.AccessJwt,
-                            refreshSessionResult.Result.RefreshJwt);
+                            refreshSessionResult.Result.RefreshJwt,
+                            refreshedDid);
 
-                    Logger.RefreshSessionIssuedCredentialsSucceeded(_logger, refreshedCredentials.Did, refreshedCredentials.Service);
+                    Logger.RefreshSessionIssuedCredentialsSucceeded(_logger, refreshedDid, refreshedCredentials.Service);
 
                     notificationTurn = TakeNotificationTurn();
 
-                    if (!TryPublishRefreshedCredentials(refreshedCredentials, credentialGeneration, out bool sessionStarted))
+                    if (!TryPublishRefreshedCredentials(
+                        refreshedCredentials: refreshedCredentials,
+                        refreshCredential: refreshCredential,
+                        expectedGeneration: credentialGeneration,
+                        sessionStarted: out bool sessionStarted))
                     {
-                        Logger.RefreshedCredentialsDiscardedAsAgentCredentialsChanged(_logger, refreshedCredentials.Did, refreshedCredentials.Service);
+                        Logger.RefreshedCredentialsDiscardedAsAgentCredentialsChanged(_logger, refreshedDid, refreshedCredentials.Service);
 
-                        return false;
+                        return new CredentialRefreshResult(CredentialRefreshStatus.Superseded);
                     }
 
                     StartTokenRefreshTimer();
@@ -3905,14 +4292,13 @@ public partial class AtProtoAgent
             }
             finally
             {
-                _credentialRefreshSemaphore.Release();
-
-                // A refresh which stopped the timer and then failed must not leave it stopped, otherwise a single failed or
-                // throwing call to RefreshCredentials() silently ends background refresh for the lifetime of the agent.
-                if (timerStopped && !succeeded)
+                // Once sent, the old token may have been spent. A queued timer callback must not present it again.
+                if (requestStarted && !succeeded)
                 {
-                    RestartTokenRefreshTimer(_backgroundRefreshRetryInterval, null);
+                    SuppressBackgroundRefresh(credentialGeneration);
                 }
+
+                _credentialRefreshSemaphore.Release();
 
                 // Raised outside the refresh semaphore so that a handler which calls back into the agent cannot deadlock it.
                 if (tokenRefreshFailedEventArgs is not null)
@@ -3926,15 +4312,93 @@ public partial class AtProtoAgent
             {
                 // A refresh of stored credentials on an agent which had no session starts one, so it is announced as a
                 // session starting before the credentials for it are notified. The notification is made even if that
-                // announcement fails, because the credentials are already live and the token they replaced is spent.
+                // announcement fails, because the credentials are already live and the token they replaced may be spent.
                 await RaiseSessionStartAndCredentialsUpdatedAsync(credentialsToNotify, sessionStartedByRefresh, cancellationToken, notificationTurn).ConfigureAwait(false);
             }
 
-            return true;
+            return new CredentialRefreshResult(CredentialRefreshStatus.Succeeded);
         }
         finally
         {
             FinishNotificationTurn(notificationTurn);
+        }
+    }
+
+    /// <summary>
+    /// Determines whether an exception describes a transport or discovery failure rather than a caller cancellation.
+    /// </summary>
+    private static bool IsRefreshPreparationFailure(Exception exception, CancellationToken cancellationToken) =>
+        exception is HttpRequestException or IOException or TimeoutException or JsonException ||
+        (exception is OperationCanceledException && !cancellationToken.IsCancellationRequested);
+
+    /// <summary>
+    /// Determines whether a token endpoint returned a successful HTTP status.
+    /// </summary>
+    private static bool IsSuccessfulTokenResponse(HttpStatusCode? statusCode) =>
+        statusCode is not null && (int)statusCode >= 200 && (int)statusCode < 300;
+
+    /// <summary>
+    /// Classifies a failed exchange without assuming a sent request was unprocessed.
+    /// </summary>
+    private static CredentialRefreshStatus GetRefreshFailureStatus(bool requestStarted, HttpStatusCode? statusCode)
+    {
+        if (!requestStarted)
+        {
+            return CredentialRefreshStatus.NotSent;
+        }
+
+        if (IsSuccessfulTokenResponse(statusCode))
+        {
+            return CredentialRefreshStatus.InvalidResponse;
+        }
+
+        if (statusCode is not null && (int)statusCode >= 400 && (int)statusCode < 500)
+        {
+            return CredentialRefreshStatus.Rejected;
+        }
+
+        return CredentialRefreshStatus.OutcomeUnknown;
+    }
+
+    /// <summary>
+    /// Creates a refresh failure from the OAuth client's captured exchange.
+    /// </summary>
+    private static CredentialRefreshResult CreateOAuthRefreshFailure(TokenResponseCapture response, Exception? exception = null)
+    {
+        AtErrorDetail? error = response.Error is null
+            ? null
+            : new AtErrorDetail(response.Error, response.ErrorDescription);
+
+        return new CredentialRefreshResult(
+            status: GetRefreshFailureStatus(response.RequestStarted, response.StatusCode),
+            statusCode: response.StatusCode,
+            error: error,
+            exception: exception);
+    }
+
+    /// <summary>
+    /// Prevents queued background work from reusing a credential whose exchange may have been sent.
+    /// </summary>
+    private void SuppressBackgroundRefresh(long credentialGeneration)
+    {
+        lock (_credentialLock)
+        {
+            if (_credentialGeneration == credentialGeneration)
+            {
+                _backgroundRefreshSuppressedGeneration = credentialGeneration;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Determines whether background refresh is suppressed for the current credential generation.
+    /// </summary>
+    private bool IsBackgroundRefreshSuppressed(long credentialGeneration)
+    {
+        lock (_credentialLock)
+        {
+            return _credentialGeneration == credentialGeneration &&
+                _backgroundRefreshSuppressedGeneration == credentialGeneration;
         }
     }
 
@@ -3974,13 +4438,14 @@ public partial class AtProtoAgent
     }
 
     /// <summary>
-    /// Returns a flag indicating whether the already recorded exchange of <paramref name="refreshToken"/> left the agent
+    /// Returns a flag indicating whether the already recorded exchange of <paramref name="refreshCredential"/> left the agent
     /// holding refreshed credentials.
     /// </summary>
-    /// <param name="refreshToken">The refresh token which has already been exchanged.</param>
-    /// <param name="tokenHash">The hash of <paramref name="refreshToken"/>, used for logging.</param>
+    /// <param name="refreshCredential">The credential which has already been exchanged.</param>
+    /// <param name="expectedDid">The expected account, if known.</param>
+    /// <param name="tokenHash">The hash of the refresh token, used for logging.</param>
     /// <returns>
-    ///   <see langword="true"/> if the agent credentials have moved on from <paramref name="refreshToken"/>, otherwise <see langword="false"/>.
+    ///   <see langword="true"/> if the agent holds newer credentials for the same binding, otherwise <see langword="false"/>.
     /// </returns>
     /// <remarks>
     /// <para>
@@ -3990,11 +4455,14 @@ public partial class AtProtoAgent
     ///   success would tell the caller it had been refreshed when it had not, and stop the background refresh retrying.
     /// </para>
     /// </remarks>
-    private bool HasExchangeOfRefreshTokenProducedNewCredentials(string refreshToken, string tokenHash)
+    private bool HasExchangeOfRefreshTokenProducedNewCredentials(RefreshCredential refreshCredential, Did? expectedDid, string tokenHash)
     {
         AccessCredentials? currentCredentials = Credentials;
 
-        if (currentCredentials is not null && !string.Equals(currentCredentials.RefreshToken, refreshToken, StringComparison.Ordinal))
+        if (currentCredentials is not null &&
+            (expectedDid is null || currentCredentials.Did == expectedDid) &&
+            HasMatchingCredentialBinding(currentCredentials, refreshCredential) &&
+            !string.Equals(currentCredentials.RefreshToken, refreshCredential.RefreshToken, StringComparison.Ordinal))
         {
             return true;
         }
@@ -4005,22 +4473,24 @@ public partial class AtProtoAgent
     }
 
     /// <summary>
-    /// Returns a flag indicating whether <paramref name="refreshToken"/> has already been exchanged for new credentials.
+    /// Returns a flag indicating whether <paramref name="refreshCredential"/> has already been exchanged for new credentials.
     /// </summary>
-    /// <param name="refreshToken">The refresh token about to be presented to the server.</param>
-    /// <param name="tokenHash">The hash of <paramref name="refreshToken"/>, used for logging.</param>
-    /// <returns><see langword="true"/> if <paramref name="refreshToken"/> has already been exchanged, otherwise <see langword="false"/>.</returns>
+    /// <param name="refreshCredential">The credential about to be presented to the server.</param>
+    /// <param name="tokenHash">The hash of the refresh token, used for logging.</param>
+    /// <returns><see langword="true"/> if the credential has already been exchanged, otherwise <see langword="false"/>.</returns>
     /// <remarks>
     /// <para>
-    ///   Refresh tokens are single use. When callers race to refresh the same credentials the loser of the race would otherwise
-    ///   present a token the winner has already spent, which fails and, on servers which revoke on reuse, can end the session.
+    ///   Refresh tokens can be single use. When callers race to refresh the same credentials the loser can present a token the
+    ///   winner has already spent, which fails and, on servers which revoke on reuse, can end the session.
     /// </para>
     /// </remarks>
-    private bool HasRefreshTokenAlreadyBeenExchanged(string refreshToken, string tokenHash)
+    private bool HasRefreshTokenAlreadyBeenExchanged(RefreshCredential refreshCredential, string tokenHash)
     {
+        ExchangedRefreshToken exchange = DescribeRefreshCredential(refreshCredential);
+
         lock (_exchangedRefreshTokenLock)
         {
-            if (!_exchangedRefreshTokens.Contains(refreshToken, StringComparer.Ordinal))
+            if (!_exchangedRefreshTokens.Contains(exchange))
             {
                 return false;
             }
@@ -4032,18 +4502,42 @@ public partial class AtProtoAgent
     }
 
     /// <summary>
-    /// Records that <paramref name="refreshToken"/> has been exchanged, so it is not presented again.
+    /// Identifies a refresh token without retaining its proof key in the exchange history.
     /// </summary>
-    /// <param name="refreshToken">The refresh token which has just been exchanged.</param>
-    private void RememberExchangedRefreshToken(string refreshToken)
-    {
-        lock (_exchangedRefreshTokenLock)
-        {
-            _exchangedRefreshTokens.Enqueue(refreshToken);
+    private static ExchangedRefreshToken DescribeRefreshCredential(RefreshCredential credential) =>
+        new(
+            credential.Service,
+            credential.AuthenticationType,
+            credential.RefreshToken,
+            credential is IDPoPBoundCredential dPoP ? HashToken(dPoP.DPoPProofKey) : null);
 
-            while (_exchangedRefreshTokens.Count > MaximumRememberedRefreshTokens)
+    /// <summary>
+    /// Records a completed exchange only for the session that sent it, so its token is not presented again.
+    /// </summary>
+    /// <param name="refreshCredential">The credential which has just been exchanged.</param>
+    /// <param name="expectedDid">The expected account, if known.</param>
+    /// <param name="expectedGeneration">The credential generation when the exchange began.</param>
+    private void RememberExchangedRefreshToken(RefreshCredential refreshCredential, Did? expectedDid, long expectedGeneration)
+    {
+        lock (_credentialLock)
+        {
+            if (_atProtoAgentDisposed ||
+                (_credentialGeneration != expectedGeneration &&
+                 (_credentials is not AccessCredentials current ||
+                  (expectedDid is not null && current.Did != expectedDid) ||
+                  !IsMatchingRefreshCredential(current, refreshCredential))))
             {
-                _exchangedRefreshTokens.Dequeue();
+                return;
+            }
+
+            lock (_exchangedRefreshTokenLock)
+            {
+                _exchangedRefreshTokens.Enqueue(DescribeRefreshCredential(refreshCredential));
+
+                while (_exchangedRefreshTokens.Count > MaximumRememberedRefreshTokens)
+                {
+                    _exchangedRefreshTokens.Dequeue();
+                }
             }
         }
     }
@@ -4075,6 +4569,7 @@ public partial class AtProtoAgent
         {
             _credentials = null;
             _credentialGeneration++;
+            ClearRefreshedCredentialHistory();
         }
     }
 
@@ -4090,7 +4585,9 @@ public partial class AtProtoAgent
             TimeSpan elapsed = Clock.GetElapsedTime(_credentialRefreshTimerScheduledAt);
             if (elapsed < _credentialRefreshTimerDueTime)
             {
-                _credentialRefreshTimer!.Change(_credentialRefreshTimerDueTime - elapsed, Timeout.InfiniteTimeSpan);
+                _credentialRefreshTimer!.Change(
+                    TimeSpan.FromMilliseconds(Math.Min((_credentialRefreshTimerDueTime - elapsed).TotalMilliseconds, int.MaxValue)),
+                    Timeout.InfiniteTimeSpan);
                 return;
             }
 
@@ -4103,40 +4600,50 @@ public partial class AtProtoAgent
     }
 
     /// <summary>
-    /// Refreshes the agent credentials on behalf of the refresh timer, restarting the timer if the refresh does not succeed.
+    /// Refreshes the agent credentials on behalf of the refresh timer.
     /// </summary>
     /// <returns>The task object representing the asynchronous operation.</returns>
     /// <remarks>
-    /// <para>
-    ///   A failed refresh must not leave the timer stopped, otherwise a single transient failure silently ends background
-    ///   refresh for the lifetime of the agent and the session expires.
-    /// </para>
+    /// <para>Only a failure before the token request was sent may be retried by the timer.</para>
     /// </remarks>
-    [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "A background refresh must not let any failure escape unobserved, and every failure is retried and logged.")]
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Background failures must be observed and logged without retrying an ambiguous exchange.")]
     private async Task BackgroundRefreshCredentials()
     {
-        bool refreshed = false;
-        Exception? exception = null;
+        AccessCredentials? credentials = Credentials;
+        if (credentials is null)
+        {
+            return;
+        }
 
+        CredentialRefreshResult result;
         try
         {
-            refreshed = await RefreshCredentials().ConfigureAwait(false);
+            result = await RefreshCurrentCredentials(
+                background: true,
+                credentials: credentials,
+                requiredAccessToken: null,
+                cancellationToken: CancellationToken.None).ConfigureAwait(false);
         }
-        catch (Exception ex)
+        catch (Exception exception) when (exception is not OutOfMemoryException)
         {
-            exception = ex;
+            Logger.BackgroundTokenRefreshThrew(_logger, exception);
+            return;
         }
 
-        if (!refreshed)
+        if (result.Status == CredentialRefreshStatus.NotSent)
         {
-            RestartTokenRefreshTimer(_backgroundRefreshRetryInterval, exception);
+            RestartTokenRefreshTimer(credentials, result.Exception);
+        }
+        else if (!result.Succeeded && result.Status != CredentialRefreshStatus.Superseded)
+        {
+            Logger.BackgroundTokenRefreshStopped(_logger, result.Status, result.Exception);
         }
     }
 
     /// <summary>
-    /// Restarts the token refresh timer after a failed background refresh, so the refresh is retried.
+    /// Schedules a safe retry or the next normal cycle after a pre-send background failure.
     /// </summary>
-    /// <param name="retryIn">The interval to wait before retrying.</param>
+    /// <param name="credentials">The credentials for which the failed attempt was started.</param>
     /// <param name="exception">The exception, if any, which caused the refresh to fail.</param>
     /// <remarks>
     /// <para>
@@ -4145,20 +4652,35 @@ public partial class AtProtoAgent
     ///   nothing to restart and background refresh would never run again.
     /// </para>
     /// </remarks>
-    private void RestartTokenRefreshTimer(TimeSpan retryIn, Exception? exception)
+    private void RestartTokenRefreshTimer(AccessCredentials credentials, Exception? exception)
     {
-        lock (_timerLock)
+        lock (_credentialLock)
         {
-            if (!_enableTokenRefresh || _atProtoAgentDisposed || Credentials is null)
+            if (!_enableTokenRefresh || _atProtoAgentDisposed || !ReferenceEquals(_credentials, credentials))
             {
                 return;
             }
 
-            EnsureTokenRefreshTimer();
+            lock (_timerLock)
+            {
+                _backgroundRefreshAttempts++;
+                int maximumAttempts = Options?.CredentialRefreshMaximumAttempts ?? 3;
+                TimeSpan retryIn;
+                if (_backgroundRefreshAttempts >= maximumAttempts)
+                {
+                    retryIn = Options?.CredentialRefreshFallbackInterval ?? AtProtoAgentOptions.s_defaultCredentialRefreshFallbackInterval;
+                    _backgroundRefreshAttempts = 0;
+                }
+                else
+                {
+                    int minutes = _backgroundRefreshAttempts >= 7 ? 60 : 1 << (_backgroundRefreshAttempts - 1);
+                    retryIn = TimeSpan.FromMinutes(Math.Min(minutes, 60));
+                }
 
-            ChangeRefreshTimer(retryIn);
+                ChangeRefreshTimer(retryIn);
 
-            Logger.BackgroundTokenRefreshFailed(_logger, CredentialRefreshTimerInterval, exception);
+                Logger.BackgroundTokenRefreshFailed(_logger, CredentialRefreshTimerInterval, exception);
+            }
         }
     }
 
@@ -4186,31 +4708,31 @@ public partial class AtProtoAgent
     private void ChangeRefreshTimer(TimeSpan dueTime)
     {
         EnsureTokenRefreshTimer();
-        CredentialRefreshTimerInterval = Math.Min(dueTime.TotalMilliseconds, int.MaxValue);
-        _credentialRefreshTimerDueTime = TimeSpan.FromMilliseconds(CredentialRefreshTimerInterval);
+        CredentialRefreshTimerInterval = dueTime.TotalMilliseconds;
+        _credentialRefreshTimerDueTime = dueTime;
         _credentialRefreshTimerScheduledAt = Clock.GetTimestamp();
         CredentialRefreshTimerEnabled = true;
-        _credentialRefreshTimer.Change(_credentialRefreshTimerDueTime, Timeout.InfiniteTimeSpan);
+        _credentialRefreshTimer.Change(
+            TimeSpan.FromMilliseconds(Math.Min(CredentialRefreshTimerInterval, int.MaxValue)),
+            Timeout.InfiniteTimeSpan);
     }
 
     private void StartTokenRefreshTimer()
     {
-        if (_enableTokenRefresh && Credentials is AccessCredentials accessCredentials && !string.IsNullOrEmpty(accessCredentials.AccessJwt))
+        if (_enableTokenRefresh && Credentials is AccessCredentials accessCredentials && !string.IsNullOrEmpty(accessCredentials.AccessToken))
         {
-            TimeSpan accessTokenExpiresIn = GetTimeToJwtTokenExpiry(accessCredentials.AccessJwt);
-
-            if (accessTokenExpiresIn.TotalSeconds <= 60)
+            TimeSpan refreshIn = Options?.CredentialRefreshFallbackInterval ?? AtProtoAgentOptions.s_defaultCredentialRefreshFallbackInterval;
+            if (accessCredentials.AuthenticationType == AuthenticationType.OAuth &&
+                accessCredentials.ExpiresOn != DateTimeOffset.MaxValue)
             {
-                // As we're about to expire, go refresh the token. Sixty seconds is included because the refresh
-                // interval below subtracts a minute, which at exactly sixty seconds would leave nothing to wait for.
-                ScheduleImmediateTokenRefresh();
-                return;
-            }
+                refreshIn = accessCredentials.ExpiresOn - Clock.GetUtcNow() - TimeSpan.FromMinutes(1);
 
-            TimeSpan refreshIn = _refreshAccessTokenInterval;
-            if (accessTokenExpiresIn < _refreshAccessTokenInterval)
-            {
-                refreshIn = accessTokenExpiresIn - new TimeSpan(0, 1, 0);
+                if (refreshIn <= TimeSpan.Zero)
+                {
+                    // Refresh already-expired or near-expiry credentials asynchronously, outside the refresh lock.
+                    ScheduleImmediateTokenRefresh();
+                    return;
+                }
             }
 
             lock (_timerLock)
@@ -4220,6 +4742,7 @@ public partial class AtProtoAgent
                     return;
                 }
 
+                _backgroundRefreshAttempts = 0;
                 ChangeRefreshTimer(refreshIn);
 
                 Logger.TokenRefreshTimerStarted(_logger, CredentialRefreshTimerInterval);
@@ -4269,6 +4792,7 @@ public partial class AtProtoAgent
                 return;
             }
 
+            _backgroundRefreshAttempts = 0;
             ChangeRefreshTimer(_immediateRefreshInterval);
 
             Logger.TokenRefreshTimerStarted(_logger, CredentialRefreshTimerInterval);
@@ -4306,37 +4830,4 @@ public partial class AtProtoAgent
         }
     }
 
-    [SuppressMessage("Security", "CA5404:Do not disable token validation checks", Justification = "PDSs do not issue JWTs with issuers whose signing key can be retrieved.")]
-    private static async Task<bool> ValidateJwtToken(string jwt, Did did, Uri service)
-    {
-        bool isValid = false;
-
-        // Disable issuer and signature validation because the Bluesky PDS implementation does not expose a
-        // .well-known/openid-configuration endpoint to retrieve the issuer and signing key from.
-
-        // Oauth token signature validation is done during the oauth flow.
-
-        TokenValidationParameters validationParameters = new()
-        {
-            ValidateAudience = true,
-            ValidAudience = $"did:web:{service.Host}",
-            ValidateIssuer = false,
-            ValidateIssuerSigningKey = false,
-            ValidateLifetime = true,
-            IssuerSigningKeyValidator = (securityKey, securityToken, validationParameters) => true,
-            SignatureValidator = (token, validationParameters) => new JsonWebToken(token)
-        };
-
-        JsonWebTokenHandler tokenHandler = new();
-        TokenValidationResult validationResult = await tokenHandler.ValidateTokenAsync(jwt, validationParameters).ConfigureAwait(false);
-
-        if (validationResult.IsValid)
-        {
-            // Validate the subject matches the expected DID. DIDs are case sensitive, so the comparison is ordinal
-            // rather than case insensitive, which would accept a token issued for a different identifier.
-            isValid = string.Equals((string?)validationResult.Claims.FirstOrDefault(c => c.Key == "sub").Value, did.ToString(), StringComparison.Ordinal);
-        }
-
-        return isValid;
-    }
 }

@@ -34,7 +34,7 @@ public partial class BlueskyAgent
             languages,
             countryCode,
             regionCode,
-            service: IsAuthenticated ? Service : ReadOnlyServiceUri,
+            service: HasCredentials ? Service : ReadOnlyServiceUri,
             accessCredentials: Credentials,
             httpClient: HttpClient,
             onCredentialsUpdated: InternalOnCredentialsUpdatedCallBack,

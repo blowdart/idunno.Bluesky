@@ -93,7 +93,7 @@ public class UnknownMetadataTests
         AccessCredentials credentials = new(
             service: TestServerBuilder.DefaultUri,
             authenticationType: AuthenticationType.UsernamePassword,
-            accessJwt: JwtBuilder.CreateJwt(repo, TestServerBuilder.DefaultUri.ToString()),
+            accessToken: JwtBuilder.CreateJwt(repo, TestServerBuilder.DefaultUri.ToString()),
             refreshToken: "refreshToken");
 
         using TestServer server = TestServerBuilder.CreateServer(TestServerBuilder.DefaultUri, async context =>

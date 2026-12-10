@@ -41,10 +41,11 @@ public class PlcLabelerIdentityTests
     {
         Service = TestServerBuilder.DefaultUri,
         Credentials = new AccessCredentials(
-            TestServerBuilder.DefaultUri,
-            AuthenticationType.UsernamePassword,
-            JwtBuilder.CreateJwt(s_did, TestServerBuilder.DefaultUri.ToString()),
-            "refreshToken")
+            service: TestServerBuilder.DefaultUri,
+            authenticationType: AuthenticationType.UsernamePassword,
+            accessToken: JwtBuilder.CreateJwt(s_did, TestServerBuilder.DefaultUri.ToString()),
+            refreshToken: "refreshToken",
+            did: s_did)
     };
 
     [Theory]
@@ -69,10 +70,11 @@ public class PlcLabelerIdentityTests
         });
         using BlueskyAgent agent = CreateAgent(server);
         agent.Credentials = new AccessCredentials(
-            TestServerBuilder.DefaultUri,
-            AuthenticationType.UsernamePassword,
-            token,
-            "refreshToken");
+            service: TestServerBuilder.DefaultUri,
+            authenticationType: AuthenticationType.UsernamePassword,
+            accessToken: token,
+            refreshToken: "refreshToken",
+            did: s_did);
 
         AtProtoHttpResult<EmptyResponse> result = await agent.RequestPlcOperationSignature(TestContext.Current.CancellationToken);
 
@@ -189,10 +191,11 @@ public class PlcLabelerIdentityTests
         using BlueskyAgent agent = CreateAgent(server);
         agent.Credentials = new DPoPAccessCredentials(
             service: TestServerBuilder.DefaultUri,
-            accessJwt: JwtBuilder.CreateJwt(s_did, TestServerBuilder.DefaultUri.ToString()),
+            accessToken: JwtBuilder.CreateJwt(s_did, TestServerBuilder.DefaultUri.ToString()),
             refreshToken: "refreshToken",
             dPoPProofKey: JsonWebKeys.CreateRsaJson(),
-            dPoPNonce: "nonce")
+            dPoPNonce: "nonce",
+            did: s_did)
         {
             RequestedScope = identityPermission ? "atproto identity:*" : "atproto"
         };
@@ -239,10 +242,11 @@ public class PlcLabelerIdentityTests
         using BlueskyAgent agent = CreateAgent(server);
         agent.Credentials = new DPoPAccessCredentials(
             service: TestServerBuilder.DefaultUri,
-            accessJwt: JwtBuilder.CreateJwt(s_did, TestServerBuilder.DefaultUri.ToString()),
+            accessToken: JwtBuilder.CreateJwt(s_did, TestServerBuilder.DefaultUri.ToString()),
             refreshToken: "refreshToken",
             dPoPProofKey: JsonWebKeys.CreateRsaJson(),
-            dPoPNonce: "nonce")
+            dPoPNonce: "nonce",
+            did: s_did)
         {
             RequestedScope = identityPermission ? "atproto identity:*" : "atproto"
         };
@@ -748,10 +752,11 @@ public class PlcLabelerIdentityTests
         {
             Service = TestServerBuilder.DefaultUri,
             Credentials = new AccessCredentials(
-                TestServerBuilder.DefaultUri,
-                AuthenticationType.UsernamePassword,
-                JwtBuilder.CreateJwt(s_did, TestServerBuilder.DefaultUri.ToString()),
-                "refreshToken")
+                service: TestServerBuilder.DefaultUri,
+                authenticationType: AuthenticationType.UsernamePassword,
+                accessToken: JwtBuilder.CreateJwt(s_did, TestServerBuilder.DefaultUri.ToString()),
+                refreshToken: "refreshToken",
+                did: s_did)
         };
 
         if (callerCancellation)

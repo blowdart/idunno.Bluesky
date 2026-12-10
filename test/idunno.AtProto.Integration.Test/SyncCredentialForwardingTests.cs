@@ -21,8 +21,9 @@ public class SyncCredentialForwardingTests
     private static AccessCredentials CreateCredentials(Uri? service = null) => new(
         service: service ?? TestServerBuilder.DefaultUri,
         authenticationType: AuthenticationType.UsernamePassword,
-        accessJwt: JwtBuilder.CreateJwt(s_did, TestServerBuilder.DefaultUri.ToString()),
-        refreshToken: "refreshToken");
+        accessToken: JwtBuilder.CreateJwt(s_did, TestServerBuilder.DefaultUri.ToString()),
+        refreshToken: "refreshToken",
+        did: s_did);
 
     private static string ResponseFor(string endpoint) => endpoint switch
     {
@@ -74,7 +75,7 @@ public class SyncCredentialForwardingTests
         Assert.NotNull(authorization);
         AuthenticationHeaderValue header = AuthenticationHeaderValue.Parse(authorization);
         Assert.Equal("Bearer", header.Scheme);
-        Assert.Equal(credentials.AccessJwt, header.Parameter);
+        Assert.Equal(credentials.AccessToken, header.Parameter);
     }
 
     [Theory]

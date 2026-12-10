@@ -145,7 +145,7 @@ public sealed class Program
 
             Debugger.Break();
 
-            if (agent.IsAuthenticated)
+            if (agent.HasCredentials)
             {
                 Console.WriteLine();
                 Console.WriteLine($"Credentials issued for   : {agent.Credentials.Service}");
@@ -153,9 +153,11 @@ public sealed class Program
 
                 string accessCredentialsHash;
 
-                accessCredentialsHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(agent.Credentials.AccessJwt)));
-                Console.WriteLine($"Access JWT hash          : {accessCredentialsHash}");
-                Console.WriteLine($"Access JWT expiry        : {agent.Credentials.ExpiresOn:G}");
+                accessCredentialsHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(agent.Credentials.AccessToken)));
+                Console.WriteLine($"Access token hash        : {accessCredentialsHash}");
+                Console.WriteLine(agent.Credentials.ExpiresOn == DateTimeOffset.MaxValue
+                    ? "Access token expiry      : unknown"
+                    : $"Access token expiry      : {agent.Credentials.ExpiresOn:G}");
 
                 DPoPAccessCredentials? accessCredentials = agent.Credentials as DPoPAccessCredentials;
                 Console.WriteLine($"DPoP Nonce               : {accessCredentials?.DPoPNonce}");
@@ -177,7 +179,7 @@ public sealed class Program
 
             agent.CredentialsUpdatedAsync = (eventArgs, cancellationToken) =>
             {
-                string updatedAccessCredentialsHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(agent.Credentials.AccessJwt)));
+                string updatedAccessCredentialsHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(agent.Credentials.AccessToken)));
                 Console.WriteLine($"Credentials updated      : {updatedAccessCredentialsHash}");
                 Console.WriteLine($"Credentials updated      : {agent.Credentials.ExpiresOn:G}");
 

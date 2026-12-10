@@ -48,7 +48,7 @@ public sealed class LabelerAgent : IDisposable
             throw new ArgumentException("The labeler service must be a root HTTPS URI without credentials, query, or fragment.", nameof(labelerService));
         }
 
-        if (!ownsAccountAgent && !accountAgent.IsAuthenticated)
+        if (!ownsAccountAgent && !accountAgent.HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }
@@ -389,7 +389,7 @@ public sealed class LabelerAgent : IDisposable
     /// <summary>Gets a service credential bound to the exact administration method.</summary>
     private Task<AtProtoHttpResult<ServiceCredential>> GetServiceCredential(string method, CancellationToken cancellationToken)
     {
-        if (!AccountAgent.IsAuthenticated)
+        if (!AccountAgent.HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }

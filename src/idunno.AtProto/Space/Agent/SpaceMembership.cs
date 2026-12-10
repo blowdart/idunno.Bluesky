@@ -30,7 +30,7 @@ public partial class AtProtoAgent
         ArgumentNullException.ThrowIfNull(space);
         ArgumentNullException.ThrowIfNull(members);
 
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }
@@ -69,7 +69,7 @@ public partial class AtProtoAgent
         ArgumentNullException.ThrowIfNull(space);
         ArgumentNullException.ThrowIfNull(dids);
 
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }
@@ -115,7 +115,7 @@ public partial class AtProtoAgent
             throw new ArgumentOutOfRangeException(nameof(limit), limit, "The limit must be between 1 and 1000.");
         }
 
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }

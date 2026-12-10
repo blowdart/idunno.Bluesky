@@ -24,7 +24,7 @@ public partial class BlueskyAgent
         ArgumentNullException.ThrowIfNull(batchedMessages);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(batchedMessages.Count, Maximum.BatchedMessages);
 
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }

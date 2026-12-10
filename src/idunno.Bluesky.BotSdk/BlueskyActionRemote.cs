@@ -204,7 +204,7 @@ internal sealed class BlueskyActionRemote(
         AtProtoHttpResult<PostView> result = await session.Agent.GetPostView(uri, cancellationToken: cancellationToken).ConfigureAwait(false);
         if (!result.Succeeded)
         {
-            throw new RemoteFailureException(result.StatusCode, result.AtErrorDetail?.Error, "checking an action target", retryMissing: true);
+            throw Failure(result, "checking an action target", retryMissing: true);
         }
 
         return result.Result;
@@ -306,9 +306,13 @@ internal sealed class BlueskyActionRemote(
     /// <typeparam name="T">The SDK response payload type.</typeparam>
     /// <param name="result">The unsuccessful SDK result.</param>
     /// <param name="operation">The operation being attempted.</param>
+    /// <param name="retryMissing">Whether an absent target is retryable because of indexing lag.</param>
     /// <returns>The classified remote failure.</returns>
     private static RemoteFailureException Failure<T>(
         AtProtoHttpResult<T> result,
-        string operation) =>
-        new(result.StatusCode, result.AtErrorDetail?.Error, operation);
+        string operation,
+        bool retryMissing = false) =>
+        result.CredentialRefresh is { } refresh
+            ? new RemoteFailureException(result.StatusCode, result.AtErrorDetail?.Error, operation, refresh)
+            : new RemoteFailureException(result.StatusCode, result.AtErrorDetail?.Error, operation, retryMissing);
 }

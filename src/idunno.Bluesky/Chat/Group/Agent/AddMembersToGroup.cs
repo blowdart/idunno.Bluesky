@@ -31,7 +31,7 @@ public partial class BlueskyAgent
         ICollection<Did> memberList = [.. members];
         ArgumentOutOfRangeException.ThrowIfZero(memberList.Count);
 
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }

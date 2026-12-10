@@ -102,7 +102,7 @@ public sealed partial class CircuitBlueskyClient(
             }
 
             if (agent.Credentials.ExpiresOn - TimeSpan.FromMinutes(5) < timeProvider.GetUtcNow() &&
-                !await agent.RefreshCredentials(cancellationToken: cancellationToken))
+                !(await agent.RefreshCredentials(cancellationToken: cancellationToken)).Succeeded)
             {
                 RefreshFailed(logger, did);
                 throw new AuthenticationException("Could not refresh your session. Sign in again.");

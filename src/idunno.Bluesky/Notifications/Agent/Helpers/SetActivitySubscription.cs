@@ -32,7 +32,7 @@ public partial class BlueskyAgent
             throw new ArgumentException("cannot be true if posts is false", nameof(replies));
         }
 
-        if (!IsAuthenticated)
+        if (!HasCredentials)
         {
             throw new AuthenticationRequiredException();
         }
