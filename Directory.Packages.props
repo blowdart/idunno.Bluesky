@@ -15,6 +15,7 @@
     <PackageVersion Include="Duende.IdentityModel.OidcClient" Version="7.1.1" />
     <PackageVersion Include="Duende.IdentityModel.OidcClient.Extensions" Version="7.1.1" />
     <PackageVersion Include="idunno.Security.Ssrf" Version="5.4.0" />
+    <PackageVersion Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
     <PackageVersion Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" Version="5.11.0-1.26425.128" />
     <PackageVersion Include="Microsoft.CodeCoverage" Version="18.12.0" />
     <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.12.0" />
@@ -93,7 +94,7 @@
     <PackageVersion Include="Microsoft.Extensions.Logging.Console" Version="10.0.0" />
     <PackageVersion Include="Microsoft.Extensions.Options.DataAnnotations" Version="10.0.0" />
     <PackageVersion Include="Microsoft.Extensions.Telemetry.Abstractions" Version="10.0.0" />
-    <PackageVersion Include="System.Formats.Cbor" Version="10.0.15" />
+    <PackageVersion Include="System.Formats.Cbor" Version="10.0.16" />
   </ItemGroup>
   <ItemGroup Condition="'$(TargetFramework)' == 'net11.0'">
     <PackageVersion Include="Microsoft.AspNetCore.Mvc.Testing" Version="11.0.0" />
@@ -112,5 +113,9 @@
     <PackageVersion Include="Microsoft.Extensions.Options.DataAnnotations" Version="11.0.0" />
     <PackageVersion Include="Microsoft.Extensions.Telemetry.Abstractions" Version="11.0.0" />
     <PackageVersion Include="System.Formats.Cbor" Version="11.0.0" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(IsTestProject)' == 'true' And ('$(TargetFramework)' == 'net8.0' Or '$(TargetFramework)' == 'net9.0')">
+    <!-- Test tooling brings in the 10.x JSON dependency; keep the library targets on their existing major version. -->
+    <PackageVersion Update="System.Text.Json" Version="10.0.16" />
   </ItemGroup>
 </Project>
