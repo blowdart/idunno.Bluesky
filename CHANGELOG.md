@@ -1,5 +1,13 @@
 # Version History
 
+## 9.0.1 - 2026-12-10
+
+### 🟢 Changed
+
+#### idunno.AtProto
+
+* Require security-patched `Microsoft.Bcl.Cryptography` and .NET 10 `System.Formats.Cbor` dependencies for [GHSA-jhxf-6qff-p2jg](https://github.com/advisories/GHSA-jhxf-6qff-p2jg).
+
 ## 9.0.0 - 2026-12-06
 
 🎉 **New** AT Protocol Spaces support for permissioned data and managed spaces. See the [Spaces public beta announcement](https://atproto.com/blog/the-spaces-public-beta-is-now-live).
