@@ -63,7 +63,11 @@ public sealed class ReplyActionHandler : IBotActionHandler
         }
         foreach (AtUri uri in new[] { expected.Reply!.Parent.Uri, expected.Reply.Root.Uri }.Distinct())
         {
-            PostView target = await remote.TargetAsync(uri, cancellationToken).ConfigureAwait(false);
+            PostView? target = await remote.TargetAsync(uri, cancellationToken).ConfigureAwait(false);
+            if (target is null)
+            {
+                return ActionRecords.TargetUnavailable;
+            }
             if (target.Viewer?.ReplyDisabled == true)
             {
                 return new BotActionResult(false, null, "server-confirmed reply restriction");
@@ -119,11 +123,14 @@ public sealed class LikeActionHandler : IBotActionHandler
         {
             return existing;
         }
-        PostView target = await remote.TargetAsync(action.SourceUri, cancellationToken).ConfigureAwait(false);
+        PostView? target = await remote.TargetAsync(action.SourceUri, cancellationToken).ConfigureAwait(false);
 
-        return target.Viewer?.Like is AtUri uri
-            ? new BotActionResult(true, uri.ToString(), "already liked")
-            : null;
+        return target switch
+        {
+            null => ActionRecords.TargetUnavailable,
+            { Viewer.Like: AtUri uri } => new BotActionResult(true, uri.ToString(), "already liked"),
+            _ => null
+        };
     }
 
     /// <inheritdoc/>
@@ -172,11 +179,14 @@ public sealed class RepostActionHandler : IBotActionHandler
         {
             return existing;
         }
-        PostView target = await remote.TargetAsync(action.SourceUri, cancellationToken).ConfigureAwait(false);
+        PostView? target = await remote.TargetAsync(action.SourceUri, cancellationToken).ConfigureAwait(false);
 
-        return target.Viewer?.Repost is AtUri uri
-            ? new BotActionResult(true, uri.ToString(), "already reposted")
-            : null;
+        return target switch
+        {
+            null => ActionRecords.TargetUnavailable,
+            { Viewer.Repost: AtUri uri } => new BotActionResult(true, uri.ToString(), "already reposted"),
+            _ => null
+        };
     }
 
     /// <inheritdoc/>
@@ -367,6 +377,12 @@ internal static class ActionRecords
     /// <returns>The successful reconciliation outcome at the fixed URI.</returns>
     public static BotActionResult Reconciled(BotAction action, IBotActionRemote remote) =>
         new(true, Uri(action, remote).ToString(), "reconciled existing record");
+
+    /// <summary>
+    /// Gets the terminal outcome for a target that the authenticated AppView successfully reported as having no view.
+    /// The reason deliberately does not claim the post was deleted or that the author blocked the bot.
+    /// </summary>
+    public static BotActionResult TargetUnavailable { get; } = new(false, null, "target unavailable to the bot account");
 
     /// <summary>Verifies uncertain likes and reposts before any retry can overwrite their fixed URI.</summary>
     /// <param name="action">The saved complete intent and attempt status.</param>
