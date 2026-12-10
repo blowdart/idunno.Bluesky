@@ -36,6 +36,10 @@
     </PackageReference>
   </ItemGroup>
 
+  <ItemGroup Condition="'$(TargetFramework)' == 'net8.0' Or '$(TargetFramework)' == 'net9.0'">
+    <PackageReference Include="System.Text.Json" />
+  </ItemGroup>
+
   <ItemGroup>
     <None Include="..\..\testconfig.json" Link="testconfig.json">
       <CopyToOutputDirectory>Always</CopyToOutputDirectory>

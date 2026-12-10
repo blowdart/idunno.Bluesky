@@ -131,6 +131,11 @@ Microsoft.Extensions.Diagnostics.Testing and Microsoft.Extensions.TimeProvider.T
 The labeler tests also use Microsoft.Extensions.TimeProvider.Testing (MIT).
 This is a test-only dependency and is not distributed in the labeler packages.
 
+The AT Protocol client directly references Microsoft.Bcl.Cryptography (MIT)
+to require a security-patched dependency, and uses System.Formats.Cbor (MIT).
+The .NET 8 and .NET 9 test projects pin System.Text.Json (MIT) from the test
+tooling's dependency graph; this does not change the libraries' JSON dependency.
+
 Component                                                License
 -------------------------------------------------------  ----------
 Blake3.Managed                                           MIT
