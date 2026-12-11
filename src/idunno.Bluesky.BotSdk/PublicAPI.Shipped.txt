@@ -159,7 +159,7 @@ idunno.Bluesky.BotSdk.IBotActionRemote.CreateRecordAsync(idunno.Bluesky.BotSdk.B
 idunno.Bluesky.BotSdk.IBotActionRemote.FindListMemberAsync(idunno.AtProto.AtUri! listUri, idunno.AtProto.Did! author, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<string?>!
 idunno.Bluesky.BotSdk.IBotActionRemote.FindRecordAsync(idunno.Bluesky.BotSdk.BotAction! action, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<string?>!
 idunno.Bluesky.BotSdk.IBotActionRemote.HasBookmarkAsync(idunno.AtProto.AtUri! uri, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<bool>!
-idunno.Bluesky.BotSdk.IBotActionRemote.TargetAsync(idunno.AtProto.AtUri! uri, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<idunno.Bluesky.Feed.PostView!>!
+idunno.Bluesky.BotSdk.IBotActionRemote.TargetAsync(idunno.AtProto.AtUri! uri, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<idunno.Bluesky.Feed.PostView?>!
 idunno.Bluesky.BotSdk.IBotPolicy
 idunno.Bluesky.BotSdk.IBotPolicy.Evaluate(idunno.AtProto.Jetstream.JetstreamEvent! item, System.DateTimeOffset startedAt) -> System.Collections.Generic.IReadOnlyList<idunno.Bluesky.BotSdk.BotAction!>!
 idunno.Bluesky.BotSdk.LikeActionHandler

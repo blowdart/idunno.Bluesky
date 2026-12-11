@@ -1,3 +1,1 @@
 #nullable enable
-*REMOVED*idunno.Bluesky.BotSdk.IBotActionRemote.TargetAsync(idunno.AtProto.AtUri! uri, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<idunno.Bluesky.Feed.PostView!>!
-idunno.Bluesky.BotSdk.IBotActionRemote.TargetAsync(idunno.AtProto.AtUri! uri, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<idunno.Bluesky.Feed.PostView?>!

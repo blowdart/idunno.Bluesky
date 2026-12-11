@@ -1,6 +1,6 @@
 # Version History
 
-## 9.0.2 - **unreleased**
+## 9.0.2 - 2026-12-11
 
 ### ⚠️ Breaking Changes
 
