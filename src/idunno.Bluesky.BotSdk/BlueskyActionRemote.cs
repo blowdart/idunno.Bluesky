@@ -197,17 +197,23 @@ internal sealed class BlueskyActionRemote(
     }
 
     /// <inheritdoc/>
-    public async Task<PostView> TargetAsync(
+    public async Task<PostView?> TargetAsync(
         AtUri uri,
         CancellationToken cancellationToken)
     {
-        AtProtoHttpResult<PostView> result = await session.Agent.GetPostView(uri, cancellationToken: cancellationToken).ConfigureAwait(false);
+        // Read getPosts directly so a successfully decoded empty result is distinguishable from
+        // an unsuccessful or undecodable response, which GetPostView reports the same way.
+        AtProtoHttpResult<IReadOnlyCollection<PostView>> result = await session.Agent.GetPosts(
+            [uri],
+            cancellationToken: cancellationToken).ConfigureAwait(false);
         if (!result.Succeeded)
         {
             throw new RemoteFailureException(result.StatusCode, result.AtErrorDetail?.Error, "checking an action target", retryMissing: true);
         }
 
-        return result.Result;
+        // An empty view is not evidence of deletion or blocking; the authenticated AppView
+        // simply does not show this post to the bot account.
+        return result.Result.FirstOrDefault();
     }
 
     /// <inheritdoc/>
