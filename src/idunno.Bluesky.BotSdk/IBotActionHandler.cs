@@ -91,8 +91,14 @@ public interface IBotActionRemote
     /// <summary>Reads the source post and current viewer state without treating AppView absence as definitive deletion.</summary>
     /// <param name="uri">The post URI.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
-    /// <returns>The post view.</returns>
-    Task<PostView> TargetAsync(
+    /// <returns>
+    /// The post view, or <see langword="null"/> when the authenticated AppView lookup succeeds but returns no view of the post.
+    /// </returns>
+    /// <remarks>
+    /// <para>A <see langword="null"/> result means the target is unavailable to the bot account. It does not identify why:
+    /// the post may be deleted, not yet indexed, hidden by a block, or otherwise unavailable. Unsuccessful lookups throw instead.</para>
+    /// </remarks>
+    Task<PostView?> TargetAsync(
         AtUri uri,
         CancellationToken cancellationToken);
 

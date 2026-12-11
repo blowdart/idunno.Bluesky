@@ -237,8 +237,8 @@ public abstract partial class RelationalProviderTests
         public Task<string?> FindRecordAsync(BotAction action, CancellationToken cancellationToken) =>
             Task.FromResult(Saved is null ? null : JsonSerializer.Serialize(Saved, BotJson.Post));
 
-        public Task<PostView> TargetAsync(AtUri uri, CancellationToken cancellationToken) =>
-            Task.FromResult(TestRecords.View(uri, Restricted));
+        public Task<PostView?> TargetAsync(AtUri uri, CancellationToken cancellationToken) =>
+            Task.FromResult<PostView?>(TestRecords.View(uri, Restricted));
 
         public Task<BotActionResult> CreateRecordAsync(BotAction action, CancellationToken cancellationToken)
         {
