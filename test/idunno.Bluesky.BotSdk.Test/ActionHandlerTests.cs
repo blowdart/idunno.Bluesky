@@ -365,6 +365,88 @@ public sealed class ActionHandlerTests
         Assert.Null(await store.Database.NextWorkAsync(CancellationToken.None));
     }
 
+    /// <summary>Completes a built-in action as not sent when the authenticated target view is empty, after any fixed-key check proves absence.</summary>
+    /// <param name="kind">The built-in action kind that checks its target view.</param>
+    /// <param name="uncertain">Whether an earlier write attempt left the action uncertain.</param>
+    [Theory]
+    [InlineData("reply", false)]
+    [InlineData("reply", true)]
+    [InlineData("like", false)]
+    [InlineData("like", true)]
+    [InlineData("repost", false)]
+    [InlineData("repost", true)]
+    public async Task UnavailableTargetCompletesAsNotSent(string kind, bool uncertain)
+    {
+        await using Store store = await Store.CreateAsync();
+        BotAction action = Create(kind);
+        await store.Database.HandleAsync(11, [action], null, CancellationToken.None);
+        if (uncertain)
+        {
+            await store.Database.MarkAttemptAsync(action, CancellationToken.None);
+            action = action with { Status = "uncertain" };
+        }
+        FakeRemote remote = new() { TargetUnavailable = true };
+        ActionStatistics statistics = new(TestRecords.Start);
+        ActionDispatcher dispatcher = new(
+            store.Database,
+            store.Options,
+            NullLogger<ActionDispatcher>.Instance,
+            statistics,
+            TestRecords.Handlers());
+
+        await dispatcher.SendAsync(action, remote, CancellationToken.None);
+
+        Assert.Equal(0, remote.Writes);
+        Assert.Equal(1, remote.TargetReads);
+        Assert.Null(await store.Database.NextWorkAsync(CancellationToken.None));
+        BotOperationalSnapshot snapshot = await store.Database.GetOperationalSnapshotAsync(CancellationToken.None);
+        Assert.Equal(1, snapshot.RejectedActions);
+        Assert.Equal(0, snapshot.SentActions);
+        Assert.StartsWith("0 actions completed since ", statistics.Summary);
+    }
+
+    /// <summary>Checks an uncertain reply's saved key before an unavailable target can complete it as not sent.</summary>
+    /// <param name="inconclusive">Whether the fixed-key check fails instead of finding the accepted reply.</param>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task UncertainReplyChecksSavedKeyBeforeUnavailableTarget(bool inconclusive)
+    {
+        await using Store store = await Store.CreateAsync();
+        BotAction action = Create("reply");
+        await store.Database.HandleAsync(11, [action], null, CancellationToken.None);
+        await store.Database.MarkAttemptAsync(action, CancellationToken.None);
+        FakeRemote remote = new()
+        {
+            Record = action.RecordJson,
+            TargetUnavailable = true,
+            FailRead = inconclusive
+        };
+        ActionDispatcher dispatcher = new(
+            store.Database,
+            store.Options,
+            NullLogger<ActionDispatcher>.Instance,
+            new ActionStatistics(TestRecords.Start),
+            TestRecords.Handlers());
+
+        if (inconclusive)
+        {
+            await Assert.ThrowsAsync<HttpRequestException>(() =>
+                dispatcher.SendAsync(action with { Status = "uncertain" }, remote, CancellationToken.None));
+            Assert.Equal("uncertain", (await store.Database.NextWorkAsync(CancellationToken.None))!.Status);
+        }
+        else
+        {
+            await dispatcher.SendAsync(action with { Status = "uncertain" }, remote, CancellationToken.None);
+            Assert.Null(await store.Database.NextWorkAsync(CancellationToken.None));
+            BotOperationalSnapshot snapshot = await store.Database.GetOperationalSnapshotAsync(CancellationToken.None);
+            Assert.Equal(1, snapshot.SentActions);
+            Assert.Equal(0, snapshot.RejectedActions);
+        }
+        Assert.Equal(0, remote.Writes);
+        Assert.Equal(0, remote.TargetReads);
+    }
+
     private static StrongReference Source() => new(
         TestRecords.Work().SourceUri,
         new Cid(TestRecords.CidValue));
@@ -510,6 +592,8 @@ public sealed class ActionHandlerTests
         public string? ListMember { get; set; }
         public bool LoseResponse { get; set; }
         public bool FailRead { get; set; }
+        public bool TargetUnavailable { get; set; }
+        public int TargetReads { get; private set; }
         public int Writes { get; private set; }
 
         public Task<string?> FindRecordAsync(BotAction action, CancellationToken cancellationToken)
@@ -527,11 +611,12 @@ public sealed class ActionHandlerTests
             return Task.FromResult(new BotActionResult(true, ActionRecords.Uri(action, this).ToString(), "created"));
         }
 
-        public Task<PostView> TargetAsync(AtUri uri, CancellationToken cancellationToken)
+        public Task<PostView?> TargetAsync(AtUri uri, CancellationToken cancellationToken)
         {
             Read();
+            TargetReads++;
 
-            return Task.FromResult(TestRecords.View(uri));
+            return Task.FromResult(TargetUnavailable ? null : TestRecords.View(uri));
         }
 
         public Task<bool> HasBookmarkAsync(AtUri uri, CancellationToken cancellationToken)

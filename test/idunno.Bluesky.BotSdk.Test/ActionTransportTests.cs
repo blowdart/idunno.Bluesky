@@ -7,9 +7,11 @@ using System.Text.Json;
 
 using idunno.AtProto;
 using idunno.AtProto.Authentication;
+using idunno.AtProto.Jetstream.Archive;
 using idunno.AtProto.Repo;
 using idunno.Bluesky;
 using idunno.Bluesky.BotSdk.DataProviders;
+using idunno.Bluesky.Feed;
 
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
@@ -272,7 +274,7 @@ public sealed class ActionTransportTests
             loginRequests++;
             return Task.FromResult(Json(new { error = "InvalidRequest" }, HttpStatusCode.BadRequest));
         });
-        BlueskyAgent agent = new(new ClientFactory(handler), new BlueskyAgentOptions { EnableBackgroundTokenRefresh = false });
+        BlueskyAgent agent = new(new FixtureClientFactory(handler), new BlueskyAgentOptions { EnableBackgroundTokenRefresh = false });
         using BlueskySession session = new(
             agent: agent,
             database: database,
@@ -389,6 +391,165 @@ public sealed class ActionTransportTests
         Assert.Contains("curation list", error.Message);
     }
 
+    /// <summary>Reports a successful empty authenticated post lookup as an unavailable target rather than a remote failure.</summary>
+    [Fact]
+    public async Task EmptyTargetLookupIsUnavailable()
+    {
+        using Transport transport = new(request =>
+        {
+            Assert.EndsWith("/xrpc/app.bsky.feed.getPosts", request.RequestUri!.AbsolutePath, StringComparison.Ordinal);
+
+            return Task.FromResult(Json(new { posts = Array.Empty<object>() }));
+        });
+        await transport.AuthenticateAsync();
+
+        Assert.Null(await transport.Remote.TargetAsync(TestRecords.Work().SourceUri, CancellationToken.None));
+    }
+
+    /// <summary>Keeps the existing indexing-lag retry classification for explicit missing-target errors.</summary>
+    /// <param name="status">The unsuccessful lookup status.</param>
+    [Theory]
+    [InlineData(HttpStatusCode.BadRequest)]
+    [InlineData(HttpStatusCode.NotFound)]
+    public async Task MissingTargetErrorRemainsRetryable(HttpStatusCode status)
+    {
+        using Transport transport = new(_ =>
+            Task.FromResult(Json(new { error = "NotFound", message = "Post not found" }, status)));
+        await transport.AuthenticateAsync();
+
+        RemoteFailureException failure = await Assert.ThrowsAsync<RemoteFailureException>(() =>
+            transport.Remote.TargetAsync(TestRecords.Work().SourceUri, CancellationToken.None));
+        Assert.Equal(status, failure.Status);
+        Assert.True(failure.Retryable);
+    }
+
+    /// <summary>
+    /// Completes a queued reply as not sent when its parent or thread root lookup returns an empty HTTP 200 view,
+    /// then sends the next queued action instead of stopping the sender.
+    /// </summary>
+    /// <param name="unavailable">Which reply reference the authenticated AppView omits.</param>
+    [Theory]
+    [InlineData("parent")]
+    [InlineData("root")]
+    public async Task SenderContinuesAfterReplyTargetIsUnavailable(string unavailable)
+    {
+        FakeTimeProvider time = new(TestRecords.Start);
+        BotOptions options = TestRecords.Options();
+        options.DeveloperMode = false;
+        InMemoryDatabaseProvider database = new(options, time, NullLogger<InMemoryDatabaseProvider>.Instance);
+        await database.InitializeAsync(CancellationToken.None);
+        await database.AcquireOrRenewAsync(CancellationToken.None);
+        time.Advance(TimeSpan.FromSeconds(40));
+        await database.LoadStateAsync(CancellationToken.None);
+        await database.SaveRequestAsync(new SnapshotRequest { AfterSeq = 10 }, CancellationToken.None);
+
+        StrongReference parent = Source();
+        StrongReference root = new(
+            new AtUri($"at://{TestRecords.AuthorDid}/app.bsky.feed.post/3mjfhkjsshs1q"),
+            new Cid(TestRecords.CidValue));
+        StrongReference visible = new(
+            new AtUri($"at://{TestRecords.AuthorDid}/app.bsky.feed.post/3mjfhkjsshs3q"),
+            new Cid(TestRecords.CidValue));
+        BotAction reply = TestRecords.Work(new ReplyReferences(parent, root));
+        BotAction like = BotActions.Like(visible, 12, TestRecords.Start);
+        await database.HandleAsync(11, [reply], null, CancellationToken.None);
+        await database.HandleAsync(12, [like], null, CancellationToken.None);
+        AtUri hidden = unavailable == "parent" ? parent.Uri : root.Uri;
+        List<string> lookups = [];
+        List<string> writes = [];
+
+        using Transport transport = new(
+            async request =>
+            {
+                string path = request.RequestUri!.AbsolutePath;
+                if (path.EndsWith("/xrpc/app.bsky.feed.getPosts", StringComparison.Ordinal))
+                {
+                    string requested = Uri.UnescapeDataString(request.RequestUri.Query.Split("uris=")[1].Split('&')[0]);
+                    lookups.Add(requested);
+
+                    return requested == hidden.ToString()
+                        ? Json(new { posts = Array.Empty<object>() })
+                        : Json(new { posts = new[] { PostView(requested) } });
+                }
+                if (path.EndsWith("/xrpc/com.atproto.repo.createRecord", StringComparison.Ordinal))
+                {
+                    using JsonDocument body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync());
+                    string collection = body.RootElement.GetProperty("collection").GetString()!;
+                    string key = body.RootElement.GetProperty("rkey").GetString()!;
+                    writes.Add(collection);
+
+                    return Json(new { uri = $"at://{TestRecords.BotDid}/{collection}/{key}", cid = TestRecords.CidValue });
+                }
+
+                throw new InvalidOperationException($"Unexpected request to {request.RequestUri}.");
+            },
+            database,
+            options);
+        await transport.AuthenticateAsync();
+        WorkerHealth health = new(time);
+        using Ownership ownership = new();
+        using SenderWorker sender = new(
+            database: database,
+            ownership: ownership,
+            options: options,
+            dispatcher: new ActionDispatcher(
+                database,
+                options,
+                NullLogger<ActionDispatcher>.Instance,
+                new ActionStatistics(TestRecords.Start),
+                TestRecords.Handlers()),
+            health: health,
+            httpClientFactory: new BotHttpClientFactory(transport.ClientFactory),
+            vault: new CredentialVault(options),
+            loggerFactory: NullLoggerFactory.Instance,
+            logger: NullLogger<SenderWorker>.Instance,
+            time: time);
+
+        // Request shutdown up front: each iteration still processes its work with the active token, and
+        // only its final idle wait observes shutdown. Any escaped action failure surfaces instead.
+        using CancellationTokenSource stopping = new();
+        await stopping.CancelAsync();
+        for (int iteration = 0; iteration < 2; iteration++)
+        {
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => sender.ProcessIterationAsync(
+                session: transport.Session,
+                remote: transport.Remote,
+                nextPrune: time.GetUtcNow().AddHours(1),
+                stoppingToken: stopping.Token,
+                leaseToken: CancellationToken.None,
+                activeToken: CancellationToken.None));
+
+            BotOperationalSnapshot snapshot = await database.GetOperationalSnapshotAsync(CancellationToken.None);
+            Assert.Equal(1, snapshot.RejectedActions);
+            Assert.Equal(iteration, snapshot.SentActions);
+            Assert.Equal(1 - iteration, snapshot.PendingActions);
+            Assert.Equal(0, snapshot.UncertainActions);
+        }
+
+        Assert.Equal(["app.bsky.feed.like"], writes);
+        Assert.Contains(hidden.ToString(), lookups);
+        Assert.Equal(visible.Uri.ToString(), lookups[^1]);
+        Assert.Null(await database.NextWorkAsync(CancellationToken.None));
+    }
+
+    /// <summary>Builds a minimal AppView post view for a visible synthetic target.</summary>
+    /// <param name="uri">The requested post URI.</param>
+    /// <returns>The synthetic post view body.</returns>
+    private static object PostView(string uri) => new
+    {
+        uri,
+        cid = TestRecords.CidValue,
+        author = new { did = TestRecords.AuthorDid, handle = "author.example.test" },
+        record = new Dictionary<string, object>
+        {
+            ["$type"] = "app.bsky.feed.post",
+            ["text"] = "Example post",
+            ["createdAt"] = TestRecords.Start
+        },
+        indexedAt = TestRecords.Start,
+        viewer = new { }
+    };
+
     /// <summary>Produces a realistic list response for generated SDK decoding without real network access.</summary>
     /// <param name="list">The requested list URI.</param>
     /// <param name="items">The memberships returned on this page.</param>
@@ -459,22 +620,29 @@ public sealed class ActionTransportTests
     private sealed class Transport : IDisposable
     {
         private readonly Handler _handler;
-        private readonly BlueskySession _session;
+        public BlueskySession Session { get; }
         public BlueskyActionRemote Remote { get; }
+        public IHttpClientFactory ClientFactory { get; }
 
         /// <summary>Initializes a new instance of the transport fixture without opening storage or network connections.</summary>
         /// <param name="send">The synthetic server response callback.</param>
-        public Transport(Func<HttpRequestMessage, Task<HttpResponseMessage>> send)
+        /// <param name="database">The provider shared with a sender under test, or <see langword="null"/> for an unused one.</param>
+        /// <param name="options">The bot options shared with a sender under test, or <see langword="null"/> for defaults.</param>
+        public Transport(
+            Func<HttpRequestMessage, Task<HttpResponseMessage>> send,
+            IDatabaseProvider? database = null,
+            BotOptions? options = null)
         {
             _handler = new Handler(send);
-            BotOptions options = TestRecords.Options();
-            BlueskyAgent agent = new(new ClientFactory(_handler), new BlueskyAgentOptions
+            options ??= TestRecords.Options();
+            ClientFactory = new FixtureClientFactory(_handler);
+            BlueskyAgent agent = new(ClientFactory, new BlueskyAgentOptions
             {
                 EnableBackgroundTokenRefresh = false
             });
-            _session = new BlueskySession(
+            Session = new BlueskySession(
                 agent,
-                new SqliteDatabaseProvider(
+                database ?? new SqliteDatabaseProvider(
                     "Data Source=unused-transport-test.db",
                     options,
                     TimeProvider.System,
@@ -483,9 +651,9 @@ public sealed class ActionTransportTests
                 options,
                 NullLogger<BlueskySession>.Instance);
             Remote = new BlueskyActionRemote(
-                _session,
+                Session,
                 options,
-                new ClientFactory(_handler));
+                ClientFactory);
         }
 
         public async Task AuthenticateAsync()
@@ -496,12 +664,12 @@ public sealed class ActionTransportTests
                 "opaque-access-token",
                 "synthetic-refresh-token",
                 new Did(TestRecords.BotDid));
-            await _session.Agent.Login(credentials);
+            await Session.Agent.Login(credentials);
         }
 
         public void Dispose()
         {
-            _session.Dispose();
+            Session.Dispose();
             _handler.Dispose();
         }
     }
@@ -518,7 +686,7 @@ public sealed class ActionTransportTests
 
     /// <summary>Shares the fixture-owned transport across SDK clients without disposing it prematurely.</summary>
     /// <param name="handler">The fixture-owned HTTP handler.</param>
-    private sealed class ClientFactory(HttpMessageHandler handler) : IHttpClientFactory
+    private sealed class FixtureClientFactory(HttpMessageHandler handler) : IHttpClientFactory
     {
         public HttpClient CreateClient(string name) => new(handler, disposeHandler: false);
     }

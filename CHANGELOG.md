@@ -25,14 +25,32 @@
 
 ### 🟢 Changed
 
-#### idunno.AtProto
-
-* Require security-patched `Microsoft.Bcl.Cryptography` and .NET 10 `System.Formats.Cbor` dependencies for GHSA-jhxf-6qff-p2jg.
-
 #### Samples
 
 * Display access-token expiry from authentication metadata without decoding the token, and demonstrate background refresh without modifying the agent's internal timer.
 * Preserve stored credentials on nonterminal refresh failures in the agent-events and React BFF samples; the BFF does not automatically repeat exchanges with uncertain outcomes.
+
+## 9.0.2 - 2026-12-11
+
+### ⚠️ Breaking Changes
+
+#### idunno.Bluesky.BotSdk
+
+* `IBotActionRemote.TargetAsync` now returns `Task<PostView?>`. It returns `null` when the authenticated AppView lookup succeeds but returns no view of the post. Custom handlers and custom `IBotActionRemote` implementations must handle `null`.
+
+### ✅ Fixed
+
+#### idunno.Bluesky.BotSdk
+
+* A reply, like or repost whose target, reply parent or thread root the bot cannot see is now completed as not sent instead of stopping the sender. For example, an author might block the bot after a reply is queued. Uncertain writes still check their saved record key first.
+
+## 9.0.1 - 2026-12-10
+
+### 🟢 Changed
+
+#### idunno.AtProto
+
+* Require security-patched `Microsoft.Bcl.Cryptography` and .NET 10 `System.Formats.Cbor` dependencies for [GHSA-jhxf-6qff-p2jg](https://github.com/advisories/GHSA-jhxf-6qff-p2jg).
 
 ## 9.0.0 - 2026-12-06
 
