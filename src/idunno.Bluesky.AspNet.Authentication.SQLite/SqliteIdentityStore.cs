@@ -22,8 +22,10 @@ namespace idunno.Bluesky.AspNet.Authentication.SQLite;
 /// </summary>
 public class SqliteIdentityStore : IIdentityStore
 {
-    private const string IdentitiesTable = "idunno_bluesky_identities";
-    private const string RefreshLocksTable = "idunno_bluesky_refresh_locks";
+    private const string IdentitiesTable = "idunno_bluesky_sign_in_records";
+    private const string RefreshLocksTable = "idunno_bluesky_record_refresh_locks";
+    private const string LegacyIdentitiesTable = "idunno_bluesky_identities";
+    private const string LegacyRefreshLocksTable = "idunno_bluesky_refresh_locks";
 
     private static readonly TimeSpan s_defaultEntryTimeToLive = TimeSpan.FromDays(7);
     private static readonly TimeSpan s_defaultRefreshLockLength = TimeSpan.FromSeconds(90);
@@ -35,6 +37,7 @@ public class SqliteIdentityStore : IIdentityStore
     private readonly ExpiredEntrySweepThrottle _sweepThrottle;
     private readonly BlueskyAuthenticationMetrics _metrics;
     private readonly ILogger _logger;
+    private readonly StoreSchemaInitializer _schema = SqliteSchema.Create();
     private readonly TimeProvider _timeProvider;
 
     /// <summary>
@@ -141,33 +144,33 @@ public class SqliteIdentityStore : IIdentityStore
     /// </summary>
     /// <param name="claimsIdentity">The identity to add.</param>
     /// <param name="cancellationToken">A cancellation token.</param>
-    /// <returns>A task representing the asynchronous operation.</returns>
+    /// <returns>The key assigned to the new sign-in record.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="claimsIdentity"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException">Thrown when <paramref name="claimsIdentity"/> has no valid DID claim.</exception>
-    public async Task Add(ClaimsIdentity claimsIdentity, CancellationToken cancellationToken = default)
+    public async Task<Guid> Add(ClaimsIdentity claimsIdentity, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(claimsIdentity);
 
         long startTimestamp = Stopwatch.GetTimestamp();
-        await StoreIdentity(claimsIdentity, nameof(claimsIdentity), cancellationToken).ConfigureAwait(false);
+        Guid recordKey = Guid.NewGuid();
+        ClaimsIdentity recordIdentity = IdentityStoreClaims.ForNewRecord(claimsIdentity, recordKey);
+        await StoreIdentity(recordKey, recordIdentity, 0, nameof(claimsIdentity), cancellationToken).ConfigureAwait(false);
         _metrics.RecordIdentityStoreOperation(BlueskyAuthenticationMetrics.IdentityStoreOperationAdd, startTimestamp);
+        return recordKey;
     }
 
     /// <summary>
-    /// Gets the identity stored for <paramref name="did"/>.
+    /// Gets the identity stored for <paramref name="recordKey"/>.
     /// </summary>
-    /// <param name="did">The DID whose identity should be retrieved.</param>
+    /// <param name="recordKey">The key of the sign-in record to retrieve.</param>
     /// <param name="cancellationToken">A cancellation token.</param>
     /// <returns>The stored identity, or <see langword="null"/> when no unexpired readable identity exists.</returns>
-    /// <exception cref="ArgumentNullException">Thrown when <paramref name="did"/> is <see langword="null"/>.</exception>
-    public async Task<ClaimsIdentity?> GetIdentity(Did did, CancellationToken cancellationToken = default)
+    public async Task<ClaimsIdentity?> GetIdentity(Guid recordKey, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(did);
-
         long startTimestamp = Stopwatch.GetTimestamp();
         try
         {
-            return await GetIdentityCore(did, cancellationToken).ConfigureAwait(false);
+            return await GetIdentityCore(recordKey, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
@@ -176,57 +179,94 @@ public class SqliteIdentityStore : IIdentityStore
     }
 
     /// <summary>
-    /// Removes the identity stored for <paramref name="did"/>.
+    /// Removes the identity stored for <paramref name="recordKey"/>.
     /// </summary>
-    /// <param name="did">The DID whose identity should be removed.</param>
+    /// <param name="recordKey">The key of the sign-in record to remove.</param>
     /// <param name="cancellationToken">A cancellation token.</param>
     /// <returns>A task representing the asynchronous operation.</returns>
-    /// <exception cref="ArgumentNullException">Thrown when <paramref name="did"/> is <see langword="null"/>.</exception>
-    public async Task Remove(Did did, CancellationToken cancellationToken = default)
+    public async Task Remove(Guid recordKey, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(did);
-
         long startTimestamp = Stopwatch.GetTimestamp();
 
         using SqliteConnection connection = await OpenConnection(cancellationToken).ConfigureAwait(false);
         using SqliteCommand command = connection.CreateCommand();
         command.CommandText = """
-            DELETE FROM "idunno_bluesky_identities"
-            WHERE "Did" = @did;
+            DELETE FROM "idunno_bluesky_sign_in_records"
+            WHERE "RecordKey" = @recordKey;
             """;
-        command.Parameters.Add("@did", SqliteType.Text).Value = did.ToString();
+        command.Parameters.Add("@recordKey", SqliteType.Text).Value = recordKey.ToString("N");
+        using SqliteCommand lockCommand = connection.CreateCommand();
+        lockCommand.CommandText = """
+            DELETE FROM "idunno_bluesky_record_refresh_locks"
+            WHERE "RecordKey" = @recordKey;
+            """;
+        lockCommand.Parameters.Add("@recordKey", SqliteType.Text).Value = recordKey.ToString("N");
         await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        await lockCommand.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
 
         _metrics.RecordIdentityStoreOperation(BlueskyAuthenticationMetrics.IdentityStoreOperationRemove, startTimestamp);
     }
 
     /// <summary>
-    /// Replaces a stored identity.
+    /// Replaces a stored identity only if its revision still matches.
     /// </summary>
+    /// <param name="recordKey">The key of the sign-in record to update.</param>
+    /// <param name="expectedRevision">The revision the stored record must have.</param>
     /// <param name="identity">The replacement identity.</param>
     /// <param name="cancellationToken">A cancellation token.</param>
-    /// <returns>A task representing the asynchronous operation.</returns>
+    /// <returns><see langword="true"/> if the record was updated; otherwise, <see langword="false"/>.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="identity"/> is <see langword="null"/>.</exception>
-    /// <exception cref="ArgumentException">Thrown when <paramref name="identity"/> has no valid DID claim.</exception>
-    public async Task Update(ClaimsIdentity identity, CancellationToken cancellationToken)
+    /// <exception cref="ArgumentException">The identity belongs to a different sign-in record.</exception>
+    public async Task<bool> TryUpdate(Guid recordKey, long expectedRevision, ClaimsIdentity identity, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(identity);
 
         long startTimestamp = Stopwatch.GetTimestamp();
-        await StoreIdentity(identity, nameof(identity), cancellationToken).ConfigureAwait(false);
+        if (IdentityStoreClaims.GetRecordKey(identity) != recordKey)
+        {
+            throw new ArgumentException("The identity belongs to a different sign-in record.", nameof(identity));
+        }
+
+        long newRevision = checked(expectedRevision + 1);
+        ClaimsIdentity revisedIdentity = IdentityStoreClaims.WithRevision(identity, newRevision);
+        byte[] serializedIdentity = await SerializeIdentity(revisedIdentity, cancellationToken).ConfigureAwait(false);
+        using SqliteConnection connection = await OpenConnection(cancellationToken).ConfigureAwait(false);
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = """
+            UPDATE "idunno_bluesky_sign_in_records"
+            SET "Identity" = @identity,
+                "Revision" = @newRevision,
+                "ExpiresAtUtcTicks" = @expiresAtUtcTicks
+            WHERE "RecordKey" = @recordKey
+                AND "Revision" = @expectedRevision
+                AND "ExpiresAtUtcTicks" > @now;
+            """;
+        command.Parameters.Add("@identity", SqliteType.Blob).Value = serializedIdentity;
+        command.Parameters.Add("@newRevision", SqliteType.Integer).Value = newRevision;
+        command.Parameters.Add("@expiresAtUtcTicks", SqliteType.Integer).Value = _timeProvider.GetUtcNow().UtcDateTime.Add(_entryTimeToLive).Ticks;
+        command.Parameters.Add("@recordKey", SqliteType.Text).Value = recordKey.ToString("N");
+        command.Parameters.Add("@expectedRevision", SqliteType.Integer).Value = expectedRevision;
+        command.Parameters.Add("@now", SqliteType.Integer).Value = _timeProvider.GetUtcNow().UtcDateTime.Ticks;
+        bool updated = await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false) == 1;
+
         _metrics.RecordIdentityStoreOperation(BlueskyAuthenticationMetrics.IdentityStoreOperationUpdate, startTimestamp);
+        return updated;
     }
 
     /// <summary>
-    /// Attempts to atomically acquire the refresh lock for <paramref name="did"/>.
+    /// Attempts to atomically acquire the refresh lock for <paramref name="recordKey"/>.
     /// </summary>
-    /// <param name="did">The DID whose credentials will be refreshed.</param>
+    /// <param name="recordKey">The key of the sign-in record whose credentials will be refreshed.</param>
     /// <param name="cancellationToken">A cancellation token.</param>
     /// <returns>An ownership token when the lock was acquired; otherwise, <see langword="null"/>.</returns>
-    /// <exception cref="ArgumentNullException">Thrown when <paramref name="did"/> is <see langword="null"/>.</exception>
-    public async Task<string?> StartRefresh(Did did, CancellationToken cancellationToken = default)
+    public async Task<string?> StartRefresh(Guid recordKey, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(did);
+        ClaimsIdentity? identity = await GetIdentityCore(recordKey, cancellationToken).ConfigureAwait(false);
+        string? didValue = identity?.FindFirst(AtProtoClaims.Did)?.Value;
+        if (identity is null || didValue is null || !Did.TryParse(didValue, out Did? did))
+        {
+            return null;
+        }
 
         string refreshLockToken = Guid.NewGuid().ToString("N");
         long now = _timeProvider.GetUtcNow().UtcDateTime.Ticks;
@@ -234,14 +274,20 @@ public class SqliteIdentityStore : IIdentityStore
         using SqliteConnection connection = await OpenConnection(cancellationToken).ConfigureAwait(false);
         using SqliteCommand command = connection.CreateCommand();
         command.CommandText = """
-            INSERT INTO "idunno_bluesky_refresh_locks" ("Did", "LockToken", "ExpiresAtUtcTicks")
-            VALUES (@did, @lockToken, @expiresAtUtcTicks)
-            ON CONFLICT("Did") DO UPDATE SET
+            INSERT INTO "idunno_bluesky_record_refresh_locks" ("RecordKey", "LockToken", "ExpiresAtUtcTicks")
+            SELECT @recordKey, @lockToken, @expiresAtUtcTicks
+            WHERE EXISTS (
+                SELECT 1
+                FROM "idunno_bluesky_sign_in_records"
+                WHERE "RecordKey" = @recordKey
+                    AND "ExpiresAtUtcTicks" > @now
+            )
+            ON CONFLICT("RecordKey") DO UPDATE SET
                 "LockToken" = excluded."LockToken",
                 "ExpiresAtUtcTicks" = excluded."ExpiresAtUtcTicks"
-            WHERE "idunno_bluesky_refresh_locks"."ExpiresAtUtcTicks" <= @now;
+            WHERE "idunno_bluesky_record_refresh_locks"."ExpiresAtUtcTicks" <= @now;
             """;
-        command.Parameters.Add("@did", SqliteType.Text).Value = did.ToString();
+        command.Parameters.Add("@recordKey", SqliteType.Text).Value = recordKey.ToString("N");
         command.Parameters.Add("@lockToken", SqliteType.Text).Value = refreshLockToken;
         command.Parameters.Add("@expiresAtUtcTicks", SqliteType.Integer).Value = _timeProvider.GetUtcNow().UtcDateTime.Add(_refreshLockLength).Ticks;
         command.Parameters.Add("@now", SqliteType.Integer).Value = now;
@@ -262,11 +308,10 @@ public class SqliteIdentityStore : IIdentityStore
     /// <summary>
     /// Releases a refresh lock when the supplied ownership token matches it.
     /// </summary>
-    /// <param name="did">The DID whose refresh lock should be released.</param>
-    /// <param name="refreshLockToken">The ownership token returned by <see cref="StartRefresh(Did, CancellationToken)"/>.</param>
+    /// <param name="recordKey">The key of the sign-in record whose refresh lock should be released.</param>
+    /// <param name="refreshLockToken">The ownership token returned by <see cref="StartRefresh(Guid, CancellationToken)"/>.</param>
     /// <param name="cancellationToken">A cancellation token.</param>
     /// <returns><see langword="true"/> when the caller still owned the lock and it was released; otherwise, <see langword="false"/>.</returns>
-    /// <exception cref="ArgumentNullException">Thrown when <paramref name="did"/> is <see langword="null"/>.</exception>
     /// <remarks>
     /// <para>
     ///   The token comparison is part of the <c>DELETE</c> rather than a separate read, so the check and the release cannot be
@@ -274,9 +319,14 @@ public class SqliteIdentityStore : IIdentityStore
     ///   is byte exact.
     /// </para>
     /// </remarks>
-    public async Task<bool> EndRefresh(Did did, string? refreshLockToken, CancellationToken cancellationToken = default)
+    public async Task<bool> EndRefresh(Guid recordKey, string? refreshLockToken, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(did);
+        ClaimsIdentity? identity = await GetIdentityCore(recordKey, cancellationToken).ConfigureAwait(false);
+        string? didValue = identity?.FindFirst(AtProtoClaims.Did)?.Value;
+        if (identity is null || didValue is null || !Did.TryParse(didValue, out Did? did))
+        {
+            return false;
+        }
 
         if (string.IsNullOrEmpty(refreshLockToken))
         {
@@ -288,11 +338,11 @@ public class SqliteIdentityStore : IIdentityStore
 
         using SqliteCommand deleteCommand = connection.CreateCommand();
         deleteCommand.CommandText = """
-            DELETE FROM "idunno_bluesky_refresh_locks"
-            WHERE "Did" = @did
+            DELETE FROM "idunno_bluesky_record_refresh_locks"
+            WHERE "RecordKey" = @recordKey
                 AND "LockToken" = @refreshLockToken;
             """;
-        deleteCommand.Parameters.Add("@did", SqliteType.Text).Value = did.ToString();
+        deleteCommand.Parameters.Add("@recordKey", SqliteType.Text).Value = recordKey.ToString("N");
         deleteCommand.Parameters.Add("@refreshLockToken", SqliteType.Text).Value = refreshLockToken;
 
         int rowsAffected = await deleteCommand.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
@@ -310,27 +360,24 @@ public class SqliteIdentityStore : IIdentityStore
     }
 
     /// <summary>
-    /// Determines whether <paramref name="did"/> has an unexpired refresh lock.
+    /// Determines whether <paramref name="recordKey"/> has an unexpired refresh lock.
     /// </summary>
-    /// <param name="did">The DID to check.</param>
+    /// <param name="recordKey">The key of the sign-in record to check.</param>
     /// <param name="cancellationToken">A cancellation token.</param>
     /// <returns><see langword="true"/> when a refresh is in progress; otherwise, <see langword="false"/>.</returns>
-    /// <exception cref="ArgumentNullException">Thrown when <paramref name="did"/> is <see langword="null"/>.</exception>
-    public async Task<bool> IsRefreshing(Did did, CancellationToken cancellationToken = default)
+    public async Task<bool> IsRefreshing(Guid recordKey, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(did);
-
         using SqliteConnection connection = await OpenConnection(cancellationToken).ConfigureAwait(false);
         using SqliteCommand command = connection.CreateCommand();
         command.CommandText = """
             SELECT EXISTS(
                 SELECT 1
-                FROM "idunno_bluesky_refresh_locks"
-                WHERE "Did" = @did
+                FROM "idunno_bluesky_record_refresh_locks"
+                WHERE "RecordKey" = @recordKey
                     AND "ExpiresAtUtcTicks" > @now
             );
             """;
-        command.Parameters.Add("@did", SqliteType.Text).Value = did.ToString();
+        command.Parameters.Add("@recordKey", SqliteType.Text).Value = recordKey.ToString("N");
         command.Parameters.Add("@now", SqliteType.Integer).Value = _timeProvider.GetUtcNow().UtcDateTime.Ticks;
 
         object? result = await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false);
@@ -347,14 +394,40 @@ public class SqliteIdentityStore : IIdentityStore
         return value;
     }
 
-    private async Task<Did> StoreIdentity(ClaimsIdentity claimsIdentity, string paramName, CancellationToken cancellationToken)
+    private async Task StoreIdentity(Guid recordKey, ClaimsIdentity claimsIdentity, long revision, string paramName, CancellationToken cancellationToken)
     {
-        string? didAsString = (claimsIdentity.Claims.FirstOrDefault(
-            claim => claim.Type.Equals(AtProtoClaims.Did, StringComparison.Ordinal))?.Value) ?? throw new ArgumentException("No DID claim found.", paramName);
-        if (!Did.TryParse(didAsString, out Did? did))
+        if (IdentityStoreClaims.GetRecordKey(claimsIdentity) != recordKey ||
+            IdentityStoreClaims.GetRevision(claimsIdentity) != revision)
+        {
+            throw new ArgumentException("The identity does not match the sign-in record metadata.", paramName);
+        }
+
+        string? did = claimsIdentity.FindFirst(AtProtoClaims.Did)?.Value;
+        if (did is null || !Did.TryParse(did, out _))
         {
             throw new ArgumentException("DID claim was not a valid DID.", paramName);
         }
+
+        byte[] serializedIdentity = await SerializeIdentity(claimsIdentity, cancellationToken).ConfigureAwait(false);
+
+        using SqliteConnection connection = await OpenConnection(cancellationToken).ConfigureAwait(false);
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = """
+            INSERT INTO "idunno_bluesky_sign_in_records" ("RecordKey", "Identity", "Revision", "ExpiresAtUtcTicks")
+            VALUES (@recordKey, @identity, @revision, @expiresAtUtcTicks);
+            """;
+        command.Parameters.Add("@recordKey", SqliteType.Text).Value = recordKey.ToString("N");
+        command.Parameters.Add("@identity", SqliteType.Blob).Value = serializedIdentity;
+        command.Parameters.Add("@revision", SqliteType.Integer).Value = revision;
+        command.Parameters.Add("@expiresAtUtcTicks", SqliteType.Integer).Value = _timeProvider.GetUtcNow().UtcDateTime.Add(_entryTimeToLive).Ticks;
+        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+
+        await SweepExpiredEntries(cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<byte[]> SerializeIdentity(ClaimsIdentity claimsIdentity, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
 
         byte[] serializedIdentity;
         using (MemoryStream memoryStream = new())
@@ -367,28 +440,11 @@ public class SqliteIdentityStore : IIdentityStore
 
         IdentityStoreSettingContext context = new(serializedIdentity);
         await Events.PreStoring(context).ConfigureAwait(false);
-
-        using SqliteConnection connection = await OpenConnection(cancellationToken).ConfigureAwait(false);
-        using SqliteCommand command = connection.CreateCommand();
-        command.CommandText = """
-            INSERT INTO "idunno_bluesky_identities" ("Did", "Identity", "ExpiresAtUtcTicks")
-            VALUES (@did, @identity, @expiresAtUtcTicks)
-            ON CONFLICT("Did") DO UPDATE SET
-                "Identity" = excluded."Identity",
-                "ExpiresAtUtcTicks" = excluded."ExpiresAtUtcTicks";
-            """;
-        command.Parameters.Add("@did", SqliteType.Text).Value = did.ToString();
-        command.Parameters.Add("@identity", SqliteType.Blob).Value = context.Identity.ToArray();
-        command.Parameters.Add("@expiresAtUtcTicks", SqliteType.Integer).Value = _timeProvider.GetUtcNow().UtcDateTime.Add(_entryTimeToLive).Ticks;
-        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
-
-        await SweepExpiredEntries(cancellationToken).ConfigureAwait(false);
-
-        return did;
+        return context.Identity.ToArray();
     }
 
     [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "A corrupt stored identity must be treated as a cache miss.")]
-    private async Task<ClaimsIdentity?> GetIdentityCore(Did did, CancellationToken cancellationToken)
+    private async Task<ClaimsIdentity?> GetIdentityCore(Guid recordKey, CancellationToken cancellationToken)
     {
         byte[]? serializedIdentity;
 
@@ -397,11 +453,11 @@ public class SqliteIdentityStore : IIdentityStore
             using SqliteCommand command = connection.CreateCommand();
             command.CommandText = """
                 SELECT "Identity"
-                FROM "idunno_bluesky_identities"
-                WHERE "Did" = @did
+                FROM "idunno_bluesky_sign_in_records"
+                WHERE "RecordKey" = @recordKey
                     AND "ExpiresAtUtcTicks" > @now;
                 """;
-            command.Parameters.Add("@did", SqliteType.Text).Value = did.ToString();
+            command.Parameters.Add("@recordKey", SqliteType.Text).Value = recordKey.ToString("N");
             command.Parameters.Add("@now", SqliteType.Integer).Value = _timeProvider.GetUtcNow().UtcDateTime.Ticks;
             serializedIdentity = (byte[]?)await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false);
         }
@@ -427,7 +483,7 @@ public class SqliteIdentityStore : IIdentityStore
         }
         catch (CryptographicException)
         {
-            await RemoveWithoutMetrics(did, cancellationToken).ConfigureAwait(false);
+            await RemoveWithoutMetrics(recordKey, cancellationToken).ConfigureAwait(false);
             _metrics.DataProtectionFailures.Add(
                 1,
                 new KeyValuePair<string, object?>(
@@ -440,7 +496,7 @@ public class SqliteIdentityStore : IIdentityStore
             return null;
         }
 
-        await RefreshIdentityExpiration(did, cancellationToken).ConfigureAwait(false);
+        await RefreshIdentityExpiration(recordKey, cancellationToken).ConfigureAwait(false);
         return result;
     }
 
@@ -451,6 +507,7 @@ public class SqliteIdentityStore : IIdentityStore
         try
         {
             await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
+            await _schema.EnsureCreated(connection, _logger, cancellationToken).ConfigureAwait(false);
             return connection;
         }
         catch
@@ -499,10 +556,7 @@ public class SqliteIdentityStore : IIdentityStore
 
             using (SqliteCommand command = connection.CreateCommand())
             {
-                command.CommandText = """
-                    DELETE FROM "idunno_bluesky_identities"
-                    WHERE "ExpiresAtUtcTicks" <= @now;
-                    """;
+                command.CommandText = $"DELETE FROM \"{IdentitiesTable}\" WHERE \"ExpiresAtUtcTicks\" <= @now;";
                 command.Parameters.Add("@now", SqliteType.Integer).Value = now;
 
                 int rowsDeleted = await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
@@ -513,14 +567,29 @@ public class SqliteIdentityStore : IIdentityStore
 
             using (SqliteCommand command = connection.CreateCommand())
             {
-                command.CommandText = """
-                    DELETE FROM "idunno_bluesky_refresh_locks"
-                    WHERE "ExpiresAtUtcTicks" <= @now;
-                    """;
+                command.CommandText = $"DELETE FROM \"{RefreshLocksTable}\" WHERE \"ExpiresAtUtcTicks\" <= @now;";
                 command.Parameters.Add("@now", SqliteType.Integer).Value = now;
 
                 int rowsDeleted = await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
                 _logger.ExpiredEntriesSwept(rowsDeleted, RefreshLocksTable);
+            }
+
+            table = LegacyIdentitiesTable;
+
+            using (SqliteCommand command = connection.CreateCommand())
+            {
+                command.CommandText = $"DELETE FROM \"{LegacyIdentitiesTable}\" WHERE \"ExpiresAtUtcTicks\" <= @now;";
+                command.Parameters.Add("@now", SqliteType.Integer).Value = now;
+                await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+            }
+
+            table = LegacyRefreshLocksTable;
+
+            using (SqliteCommand command = connection.CreateCommand())
+            {
+                command.CommandText = $"DELETE FROM \"{LegacyRefreshLocksTable}\" WHERE \"ExpiresAtUtcTicks\" <= @now;";
+                command.Parameters.Add("@now", SqliteType.Integer).Value = now;
+                await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
             }
         }
         catch (OperationCanceledException)
@@ -533,31 +602,38 @@ public class SqliteIdentityStore : IIdentityStore
         }
     }
 
-    private async Task RefreshIdentityExpiration(Did did, CancellationToken cancellationToken)
+    private async Task RefreshIdentityExpiration(Guid recordKey, CancellationToken cancellationToken)
     {
         using SqliteConnection connection = await OpenConnection(cancellationToken).ConfigureAwait(false);
         using SqliteCommand command = connection.CreateCommand();
         command.CommandText = """
-            UPDATE "idunno_bluesky_identities"
+            UPDATE "idunno_bluesky_sign_in_records"
             SET "ExpiresAtUtcTicks" = @expiresAtUtcTicks
-            WHERE "Did" = @did
+            WHERE "RecordKey" = @recordKey
                 AND "ExpiresAtUtcTicks" > @now;
             """;
         command.Parameters.Add("@expiresAtUtcTicks", SqliteType.Integer).Value = _timeProvider.GetUtcNow().UtcDateTime.Add(_entryTimeToLive).Ticks;
-        command.Parameters.Add("@did", SqliteType.Text).Value = did.ToString();
+        command.Parameters.Add("@recordKey", SqliteType.Text).Value = recordKey.ToString("N");
         command.Parameters.Add("@now", SqliteType.Integer).Value = _timeProvider.GetUtcNow().UtcDateTime.Ticks;
         await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task RemoveWithoutMetrics(Did did, CancellationToken cancellationToken)
+    private async Task RemoveWithoutMetrics(Guid recordKey, CancellationToken cancellationToken)
     {
         using SqliteConnection connection = await OpenConnection(cancellationToken).ConfigureAwait(false);
         using SqliteCommand command = connection.CreateCommand();
         command.CommandText = """
-            DELETE FROM "idunno_bluesky_identities"
-            WHERE "Did" = @did;
+            DELETE FROM "idunno_bluesky_sign_in_records"
+            WHERE "RecordKey" = @recordKey;
             """;
-        command.Parameters.Add("@did", SqliteType.Text).Value = did.ToString();
+        command.Parameters.Add("@recordKey", SqliteType.Text).Value = recordKey.ToString("N");
+        using SqliteCommand lockCommand = connection.CreateCommand();
+        lockCommand.CommandText = """
+            DELETE FROM "idunno_bluesky_record_refresh_locks"
+            WHERE "RecordKey" = @recordKey;
+            """;
+        lockCommand.Parameters.Add("@recordKey", SqliteType.Text).Value = recordKey.ToString("N");
         await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        await lockCommand.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
     }
 }

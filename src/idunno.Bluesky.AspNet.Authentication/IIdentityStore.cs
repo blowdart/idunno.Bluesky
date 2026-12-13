@@ -6,7 +6,6 @@ using System.Security.Claims;
 
 using idunno.AtProto;
 using idunno.AtProto.Authentication;
-using idunno.AtProto.Events;
 using idunno.Bluesky.AspNet.Authentication.Events;
 
 namespace idunno.Bluesky.AspNet.Authentication;
@@ -14,6 +13,39 @@ namespace idunno.Bluesky.AspNet.Authentication;
 /// <summary>
 /// Defines the methods needed to store an identity and its claims server side.
 /// </summary>
+/// <remarks>
+/// <para>
+///   Each browser sign-in is a separate record, identified by a record key, and carries a revision used to detect concurrent
+///   updates. The authentication handler, agent factory and claims transformer read both from claims on the identities a store
+///   returns, so a custom implementation must maintain them:
+/// </para>
+/// <list type="bullet">
+///   <item>
+///     <description>
+///       <c>urn:bluesky:aspnet:record-key</c> holds the record key, formatted with the <c>"N"</c> <see cref="Guid"/> format
+///       (32 lowercase hexadecimal digits with no separators).
+///     </description>
+///   </item>
+///   <item>
+///     <description>
+///       <c>urn:bluesky:aspnet:record-revision</c> holds the revision as a non-negative <see cref="long"/> formatted with the
+///       invariant culture.
+///     </description>
+///   </item>
+/// </list>
+/// <para>
+///   <see cref="Add(ClaimsIdentity, CancellationToken)"/> generates a new record key, replaces any record key and revision claims
+///   on the identity with that key and revision <c>0</c>, and stores it. <see cref="GetIdentity(Guid, CancellationToken)"/> returns
+///   the identity with both claims as stored.
+///   <see cref="TryUpdate(Guid, long, ClaimsIdentity, CancellationToken)"/> must, as a single atomic operation, compare the stored
+///   revision with the expected revision and, only when they match, store the replacement identity with its revision claim set to
+///   the expected revision plus one. Callers rely on a successful update advancing the revision by exactly one.
+/// </para>
+/// <para>
+///   <see cref="Remove(Guid, CancellationToken)"/> must not race with an update so that an update which checked the revision before
+///   the removal recreates the record afterwards, as that would make a signed out cookie usable again.
+/// </para>
+/// </remarks>
 public interface IIdentityStore
 {
     /// <summary>
@@ -37,82 +69,43 @@ public interface IIdentityStore
     IdentityStoreEvents Events { get; set; }
 
     /// <summary>
-    /// Adds the specified <see cref="ClaimsIdentity"/> to the identity store.
+    /// Adds the specified <see cref="ClaimsIdentity"/> as a new browser sign-in record.
     /// </summary>
     /// <param name="claimsIdentity">The <see cref="ClaimsIdentity"/> to add to the store.</param>
     /// <param name="cancellationToken">A cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
-    /// <returns>The task object representing the asynchronous operation.</returns>
-    Task Add(ClaimsIdentity claimsIdentity, CancellationToken cancellationToken = default);
+    /// <returns>The task result contains the generated record key.</returns>
+    Task<Guid> Add(ClaimsIdentity claimsIdentity, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Retrieves the <see cref="ClaimsIdentity"/> for the specified <see cref="Did"/> from the store. If the <see cref="Did"/> is not found, returns <see langword="null"/>.
+    /// Retrieves the <see cref="ClaimsIdentity"/> for the specified sign-in record. If the record is not found, returns <see langword="null"/>.
     /// </summary>
-    /// <param name="did">The <see cref="Did"/> whose <see cref="ClaimsIdentity"/> should be retrieved from the store.</param>
+    /// <param name="recordKey">The key of the sign-in record whose identity should be retrieved.</param>
     /// <param name="cancellationToken">A cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
     /// <returns>The task object representing the asynchronous operation.</returns>
-    Task<ClaimsIdentity?> GetIdentity(Did did, CancellationToken cancellationToken = default);
+    Task<ClaimsIdentity?> GetIdentity(Guid recordKey, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Removes the cached identity from the identity store for the specified <see cref="Did"/>.
+    /// Removes the sign-in record with the specified key.
     /// </summary>
-    /// <param name="did">The <see cref="Did"/> whose <see cref="ClaimsIdentity"/> should be removed from the store</param>
+    /// <param name="recordKey">The key of the sign-in record to remove.</param>
     /// <param name="cancellationToken">A cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
     /// <returns>The task object representing the asynchronous operation.</returns>
-    Task Remove(Did did, CancellationToken cancellationToken = default);
+    Task Remove(Guid recordKey, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Updates the specified <paramref name="identity"/> in the identity store.
+    /// Replaces the identity for the specified record only when its revision still matches.
     /// </summary>
-    /// <param name="identity">The <see cref="ClaimsIdentity"/> to update</param>
-    /// <returns>The task object representing the asynchronous operation.</returns>
-    Task Update(ClaimsIdentity identity) => Update(identity, default);
-
-    /// <summary>
-    /// Updates the specified <paramref name="identity"/> in the identity store.
-    /// </summary>
-    /// <param name="identity">The <see cref="ClaimsIdentity"/> to update</param>
+    /// <param name="recordKey">The key of the sign-in record to update.</param>
+    /// <param name="expectedRevision">The revision the caller read before making the update.</param>
+    /// <param name="identity">The replacement identity.</param>
     /// <param name="cancellationToken">A cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
-    /// <returns>The task object representing the asynchronous operation.</returns>
-    Task Update(ClaimsIdentity identity, CancellationToken cancellationToken);
+    /// <returns><see langword="true"/> if the update was applied; otherwise <see langword="false"/> because the record was removed or its revision changed.</returns>
+    Task<bool> TryUpdate(Guid recordKey, long expectedRevision, ClaimsIdentity identity, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Updates the specified <paramref name="credentials"/> in the identity store.
+    /// Marks the specified sign-in record as starting the refresh token process.
     /// </summary>
-    /// <param name="credentials">The <see cref="AccessCredentials"/> to update</param>
-    /// <returns>The task object representing the asynchronous operation.</returns>
-    Task Update(AccessCredentials credentials) => Update(credentials, default);
-
-    /// <summary>
-    /// Updates the specified <paramref name="credentials"/> in the identity store.
-    /// </summary>
-    /// <param name="credentials">The <see cref="AccessCredentials"/> to update</param>
-    /// <param name="cancellationToken">A cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
-    /// <returns>The task object representing the asynchronous operation.</returns>
-    /// <exception cref="System.ArgumentNullException">Thrown when <paramref name="credentials"/> is <see langword="null" />.</exception>
-    /// <remarks>
-    /// <para>The stored identity is built against <see cref="BlueskyAuthenticationDefaults.AuthenticationScheme"/>. Use the overload which takes a
-    /// scheme when the credentials belong to an authentication scheme configured under a different name.</para>
-    /// </remarks>
-    Task Update(AccessCredentials credentials, CancellationToken cancellationToken) => Update(credentials, null, cancellationToken);
-
-    /// <summary>
-    /// Updates the specified <paramref name="credentials"/> in the identity store, building the stored identity against the specified <paramref name="scheme"/>.
-    /// </summary>
-    /// <param name="credentials">The <see cref="AccessCredentials"/> to update</param>
-    /// <param name="scheme">The authentication scheme the credentials belong to, or <see langword="null" /> to use <see cref="BlueskyAuthenticationDefaults.AuthenticationScheme"/>.</param>
-    /// <param name="cancellationToken">A cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
-    /// <returns>The task object representing the asynchronous operation.</returns>
-    /// <exception cref="System.ArgumentNullException">Thrown when <paramref name="credentials"/> is <see langword="null" />.</exception>
-    Task Update(AccessCredentials credentials, string? scheme, CancellationToken cancellationToken)
-    {
-        ArgumentNullException.ThrowIfNull(credentials);
-        return Update(BuildClaimsIdentity(credentials, scheme), cancellationToken);
-    }
-
-    /// <summary>
-    /// Marks the specified <paramref name="did"/> as starting the refresh token process. This is used to prevent multiple refreshes from occurring at the same time.
-    /// </summary>
-    /// <param name="did">The <see cref="Did"/> to mark as being refreshed.</param>
+    /// <param name="recordKey">The sign-in record to mark as being refreshed.</param>
     /// <param name="cancellationToken">A cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
     /// <returns>
     ///   The task object representing the asynchronous operation. The task result contains a token identifying the caller's ownership of the refresh lock
@@ -121,20 +114,20 @@ public interface IIdentityStore
     /// <remarks>
     /// <para>
     ///   Implementations must acquire the lock atomically. AT Proto refresh tokens can be single use, so if two callers are allowed to refresh the same
-    ///   <see cref="Did"/> concurrently the loser's refresh can fail against a token the winner has already consumed.
+    ///   sign-in record concurrently the loser's refresh can fail against a token the winner has already consumed.
     /// </para>
     /// <para>
-    ///   The returned token must be passed to <see cref="EndRefresh(Did, string?, CancellationToken)"/> so that a caller can only release a lock it still
+    ///   The returned token must be passed to <see cref="EndRefresh(Guid, string?, CancellationToken)"/> so that a caller can only release a lock it still
     ///   owns. Without it a caller whose lock had already expired and been re-acquired by someone else would release the new owner's lock.
     /// </para>
     /// </remarks>
-    Task<string?> StartRefresh(Did did, CancellationToken cancellationToken = default);
+    Task<string?> StartRefresh(Guid recordKey, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Removes the specified <paramref name="did"/> from the list of DIDs being refreshed. This is used to prevent multiple refreshes from occurring at the same time.
+    /// Removes the specified sign-in record from the list of records being refreshed.
     /// </summary>
-    /// <param name="did">The <see cref="Did"/> to remove from the list of DIDs being refreshed.</param>
-    /// <param name="refreshLockToken">The token returned by <see cref="StartRefresh(Did, CancellationToken)"/> when the lock was acquired.</param>
+    /// <param name="recordKey">The sign-in record whose refresh lock should be released.</param>
+    /// <param name="refreshLockToken">The token returned by <see cref="StartRefresh(Guid, CancellationToken)"/> when the lock was acquired.</param>
     /// <param name="cancellationToken">A cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
     /// <returns>
     ///   The task object representing the asynchronous operation. The task result contains <see langword="true"/> if the caller still owned the lock and it
@@ -142,100 +135,66 @@ public interface IIdentityStore
     /// </returns>
     /// <remarks>
     /// <para>
-    ///   Implementations must only release the lock if <paramref name="refreshLockToken"/> matches the token currently held against <paramref name="did"/>,
+    ///   Implementations must only release the lock if <paramref name="refreshLockToken"/> matches the token currently held against <paramref name="recordKey"/>,
     ///   otherwise a caller whose lock expired mid refresh would release a lock another caller has since acquired.
     /// </para>
     /// <para>
     ///   A <see langword="false"/> result means the caller's lock expired while it was refreshing and, if the refresh itself succeeded, that another caller
-    ///   may have been refreshing the same <see cref="Did"/> at the same time. Implementations should perform the comparison and the release as a single
+    ///   may have been refreshing the same sign-in record at the same time. Implementations should perform the comparison and the release as a single
     ///   atomic operation, so that the result reflects what actually happened rather than what was the case when the token was last read.
     /// </para>
     /// </remarks>
-    Task<bool> EndRefresh(Did did, string? refreshLockToken, CancellationToken cancellationToken = default);
+    Task<bool> EndRefresh(Guid recordKey, string? refreshLockToken, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Determines if the specified <paramref name="did"/> is currently being refreshed. This is used to prevent multiple refreshes from occurring at the same time.
+    /// Determines if the specified sign-in record is currently being refreshed.
     /// </summary>
-    /// <param name="did">The <see cref="Did"/> to check.</param>
+    /// <param name="recordKey">The sign-in record to check.</param>
     /// <param name="cancellationToken">A cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
-    /// <returns>A task that represents the asynchronous operation. The task result contains <see langword="true"/> if the specified <paramref name="did"/> is currently being refreshed; otherwise, <see langword="false"/>.</returns>
-    Task<bool> IsRefreshing(Did did, CancellationToken cancellationToken = default);
+    /// <returns>A task that represents the asynchronous operation. The task result contains <see langword="true"/> if the specified record is currently being refreshed; otherwise, <see langword="false"/>.</returns>
+    Task<bool> IsRefreshing(Guid recordKey, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Called by an agent when its credentials are updated.
-    /// A store should use this to update the cached identity for the specified <see cref="Did"/> with the new credentials.
+    /// Updates credentials only while the sign-in record still has the expected revision.
     /// </summary>
-    /// <param name="e">The <see cref="CredentialsUpdatedEventArgs"/> instance containing the event data.</param>
+    /// <param name="recordKey">The key of the sign-in record to update.</param>
+    /// <param name="expectedRevision">The revision read by the caller.</param>
+    /// <param name="credentials">The new credentials.</param>
+    /// <param name="missingExpiryFallback">The fallback expiry to store when the OAuth response omitted <c>expires_in</c>.</param>
     /// <param name="cancellationToken">A cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
-    /// <returns>The task object representing the asynchronous operation.</returns>
-    /// <remarks>
-    /// <para>
-    /// This is awaited by the agent, so an exception thrown while persisting credentials propagates to the caller. A skipped
-    /// write is not reported as an exception; see <see cref="UpdateIfNewer"/>. AT Proto refresh tokens are generally single use,
-    /// so a missed update can leave the store holding a refresh token the service has already invalidated.
-    /// </para>
-    /// <para>
-    /// An agent raises this for a rotated DPoP nonce as well as for a token refresh, and it writes back the whole credential,
-    /// not just the part which changed. A request which picks up a nonce is not holding the refresh lock, so the stored
-    /// identity is read back first and left alone when it carries a later expiry than the credentials being written. When
-    /// expiry increases on rotation, this can prevent a long running request from restoring its old tokens over newer ones.
-    /// The nonce is dropped in that case rather than merged and may require another <c>use_dpop_nonce</c> challenge.
-    /// </para>
-    /// <para>
-    ///   Expiry is not a credential revision. If expiry is unknown, unchanged, or decreases after a refresh, this comparison
-    ///   can discard rotated credentials or allow an older update to overwrite them.
-    /// </para>
-    /// </remarks>
-    public virtual async Task OnCredentialsUpdated(CredentialsUpdatedEventArgs e, CancellationToken cancellationToken = default)
-    {
-        if (e is null || e.AccessCredentials is null)
-        {
-            return;
-        }
-
-        await UpdateIfNewer(e.AccessCredentials, cancellationToken).ConfigureAwait(false);
-    }
-
-    /// <summary>
-    /// Updates the specified <paramref name="credentials"/> in the identity store, unless the store already holds credentials which expire later.
-    /// </summary>
-    /// <param name="credentials">The <see cref="AccessCredentials"/> to update.</param>
-    /// <param name="cancellationToken">A cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
-    /// <returns>
-    ///   The task object representing the asynchronous operation. The task result contains <see langword="true"/> if the credentials were written;
-    ///   otherwise <see langword="false"/>, meaning the store held credentials with a later expiry which were left in place.
-    /// </returns>
-    /// <exception cref="ArgumentNullException">Thrown when <paramref name="credentials"/> is <see langword="null" />.</exception>
-    /// <exception cref="CredentialException">The credentials do not identify an account.</exception>
-    /// <remarks>
-    /// <para>
-    ///   The refresh lock is advisory. It stops two callers starting a refresh at the same time, but nothing revalidates it at the point the resulting
-    ///   credentials are written, so a caller whose lock expired mid refresh can still reach the write. This method compares expiry rather than lock
-    ///   ownership or a credential revision, and cannot reliably determine which credentials are newer.
-    /// </para>
-    /// <para>
-    ///   A shorter expiry, or a previously unknown expiry, can cause a newer rotation to be discarded. Equal or unknown expiries
-    ///   can allow an older update to overwrite it. Either can leave the store with a refresh token that has already been spent.
-    /// </para>
-    /// </remarks>
-    async Task<bool> UpdateIfNewer(AccessCredentials credentials, CancellationToken cancellationToken = default)
+    /// <returns><see langword="true"/> if the update was applied; otherwise <see langword="false"/> because the record is missing or has changed.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="credentials"/> is <see langword="null"/>.</exception>
+    /// <exception cref="CredentialException">The credentials do not belong to the sign-in record.</exception>
+    async Task<bool> TryUpdateCredentials(
+        Guid recordKey,
+        long expectedRevision,
+        AccessCredentials credentials,
+        DateTimeOffset? missingExpiryFallback = null,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(credentials);
 
-        Did did = credentials.Did ?? throw new CredentialException("The credentials do not identify an account.");
-        ClaimsIdentity? storedIdentity = await GetIdentity(did, cancellationToken).ConfigureAwait(false);
-
-        if (storedIdentity is not null &&
-            AtProtoCredential.TryCreate(storedIdentity, out DPoPAccessCredentials? storedCredentials) &&
-            storedCredentials is not null &&
-            storedCredentials.ExpiresOn > credentials.ExpiresOn)
+        ClaimsIdentity? storedIdentity = await GetIdentity(recordKey, cancellationToken).ConfigureAwait(false);
+        if (storedIdentity is null ||
+            IdentityStoreClaims.GetRecordKey(storedIdentity) != recordKey ||
+            IdentityStoreClaims.GetRevision(storedIdentity) != expectedRevision)
         {
             return false;
         }
 
-        await Update(credentials, cancellationToken).ConfigureAwait(false);
+        string? storedDidValue = storedIdentity.FindFirst(AtProtoClaims.Did)?.Value;
+        if (credentials.Did is not Did did ||
+            storedDidValue is null ||
+            !Did.TryParse(storedDidValue, out Did? storedDid) ||
+            storedDid != did)
+        {
+            throw new CredentialException("The credentials do not belong to the sign-in record.");
+        }
 
-        return true;
+        ClaimsIdentity updatedIdentity = missingExpiryFallback is DateTimeOffset fallback
+            ? IdentityStoreClaims.WithCredentials(storedIdentity, credentials, fallback)
+            : IdentityStoreClaims.WithCredentials(storedIdentity, credentials);
+        return await TryUpdate(recordKey, expectedRevision, updatedIdentity, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>

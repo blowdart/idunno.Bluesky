@@ -31,6 +31,7 @@ public class PostgreSqlCorrelationStateCache : ICorrelationStateCache
     private readonly TimeSpan _entryTimeToLive;
     private readonly ExpiredEntrySweepThrottle _sweepThrottle;
     private readonly ILogger _logger;
+    private readonly StoreSchemaInitializer _schema = PostgreSqlSchema.Create();
 
     /// <summary>
     /// Initializes a new instance of the <see cref="PostgreSqlCorrelationStateCache"/> class.
@@ -261,6 +262,7 @@ public class PostgreSqlCorrelationStateCache : ICorrelationStateCache
         try
         {
             await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
+            await _schema.EnsureCreated(connection, _logger, cancellationToken).ConfigureAwait(false);
             return connection;
         }
         catch

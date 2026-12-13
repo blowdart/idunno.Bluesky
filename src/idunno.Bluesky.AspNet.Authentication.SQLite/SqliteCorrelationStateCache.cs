@@ -28,6 +28,7 @@ public class SqliteCorrelationStateCache : ICorrelationStateCache
     private readonly TimeSpan _entryTimeToLive;
     private readonly ExpiredEntrySweepThrottle _sweepThrottle;
     private readonly ILogger _logger;
+    private readonly StoreSchemaInitializer _schema = SqliteSchema.Create();
     private readonly TimeProvider _timeProvider;
 
     /// <summary>
@@ -303,6 +304,7 @@ public class SqliteCorrelationStateCache : ICorrelationStateCache
         try
         {
             await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
+            await _schema.EnsureCreated(connection, _logger, cancellationToken).ConfigureAwait(false);
             return connection;
         }
         catch

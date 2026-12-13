@@ -8,6 +8,7 @@ using Duende.IdentityModel.OidcClient;
 using idunno.AtProto;
 using idunno.AtProto.Authentication;
 
+using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Time.Testing;
 
 namespace idunno.Bluesky.AspNet.Authentication.SQLite.Test;
@@ -23,8 +24,10 @@ namespace idunno.Bluesky.AspNet.Authentication.SQLite.Test;
 /// </remarks>
 public class SqliteExpiredEntrySweepTests
 {
-    private const string IdentitiesTable = "idunno_bluesky_identities";
-    private const string RefreshLocksTable = "idunno_bluesky_refresh_locks";
+    private const string IdentitiesTable = "idunno_bluesky_sign_in_records";
+    private const string RefreshLocksTable = "idunno_bluesky_record_refresh_locks";
+    private const string LegacyIdentitiesTable = "idunno_bluesky_identities";
+    private const string LegacyRefreshLocksTable = "idunno_bluesky_refresh_locks";
     private const string CorrelationStatesTable = "idunno_bluesky_correlation_states";
 
     private static readonly TimeSpan s_shortSweepInterval = TimeSpan.FromMilliseconds(50);
@@ -82,6 +85,40 @@ public class SqliteExpiredEntrySweepTests
     }
 
     [Fact]
+    public async Task LegacyRowsRemainUntilTheirExistingExpirationAndAreThenSwept()
+    {
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+
+        using TemporarySqliteDatabase database = new();
+        FakeTimeProvider timeProvider = new();
+        SqliteIdentityStore store = SqliteIdentityStore.CreateWithTimeProvider(
+            database.ConnectionString,
+            timeProvider,
+            entryTimeToLive: null,
+            refreshLockLength: null,
+            meterFactory: null,
+            loggerFactory: null,
+            expiredEntrySweepInterval: s_shortSweepInterval);
+
+        await store.Add(ClaimsIdentityFor(NewDid()), cancellationToken);
+        InsertLegacyRows(database.ConnectionString, timeProvider.GetUtcNow().UtcDateTime.AddDays(1).Ticks);
+
+        timeProvider.Advance(s_shortSweepInterval);
+        await store.Add(ClaimsIdentityFor(NewDid()), cancellationToken);
+
+        Assert.Equal(1, database.CountRows(LegacyIdentitiesTable));
+        Assert.Equal(1, database.CountRows(LegacyRefreshLocksTable));
+
+        database.ExpireRows(LegacyIdentitiesTable);
+        database.ExpireRows(LegacyRefreshLocksTable);
+        timeProvider.Advance(s_shortSweepInterval);
+        await store.Add(ClaimsIdentityFor(NewDid()), cancellationToken);
+
+        Assert.Equal(0, database.CountRows(LegacyIdentitiesTable));
+        Assert.Equal(0, database.CountRows(LegacyRefreshLocksTable));
+    }
+
+    [Fact]
     public async Task WritingAnIdentitySweepsRefreshLocksWhichHaveBeenAbandoned()
     {
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;
@@ -97,7 +134,8 @@ public class SqliteExpiredEntrySweepTests
             loggerFactory: null,
             expiredEntrySweepInterval: s_shortSweepInterval);
 
-        Assert.NotNull(await store.StartRefresh(NewDid(), cancellationToken));
+        Guid recordKey = await store.Add(ClaimsIdentityFor(NewDid()), cancellationToken);
+        Assert.NotNull(await store.StartRefresh(recordKey, cancellationToken));
         Assert.Equal(1, database.CountRows(RefreshLocksTable));
 
         database.ExpireRows(RefreshLocksTable);
@@ -124,7 +162,8 @@ public class SqliteExpiredEntrySweepTests
             loggerFactory: null,
             expiredEntrySweepInterval: s_shortSweepInterval);
 
-        Assert.NotNull(await store.StartRefresh(NewDid(), cancellationToken));
+        Guid recordKey = await store.Add(ClaimsIdentityFor(NewDid()), cancellationToken);
+        Assert.NotNull(await store.StartRefresh(recordKey, cancellationToken));
 
         timeProvider.Advance(s_shortSweepInterval);
 
@@ -249,6 +288,32 @@ public class SqliteExpiredEntrySweepTests
         ];
 
         return new ClaimsIdentity(claims, "Bluesky");
+    }
+
+    private static void InsertLegacyRows(string connectionString, long expiresAtUtcTicks)
+    {
+        using SqliteConnection connection = new(connectionString);
+        connection.Open();
+
+        using SqliteCommand identityCommand = connection.CreateCommand();
+        identityCommand.CommandText = """
+            INSERT INTO "idunno_bluesky_identities" ("Did", "Identity", "ExpiresAtUtcTicks")
+            VALUES (@did, @identity, @expiresAtUtcTicks);
+            """;
+        identityCommand.Parameters.AddWithValue("@did", NewDid().ToString());
+        identityCommand.Parameters.AddWithValue("@identity", new byte[] { 0 });
+        identityCommand.Parameters.AddWithValue("@expiresAtUtcTicks", expiresAtUtcTicks);
+        identityCommand.ExecuteNonQuery();
+
+        using SqliteCommand lockCommand = connection.CreateCommand();
+        lockCommand.CommandText = """
+            INSERT INTO "idunno_bluesky_refresh_locks" ("Did", "LockToken", "ExpiresAtUtcTicks")
+            VALUES (@did, @lockToken, @expiresAtUtcTicks);
+            """;
+        lockCommand.Parameters.AddWithValue("@did", NewDid().ToString());
+        lockCommand.Parameters.AddWithValue("@lockToken", Guid.NewGuid().ToString("N"));
+        lockCommand.Parameters.AddWithValue("@expiresAtUtcTicks", expiresAtUtcTicks);
+        lockCommand.ExecuteNonQuery();
     }
 
     private static OAuthLoginState LoginState() =>

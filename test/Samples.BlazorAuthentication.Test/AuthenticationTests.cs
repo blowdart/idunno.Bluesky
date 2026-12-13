@@ -238,23 +238,24 @@ public partial class AuthenticationTests
         await Login(browser);
         string token = await RenewalToken(browser);
         clock.Advance(TimeSpan.FromMinutes(6));
+        using IServiceScope scope = await CreateCircuit(factory, browser);
         IIdentityStore store = GetStore(factory);
-        ClaimsIdentity original = (await store.GetIdentity(new(Did), TestContext.Current.CancellationToken))!;
-        var did = new idunno.AtProto.Did(Did);
-        string? refreshLock = await store.StartRefresh(did, TestContext.Current.CancellationToken);
+        Guid recordKey = await GetRecordKey(scope);
+        ClaimsIdentity original = (await store.GetIdentity(recordKey, TestContext.Current.CancellationToken))!;
+        string? refreshLock = await store.StartRefresh(recordKey, TestContext.Current.CancellationToken);
         Assert.NotNull(refreshLock);
         try
         {
             using HttpResponseMessage response = await RenewSession(browser, token);
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-            Assert.True(await store.IsRefreshing(did, TestContext.Current.CancellationToken));
-            ClaimsIdentity current = (await store.GetIdentity(did, TestContext.Current.CancellationToken))!;
+            Assert.True(await store.IsRefreshing(recordKey, TestContext.Current.CancellationToken));
+            ClaimsIdentity current = (await store.GetIdentity(recordKey, TestContext.Current.CancellationToken))!;
             Assert.Equal(original.FindFirst(AtProtoClaims.AccessToken)?.Value, current.FindFirst(AtProtoClaims.AccessToken)?.Value);
             Assert.Equal(original.FindFirst(AtProtoClaims.DPoPProof)?.Value, current.FindFirst(AtProtoClaims.DPoPProof)?.Value);
         }
         finally
         {
-            Assert.True(await store.EndRefresh(did, refreshLock, TestContext.Current.CancellationToken));
+            Assert.True(await store.EndRefresh(recordKey, refreshLock, TestContext.Current.CancellationToken));
         }
 
         using HttpResponseMessage retry = await RenewSession(browser, token);
@@ -274,6 +275,7 @@ public partial class AuthenticationTests
         string token = await RenewalToken(browser);
         using IServiceScope scope = await CreateCircuit(factory, browser);
         var provider = (CircuitAuthenticationStateProvider)scope.ServiceProvider.GetRequiredService<AuthenticationStateProvider>();
+        Guid recordKey = await GetRecordKey(scope);
         if (reason == "antiforgery")
         {
             using HttpResponseMessage rejected = await RenewSession(browser, "invalid-token");
@@ -292,7 +294,7 @@ public partial class AuthenticationTests
         string receipt = await renewal.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
         if (reason == "logout")
         {
-            await GetStore(factory).Remove(new(Did), TestContext.Current.CancellationToken);
+            await GetStore(factory).Remove(recordKey, TestContext.Current.CancellationToken);
             using HttpResponseMessage rejected = await RenewSession(browser, token);
             Assert.False(rejected.IsSuccessStatusCode);
         }
@@ -325,27 +327,29 @@ public partial class AuthenticationTests
         string token = await RenewalToken(browser);
         using IServiceScope scope = await CreateCircuit(factory, browser);
         var provider = (CircuitAuthenticationStateProvider)scope.ServiceProvider.GetRequiredService<AuthenticationStateProvider>();
+        Guid recordKey = await GetRecordKey(scope);
         IIdentityStore store = GetStore(factory);
         ClaimsIdentity? newIdentity = null;
         factory.BeforeRenewalValidation = async currentStore =>
         {
             if (replacement)
             {
-                newIdentity = new ClaimsIdentity((await currentStore.GetIdentity(new(Did), TestContext.Current.CancellationToken))!);
+                newIdentity = new ClaimsIdentity((await currentStore.GetIdentity(recordKey, TestContext.Current.CancellationToken))!);
+                long expectedRevision = GetRecordRevision(newIdentity);
                 newIdentity.RemoveClaim(newIdentity.FindFirst(AtProtoClaims.DPoPProof)!);
                 newIdentity.AddClaim(new(AtProtoClaims.DPoPProof, JsonWebKeys.CreateRsaJson()));
-                await currentStore.Add(newIdentity, TestContext.Current.CancellationToken);
+                Assert.True(await currentStore.TryUpdate(recordKey, expectedRevision, newIdentity, TestContext.Current.CancellationToken));
             }
             else
             {
-                await currentStore.Remove(new(Did), TestContext.Current.CancellationToken);
+                await currentStore.Remove(recordKey, TestContext.Current.CancellationToken);
             }
         };
 
         clock.Advance(TimeSpan.FromMinutes(6));
         using HttpResponseMessage response = await RenewSession(browser, token);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        ClaimsIdentity? stored = await store.GetIdentity(new(Did), TestContext.Current.CancellationToken);
+        ClaimsIdentity? stored = await store.GetIdentity(recordKey, TestContext.Current.CancellationToken);
         Assert.Equal(newIdentity?.FindFirst(AtProtoClaims.DPoPProof)?.Value, stored?.FindFirst(AtProtoClaims.DPoPProof)?.Value);
         Assert.False(await provider.IsCurrentAsync((await provider.GetAuthenticationStateAsync()).User, TestContext.Current.CancellationToken));
         string receipt = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
@@ -377,19 +381,21 @@ public partial class AuthenticationTests
         using IServiceScope scope = await CreateCircuit(factory, browser,
             reason == "expired" ? DateTimeOffset.UtcNow.AddMinutes(-1) : null);
         IIdentityStore store = GetStore(factory);
+        var provider = (CircuitAuthenticationStateProvider)scope.ServiceProvider.GetRequiredService<AuthenticationStateProvider>();
+        Guid recordKey = await GetRecordKey(scope);
         if (reason == "removed")
         {
-            await store.Remove(new(Did), TestContext.Current.CancellationToken);
+            await store.Remove(recordKey, TestContext.Current.CancellationToken);
         }
         else if (reason == "replaced")
         {
-            ClaimsIdentity identity = (await store.GetIdentity(new(Did), TestContext.Current.CancellationToken))!;
+            ClaimsIdentity identity = (await store.GetIdentity(recordKey, TestContext.Current.CancellationToken))!;
+            long expectedRevision = GetRecordRevision(identity);
             identity.RemoveClaim(identity.FindFirst(AtProtoClaims.DPoPProof)!);
             identity.AddClaim(new(AtProtoClaims.DPoPProof, JsonWebKeys.CreateRsaJson()));
-            await store.Add(identity, TestContext.Current.CancellationToken);
+            Assert.True(await store.TryUpdate(recordKey, expectedRevision, identity, TestContext.Current.CancellationToken));
         }
 
-        var provider = (CircuitAuthenticationStateProvider)scope.ServiceProvider.GetRequiredService<AuthenticationStateProvider>();
         Assert.False(await provider.IsCurrentAsync((await provider.GetAuthenticationStateAsync()).User, TestContext.Current.CancellationToken));
         CircuitBlueskyClient client = scope.ServiceProvider.GetRequiredService<CircuitBlueskyClient>();
         await Assert.ThrowsAsync<AuthenticationException>(() => client.ExecuteAsync(
@@ -405,17 +411,19 @@ public partial class AuthenticationTests
         await Login(browser);
         using IServiceScope scope = await CreateCircuit(factory, browser);
         IIdentityStore store = GetStore(factory);
-        ClaimsIdentity identity = (await store.GetIdentity(new(Did), TestContext.Current.CancellationToken))!;
+        Guid recordKey = await GetRecordKey(scope);
+        ClaimsIdentity identity = (await store.GetIdentity(recordKey, TestContext.Current.CancellationToken))!;
+        long expectedRevision = GetRecordRevision(identity);
         string token = AccessToken(DateTimeOffset.UtcNow.AddHours(1));
         identity.RemoveClaim(identity.FindFirst(AtProtoClaims.AccessToken)!);
         identity.AddClaim(new(AtProtoClaims.AccessToken, token, ClaimValueTypes.String, "https://pds.example/"));
-        await store.Update(identity, TestContext.Current.CancellationToken);
+        Assert.True(await store.TryUpdate(recordKey, expectedRevision, identity, TestContext.Current.CancellationToken));
         CircuitBlueskyClient client = scope.ServiceProvider.GetRequiredService<CircuitBlueskyClient>();
         string currentToken = await client.ExecuteAsync((agent, _) => Task.FromResult(agent.Credentials!.AccessToken), TestContext.Current.CancellationToken);
         Assert.Equal(token, currentToken);
         await Assert.ThrowsAsync<InvalidOperationException>(() => client.ExecuteAsync<bool>(
             (_, _) => throw new InvalidOperationException("Test operation failure"), TestContext.Current.CancellationToken));
-        Assert.False(await store.IsRefreshing(new(Did), TestContext.Current.CancellationToken));
+        Assert.False(await store.IsRefreshing(recordKey, TestContext.Current.CancellationToken));
     }
 
     [Theory]
@@ -428,7 +436,9 @@ public partial class AuthenticationTests
         await Login(browser);
         using IServiceScope scope = await CreateCircuit(factory, browser);
         IIdentityStore store = GetStore(factory);
-        ClaimsIdentity identity = (await store.GetIdentity(new(Did), TestContext.Current.CancellationToken))!;
+        Guid recordKey = await GetRecordKey(scope);
+        ClaimsIdentity identity = (await store.GetIdentity(recordKey, TestContext.Current.CancellationToken))!;
+        long expectedRevision = GetRecordRevision(identity);
         await using WebApplication oauthServer = await factory.Pds.StartOAuthServer();
         identity.RemoveClaim(identity.FindFirst(AtProtoClaims.Did)!);
         identity.AddClaim(new(AtProtoClaims.Did, Did, ClaimValueTypes.String, factory.Pds.Authority));
@@ -442,7 +452,7 @@ public partial class AuthenticationTests
             expiresOn.ToString("O", CultureInfo.InvariantCulture),
             ClaimValueTypes.String,
             factory.Pds.Authority));
-        await store.Update(identity, TestContext.Current.CancellationToken);
+        Assert.True(await store.TryUpdate(recordKey, expectedRevision, identity, TestContext.Current.CancellationToken));
         factory.Pds.Failure = fails ? "refresh" : null;
         CircuitBlueskyClient client = scope.ServiceProvider.GetRequiredService<CircuitBlueskyClient>();
         if (fails)
@@ -455,19 +465,39 @@ public partial class AuthenticationTests
         {
             AtProtoHttpResult<Timeline> result = await client.ExecuteAsync((agent, cancellationToken) => agent.GetTimeline(cancellationToken: cancellationToken), TestContext.Current.CancellationToken);
             Assert.True(result.Succeeded);
-            ClaimsIdentity refreshed = (await store.GetIdentity(new(Did), TestContext.Current.CancellationToken))!;
+            ClaimsIdentity refreshed = (await store.GetIdentity(recordKey, TestContext.Current.CancellationToken))!;
             Assert.Equal("rotated-refresh-token", refreshed.FindFirst(AtProtoClaims.RefreshToken)?.Value);
             Assert.Equal(factory.Pds.RefreshedAccessToken, refreshed.FindFirst(AtProtoClaims.AccessToken)?.Value);
             await client.ExecuteAsync((agent, cancellationToken) => agent.GetTimeline(cancellationToken: cancellationToken), TestContext.Current.CancellationToken);
             Assert.Equal(1, factory.Pds.RefreshRequests);
         }
 
-        Assert.False(await store.IsRefreshing(new(Did), TestContext.Current.CancellationToken));
+        Assert.False(await store.IsRefreshing(recordKey, TestContext.Current.CancellationToken));
     }
 
     private static IIdentityStore GetStore(SampleFactory factory) =>
         factory.Services.GetRequiredService<IOptionsMonitor<BlueskyAuthenticationOptions>>()
             .Get(BlueskyAuthenticationDefaults.AuthenticationScheme).IdentityStore!;
+
+    private static async Task<Guid> GetRecordKey(IServiceScope scope)
+    {
+        AuthenticationStateProvider provider = scope.ServiceProvider.GetRequiredService<AuthenticationStateProvider>();
+        ClaimsPrincipal user = (await provider.GetAuthenticationStateAsync()).User;
+        string? value = user.FindFirst("urn:bluesky:aspnet:record-key")?.Value;
+
+        return Guid.TryParseExact(value, "N", out Guid recordKey)
+            ? recordKey
+            : throw new InvalidOperationException("The circuit identity has no valid sign-in record key.");
+    }
+
+    private static long GetRecordRevision(ClaimsIdentity identity) =>
+        long.TryParse(
+            identity.FindFirst("urn:bluesky:aspnet:record-revision")?.Value,
+            NumberStyles.None,
+            CultureInfo.InvariantCulture,
+            out long revision)
+                ? revision
+                : throw new InvalidOperationException("The circuit identity has no valid sign-in record revision.");
 
     [Theory]
     [InlineData(false)]
@@ -479,10 +509,11 @@ public partial class AuthenticationTests
         await Login(browser);
         using IServiceScope scope = await CreateCircuit(factory, browser);
         IIdentityStore store = GetStore(factory);
+        Guid recordKey = await GetRecordKey(scope);
         factory.Pds.NonceChallenge = true;
         if (logoutDuringRequest)
         {
-            factory.Pds.BeforeNonceChallenge = () => store.Remove(new(Did), TestContext.Current.CancellationToken);
+            factory.Pds.BeforeNonceChallenge = () => store.Remove(recordKey, TestContext.Current.CancellationToken);
         }
 
         CircuitBlueskyClient client = scope.ServiceProvider.GetRequiredService<CircuitBlueskyClient>();
@@ -490,19 +521,19 @@ public partial class AuthenticationTests
         {
             await Assert.ThrowsAsync<AuthenticationException>(() => client.ExecuteAsync(
                 (agent, cancellationToken) => agent.GetTimeline(cancellationToken: cancellationToken), TestContext.Current.CancellationToken));
-            Assert.Null(await store.GetIdentity(new(Did), TestContext.Current.CancellationToken));
+            Assert.Null(await store.GetIdentity(recordKey, TestContext.Current.CancellationToken));
         }
         else
         {
             AtProtoHttpResult<Timeline> result = await client.ExecuteAsync(
                 (agent, cancellationToken) => agent.GetTimeline(cancellationToken: cancellationToken), TestContext.Current.CancellationToken);
             Assert.True(result.Succeeded);
-            ClaimsIdentity? identity = await store.GetIdentity(new(Did), TestContext.Current.CancellationToken);
+            ClaimsIdentity? identity = await store.GetIdentity(recordKey, TestContext.Current.CancellationToken);
             Assert.Equal("rotated-nonce", identity?.FindFirst(AtProtoClaims.DPoPNonce)?.Value);
             Assert.Equal(2, factory.Pds.TimelineRequests);
         }
 
-        Assert.False(await store.IsRefreshing(new(Did), TestContext.Current.CancellationToken));
+        Assert.False(await store.IsRefreshing(recordKey, TestContext.Current.CancellationToken));
     }
 
     private static string AccessToken(DateTimeOffset expiry, string authority = "https://pds.example/")
@@ -748,6 +779,26 @@ public partial class AuthenticationTests
         Assert.Contains(errors, error => error.MemberNames.Contains(nameof(ProfileInput.Pronouns)));
     }
 
+    [Fact]
+    public async Task ACallbackCarryingASignInCookieShowsSignInUnavailableWhenTheDatabaseSchemaIsNotCurrent()
+    {
+        // Authentication middleware reads the sign-in record before the callback page runs, so a schema failure there must
+        // not escape as a server error before the page can show its unavailable response.
+        await using var factory = new SampleFactory();
+        using HttpClient browser = factory.CreateClient(new() { AllowAutoRedirect = false });
+        await Login(browser);
+        using HttpResponseMessage prepared = await browser.GetAsync("/test/prepare", TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.Redirect, prepared.StatusCode);
+
+        factory.AuthenticationStoreUnavailable = true;
+        using HttpResponseMessage callback = await browser.GetAsync(prepared.Headers.Location, TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.Redirect, callback.StatusCode);
+        Assert.Equal("/Bluesky/SignInUnavailable", callback.Headers.Location?.OriginalString);
+        using HttpResponseMessage unavailable = await browser.GetAsync(callback.Headers.Location, TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, unavailable.StatusCode);
+    }
+
     private static async Task Login(HttpClient browser)
     {
         using HttpResponseMessage response = await browser.GetAsync("/test/login", TestContext.Current.CancellationToken);
@@ -904,6 +955,8 @@ public partial class AuthenticationTests
         internal FakePds Pds { get; } = new();
         internal Func<IIdentityStore, Task>? BeforeRenewalValidation { get; set; }
 
+        internal bool AuthenticationStoreUnavailable { get; set; }
+
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
             builder.UseEnvironment("Development");
@@ -913,6 +966,11 @@ public partial class AuthenticationTests
                 services.AddSingleton<IHttpClientFactory>(Pds);
                 services.AddSingleton<IStartupFilter, TestLogin>();
                 services.AddScoped<IJSRuntime, TestJavaScript>();
+                services.PostConfigure<BlueskyAuthenticationOptions>(BlueskyAuthenticationDefaults.AuthenticationScheme, options =>
+                {
+                    options.IdentityStore = new SchemaFailingIdentityStore(options.IdentityStore!, () => AuthenticationStoreUnavailable);
+                    options.CorrelationStateCache = new SchemaFailingCorrelationStateCache(options.CorrelationStateCache!, () => AuthenticationStoreUnavailable);
+                });
                 services.Configure<BlueskyAuthenticationOptions>(BlueskyAuthenticationDefaults.AuthenticationScheme, options =>
                 {
                     options.Events.OnValidatePrincipal = async context =>
@@ -1010,6 +1068,25 @@ public partial class AuthenticationTests
                     return;
                 }
 
+                if (context.Request.Path == "/test/prepare")
+                {
+                    OAuthLoginState state = new(
+                        startUrl: "https://auth.example/authorize",
+                        state: Guid.NewGuid().ToString("N"),
+                        codeVerifier: "test-code-verifier",
+                        redirectUri: "http://localhost/Bluesky/Callback",
+                        error: string.Empty,
+                        errorDescription: string.Empty,
+                        expectedAuthority: "https://auth.example",
+                        expectedService: "https://pds.example",
+                        proofKey: JsonWebKeys.CreateRsaJson(),
+                        correlationId: Guid.NewGuid());
+                    BlueskySignInManager manager = context.RequestServices.GetRequiredService<BlueskySignInManager>();
+                    await manager.SaveStateAndCreateCorrelationCookie(state, markCookieAsSecure: false);
+                    context.Response.Redirect($"/Bluesky/Callback?code=test-code&state={state.State}&iss={Uri.EscapeDataString("https://auth.example")}");
+                    return;
+                }
+
                 if (context.Request.Path == "/test/cookie")
                 {
                     await context.Response.WriteAsync(context.Request.Headers.Cookie.ToString());
@@ -1020,6 +1097,66 @@ public partial class AuthenticationTests
             });
             next(app);
         };
+    }
+
+    private static AuthenticationStoreSchemaException SchemaNotCurrent() =>
+        new("The authentication database schema is not current.", databaseVersion: 1, requiredVersion: 2, innerException: null);
+
+    /// <summary>
+    /// Fails every identity store operation as a SQL store does when its schema cannot be upgraded.
+    /// </summary>
+    private sealed class SchemaFailingIdentityStore(IIdentityStore inner, Func<bool> unavailable) : IIdentityStore
+    {
+        public idunno.Bluesky.AspNet.Authentication.Events.IdentityStoreEvents Events
+        {
+            get => inner.Events;
+            set => inner.Events = value;
+        }
+
+        public Task<Guid> Add(ClaimsIdentity claimsIdentity, CancellationToken cancellationToken = default) =>
+            unavailable() ? throw SchemaNotCurrent() : inner.Add(claimsIdentity, cancellationToken);
+
+        public Task<ClaimsIdentity?> GetIdentity(Guid recordKey, CancellationToken cancellationToken = default) =>
+            unavailable() ? throw SchemaNotCurrent() : inner.GetIdentity(recordKey, cancellationToken);
+
+        public Task Remove(Guid recordKey, CancellationToken cancellationToken = default) =>
+            unavailable() ? throw SchemaNotCurrent() : inner.Remove(recordKey, cancellationToken);
+
+        public Task<bool> TryUpdate(Guid recordKey, long expectedRevision, ClaimsIdentity identity, CancellationToken cancellationToken = default) =>
+            unavailable() ? throw SchemaNotCurrent() : inner.TryUpdate(recordKey, expectedRevision, identity, cancellationToken);
+
+        public Task<string?> StartRefresh(Guid recordKey, CancellationToken cancellationToken = default) =>
+            unavailable() ? throw SchemaNotCurrent() : inner.StartRefresh(recordKey, cancellationToken);
+
+        public Task<bool> EndRefresh(Guid recordKey, string? refreshLockToken, CancellationToken cancellationToken = default) =>
+            unavailable() ? throw SchemaNotCurrent() : inner.EndRefresh(recordKey, refreshLockToken, cancellationToken);
+
+        public Task<bool> IsRefreshing(Guid recordKey, CancellationToken cancellationToken = default) =>
+            unavailable() ? throw SchemaNotCurrent() : inner.IsRefreshing(recordKey, cancellationToken);
+    }
+
+    /// <summary>
+    /// Fails every correlation state operation as a SQL cache does when its schema cannot be upgraded.
+    /// </summary>
+    private sealed class SchemaFailingCorrelationStateCache(ICorrelationStateCache inner, Func<bool> unavailable) : ICorrelationStateCache
+    {
+        public idunno.Bluesky.AspNet.Authentication.Events.CorrelationStateCacheEvents Events
+        {
+            get => inner.Events;
+            set => inner.Events = value;
+        }
+
+        public Task AddOAuthLoginState(Guid correlationId, OAuthLoginState state, CancellationToken cancellationToken = default) =>
+            unavailable() ? throw SchemaNotCurrent() : inner.AddOAuthLoginState(correlationId, state, cancellationToken);
+
+        public Task<OAuthLoginState?> PeekOAuthLoginState(Guid correlationId, CancellationToken cancellationToken = default) =>
+            unavailable() ? throw SchemaNotCurrent() : inner.PeekOAuthLoginState(correlationId, cancellationToken);
+
+        public Task<OAuthLoginState?> TakeOAuthLoginState(Guid correlationId, CancellationToken cancellationToken = default) =>
+            unavailable() ? throw SchemaNotCurrent() : inner.TakeOAuthLoginState(correlationId, cancellationToken);
+
+        public Task RemoveCorrelationState(Guid correlationId, CancellationToken cancellationToken = default) =>
+            unavailable() ? throw SchemaNotCurrent() : inner.RemoveCorrelationState(correlationId, cancellationToken);
     }
 
     private sealed class FakePds : IHttpClientFactory

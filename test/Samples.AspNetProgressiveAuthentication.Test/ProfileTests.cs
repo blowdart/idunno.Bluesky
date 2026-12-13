@@ -1,6 +1,7 @@
 // Copyright (c) Barry Dorrans. All rights reserved.
 // Licensed under the MIT License.
 
+using System.Globalization;
 using System.Net;
 using System.Security.Claims;
 using System.Text;
@@ -94,10 +95,14 @@ public partial class ProfileTests
     {
         await using SampleFactory factory = new();
         using HttpClient browser = factory.CreateClient(new() { AllowAutoRedirect = false });
-        await Login(browser);
+        Guid recordKey = await Login(factory, browser);
         IIdentityStore store = factory.Services.GetRequiredService<IOptionsMonitor<BlueskyAuthenticationOptions>>()
             .Get(BlueskyAuthenticationDefaults.AuthenticationScheme).IdentityStore!;
-        ClaimsIdentity identity = (await store.GetIdentity(new Did(DidValue), TestContext.Current.CancellationToken))!;
+        ClaimsIdentity identity = (await store.GetIdentity(recordKey, TestContext.Current.CancellationToken))!;
+        long revision = long.Parse(
+            identity.FindFirst("urn:bluesky:aspnet:record-revision")!.Value,
+            NumberStyles.None,
+            CultureInfo.InvariantCulture);
         identity.RemoveClaim(identity.FindFirst(AtProtoClaims.AccessToken)!);
         identity.AddClaim(new Claim(AtProtoClaims.AccessToken, "opaque-secret-token", ClaimValueTypes.String, "https://pds.example"));
         identity.RemoveClaim(identity.FindFirst(AtProtoClaims.AccessTokenExpiresOn)!);
@@ -106,7 +111,7 @@ public partial class ProfileTests
             identity.AddClaim(new Claim(AtProtoClaims.AccessTokenExpiresOn, expiry, ClaimValueTypes.String, "https://pds.example"));
         }
 
-        await store.Update(identity, TestContext.Current.CancellationToken);
+        Assert.True(await store.TryUpdate(recordKey, revision, identity, TestContext.Current.CancellationToken));
         string html = await browser.GetStringAsync("/Claims", TestContext.Current.CancellationToken);
         Assert.Equal(displaysExpiry, html.Contains("Access token expires on", StringComparison.Ordinal));
         Assert.DoesNotContain("opaque-secret-token", html, StringComparison.Ordinal);
@@ -188,7 +193,7 @@ public partial class ProfileTests
     {
         await using var factory = new SampleFactory();
         using HttpClient browser = factory.CreateClient(new() { AllowAutoRedirect = false });
-        await Login(browser);
+        Guid recordKey = await Login(factory, browser);
         string editor = await browser.GetStringAsync("/Manage", TestContext.Current.CancellationToken);
         using HttpResponseMessage pending = await PostEdit(browser);
         string callbackUrl = pending.Headers.Location!.ToString();
@@ -223,17 +228,21 @@ public partial class ProfileTests
             release.TrySetResult();
             using HttpResponseMessage changed = await changingSession;
             Assert.Equal(HttpStatusCode.Redirect, changed.StatusCode);
+            if (replacementLogin)
+            {
+                recordKey = RecordKeyFromCookie(factory, changed);
+            }
         }
 
         if (replacementLogin)
         {
-            Assert.Equal(ProfilePermissions.ReadScopes, ProfilePermissions.EffectiveScopes(await StoredCredentials(factory)));
+            Assert.Equal(ProfilePermissions.ReadScopes, ProfilePermissions.EffectiveScopes(await StoredCredentials(factory, recordKey)));
         }
         else
         {
             IIdentityStore store = factory.Services.GetRequiredService<IOptionsMonitor<BlueskyAuthenticationOptions>>()
                 .Get(BlueskyAuthenticationDefaults.AuthenticationScheme).IdentityStore!;
-            Assert.Null(await store.GetIdentity(new Did(DidValue), TestContext.Current.CancellationToken));
+            Assert.Null(await store.GetIdentity(recordKey, TestContext.Current.CancellationToken));
         }
     }
 
@@ -312,7 +321,7 @@ public partial class ProfileTests
     {
         await using var factory = new SampleFactory();
         using HttpClient browser = factory.CreateClient(new() { AllowAutoRedirect = false, BaseAddress = new("http://127.0.0.1:5251") });
-        await Login(browser);
+        await Login(factory, browser);
         using HttpResponseMessage save = await PostEdit(browser);
         Assert.Equal(HttpStatusCode.Redirect, save.StatusCode);
         Assert.Equal(0, factory.Pds.Writes);
@@ -360,7 +369,7 @@ public partial class ProfileTests
     {
         await using var factory = new SampleFactory();
         using HttpClient browser = factory.CreateClient(new() { AllowAutoRedirect = false });
-        await Login(browser, write: true);
+        await Login(factory, browser, write: true);
         using HttpResponseMessage save = await PostEdit(browser);
         Assert.Equal(HttpStatusCode.Redirect, save.StatusCode);
         Assert.Equal(1, factory.Pds.Writes);
@@ -401,7 +410,7 @@ public partial class ProfileTests
     {
         await using var factory = new SampleFactory { Outcome = outcome };
         using HttpClient browser = factory.CreateClient(new() { AllowAutoRedirect = false });
-        await Login(browser);
+        Guid recordKey = await Login(factory, browser);
         using HttpResponseMessage save = await PostEdit(browser);
         using HttpResponseMessage callback = await browser.GetAsync(save.Headers.Location, TestContext.Current.CancellationToken);
         Assert.Equal("/Manage", callback.Headers.Location?.ToString());
@@ -410,7 +419,7 @@ public partial class ProfileTests
         Assert.Contains("not been saved", html, StringComparison.Ordinal);
         Assert.DoesNotContain("complete-profile-save", html, StringComparison.Ordinal);
         Assert.Equal(0, factory.Pds.Writes);
-        Assert.False(ProfilePermissions.CanUpdate(await StoredCredentials(factory)));
+        Assert.False(ProfilePermissions.CanUpdate(await StoredCredentials(factory, recordKey)));
     }
 
     [Theory]
@@ -420,9 +429,9 @@ public partial class ProfileTests
     {
         await using var factory = new SampleFactory();
         using HttpClient browser = factory.CreateClient(new() { AllowAutoRedirect = false });
-        await Login(browser);
+        await Login(factory, browser);
         using HttpResponseMessage save = await PostEdit(browser);
-        await Login(browser, sameAccount ? DidValue : OtherDid);
+        await Login(factory, browser, sameAccount ? DidValue : OtherDid);
         using HttpResponseMessage callback = await browser.GetAsync(save.Headers.Location, TestContext.Current.CancellationToken);
         Assert.Equal(0, factory.Pds.Writes);
         Assert.Equal(0, factory.OAuth!.Authorizations);
@@ -433,7 +442,7 @@ public partial class ProfileTests
     {
         await using var factory = new SampleFactory();
         using HttpClient browser = factory.CreateClient(new() { AllowAutoRedirect = false });
-        await Login(browser);
+        await Login(factory, browser);
         using HttpResponseMessage first = await PostEdit(browser);
         string html = await browser.GetStringAsync("/Manage", TestContext.Current.CancellationToken);
         Assert.Contains(s_edit.DisplayName, html, StringComparison.Ordinal);
@@ -451,7 +460,7 @@ public partial class ProfileTests
     {
         await using var factory = new SampleFactory();
         using HttpClient browser = factory.CreateClient(new() { AllowAutoRedirect = false });
-        await Login(browser);
+        await Login(factory, browser);
         using HttpResponseMessage save = await PostEdit(browser);
         factory.Clock.Advance(TimeSpan.FromMinutes(10));
         using HttpResponseMessage callback = await browser.GetAsync(save.Headers.Location, TestContext.Current.CancellationToken);
@@ -476,7 +485,7 @@ public partial class ProfileTests
         {
             ["__RequestVerificationToken"] = HiddenValue(html, "__RequestVerificationToken")
         });
-        await Login(browser);
+        await Login(factory, browser);
         using HttpClient replayBrowser = factory.CreateClient(new() { AllowAutoRedirect = false, HandleCookies = false });
         using var request = new HttpRequestMessage(HttpMethod.Get, save.Headers.Location);
         request.Headers.Add("Cookie", oldCookie + "; " + correlationCookies);
@@ -490,7 +499,7 @@ public partial class ProfileTests
     {
         await using var factory = new SampleFactory();
         using HttpClient browser = factory.CreateClient(new() { AllowAutoRedirect = false });
-        await Login(browser);
+        await Login(factory, browser);
         using HttpResponseMessage save = await PostEdit(browser);
         string html = await browser.GetStringAsync("/Manage", TestContext.Current.CancellationToken);
         string id = HiddenValue(html, "pendingId");
@@ -520,8 +529,8 @@ public partial class ProfileTests
         await using var factory = new SampleFactory();
         using HttpClient first = factory.CreateClient(new() { AllowAutoRedirect = false });
         using HttpClient second = factory.CreateClient(new() { AllowAutoRedirect = false });
-        await Login(first);
-        await Login(second);
+        await Login(factory, first);
+        await Login(factory, second);
         using HttpResponseMessage save = await PostEdit(first);
         using HttpResponseMessage consent = await first.GetAsync(save.Headers.Location, TestContext.Current.CancellationToken);
         string authorized = await first.GetStringAsync("/Manage", TestContext.Current.CancellationToken);
@@ -554,7 +563,7 @@ public partial class ProfileTests
     {
         await using var factory = new SampleFactory();
         using HttpClient browser = factory.CreateClient(new() { AllowAutoRedirect = false });
-        await Login(browser);
+        await Login(factory, browser);
         using HttpResponseMessage save = await PostEdit(browser);
         using HttpResponseMessage callback = await browser.GetAsync(save.Headers.Location, TestContext.Current.CancellationToken);
         string html = await browser.GetStringAsync("/Manage", TestContext.Current.CancellationToken);
@@ -587,7 +596,7 @@ public partial class ProfileTests
     {
         await using var factory = new SampleFactory();
         using HttpClient browser = factory.CreateClient(new() { AllowAutoRedirect = false });
-        await Login(browser);
+        await Login(factory, browser);
         using HttpResponseMessage result = await Post(browser, "/Manage" + query, new()
         {
             ["DisplayName"] = s_edit.DisplayName,
@@ -609,7 +618,7 @@ public partial class ProfileTests
     {
         await using var factory = new SampleFactory();
         using HttpClient browser = factory.CreateClient(new() { AllowAutoRedirect = false });
-        await Login(browser, write: true);
+        await Login(factory, browser, write: true);
         factory.Pds.Failure = failure;
         using HttpResponseMessage result = await PostEdit(browser);
         if (failure == "scope")
@@ -634,7 +643,7 @@ public partial class ProfileTests
     {
         await using var factory = new SampleFactory();
         using HttpClient browser = factory.CreateClient(new() { AllowAutoRedirect = false });
-        await Login(browser, write: true);
+        await Login(factory, browser, write: true);
         factory.Pds.Failure = "scope";
         TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -678,7 +687,7 @@ public partial class ProfileTests
     {
         await using var factory = new SampleFactory();
         using HttpClient browser = factory.CreateClient(new() { AllowAutoRedirect = false });
-        await Login(browser);
+        await Login(factory, browser);
         using HttpResponseMessage result = await PostEdit(browser, displayName: new string('x', 65));
         Assert.Equal(HttpStatusCode.OK, result.StatusCode);
         string html = await result.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
@@ -709,7 +718,7 @@ public partial class ProfileTests
         using HttpClient browser = factory.CreateClient(new() { AllowAutoRedirect = false });
         if (authenticated)
         {
-            await Login(browser);
+            await Login(factory, browser);
         }
 
         using HttpResponseMessage callback = await browser.GetAsync("/Bluesky/Callback?state=missing", TestContext.Current.CancellationToken);
@@ -736,7 +745,7 @@ public partial class ProfileTests
     {
         await using var factory = new SampleFactory();
         using HttpClient browser = factory.CreateClient(new() { AllowAutoRedirect = false });
-        await Login(browser);
+        await Login(factory, browser);
         string html = await browser.GetStringAsync("/Manage", TestContext.Current.CancellationToken);
         Assert.Contains("id=\"navbarSupportedContent\"", html, StringComparison.Ordinal);
         string pronouns = combiningMarks ? "ab" + new string('\u0301', length) : new string('x', length);
@@ -762,19 +771,52 @@ public partial class ProfileTests
         }
     }
 
-    private static async Task<DPoPAccessCredentials> StoredCredentials(SampleFactory factory)
+    [Fact]
+    public async Task SignInUnavailablePageIsAnUncachedServiceUnavailableResponseWithoutDetails()
+    {
+        await using var factory = new SampleFactory();
+        using HttpClient browser = factory.CreateClient(new() { AllowAutoRedirect = false });
+
+        using HttpResponseMessage response = await browser.GetAsync("/Bluesky/SignInUnavailable", TestContext.Current.CancellationToken);
+        string html = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+        Assert.True(response.Headers.CacheControl?.NoStore);
+        Assert.Contains("Sign-in is unavailable", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("schema", html, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("table", html, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static async Task<DPoPAccessCredentials> StoredCredentials(SampleFactory factory, Guid recordKey)
     {
         IIdentityStore store = factory.Services.GetRequiredService<IOptionsMonitor<BlueskyAuthenticationOptions>>()
             .Get(BlueskyAuthenticationDefaults.AuthenticationScheme).IdentityStore!;
-        ClaimsIdentity? identity = await store.GetIdentity(new Did(DidValue), TestContext.Current.CancellationToken);
+        ClaimsIdentity? identity = await store.GetIdentity(recordKey, TestContext.Current.CancellationToken);
         Assert.True(AtProtoCredential.TryCreate(identity!, out DPoPAccessCredentials? credentials));
         return Assert.IsType<DPoPAccessCredentials>(credentials);
     }
 
-    private static async Task Login(HttpClient browser, string did = DidValue, bool write = false)
+    private static async Task<Guid> Login(SampleFactory factory, HttpClient browser, string did = DidValue, bool write = false)
     {
         using HttpResponseMessage response = await browser.GetAsync($"/test/login?did={did}&write={write}", TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        return RecordKeyFromCookie(factory, response);
+    }
+
+    private static Guid RecordKeyFromCookie(SampleFactory factory, HttpResponseMessage response)
+    {
+        BlueskyAuthenticationOptions options = factory.Services.GetRequiredService<IOptionsMonitor<BlueskyAuthenticationOptions>>()
+            .Get(BlueskyAuthenticationDefaults.AuthenticationScheme);
+        string cookie = response.Headers.GetValues("Set-Cookie")
+            .Single(value => value.StartsWith($"{options.Cookie.Name}=", StringComparison.Ordinal))
+            .Split(';')[0]
+            .Split('=', 2)[1];
+        AuthenticationTicket ticket = options.TicketDataFormat.Unprotect(cookie)
+            ?? throw new InvalidOperationException("The authentication cookie could not be unprotected.");
+        string recordKey = ticket.Principal.FindFirst("urn:bluesky:aspnet:record-key")?.Value
+            ?? throw new InvalidOperationException("The authentication cookie has no sign-in record key.");
+
+        return Guid.ParseExact(recordKey, "N");
     }
 
     private static async Task<HttpResponseMessage> PostEdit(HttpClient browser, string? displayName = null)

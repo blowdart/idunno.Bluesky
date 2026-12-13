@@ -29,6 +29,7 @@ public class MySqlCorrelationStateCache : ICorrelationStateCache
     private readonly TimeSpan _entryTimeToLive;
     private readonly ExpiredEntrySweepThrottle _sweepThrottle;
     private readonly ILogger _logger;
+    private readonly StoreSchemaInitializer _schema = MySqlSchema.Create();
 
     /// <summary>
     /// Creates a new instance of <see cref="MySqlCorrelationStateCache"/>.
@@ -278,6 +279,7 @@ public class MySqlCorrelationStateCache : ICorrelationStateCache
         try
         {
             await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
+            await _schema.EnsureCreated(connection, _logger, cancellationToken).ConfigureAwait(false);
             return connection;
         }
         catch

@@ -54,11 +54,17 @@ public sealed partial class CircuitBlueskyClient(
             throw SessionExpired();
         }
 
-        var did = new Did(user.FindFirstValue(AtProtoClaims.Did)!);
+        ClaimsIdentity userIdentity = user.Identity as ClaimsIdentity ?? throw SessionExpired();
+        if (!CircuitIdentityClaims.TryGetRecordKey(userIdentity, out Guid recordKey))
+        {
+            throw SessionExpired();
+        }
+
+        Did did = new(user.FindFirstValue(AtProtoClaims.Did)!);
         string? refreshLock = null;
         for (int attempt = 0; attempt < options.MaxRefreshChecks; attempt++)
         {
-            refreshLock = await store.StartRefresh(did, cancellationToken);
+            refreshLock = await store.StartRefresh(recordKey, cancellationToken);
             if (refreshLock is not null)
             {
                 break;
@@ -79,12 +85,13 @@ public sealed partial class CircuitBlueskyClient(
                 throw SessionExpired();
             }
 
-            var identity = await store.GetIdentity(did, cancellationToken) ?? throw SessionExpired();
+            ClaimsIdentity identity = await store.GetIdentity(recordKey, cancellationToken) ?? throw SessionExpired();
             if (identity.FindFirst(AtProtoClaims.DPoPProof)?.Value != user.FindFirstValue(AtProtoClaims.DPoPProof))
             {
                 throw SessionExpired();
             }
 
+            using CircuitCredentialWriter credentialWriter = new(store, identity, user.FindFirstValue(AtProtoClaims.DPoPProof));
             using var agent = new BlueskyAgent(new ClaimsIdentity(identity), httpClientFactory: httpClientFactory, options: agentOptions.Value);
             agent.CredentialsUpdatedAsync = async (e, token) =>
             {
@@ -94,7 +101,7 @@ public sealed partial class CircuitBlueskyClient(
                     throw SessionExpired();
                 }
 
-                await store.OnCredentialsUpdated(e, token);
+                await credentialWriter.WriteAsync(e.AccessCredentials, timeProvider.GetUtcNow().AddHours(1), token);
             };
             if (agent.Credentials is null)
             {
@@ -112,14 +119,18 @@ public sealed partial class CircuitBlueskyClient(
         }
         finally
         {
-            if (!await store.EndRefresh(did, refreshLock, CancellationToken.None))
+            if (!await store.EndRefresh(recordKey, refreshLock, CancellationToken.None))
             {
                 RefreshLockLost(logger, did);
             }
         }
     }
 
-    private static AuthenticationException SessionExpired() =>
+    /// <summary>
+    /// Creates the exception which stops a circuit operation whose session has ended.
+    /// </summary>
+    /// <returns>The exception to throw.</returns>
+    internal static AuthenticationException SessionExpired() =>
         new("Your session has ended. Reload the page and sign in again.");
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Credential refresh failed for circuit user {Did}.")]

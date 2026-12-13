@@ -14,9 +14,21 @@
 
 #### idunno.Bluesky.AspNet.Authentication
 
-* ASP.NET credential stores still order updates by expiry, which can discard or overwrite rotated credentials when expiry is unknown, unchanged, or decreases. Revision-based ordering is tracked in [#779](https://github.com/blowdart/idunno.Bluesky/issues/779).
+* Identity stores use per-sign-in record keys and revision-checked updates, so custom `IIdentityStore` implementations must update; the `IIdentityStore` remarks describe the record key and revision claims they must maintain. Authentication cookies contain only protected record-key references; existing cookies require users to sign in again. SQLite, PostgreSQL and MySQL databases need two new tables, which the stores add automatically, through versioned schema migrations, when their database account is allowed to create tables; otherwise run the upgraded package's `schema.sql` against the existing database, as described in [Upgrading an existing SQL authentication database](https://bluesky.idunno.dev/docs/asp.net.html#upgrading-an-existing-sql-authentication-database). Existing DID-keyed rows are not migrated and are removed when they expire.
 
 ### ➕ Added
+
+#### idunno.Bluesky.AspNet.Authentication.Redis
+
+* The Redis stores support Redis Cluster. Each sign-in record's keys share a hash tag, so instance names must not contain braces.
+
+#### idunno.Bluesky.AspNet.Authentication
+
+* The SQLite, PostgreSQL and MySQL stores have a versioned schema. They record applied migrations in `idunno_bluesky_schema_migrations` and apply any newer packaged migrations on first use when their database account has permission. Look for event **280** (Information) when an upgrade succeeds and **281** (Critical) when it fails. A failed upgrade throws `AuthenticationStoreSchemaException`, which reports the database and required schema versions. While the schema is not current, requests carrying a sign-in cookie are treated as unauthenticated (event **282**, `authentication_store_unavailable` authentication result) rather than failing with a server error, so the login and callback pages can show their sign-in unavailable response. See [Upgrading an existing SQL authentication database](https://bluesky.idunno.dev/docs/asp.net.html#upgrading-an-existing-sql-authentication-database) for details.
+
+#### idunno.Bluesky.AspNet.Authentication.UI
+
+* A "Sign-in is unavailable" page, returned with HTTP status 503, is shown when sign-in fails because the authentication database is not at the required schema version. The UI logs event **290** (Critical) with the request ID instead of showing the database error to the user.
 
 #### idunno.AtProto
 
@@ -29,6 +41,12 @@
 
 * Display access-token expiry from authentication metadata without decoding the token, and demonstrate background refresh without modifying the agent's internal timer.
 * Preserve stored credentials on nonterminal refresh failures in the agent-events and React BFF samples; the BFF does not automatically repeat exchanges with uncertain outcomes.
+
+### ✅ Fixed
+
+#### idunno.Bluesky.AspNet.Authentication.MySQL
+
+* Qualify refresh-lock columns in the MySQL upsert so acquisition and expired-lock takeover work when the source sign-in table contains the same column names.
 
 ## 9.0.2 - 2026-12-11
 

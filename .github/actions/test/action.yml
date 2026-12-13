@@ -3,7 +3,7 @@ description: >-
   Runs the front end tests (not in Release, which does not build the samples), every .NET test project,
   and then the database provider tests
   with skips treated as failures. The calling job must provide the database services and set
-  the LABELER_TEST_* and BOTSDK_TEST_* connection variables on the step that uses this action.
+  the LABELER_TEST_*, BOTSDK_TEST_* and AUTH_TEST_REDIS_* connection variables for the step that uses this action.
 
 inputs:
   configuration:

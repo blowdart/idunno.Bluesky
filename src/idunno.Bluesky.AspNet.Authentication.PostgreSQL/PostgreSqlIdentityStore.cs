@@ -25,8 +25,10 @@ namespace idunno.Bluesky.AspNet.Authentication.PostgreSQL;
 /// </summary>
 public class PostgreSqlIdentityStore : IIdentityStore
 {
-    private const string IdentitiesTable = "idunno_bluesky_identities";
-    private const string RefreshLocksTable = "idunno_bluesky_refresh_locks";
+    private const string IdentitiesTable = "idunno_bluesky_sign_in_records";
+    private const string RefreshLocksTable = "idunno_bluesky_record_refresh_locks";
+    private const string LegacyIdentitiesTable = "idunno_bluesky_identities";
+    private const string LegacyRefreshLocksTable = "idunno_bluesky_refresh_locks";
 
     private static readonly TimeSpan s_defaultEntryTimeToLive = TimeSpan.FromDays(7);
     private static readonly TimeSpan s_defaultRefreshLockLength = TimeSpan.FromSeconds(90);
@@ -38,6 +40,7 @@ public class PostgreSqlIdentityStore : IIdentityStore
     private readonly ExpiredEntrySweepThrottle _sweepThrottle;
     private readonly BlueskyAuthenticationMetrics _metrics;
     private readonly ILogger _logger;
+    private readonly StoreSchemaInitializer _schema = PostgreSqlSchema.Create();
 
     /// <summary>
     /// Initializes a new instance of the <see cref="PostgreSqlIdentityStore"/> class.
@@ -93,36 +96,36 @@ public class PostgreSqlIdentityStore : IIdentityStore
     /// </summary>
     /// <param name="claimsIdentity">The identity to add.</param>
     /// <param name="cancellationToken">A cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
-    /// <returns>A task representing the asynchronous operation.</returns>
+    /// <returns>The key assigned to the new sign-in record.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="claimsIdentity"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException"><paramref name="claimsIdentity"/> has no valid DID claim.</exception>
-    public async Task Add(ClaimsIdentity claimsIdentity, CancellationToken cancellationToken = default)
+    public async Task<Guid> Add(ClaimsIdentity claimsIdentity, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(claimsIdentity);
 
         long startTimestamp = Stopwatch.GetTimestamp();
 
-        await StoreIdentity(claimsIdentity, nameof(claimsIdentity), cancellationToken).ConfigureAwait(false);
+        Guid recordKey = Guid.NewGuid();
+        ClaimsIdentity recordIdentity = IdentityStoreClaims.ForNewRecord(claimsIdentity, recordKey);
+        await StoreIdentity(recordKey, recordIdentity, 0, nameof(claimsIdentity), cancellationToken).ConfigureAwait(false);
 
         _metrics.RecordIdentityStoreOperation(BlueskyAuthenticationMetrics.IdentityStoreOperationAdd, startTimestamp);
+        return recordKey;
     }
 
     /// <summary>
-    /// Gets the identity stored for <paramref name="did"/>.
+    /// Gets the identity stored for <paramref name="recordKey"/>.
     /// </summary>
-    /// <param name="did">The DID whose identity should be retrieved.</param>
+    /// <param name="recordKey">The key of the sign-in record to retrieve.</param>
     /// <param name="cancellationToken">A cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
     /// <returns>The stored identity, or <see langword="null"/> when no unexpired readable identity exists.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="did"/> is <see langword="null"/>.</exception>
-    public async Task<ClaimsIdentity?> GetIdentity(Did did, CancellationToken cancellationToken = default)
+    public async Task<ClaimsIdentity?> GetIdentity(Guid recordKey, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(did);
-
         long startTimestamp = Stopwatch.GetTimestamp();
 
         try
         {
-            return await GetIdentityCore(did, cancellationToken).ConfigureAwait(false);
+            return await GetIdentityCore(recordKey, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
@@ -131,57 +134,83 @@ public class PostgreSqlIdentityStore : IIdentityStore
     }
 
     /// <summary>
-    /// Removes the identity stored for <paramref name="did"/>.
+    /// Removes the identity stored for <paramref name="recordKey"/>.
     /// </summary>
-    /// <param name="did">The DID whose identity should be removed.</param>
+    /// <param name="recordKey">The key of the sign-in record to remove.</param>
     /// <param name="cancellationToken">A cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
     /// <returns>A task representing the asynchronous operation.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="did"/> is <see langword="null"/>.</exception>
-    public async Task Remove(Did did, CancellationToken cancellationToken = default)
+    public async Task Remove(Guid recordKey, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(did);
-
         long startTimestamp = Stopwatch.GetTimestamp();
 
         using NpgsqlConnection connection = await OpenConnection(cancellationToken).ConfigureAwait(false);
         using NpgsqlCommand command = connection.CreateCommand();
         command.CommandText = """
-            DELETE FROM "idunno_bluesky_identities"
-            WHERE "Did" = @did;
+            DELETE FROM "idunno_bluesky_sign_in_records"
+            WHERE "RecordKey" = @recordKey;
             """;
-        command.Parameters.Add("@did", NpgsqlDbType.Varchar).Value = did.ToString();
-
+        command.Parameters.Add("@recordKey", NpgsqlDbType.Uuid).Value = recordKey;
         await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        using NpgsqlCommand lockCommand = connection.CreateCommand();
+        lockCommand.CommandText = "DELETE FROM \"idunno_bluesky_record_refresh_locks\" WHERE \"RecordKey\" = @recordKey;";
+        lockCommand.Parameters.Add("@recordKey", NpgsqlDbType.Uuid).Value = recordKey;
+        await lockCommand.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
 
         _metrics.RecordIdentityStoreOperation(BlueskyAuthenticationMetrics.IdentityStoreOperationRemove, startTimestamp);
     }
 
     /// <summary>
-    /// Replaces a stored identity.
+    /// Replaces a stored identity only if its revision still matches.
     /// </summary>
+    /// <param name="recordKey">The key of the sign-in record to update.</param>
+    /// <param name="expectedRevision">The revision the stored record must have.</param>
     /// <param name="identity">The replacement identity.</param>
     /// <param name="cancellationToken">A cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
-    /// <returns>A task representing the asynchronous operation.</returns>
+    /// <returns><see langword="true"/> if the record was updated; otherwise, <see langword="false"/>.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="identity"/> is <see langword="null"/>.</exception>
-    /// <exception cref="ArgumentException"><paramref name="identity"/> has no valid DID claim.</exception>
-    public async Task Update(ClaimsIdentity identity, CancellationToken cancellationToken)
+    /// <exception cref="ArgumentException">The identity belongs to a different sign-in record.</exception>
+    public async Task<bool> TryUpdate(Guid recordKey, long expectedRevision, ClaimsIdentity identity, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(identity);
 
         long startTimestamp = Stopwatch.GetTimestamp();
 
-        await StoreIdentity(identity, nameof(identity), cancellationToken).ConfigureAwait(false);
+        if (IdentityStoreClaims.GetRecordKey(identity) != recordKey)
+        {
+            throw new ArgumentException("The identity belongs to a different sign-in record.", nameof(identity));
+        }
+
+        long newRevision = checked(expectedRevision + 1);
+        ClaimsIdentity revisedIdentity = IdentityStoreClaims.WithRevision(identity, newRevision);
+        byte[] serializedIdentity = await SerializeIdentity(revisedIdentity, cancellationToken).ConfigureAwait(false);
+        using NpgsqlConnection connection = await OpenConnection(cancellationToken).ConfigureAwait(false);
+        using NpgsqlCommand command = connection.CreateCommand();
+        command.CommandText = """
+            UPDATE "idunno_bluesky_sign_in_records"
+            SET "Identity" = @identity,
+                "Revision" = @newRevision,
+                "ExpiresAtUtc" = clock_timestamp() + (@entryTimeToLiveMicroseconds * INTERVAL '1 microsecond')
+            WHERE "RecordKey" = @recordKey
+                AND "Revision" = @expectedRevision
+                AND "ExpiresAtUtc" > clock_timestamp();
+            """;
+        command.Parameters.Add("@identity", NpgsqlDbType.Bytea).Value = serializedIdentity;
+        command.Parameters.Add("@newRevision", NpgsqlDbType.Bigint).Value = newRevision;
+        command.Parameters.Add("@entryTimeToLiveMicroseconds", NpgsqlDbType.Bigint).Value = _entryTimeToLive.Ticks / TimeSpan.TicksPerMicrosecond;
+        command.Parameters.Add("@recordKey", NpgsqlDbType.Uuid).Value = recordKey;
+        command.Parameters.Add("@expectedRevision", NpgsqlDbType.Bigint).Value = expectedRevision;
+        bool updated = await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false) == 1;
 
         _metrics.RecordIdentityStoreOperation(BlueskyAuthenticationMetrics.IdentityStoreOperationUpdate, startTimestamp);
+        return updated;
     }
 
     /// <summary>
-    /// Attempts to atomically acquire the refresh lock for <paramref name="did"/>.
+    /// Attempts to atomically acquire the refresh lock for <paramref name="recordKey"/>.
     /// </summary>
-    /// <param name="did">The DID whose credentials will be refreshed.</param>
+    /// <param name="recordKey">The key of the sign-in record whose credentials will be refreshed.</param>
     /// <param name="cancellationToken">A cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
     /// <returns>An ownership token when the lock was acquired; otherwise, <see langword="null"/>.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="did"/> is <see langword="null"/>.</exception>
     /// <remarks>
     /// <para>
     ///   The expiry is derived from the database clock rather than this server's clock, so that the value written and the value
@@ -190,9 +219,14 @@ public class PostgreSqlIdentityStore : IIdentityStore
     ///   the first still believes it holds.
     /// </para>
     /// </remarks>
-    public async Task<string?> StartRefresh(Did did, CancellationToken cancellationToken = default)
+    public async Task<string?> StartRefresh(Guid recordKey, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(did);
+        ClaimsIdentity? identity = await GetIdentityCore(recordKey, cancellationToken).ConfigureAwait(false);
+        string? didValue = identity?.FindFirst(AtProtoClaims.Did)?.Value;
+        if (identity is null || didValue is null || !Did.TryParse(didValue, out Did? did))
+        {
+            return null;
+        }
 
         string refreshLockToken = Guid.NewGuid().ToString("N");
         long refreshLockMicroseconds = _refreshLockLength.Ticks / TimeSpan.TicksPerMicrosecond;
@@ -200,15 +234,21 @@ public class PostgreSqlIdentityStore : IIdentityStore
         using NpgsqlConnection connection = await OpenConnection(cancellationToken).ConfigureAwait(false);
         using NpgsqlCommand command = connection.CreateCommand();
         command.CommandText = """
-            INSERT INTO "idunno_bluesky_refresh_locks" ("Did", "LockToken", "ExpiresAtUtc")
-            VALUES (@did, @lockToken, clock_timestamp() + (@refreshLockMicroseconds * INTERVAL '1 microsecond'))
-            ON CONFLICT ("Did") DO UPDATE SET
+            INSERT INTO "idunno_bluesky_record_refresh_locks" ("RecordKey", "LockToken", "ExpiresAtUtc")
+            SELECT @recordKey, @lockToken, clock_timestamp() + (@refreshLockMicroseconds * INTERVAL '1 microsecond')
+            WHERE EXISTS (
+                SELECT 1
+                FROM "idunno_bluesky_sign_in_records"
+                WHERE "RecordKey" = @recordKey
+                    AND "ExpiresAtUtc" > clock_timestamp()
+            )
+            ON CONFLICT ("RecordKey") DO UPDATE SET
                 "LockToken" = EXCLUDED."LockToken",
                 "ExpiresAtUtc" = clock_timestamp() + (@refreshLockMicroseconds * INTERVAL '1 microsecond')
-            WHERE "idunno_bluesky_refresh_locks"."ExpiresAtUtc" <= clock_timestamp()
+            WHERE "idunno_bluesky_record_refresh_locks"."ExpiresAtUtc" <= clock_timestamp()
             RETURNING "LockToken";
             """;
-        command.Parameters.Add("@did", NpgsqlDbType.Varchar).Value = did.ToString();
+        command.Parameters.Add("@recordKey", NpgsqlDbType.Uuid).Value = recordKey;
         command.Parameters.Add("@lockToken", NpgsqlDbType.Varchar).Value = refreshLockToken;
         command.Parameters.Add("@refreshLockMicroseconds", NpgsqlDbType.Bigint).Value = refreshLockMicroseconds;
 
@@ -228,20 +268,24 @@ public class PostgreSqlIdentityStore : IIdentityStore
     /// <summary>
     /// Releases a refresh lock when the supplied ownership token matches it.
     /// </summary>
-    /// <param name="did">The DID whose refresh lock should be released.</param>
-    /// <param name="refreshLockToken">The ownership token returned by <see cref="StartRefresh(Did, CancellationToken)"/>.</param>
+    /// <param name="recordKey">The key of the sign-in record whose refresh lock should be released.</param>
+    /// <param name="refreshLockToken">The ownership token returned by <see cref="StartRefresh(Guid, CancellationToken)"/>.</param>
     /// <param name="cancellationToken">A cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
     /// <returns><see langword="true"/> if the caller still owned the lock and it was released; otherwise, <see langword="false"/>.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="did"/> is <see langword="null"/>.</exception>
     /// <remarks>
     /// <para>
     ///   The token comparison is part of the <c>DELETE</c> rather than a separate read, so no transaction is needed to make
     ///   the check and the release atomic. <c>LockToken</c> is declared <c>COLLATE "C"</c>, so the comparison is byte exact.
     /// </para>
     /// </remarks>
-    public async Task<bool> EndRefresh(Did did, string? refreshLockToken, CancellationToken cancellationToken = default)
+    public async Task<bool> EndRefresh(Guid recordKey, string? refreshLockToken, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(did);
+        ClaimsIdentity? identity = await GetIdentityCore(recordKey, cancellationToken).ConfigureAwait(false);
+        string? didValue = identity?.FindFirst(AtProtoClaims.Did)?.Value;
+        if (identity is null || didValue is null || !Did.TryParse(didValue, out Did? did))
+        {
+            return false;
+        }
 
         if (string.IsNullOrEmpty(refreshLockToken))
         {
@@ -252,12 +296,12 @@ public class PostgreSqlIdentityStore : IIdentityStore
         using NpgsqlConnection connection = await OpenConnection(cancellationToken).ConfigureAwait(false);
         using NpgsqlCommand command = connection.CreateCommand();
         command.CommandText = """
-            DELETE FROM "idunno_bluesky_refresh_locks"
-            WHERE "Did" = @did
+            DELETE FROM "idunno_bluesky_record_refresh_locks"
+            WHERE "RecordKey" = @recordKey
                 AND "LockToken" = @refreshLockToken
                 AND "ExpiresAtUtc" > clock_timestamp();
             """;
-        command.Parameters.Add("@did", NpgsqlDbType.Varchar).Value = did.ToString();
+        command.Parameters.Add("@recordKey", NpgsqlDbType.Uuid).Value = recordKey;
         command.Parameters.Add("@refreshLockToken", NpgsqlDbType.Varchar).Value = refreshLockToken;
 
         int rowsAffected = await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
@@ -275,27 +319,24 @@ public class PostgreSqlIdentityStore : IIdentityStore
     }
 
     /// <summary>
-    /// Determines whether <paramref name="did"/> has an unexpired refresh lock.
+    /// Determines whether <paramref name="recordKey"/> has an unexpired refresh lock.
     /// </summary>
-    /// <param name="did">The DID to check.</param>
+    /// <param name="recordKey">The key of the sign-in record to check.</param>
     /// <param name="cancellationToken">A cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
     /// <returns><see langword="true"/> if a refresh is in progress; otherwise, <see langword="false"/>.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="did"/> is <see langword="null"/>.</exception>
-    public async Task<bool> IsRefreshing(Did did, CancellationToken cancellationToken = default)
+    public async Task<bool> IsRefreshing(Guid recordKey, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(did);
-
         using NpgsqlConnection connection = await OpenConnection(cancellationToken).ConfigureAwait(false);
         using NpgsqlCommand command = connection.CreateCommand();
         command.CommandText = """
             SELECT EXISTS(
                 SELECT 1
-                FROM "idunno_bluesky_refresh_locks"
-                WHERE "Did" = @did
+                FROM "idunno_bluesky_record_refresh_locks"
+                WHERE "RecordKey" = @recordKey
                     AND "ExpiresAtUtc" > clock_timestamp()
             );
             """;
-        command.Parameters.Add("@did", NpgsqlDbType.Varchar).Value = did.ToString();
+        command.Parameters.Add("@recordKey", NpgsqlDbType.Uuid).Value = recordKey;
 
         object? result = await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false);
         return Convert.ToBoolean(result, System.Globalization.CultureInfo.InvariantCulture);
@@ -311,17 +352,45 @@ public class PostgreSqlIdentityStore : IIdentityStore
         return value;
     }
 
-    private async Task<Did> StoreIdentity(
+    private async Task StoreIdentity(
+        Guid recordKey,
         ClaimsIdentity claimsIdentity,
+        long revision,
         string paramName,
         CancellationToken cancellationToken)
     {
-        string? didAsString = (claimsIdentity.Claims.FirstOrDefault(
-            claim => claim.Type.Equals(AtProtoClaims.Did, StringComparison.Ordinal))?.Value) ?? throw new ArgumentException("No DID claim found.", paramName);
-        if (!Did.TryParse(didAsString, out Did? did))
+        if (IdentityStoreClaims.GetRecordKey(claimsIdentity) != recordKey ||
+            IdentityStoreClaims.GetRevision(claimsIdentity) != revision)
+        {
+            throw new ArgumentException("The identity does not match the sign-in record metadata.", paramName);
+        }
+
+        string? didAsString = claimsIdentity.FindFirst(AtProtoClaims.Did)?.Value;
+        if (didAsString is null || !Did.TryParse(didAsString, out _))
         {
             throw new ArgumentException("DID claim was not a valid DID.", paramName);
         }
+
+        byte[] serializedIdentity = await SerializeIdentity(claimsIdentity, cancellationToken).ConfigureAwait(false);
+
+        using NpgsqlConnection connection = await OpenConnection(cancellationToken).ConfigureAwait(false);
+        using NpgsqlCommand command = connection.CreateCommand();
+        command.CommandText = """
+            INSERT INTO "idunno_bluesky_sign_in_records" ("RecordKey", "Identity", "Revision", "ExpiresAtUtc")
+            VALUES (@recordKey, @identity, @revision, clock_timestamp() + (@entryTimeToLiveMicroseconds * INTERVAL '1 microsecond'));
+            """;
+        command.Parameters.Add("@recordKey", NpgsqlDbType.Uuid).Value = recordKey;
+        command.Parameters.Add("@identity", NpgsqlDbType.Bytea).Value = serializedIdentity;
+        command.Parameters.Add("@revision", NpgsqlDbType.Bigint).Value = revision;
+        command.Parameters.Add("@entryTimeToLiveMicroseconds", NpgsqlDbType.Bigint).Value = _entryTimeToLive.Ticks / TimeSpan.TicksPerMicrosecond;
+        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+
+        await SweepExpiredEntries(cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<byte[]> SerializeIdentity(ClaimsIdentity claimsIdentity, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
 
         byte[] serializedIdentity;
         using (MemoryStream memoryStream = new())
@@ -334,29 +403,11 @@ public class PostgreSqlIdentityStore : IIdentityStore
 
         IdentityStoreSettingContext context = new(serializedIdentity);
         await Events.PreStoring(context).ConfigureAwait(false);
-
-        using NpgsqlConnection connection = await OpenConnection(cancellationToken).ConfigureAwait(false);
-        using NpgsqlCommand command = connection.CreateCommand();
-        command.CommandText = """
-            INSERT INTO "idunno_bluesky_identities" ("Did", "Identity", "ExpiresAtUtc")
-            VALUES (@did, @identity, clock_timestamp() + (@entryTimeToLiveMicroseconds * INTERVAL '1 microsecond'))
-            ON CONFLICT ("Did") DO UPDATE SET
-                "Identity" = EXCLUDED."Identity",
-                "ExpiresAtUtc" = EXCLUDED."ExpiresAtUtc";
-            """;
-        command.Parameters.Add("@did", NpgsqlDbType.Varchar).Value = did.ToString();
-        command.Parameters.Add("@identity", NpgsqlDbType.Bytea).Value = context.Identity.ToArray();
-        command.Parameters.Add("@entryTimeToLiveMicroseconds", NpgsqlDbType.Bigint).Value = _entryTimeToLive.Ticks / TimeSpan.TicksPerMicrosecond;
-
-        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
-
-        await SweepExpiredEntries(cancellationToken).ConfigureAwait(false);
-
-        return did;
+        return context.Identity.ToArray();
     }
 
     [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "A corrupt stored identity must be treated as a cache miss.")]
-    private async Task<ClaimsIdentity?> GetIdentityCore(Did did, CancellationToken cancellationToken)
+    private async Task<ClaimsIdentity?> GetIdentityCore(Guid recordKey, CancellationToken cancellationToken)
     {
         byte[]? serializedIdentity;
 
@@ -365,11 +416,11 @@ public class PostgreSqlIdentityStore : IIdentityStore
             using NpgsqlCommand command = connection.CreateCommand();
             command.CommandText = """
                 SELECT "Identity"
-                FROM "idunno_bluesky_identities"
-                WHERE "Did" = @did
+                FROM "idunno_bluesky_sign_in_records"
+                WHERE "RecordKey" = @recordKey
                     AND "ExpiresAtUtc" > clock_timestamp();
                 """;
-            command.Parameters.Add("@did", NpgsqlDbType.Varchar).Value = did.ToString();
+            command.Parameters.Add("@recordKey", NpgsqlDbType.Uuid).Value = recordKey;
 
             serializedIdentity = await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false) as byte[];
         }
@@ -395,7 +446,7 @@ public class PostgreSqlIdentityStore : IIdentityStore
         }
         catch (CryptographicException)
         {
-            await RemoveWithoutMetrics(did, cancellationToken).ConfigureAwait(false);
+            await RemoveWithoutMetrics(recordKey, cancellationToken).ConfigureAwait(false);
             _metrics.DataProtectionFailures.Add(
                 1,
                 new KeyValuePair<string, object?>(
@@ -408,7 +459,7 @@ public class PostgreSqlIdentityStore : IIdentityStore
             return null;
         }
 
-        await RefreshIdentityExpiration(did, cancellationToken).ConfigureAwait(false);
+        await RefreshIdentityExpiration(recordKey, cancellationToken).ConfigureAwait(false);
 
         return result;
     }
@@ -420,6 +471,7 @@ public class PostgreSqlIdentityStore : IIdentityStore
         try
         {
             await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
+            await _schema.EnsureCreated(connection, _logger, cancellationToken).ConfigureAwait(false);
             return connection;
         }
         catch
@@ -467,7 +519,7 @@ public class PostgreSqlIdentityStore : IIdentityStore
             using (NpgsqlCommand command = connection.CreateCommand())
             {
                 command.CommandText = """
-                    DELETE FROM "idunno_bluesky_identities"
+                    DELETE FROM "idunno_bluesky_sign_in_records"
                     WHERE "ExpiresAtUtc" <= CURRENT_TIMESTAMP;
                     """;
 
@@ -480,12 +532,28 @@ public class PostgreSqlIdentityStore : IIdentityStore
             using (NpgsqlCommand command = connection.CreateCommand())
             {
                 command.CommandText = """
-                    DELETE FROM "idunno_bluesky_refresh_locks"
+                    DELETE FROM "idunno_bluesky_record_refresh_locks"
                     WHERE "ExpiresAtUtc" <= CURRENT_TIMESTAMP;
                     """;
 
                 int rowsDeleted = await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
                 _logger.ExpiredEntriesSwept(rowsDeleted, RefreshLocksTable);
+            }
+
+            table = LegacyIdentitiesTable;
+
+            using (NpgsqlCommand command = connection.CreateCommand())
+            {
+                command.CommandText = $"DELETE FROM \"{LegacyIdentitiesTable}\" WHERE \"ExpiresAtUtc\" <= clock_timestamp();";
+                await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+            }
+
+            table = LegacyRefreshLocksTable;
+
+            using (NpgsqlCommand command = connection.CreateCommand())
+            {
+                command.CommandText = $"DELETE FROM \"{LegacyRefreshLocksTable}\" WHERE \"ExpiresAtUtc\" <= clock_timestamp();";
+                await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
             }
         }
         catch (OperationCanceledException)
@@ -498,32 +566,35 @@ public class PostgreSqlIdentityStore : IIdentityStore
         }
     }
 
-    private async Task RefreshIdentityExpiration(Did did, CancellationToken cancellationToken)
+    private async Task RefreshIdentityExpiration(Guid recordKey, CancellationToken cancellationToken)
     {
         using NpgsqlConnection connection = await OpenConnection(cancellationToken).ConfigureAwait(false);
         using NpgsqlCommand command = connection.CreateCommand();
         command.CommandText = """
-            UPDATE "idunno_bluesky_identities"
+            UPDATE "idunno_bluesky_sign_in_records"
             SET "ExpiresAtUtc" = clock_timestamp() + (@entryTimeToLiveMicroseconds * INTERVAL '1 microsecond')
-            WHERE "Did" = @did
+            WHERE "RecordKey" = @recordKey
                 AND "ExpiresAtUtc" > clock_timestamp();
             """;
         command.Parameters.Add("@entryTimeToLiveMicroseconds", NpgsqlDbType.Bigint).Value = _entryTimeToLive.Ticks / TimeSpan.TicksPerMicrosecond;
-        command.Parameters.Add("@did", NpgsqlDbType.Varchar).Value = did.ToString();
+        command.Parameters.Add("@recordKey", NpgsqlDbType.Uuid).Value = recordKey;
 
         await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task RemoveWithoutMetrics(Did did, CancellationToken cancellationToken)
+    private async Task RemoveWithoutMetrics(Guid recordKey, CancellationToken cancellationToken)
     {
         using NpgsqlConnection connection = await OpenConnection(cancellationToken).ConfigureAwait(false);
         using NpgsqlCommand command = connection.CreateCommand();
         command.CommandText = """
-            DELETE FROM "idunno_bluesky_identities"
-            WHERE "Did" = @did;
+            DELETE FROM "idunno_bluesky_sign_in_records"
+            WHERE "RecordKey" = @recordKey;
             """;
-        command.Parameters.Add("@did", NpgsqlDbType.Varchar).Value = did.ToString();
-
+        command.Parameters.Add("@recordKey", NpgsqlDbType.Uuid).Value = recordKey;
         await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        using NpgsqlCommand lockCommand = connection.CreateCommand();
+        lockCommand.CommandText = "DELETE FROM \"idunno_bluesky_record_refresh_locks\" WHERE \"RecordKey\" = @recordKey;";
+        lockCommand.Parameters.Add("@recordKey", NpgsqlDbType.Uuid).Value = recordKey;
+        await lockCommand.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
     }
 }

@@ -3,6 +3,7 @@
 
 using System.Security.Claims;
 using System.Security.Cryptography;
+using System.Text;
 using System.Xml.Linq;
 
 using Duende.IdentityModel.OidcClient.DPoP;
@@ -58,6 +59,7 @@ public class XenonAuthenticationPersistenceTests
                 proofKey: proofKey,
                 correlationId: correlationId);
             string cookie;
+            Guid recordKey;
             using (ServiceProvider first = CreateServices(database, directory))
             {
                 BlueskyAuthenticationOptions options = Options(first);
@@ -73,10 +75,13 @@ public class XenonAuthenticationPersistenceTests
                         new Claim(type: BlueskyClaimsTransformer.ProfileClaimsAppliedClaimType, value: "true", valueType: ClaimValueTypes.Boolean, issuer: "https://bsky.social")
                     ],
                     BlueskyAuthenticationDefaults.AuthenticationScheme);
-                await options.IdentityStore.Add(identity, token);
+                recordKey = await options.IdentityStore.Add(identity, token);
                 await options.CorrelationStateCache.AddOAuthLoginState(correlationId, login, token);
                 cookie = options.TicketDataFormat.Protect(new AuthenticationTicket(
-                    principal: new ClaimsPrincipal(new ClaimsIdentity([new Claim(AtProtoClaims.Did, did.Value)])),
+                    principal: new ClaimsPrincipal(new ClaimsIdentity(
+                    [
+                        new Claim("urn:bluesky:aspnet:record-key", recordKey.ToString("N"))
+                    ])),
                     properties: new AuthenticationProperties
                     {
                         IssuedUtc = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero),
@@ -86,8 +91,8 @@ public class XenonAuthenticationPersistenceTests
                 using SqliteConnection connection = new($"Data Source={database};Pooling=False");
                 connection.Open();
                 using SqliteCommand command = connection.CreateCommand();
-                command.CommandText = "SELECT CAST(Identity AS TEXT) FROM idunno_bluesky_identities";
-                Assert.DoesNotContain(accessToken, Assert.IsType<string>(command.ExecuteScalar()), StringComparison.Ordinal);
+                command.CommandText = "SELECT Identity FROM idunno_bluesky_sign_in_records";
+                Assert.DoesNotContain(accessToken, Encoding.UTF8.GetString(Assert.IsType<byte[]>(command.ExecuteScalar())), StringComparison.Ordinal);
                 command.CommandText = "SELECT State FROM idunno_bluesky_correlation_states";
                 Assert.DoesNotContain("retained-verifier", Assert.IsType<string>(command.ExecuteScalar()), StringComparison.Ordinal);
             }
@@ -97,8 +102,10 @@ public class XenonAuthenticationPersistenceTests
             {
                 BlueskyAuthenticationOptions options = Options(second);
                 AuthenticationTicket ticket = Assert.IsType<AuthenticationTicket>(options.TicketDataFormat.Unprotect(cookie));
-                Assert.Equal(did.Value, ticket.Principal.FindFirst(AtProtoClaims.Did)?.Value);
-                ClaimsIdentity identity = Assert.IsType<ClaimsIdentity>(await options.IdentityStore!.GetIdentity(did, token));
+                string recordKeyValue = Assert.IsType<string>(ticket.Principal.FindFirst("urn:bluesky:aspnet:record-key")?.Value);
+                Assert.True(Guid.TryParseExact(recordKeyValue, "N", out Guid ticketRecordKey));
+                Assert.Equal(recordKey, ticketRecordKey);
+                ClaimsIdentity identity = Assert.IsType<ClaimsIdentity>(await options.IdentityStore!.GetIdentity(recordKey, token));
                 Assert.Equal(accessToken, identity.FindFirst(AtProtoClaims.AccessToken)?.Value);
                 using IServiceScope requestScope = second.CreateScope();
                 DefaultHttpContext request = new() { RequestServices = requestScope.ServiceProvider };
@@ -111,12 +118,12 @@ public class XenonAuthenticationPersistenceTests
                     await options.CorrelationStateCache!.TakeOAuthLoginState(correlationId, token));
                 Assert.Equal(login.CodeVerifier, retained.CodeVerifier);
                 Assert.Equal(login.ProofKey, retained.ProofKey);
-                await options.IdentityStore.Remove(did, token);
+                await options.IdentityStore.Remove(recordKey, token);
             }
 
             using ServiceProvider third = CreateServices(database, directory);
             Assert.Null(await Options(third).CorrelationStateCache!.TakeOAuthLoginState(correlationId, token));
-            Assert.Null(await Options(third).IdentityStore!.GetIdentity(did, token));
+            Assert.Null(await Options(third).IdentityStore!.GetIdentity(recordKey, token));
         }
         finally
         {

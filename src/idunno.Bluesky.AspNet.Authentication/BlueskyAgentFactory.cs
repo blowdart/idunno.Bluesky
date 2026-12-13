@@ -180,9 +180,10 @@ public sealed class BlueskyAgentFactory
         // which is the name the options for that scheme, and so its identity store, are configured against.
         IIdentityStore? identityStore = ResolveIdentityStore(identity?.AuthenticationType);
 
-        if (identityStore is not null)
+        if (identityStore is not null && identity is not null && identity.FindFirst(IdentityStoreClaims.RecordKey) is not null)
         {
-            agent.CredentialsUpdatedAsync = identityStore.OnCredentialsUpdated;
+            TimeProvider timeProvider = GetAuthenticationOptions(identity.AuthenticationType).TimeProvider ?? System.TimeProvider.System;
+            agent.CredentialsUpdatedAsync = IdentityStoreCredentialUpdateHandler.Create(identityStore, identity, timeProvider);
         }
 
         return agent;

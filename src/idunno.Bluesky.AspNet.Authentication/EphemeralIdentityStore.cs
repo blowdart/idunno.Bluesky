@@ -157,7 +157,7 @@ public class EphemeralIdentityStore : IIdentityStore, IDisposable
     /// <exception cref="ArgumentException">Thrown when <paramref name="claimsIdentity"/> does not have a DID claim, or the DID claim is invalid.</exception>
     /// <exception cref="ObjectDisposedException">Thrown when the store has been disposed.</exception>
     /// <exception cref="OperationCanceledException">Thrown when <paramref name="cancellationToken"/> is cancelled.</exception>
-    public async Task Add(ClaimsIdentity claimsIdentity, CancellationToken cancellationToken = default)
+    public async Task<Guid> Add(ClaimsIdentity claimsIdentity, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(claimsIdentity);
         ObjectDisposedException.ThrowIf(_disposed, this);
@@ -165,17 +165,22 @@ public class EphemeralIdentityStore : IIdentityStore, IDisposable
 
         long startTimestamp = Stopwatch.GetTimestamp();
 
-        Did did = await Set(claimsIdentity).ConfigureAwait(false);
+        Guid recordKey = Guid.NewGuid();
+        ClaimsIdentity recordIdentity = IdentityStoreClaims.ForNewRecord(claimsIdentity, recordKey);
+        Did did = GetDid(recordIdentity, nameof(claimsIdentity));
+        StoredIdentity storedIdentity = await SerializeIdentity(recordIdentity, did, 0).ConfigureAwait(false);
+        StoreIdentity(recordKey, storedIdentity);
 
         _metrics.RecordIdentityStoreOperation(BlueskyAuthenticationMetrics.IdentityStoreOperationAdd, startTimestamp);
 
         Logger.IdentityAddedToCache(did);
+        return recordKey;
     }
 
     /// <inheritdoc />
     /// <exception cref="OperationCanceledException">Thrown when <paramref name="cancellationToken"/> is cancelled.</exception>
     /// <exception cref="ObjectDisposedException">Thrown when the store has been disposed.</exception>
-    public async Task<ClaimsIdentity?> GetIdentity(Did did, CancellationToken cancellationToken = default)
+    public async Task<ClaimsIdentity?> GetIdentity(Guid recordKey, CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         cancellationToken.ThrowIfCancellationRequested();
@@ -184,7 +189,7 @@ public class EphemeralIdentityStore : IIdentityStore, IDisposable
 
         try
         {
-            return await GetIdentityCore(did, cancellationToken).ConfigureAwait(false);
+            return await GetIdentityCore(recordKey, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
@@ -195,18 +200,31 @@ public class EphemeralIdentityStore : IIdentityStore, IDisposable
     /// <inheritdoc />
     /// <exception cref="ObjectDisposedException">Thrown when the store has been disposed.</exception>
     /// <exception cref="OperationCanceledException">Thrown when <paramref name="cancellationToken"/> is cancelled.</exception>
-    public Task Remove(Did did, CancellationToken cancellationToken = default)
+    public Task Remove(Guid recordKey, CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         cancellationToken.ThrowIfCancellationRequested();
 
         long startTimestamp = Stopwatch.GetTimestamp();
 
-        Cache.Remove($"{did}");
+        StoredIdentity? storedIdentity;
+
+        // Removal takes the lock that guards the revision check and write in TryUpdate, so an update which has already
+        // checked the record cannot write it back after it has been removed.
+        lock (_refreshLock)
+        {
+            storedIdentity = Cache.Get(Key(recordKey)) as StoredIdentity;
+            Cache.Remove(Key(recordKey));
+            RefreshCache.Remove(Key(recordKey));
+        }
 
         _metrics.RecordIdentityStoreOperation(BlueskyAuthenticationMetrics.IdentityStoreOperationRemove, startTimestamp);
 
-        Logger.CachedIdentityRemoved(did);
+        if (storedIdentity is not null)
+        {
+            Logger.CachedIdentityRemoved(storedIdentity.Did);
+        }
+
         return Task.CompletedTask;
     }
 
@@ -215,7 +233,7 @@ public class EphemeralIdentityStore : IIdentityStore, IDisposable
     /// <exception cref="ArgumentException">Thrown when <paramref name="identity"/> does not have a DID claim, or the DID claim is invalid.</exception>
     /// <exception cref="ObjectDisposedException">Thrown when the store has been disposed.</exception>
     /// <exception cref="OperationCanceledException">Thrown when <paramref name="cancellationToken"/> is cancelled.</exception>
-    public async Task Update(ClaimsIdentity identity, CancellationToken cancellationToken)
+    public async Task<bool> TryUpdate(Guid recordKey, long expectedRevision, ClaimsIdentity identity, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(identity);
         ObjectDisposedException.ThrowIf(_disposed, this);
@@ -223,25 +241,48 @@ public class EphemeralIdentityStore : IIdentityStore, IDisposable
 
         long startTimestamp = Stopwatch.GetTimestamp();
 
-        Did did = await Set(identity).ConfigureAwait(false);
+        if (IdentityStoreClaims.GetRecordKey(identity) != recordKey)
+        {
+            throw new ArgumentException("The identity belongs to a different sign-in record.", nameof(identity));
+        }
+
+        Did did = GetDid(identity, nameof(identity));
+        long newRevision = checked(expectedRevision + 1);
+        ClaimsIdentity revisedIdentity = IdentityStoreClaims.WithRevision(identity, newRevision);
+        StoredIdentity updatedIdentity = await SerializeIdentity(revisedIdentity, did, newRevision).ConfigureAwait(false);
+
+        bool updated;
+        lock (_refreshLock)
+        {
+            StoredIdentity? current = Cache.Get(Key(recordKey)) as StoredIdentity;
+            updated = current is not null && current.Revision == expectedRevision;
+            if (updated)
+            {
+                StoreIdentity(recordKey, updatedIdentity);
+            }
+        }
 
         _metrics.RecordIdentityStoreOperation(BlueskyAuthenticationMetrics.IdentityStoreOperationUpdate, startTimestamp);
 
-        Logger.CachedIdentityUpdated(did);
+        if (updated)
+        {
+            Logger.CachedIdentityUpdated(did);
+        }
+
+        return updated;
     }
 
     [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Error handling needs to catch all exceptions")]
-    private async Task<ClaimsIdentity?> GetIdentityCore(Did did, CancellationToken cancellationToken)
+    private async Task<ClaimsIdentity?> GetIdentityCore(Guid recordKey, CancellationToken cancellationToken)
     {
-        if (Cache.Get($"{did}") is not byte[] claimsIdentityAsBytes)
+        if (Cache.Get(Key(recordKey)) is not StoredIdentity storedIdentity)
         {
-            Logger.IdentityNotFoundInCache(did);
             return null;
         }
 
         try
         {
-            IdentityStoreRetrievedContext context = new(claimsIdentityAsBytes);
+            IdentityStoreRetrievedContext context = new(storedIdentity.Identity);
             await Events.PostRetrieval(context).ConfigureAwait(false);
 
             using MemoryStream contextMemoryStream = new();
@@ -258,8 +299,8 @@ public class EphemeralIdentityStore : IIdentityStore, IDisposable
         catch (CryptographicException ex)
         {
             // The stored identity cannot be read, so remove it rather than leaving an entry every subsequent request will fail on.
-            Cache.Remove($"{did}");
-            Logger.CachedIdentityCouldNotBeUnprotected(did, ex);
+            Cache.Remove(Key(recordKey));
+            Logger.CachedIdentityCouldNotBeUnprotected(storedIdentity.Did, ex);
             _metrics.DataProtectionFailures.Add(
                 1,
                 new KeyValuePair<string, object?>(
@@ -269,7 +310,7 @@ public class EphemeralIdentityStore : IIdentityStore, IDisposable
         }
         catch (Exception ex)
         {
-            Logger.CachedIdentityIsCorrupt(did, ex);
+            Logger.CachedIdentityIsCorrupt(storedIdentity.Did, ex);
             return null;
         }
     }
@@ -277,23 +318,28 @@ public class EphemeralIdentityStore : IIdentityStore, IDisposable
     /// <inheritdoc />
     /// <exception cref="ObjectDisposedException">Thrown when the store has been disposed.</exception>
     /// <exception cref="OperationCanceledException">Thrown when <paramref name="cancellationToken"/> is cancelled.</exception>
-    public Task<string?> StartRefresh(Did did, CancellationToken cancellationToken = default)
+    public Task<string?> StartRefresh(Guid recordKey, CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         cancellationToken.ThrowIfCancellationRequested();
 
         lock (_refreshLock)
         {
-            if (RefreshCache.Get($"{did}") is not null)
+            if (Cache.Get(Key(recordKey)) is not StoredIdentity storedIdentity)
             {
-                Logger.StartRefreshDenied(did);
                 return Task.FromResult<string?>(null);
             }
 
-            Logger.StartRefreshEntered(did);
+            if (RefreshCache.Get(Key(recordKey)) is not null)
+            {
+                Logger.StartRefreshDenied(storedIdentity.Did);
+                return Task.FromResult<string?>(null);
+            }
+
+            Logger.StartRefreshEntered(storedIdentity.Did);
 
             string refreshLockToken = Guid.NewGuid().ToString("N");
-            RefreshCache.Set($"{did}", refreshLockToken, RefreshCacheMemoryOptions);
+            RefreshCache.Set(Key(recordKey), refreshLockToken, RefreshCacheMemoryOptions);
             return Task.FromResult<string?>(refreshLockToken);
         }
     }
@@ -301,17 +347,18 @@ public class EphemeralIdentityStore : IIdentityStore, IDisposable
     /// <inheritdoc />
     /// <exception cref="ObjectDisposedException">Thrown when the store has been disposed.</exception>
     /// <exception cref="OperationCanceledException">Thrown when <paramref name="cancellationToken"/> is cancelled.</exception>
-    public Task<bool> EndRefresh(Did did, string? refreshLockToken, CancellationToken cancellationToken = default)
+    public Task<bool> EndRefresh(Guid recordKey, string? refreshLockToken, CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         cancellationToken.ThrowIfCancellationRequested();
 
         lock (_refreshLock)
         {
-            if (RefreshCache.Get($"{did}") is not string currentToken)
+            Did? did = (Cache.Get(Key(recordKey)) as StoredIdentity)?.Did;
+            if (RefreshCache.Get(Key(recordKey)) is not string currentToken)
             {
                 // The lock already expired, so there is nothing of ours to release.
-                Logger.EndRefreshLockNotOwned(did);
+                if (did is not null) Logger.EndRefreshLockNotOwned(did);
                 return Task.FromResult(false);
             }
 
@@ -320,13 +367,13 @@ public class EphemeralIdentityStore : IIdentityStore, IDisposable
                     Encoding.UTF8.GetBytes(refreshLockToken ?? string.Empty)))
             {
                 // The lock expired and someone else acquired it, so it is not ours to release.
-                Logger.EndRefreshLockNotOwned(did);
+                if (did is not null) Logger.EndRefreshLockNotOwned(did);
                 return Task.FromResult(false);
             }
 
-            RefreshCache.Remove($"{did}");
+            RefreshCache.Remove(Key(recordKey));
 
-            Logger.EndRefreshFinished(did);
+            if (did is not null) Logger.EndRefreshFinished(did);
         }
 
         return Task.FromResult(true);
@@ -335,14 +382,14 @@ public class EphemeralIdentityStore : IIdentityStore, IDisposable
     /// <inheritdoc />
     /// <exception cref="ObjectDisposedException">Thrown when the store has been disposed.</exception>
     /// <exception cref="OperationCanceledException">Thrown when <paramref name="cancellationToken"/> is cancelled.</exception>
-    public Task<bool> IsRefreshing(Did did, CancellationToken cancellationToken = default)
+    public Task<bool> IsRefreshing(Guid recordKey, CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         cancellationToken.ThrowIfCancellationRequested();
 
         lock (_refreshLock)
         {
-            if (RefreshCache.Get($"{did}") is not null)
+            if (RefreshCache.Get(Key(recordKey)) is not null)
             {
                 return Task.FromResult(true);
             }
@@ -402,10 +449,10 @@ public class EphemeralIdentityStore : IIdentityStore, IDisposable
     private sealed record EvictionCallbackState(ILogger Logger, BlueskyAuthenticationMetrics Metrics, int SizeLimit);
 
     /// <summary>
-    /// Stores <paramref name="identity"/> against <paramref name="did"/>, making room for it if the store is full.
+    /// Stores <paramref name="identity"/> against <paramref name="recordKey"/>, making room for it if the store is full.
     /// </summary>
-    /// <param name="did">The <see cref="Did"/> to store <paramref name="identity"/> against.</param>
-    /// <param name="identity">The serialized identity to store.</param>
+    /// <param name="recordKey">The key of the sign-in record to store.</param>
+    /// <param name="identity">The stored identity and revision metadata.</param>
     /// <exception cref="InvalidOperationException">Thrown when the identity could not be stored.</exception>
     /// <remarks>
     /// <para>
@@ -416,9 +463,9 @@ public class EphemeralIdentityStore : IIdentityStore, IDisposable
     ///   so the identity is either stored or the caller is told it was not.
     /// </para>
     /// </remarks>
-    private void StoreIdentity(Did did, byte[] identity)
+    private void StoreIdentity(Guid recordKey, StoredIdentity identity)
     {
-        string key = $"{did}";
+        string key = Key(recordKey);
 
         DateTime expiresAfter = TokenCacheMemoryOptions.SlidingExpiration is TimeSpan slidingExpiration
             ? _timeProvider.GetUtcNow().UtcDateTime.Add(slidingExpiration)
@@ -447,7 +494,7 @@ public class EphemeralIdentityStore : IIdentityStore, IDisposable
         }
 
         _metrics.IdentityStoreWriteFailures.Add(1);
-        Logger.IdentityCouldNotBeStored(did, _sizeLimit);
+        Logger.IdentityCouldNotBeStored(identity.Did, _sizeLimit);
 
         throw new InvalidOperationException(
             $"The identity store is full at its size limit of {_sizeLimit} and could not make room for the identity.");
@@ -484,19 +531,8 @@ public class EphemeralIdentityStore : IIdentityStore, IDisposable
         GC.SuppressFinalize(this);
     }
 
-    private async Task<Did> Set(ClaimsIdentity claimsIdentity)
+    private async Task<StoredIdentity> SerializeIdentity(ClaimsIdentity claimsIdentity, Did did, long revision)
     {
-        ArgumentNullException.ThrowIfNull(claimsIdentity);
-
-        string? didAsString = (claimsIdentity.Claims?.FirstOrDefault(
-            x => x.Type.Equals(AtProtoClaims.Did, StringComparison.Ordinal))?.Value) ??
-            throw new ArgumentException("No DID claim found", nameof(claimsIdentity));
-
-        if (!Did.TryParse(didAsString, out Did? did))
-        {
-            throw new ArgumentException("DID claim was not a valid DID", nameof(claimsIdentity));
-        }
-
         byte[] claimsIdentityAsBytes;
         using (MemoryStream claimsMemoryStream = new())
         {
@@ -509,8 +545,21 @@ public class EphemeralIdentityStore : IIdentityStore, IDisposable
         IdentityStoreSettingContext context = new(claimsIdentityAsBytes);
         await Events.PreStoring(context).ConfigureAwait(false);
 
-        StoreIdentity(did, context.Identity.ToArray());
+        return new StoredIdentity(did, context.Identity.ToArray(), revision);
+    }
+
+    private static Did GetDid(ClaimsIdentity identity, string paramName)
+    {
+        string? didValue = identity.FindFirst(AtProtoClaims.Did)?.Value;
+        if (didValue is null || !Did.TryParse(didValue, out Did? did))
+        {
+            throw new ArgumentException("The identity does not contain a valid DID claim.", paramName);
+        }
 
         return did;
     }
+
+    private static string Key(Guid recordKey) => $"sign-in:{recordKey:N}";
+
+    private sealed record StoredIdentity(Did Did, byte[] Identity, long Revision);
 }

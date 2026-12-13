@@ -1,1 +1,6 @@
 #nullable enable
+idunno.Bluesky.AspNet.Authentication.UI.Areas.Bluesky.Pages.SignInUnavailableModel
+idunno.Bluesky.AspNet.Authentication.UI.Areas.Bluesky.Pages.SignInUnavailableModel.OnGet() -> void
+idunno.Bluesky.AspNet.Authentication.UI.Areas.Bluesky.Pages.SignInUnavailableModel.RequestId.get -> string?
+idunno.Bluesky.AspNet.Authentication.UI.Areas.Bluesky.Pages.SignInUnavailableModel.RequestId.set -> void
+idunno.Bluesky.AspNet.Authentication.UI.Areas.Bluesky.Pages.SignInUnavailableModel.SignInUnavailableModel() -> void

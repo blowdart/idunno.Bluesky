@@ -2,8 +2,11 @@
 // Licensed under the MIT License.
 
 using System.Diagnostics.Metrics;
+using System.Security.Claims;
 
 using idunno.AtProto;
+using idunno.AtProto.Authentication;
+using idunno.Bluesky.AspNet.Authentication.Events;
 
 using Microsoft.Extensions.Caching.Distributed;
 using Microsoft.Extensions.DependencyInjection;
@@ -22,6 +25,113 @@ public class DistributedCacheIdentityStoreTests : IdentityStoreTests
 
     protected override IIdentityStore CreateStore(IMeterFactory meterFactory) =>
         new DistributedCacheIdentityStore(TestData.DistributedCache(), NullLoggerFactory.Instance, meterFactory: meterFactory);
+
+    [Fact]
+    public async Task RemoveWaitsForAnUpdateWhichHasAlreadyCheckedTheRevisionSoTheRecordStaysRemoved()
+    {
+        // An update which has read the record must not write it back after sign out removed it, or the old cookie
+        // would authenticate again.
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+
+        DistributedCacheIdentityStore store = new(TestData.DistributedCache(), NullLoggerFactory.Instance);
+        Guid recordKey = await store.Add(TestData.ClaimsIdentity(TestData.NewDid()), cancellationToken);
+        ClaimsIdentity? current = await store.GetIdentity(recordKey, cancellationToken);
+        Assert.NotNull(current);
+
+        TaskCompletionSource storing = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        store.Events = new IdentityStoreEvents
+        {
+            OnStoring = async _ =>
+            {
+                storing.TrySetResult();
+                await release.Task;
+            }
+        };
+
+        Task<bool> update = store.TryUpdate(recordKey, 0, current, cancellationToken);
+        Task remove;
+        try
+        {
+            await storing.Task.WaitAsync(TimeSpan.FromSeconds(30), cancellationToken);
+            remove = store.Remove(recordKey, cancellationToken);
+
+            Assert.False(remove.IsCompleted);
+        }
+        finally
+        {
+            release.TrySetResult();
+        }
+
+        Assert.True(await update.WaitAsync(TimeSpan.FromSeconds(30), cancellationToken));
+        await remove.WaitAsync(TimeSpan.FromSeconds(30), cancellationToken);
+
+        Assert.Null(await store.GetIdentity(recordKey, cancellationToken));
+    }
+
+    [Fact]
+    public async Task AnUpdateWithAnInvalidDidDoesNotBlockLaterUpdates()
+    {
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+
+        DistributedCacheIdentityStore store = new(TestData.DistributedCache(), NullLoggerFactory.Instance);
+        Guid recordKey = await store.Add(TestData.ClaimsIdentity(TestData.NewDid()), cancellationToken);
+        ClaimsIdentity? current = await store.GetIdentity(recordKey, cancellationToken);
+        Assert.NotNull(current);
+
+        ClaimsIdentity withoutDid = new(current);
+        withoutDid.RemoveClaim(withoutDid.FindFirst(AtProtoClaims.Did));
+
+        await Assert.ThrowsAsync<ArgumentException>(() => store.TryUpdate(recordKey, 0, withoutDid, cancellationToken));
+
+        // A leaked record gate would hang every later update and removal of this record.
+        Assert.True(await store.TryUpdate(recordKey, 0, current, cancellationToken).WaitAsync(TimeSpan.FromSeconds(30), cancellationToken));
+    }
+
+    [Fact]
+    public async Task AnUpdateInProgressForOneRecordDoesNotBlockUpdatesOrRemovalsOfAnother()
+    {
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        IDistributedCache cache = TestData.DistributedCache();
+
+        DistributedCacheIdentityStore pausedStore = new(cache, NullLoggerFactory.Instance);
+        DistributedCacheIdentityStore otherStore = new(cache, NullLoggerFactory.Instance);
+        Guid pausedKey = await pausedStore.Add(TestData.ClaimsIdentity(TestData.NewDid()), cancellationToken);
+        Guid otherKey = await otherStore.Add(TestData.ClaimsIdentity(TestData.NewDid()), cancellationToken);
+        Guid removedKey = await otherStore.Add(TestData.ClaimsIdentity(TestData.NewDid()), cancellationToken);
+        ClaimsIdentity? paused = await pausedStore.GetIdentity(pausedKey, cancellationToken);
+        ClaimsIdentity? other = await otherStore.GetIdentity(otherKey, cancellationToken);
+        Assert.NotNull(paused);
+        Assert.NotNull(other);
+
+        TaskCompletionSource storing = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        pausedStore.Events = new IdentityStoreEvents
+        {
+            OnStoring = async _ =>
+            {
+                storing.TrySetResult();
+                await release.Task;
+            }
+        };
+
+        Task<bool> pausedUpdate = pausedStore.TryUpdate(pausedKey, 0, paused, cancellationToken);
+        try
+        {
+            await storing.Task.WaitAsync(TimeSpan.FromSeconds(30), cancellationToken);
+
+            Assert.True(await otherStore.TryUpdate(otherKey, 0, other, cancellationToken).WaitAsync(TimeSpan.FromSeconds(30), cancellationToken));
+            await otherStore.Remove(removedKey, cancellationToken).WaitAsync(TimeSpan.FromSeconds(30), cancellationToken);
+            Assert.False(pausedUpdate.IsCompleted);
+        }
+        finally
+        {
+            release.TrySetResult();
+        }
+
+        Assert.True(await pausedUpdate.WaitAsync(TimeSpan.FromSeconds(30), cancellationToken));
+        Assert.Null(await otherStore.GetIdentity(removedKey, cancellationToken));
+    }
 
     [Fact]
     public void ASubclassCanRecordAgainstTheProtectedMetricsProperty()
@@ -78,10 +188,12 @@ public class DistributedCacheIdentityStoreTests : IdentityStoreTests
         DistributedCacheIdentityStore second = new(TestData.DistributedCache(), NullLoggerFactory.Instance);
 
         Did did = TestData.NewDid();
-        await first.Add(TestData.ClaimsIdentity(did), cancellationToken);
+        Guid firstRecordKey = await first.Add(TestData.ClaimsIdentity(did), cancellationToken);
+        Guid secondRecordKey = await second.Add(TestData.ClaimsIdentity(did), cancellationToken);
 
-        Assert.NotNull(await first.GetIdentity(did, cancellationToken));
-        Assert.Null(await second.GetIdentity(did, cancellationToken));
+        Assert.NotNull(await first.GetIdentity(firstRecordKey, cancellationToken));
+        Assert.Null(await second.GetIdentity(firstRecordKey, cancellationToken));
+        Assert.NotNull(await second.GetIdentity(secondRecordKey, cancellationToken));
     }
 
     [Fact]
@@ -101,13 +213,13 @@ public class DistributedCacheIdentityStoreTests : IdentityStoreTests
 
         Did did = TestData.NewDid();
 
-        await store.Add(TestData.ClaimsIdentity(did), cancellationToken);
-        Assert.NotNull(await store.StartRefresh(did, cancellationToken));
+        Guid recordKey = await store.Add(TestData.ClaimsIdentity(did), cancellationToken);
+        Assert.NotNull(await store.StartRefresh(recordKey, cancellationToken));
 
         timeProvider.Advance(TimeSpan.FromMilliseconds(50));
 
-        Assert.Null(await store.GetIdentity(did, cancellationToken));
-        Assert.False(await store.IsRefreshing(did, cancellationToken));
+        Assert.Null(await store.GetIdentity(recordKey, cancellationToken));
+        Assert.False(await store.IsRefreshing(recordKey, cancellationToken));
     }
 
     [Fact]
@@ -123,11 +235,12 @@ public class DistributedCacheIdentityStoreTests : IdentityStoreTests
         DistributedCacheIdentityStore store = new(cache, NullLoggerFactory.Instance);
 
         Did did = TestData.NewDid();
+        Guid recordKey = await store.Add(TestData.ClaimsIdentity(did), cancellationToken);
 
-        await store.EndRefresh(did, "a-token-whose-lock-has-already-expired", cancellationToken);
+        await store.EndRefresh(recordKey, "a-token-whose-lock-has-already-expired", cancellationToken);
 
         Assert.True(cache.Stole, "the cache did not steal the lock, so the race this test covers was never run");
-        Assert.True(await store.IsRefreshing(did, cancellationToken));
+        Assert.True(await store.IsRefreshing(recordKey, cancellationToken));
     }
 
     /// <summary>

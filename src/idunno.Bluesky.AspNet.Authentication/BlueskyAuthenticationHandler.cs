@@ -29,7 +29,7 @@ public class BlueskyAuthenticationHandler : SignInAuthenticationHandler<BlueskyA
     private const string HeaderValueNoCacheNoStore = "no-cache,no-store";
     private const string HeaderValueEpochDate = "Thu, 01 Jan 1970 00:00:00 GMT";
 
-    private static readonly TimeSpan s_refreshClockSkew = TimeSpan.FromMinutes(5);
+    private static readonly TimeSpan s_refreshClockSkew = TimeSpan.FromMinutes(1);
 
     private Task<AuthenticateResult>? _readCookieTask;
 
@@ -147,6 +147,8 @@ public class BlueskyAuthenticationHandler : SignInAuthenticationHandler<BlueskyA
     /// </summary>
     protected Did? CurrentUserDid { get; set; }
 
+    private Guid? CurrentRecordKey { get; set; }
+
     /// <summary>
     /// Creates a new instance of the events instance.
     /// </summary>
@@ -159,7 +161,20 @@ public class BlueskyAuthenticationHandler : SignInAuthenticationHandler<BlueskyA
     /// <returns>The result of the authentication attempt.</returns>
     protected override async Task<AuthenticateResult> HandleAuthenticateAsync()
     {
-        AuthenticateResult result = await HandleAuthenticateCoreAsync().ConfigureAwait(false);
+        AuthenticateResult result;
+        try
+        {
+            result = await HandleAuthenticateCoreAsync().ConfigureAwait(false);
+        }
+        catch (AuthenticationStoreSchemaException ex)
+        {
+            // Authentication runs in middleware, before any page can catch the exception and show its "sign-in is unavailable"
+            // response, so it would otherwise surface as a server error on every request carrying a cookie, including the
+            // login and callback pages. Failing authentication lets anonymous pages run, and the store operations they make
+            // report the problem. The cookie is kept, as it will be valid again once the database has been upgraded.
+            Logger.AuthenticationStoreUnavailableDuringAuthentication(Scheme.Name, ex);
+            result = AuthenticateResults.s_authenticationStoreUnavailable;
+        }
 
         // A request with no cookie for this scheme is not an authentication attempt, and counting it would make the
         // counter track request volume instead of the health of established sessions.
@@ -279,17 +294,21 @@ public class BlueskyAuthenticationHandler : SignInAuthenticationHandler<BlueskyA
         // Signing in replaces whatever session the request arrived with. Its credentials are still live at the
         // authorization server, and nothing will ever present the cookie which named them again, so they are revoked
         // and dropped rather than left in the store until they age out.
-        if (CurrentUserDid is not null &&
-            userIdentity.FindFirst(AtProtoClaims.Did)?.Value is string signingInDid &&
-            !CurrentUserDid.Value.Equals(signingInDid, StringComparison.Ordinal))
+        if (CurrentRecordKey is Guid replacedRecordKey)
         {
-            Did replacedDid = CurrentUserDid;
+            Did? replacedDid = CurrentUserDid;
 
-            await RevokeCredentials(replacedDid).ConfigureAwait(false);
-            await IdentityStore.Remove(replacedDid).ConfigureAwait(false);
+            await RevokeCredentials(replacedRecordKey).ConfigureAwait(false);
+            await IdentityStore.Remove(replacedRecordKey).ConfigureAwait(false);
             CurrentUserDid = null;
+            CurrentRecordKey = null;
 
-            Logger.PreviousSessionReplacedOnSignIn(signingInDid, replacedDid);
+            if (replacedDid is not null)
+            {
+                Logger.PreviousSessionReplacedOnSignIn(
+                    userIdentity.FindFirst(AtProtoClaims.Did)?.Value ?? "unknown",
+                    replacedDid);
+            }
         }
 
         CookieOptions cookieOptions = BuildCookieOptions();
@@ -327,14 +346,14 @@ public class BlueskyAuthenticationHandler : SignInAuthenticationHandler<BlueskyA
         }
 
         // Store the full identity in the identity store.
-        await IdentityStore.Add(userIdentity).ConfigureAwait(false);
+        userIdentity = IdentityStoreClaims.WithExpiryFallback(
+            userIdentity,
+            ConfiguredTimeProvider.GetUtcNow().AddHours(1));
+        Guid recordKey = await IdentityStore.Add(userIdentity).ConfigureAwait(false);
+        CurrentRecordKey = recordKey;
 
-        // Strip the principal down to just the DID, acting as a reference cookie.
-        if (!TryCreateReferencePrincipal(userIdentity, out ClaimsPrincipal? ticketPrincipal))
-        {
-            Logger.PrincipalDidNotContainADidClaim();
-            return;
-        }
+        // The protected cookie is only a reference to the record; credentials remain server side.
+        ClaimsPrincipal ticketPrincipal = CreateReferencePrincipal(recordKey, userIdentity.AuthenticationType);
 
         var ticket = new AuthenticationTicket(ticketPrincipal, signInContext.Properties, signInContext.Scheme.Name);
 
@@ -379,19 +398,19 @@ public class BlueskyAuthenticationHandler : SignInAuthenticationHandler<BlueskyA
         // Sign out can be called on a request which was never authenticated, for example a dedicated sign out endpoint
         // which does not require authorization, in which case CurrentUserDid has not been populated. Fall back to the
         // DID in the request cookie so the stored credentials are always cleaned up rather than left until they expire.
-        Did? signingOutDid = CurrentUserDid;
+        Guid? signingOutRecordKey = CurrentRecordKey;
 
-        if (signingOutDid is null && TryReadDidFromRequestCookie(out Did? didFromCookie))
+        if (signingOutRecordKey is null && TryReadRecordKeyFromRequestCookie(out Guid recordKeyFromCookie))
         {
-            Logger.SignOutDidRecoveredFromCookie();
-            signingOutDid = didFromCookie;
+            signingOutRecordKey = recordKeyFromCookie;
         }
 
-        if (signingOutDid is not null)
+        if (signingOutRecordKey is Guid recordKey)
         {
-            await RevokeCredentials(signingOutDid).ConfigureAwait(false);
-            await IdentityStore.Remove(signingOutDid).ConfigureAwait(false);
+            await RevokeCredentials(recordKey).ConfigureAwait(false);
+            await IdentityStore.Remove(recordKey).ConfigureAwait(false);
             CurrentUserDid = null;
+            CurrentRecordKey = null;
         }
 
         var context = new BlueskySigningOutContext(
@@ -548,23 +567,24 @@ public class BlueskyAuthenticationHandler : SignInAuthenticationHandler<BlueskyA
     }
 
     /// <summary>
-    /// Builds the principal which is written to the authentication cookie, holding nothing but the DID claim.
+    /// Builds the principal which is written to the authentication cookie, holding nothing but the record key.
     /// </summary>
-    /// <param name="identity">The <see cref="ClaimsIdentity"/> to take the DID claim from.</param>
-    /// <param name="referencePrincipal">The principal built, if <paramref name="identity"/> carries a DID claim.</param>
+    /// <param name="identity">The <see cref="ClaimsIdentity"/> to take the record key from.</param>
+    /// <param name="referencePrincipal">The principal built, if <paramref name="identity"/> carries a record key.</param>
     /// <returns><see langword="true"/> if a reference principal was built; otherwise <see langword="false"/>.</returns>
     /// <remarks>
     /// <para>
     ///   The cookie is a reference to the identity store, not a copy of what it holds. The stored identity carries the
     ///   access token, the refresh token and the DPoP proof key, none of which belong in a cookie, so everything except
-    ///   the DID which names the stored entry is dropped.
+    ///   the record key is dropped.
     /// </para>
     /// </remarks>
     private static bool TryCreateReferencePrincipal(ClaimsIdentity identity, [NotNullWhen(true)] out ClaimsPrincipal? referencePrincipal)
     {
         referencePrincipal = null;
 
-        if (identity.FindFirst(AtProtoClaims.Did) is not Claim didClaim)
+        if (identity.FindFirst(IdentityStoreClaims.RecordKey) is not Claim recordKeyClaim ||
+            !Guid.TryParseExact(recordKeyClaim.Value, "N", out _))
         {
             return false;
         }
@@ -572,24 +592,34 @@ public class BlueskyAuthenticationHandler : SignInAuthenticationHandler<BlueskyA
         referencePrincipal = new ClaimsPrincipal(
             new ClaimsIdentity(
                 [
-                    new Claim(AtProtoClaims.Did, didClaim.Value, ClaimValueTypes.String, didClaim.Issuer)
+                    new Claim(IdentityStoreClaims.RecordKey, recordKeyClaim.Value, ClaimValueTypes.String, recordKeyClaim.Issuer)
                 ],
                 identity.AuthenticationType));
 
         return true;
     }
 
+    private static ClaimsPrincipal CreateReferencePrincipal(Guid recordKey, string? authenticationType) =>
+        new(new ClaimsIdentity(
+            [
+                new Claim(
+                    IdentityStoreClaims.RecordKey,
+                    recordKey.ToString("N"),
+                    ClaimValueTypes.String)
+            ],
+            authenticationType));
+
     /// <summary>
     /// Builds the ticket a renewal writes back to the cookie.
     /// </summary>
     /// <param name="ticket">The ticket being renewed, whose properties the new ticket carries.</param>
     /// <param name="replacedPrincipal">The principal supplied by a caller which replaced the one on <paramref name="ticket"/>, if any.</param>
-    /// <returns>The ticket to write, or <see langword="null"/> if no DID claim could be found to build one from.</returns>
+    /// <returns>The ticket to write, or <see langword="null"/> if no record key could be found to build one from.</returns>
     /// <remarks>
     /// <para>
     ///   A ticket reaching here has already been hydrated from the identity store, so its principal carries the stored
     ///   credentials. Writing it back as it stands would put the access token, refresh token and DPoP proof key in the
-    ///   cookie, so the principal is reduced to the same DID reference a sign in writes.
+    ///   cookie, so the principal is reduced to the same record-key reference a sign in writes.
     /// </para>
     /// </remarks>
     private static AuthenticationTicket? CloneTicket(AuthenticationTicket ticket, ClaimsPrincipal? replacedPrincipal)
@@ -639,13 +669,13 @@ public class BlueskyAuthenticationHandler : SignInAuthenticationHandler<BlueskyA
     }
 
     /// <summary>
-    /// Attempts to read the DID for the current user from the request cookie.
+    /// Attempts to read the sign-in record key from the request cookie.
     /// </summary>
-    /// <param name="did">The <see cref="Did"/> read from the cookie, if the cookie is present and valid.</param>
-    /// <returns><see langword="true"/> if a DID was read from the request cookie; otherwise <see langword="false"/>.</returns>
-    private bool TryReadDidFromRequestCookie([NotNullWhen(true)] out Did? did)
+    /// <param name="recordKey">The record key read from a valid cookie.</param>
+    /// <returns><see langword="true"/> if a record key was read; otherwise <see langword="false"/>.</returns>
+    private bool TryReadRecordKeyFromRequestCookie(out Guid recordKey)
     {
-        did = null;
+        recordKey = Guid.Empty;
 
         string? cookie = Options.CookieManager.GetRequestCookie(Context, Options.Cookie.Name!);
 
@@ -656,16 +686,14 @@ public class BlueskyAuthenticationHandler : SignInAuthenticationHandler<BlueskyA
 
         AuthenticationTicket? ticket = Options.TicketDataFormat.Unprotect(cookie, BlueskyAuthenticationHandler.GetTlsTokenBinding());
 
-        Claim? didClaim = ticket?.Principal.Claims.FirstOrDefault(
-            c => c.Type.Equals(AtProtoClaims.Did, StringComparison.OrdinalIgnoreCase));
-
-        return didClaim is not null && Did.TryParse(didClaim.Value, out did);
+        string? value = ticket?.Principal.FindFirst(IdentityStoreClaims.RecordKey)?.Value;
+        return Guid.TryParseExact(value, "N", out recordKey);
     }
 
     /// <summary>
-    /// Revokes the credentials held for <paramref name="did"/> at the authorization server, if any are still stored.
+    /// Revokes the credentials held for <paramref name="recordKey"/> at the authorization server, if any are still stored.
     /// </summary>
-    /// <param name="did">The <see cref="Did"/> whose credentials should be revoked.</param>
+    /// <param name="recordKey">The sign-in record whose credentials should be revoked.</param>
     /// <remarks>
     /// <para>
     ///   Revocation is best effort. Signing out locally must still happen when the authorization server cannot be
@@ -673,13 +701,20 @@ public class BlueskyAuthenticationHandler : SignInAuthenticationHandler<BlueskyA
     /// </para>
     /// </remarks>
     [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Revocation is best effort, failures are logged and the local sign out continues.")]
-    private async Task RevokeCredentials(Did did)
+    private async Task RevokeCredentials(Guid recordKey)
     {
-        ClaimsIdentity? storedIdentity = await IdentityStore.GetIdentity(did, CancellationToken.None).ConfigureAwait(false);
+        ClaimsIdentity? storedIdentity = await IdentityStore.GetIdentity(recordKey, CancellationToken.None).ConfigureAwait(false);
 
         if (storedIdentity is null)
         {
             return;
+        }
+
+        Did? did = CurrentUserDid;
+        string? storedDidValue = storedIdentity.FindFirst(AtProtoClaims.Did)?.Value;
+        if (did is null && storedDidValue is not null && Did.TryParse(storedDidValue, out Did? storedDid))
+        {
+            did = storedDid;
         }
 
         try
@@ -694,11 +729,11 @@ public class BlueskyAuthenticationHandler : SignInAuthenticationHandler<BlueskyA
             // Do not use Context.RequestAborted, revocation needs to complete even if the client walks away.
             await agent.Logout(CancellationToken.None).ConfigureAwait(false);
 
-            Logger.CredentialsRevokedOnSignOut(did);
+            if (did is not null) Logger.CredentialsRevokedOnSignOut(did);
         }
         catch (Exception ex)
         {
-            Logger.CredentialRevocationFailed(did, ex);
+            if (did is not null) Logger.CredentialRevocationFailed(did, ex);
             _metrics.CredentialRevocationFailures.Add(1);
         }
     }
@@ -738,23 +773,20 @@ public class BlueskyAuthenticationHandler : SignInAuthenticationHandler<BlueskyA
             return AuthenticateResults.s_failedUnprotectingTicket;
         }
 
-        Claim? didClaim = ticket.Principal.Claims.FirstOrDefault(c => c.Type.Equals(AtProtoClaims.Did, StringComparison.OrdinalIgnoreCase));
-
-        if (didClaim is null)
+        Claim? recordKeyClaim = ticket.Principal.FindFirst(IdentityStoreClaims.RecordKey);
+        if (recordKeyClaim is null)
         {
-            return AuthenticateResults.s_missingDidInCookie;
+            return AuthenticateResults.s_missingRecordKeyInCookie;
         }
 
-        if (!Did.TryParse(didClaim.Value, out Did? did))
+        if (!Guid.TryParseExact(recordKeyClaim.Value, "N", out Guid recordKey))
         {
-            // The ticket is protected, so a DID which will not parse means the data protection key ring is shared with
-            // something issuing a different shape of ticket, rather than a user editing their cookie.
-            Logger.InvalidDidInCookie();
-            return AuthenticateResults.s_invalidDidInCookie;
+            Logger.InvalidRecordKeyInCookie();
+            return AuthenticateResults.s_invalidRecordKeyInCookie;
         }
 
-        CurrentUserDid = did;
-        ClaimsIdentity? storedIdentity = await IdentityStore.GetIdentity(did).ConfigureAwait(false);
+        CurrentRecordKey = recordKey;
+        ClaimsIdentity? storedIdentity = await IdentityStore.GetIdentity(recordKey).ConfigureAwait(false);
 
         if (storedIdentity == null)
         {
@@ -766,6 +798,15 @@ public class BlueskyAuthenticationHandler : SignInAuthenticationHandler<BlueskyA
             return AuthenticateResults.s_missingIdentityInStore;
         }
 
+        string? didValue = storedIdentity.FindFirst(AtProtoClaims.Did)?.Value;
+        if (didValue is null || !Did.TryParse(didValue, out Did? did))
+        {
+            await IdentityStore.Remove(recordKey).ConfigureAwait(false);
+            CurrentRecordKey = null;
+            return AuthenticateResults.s_noCredentialsInStoredIdentity;
+        }
+
+        CurrentUserDid = did;
         DateTimeOffset currentUtc = ConfiguredTimeProvider.GetUtcNow();
         DateTimeOffset? expiresUtc = ticket.Properties.ExpiresUtc;
 
@@ -773,10 +814,11 @@ public class BlueskyAuthenticationHandler : SignInAuthenticationHandler<BlueskyA
         {
             // The credentials the cookie referred to are still live at the authorization server until they expire on
             // their own, so revoke them rather than only dropping the local record of them.
-            await RevokeCredentials(CurrentUserDid).ConfigureAwait(false);
+            await RevokeCredentials(recordKey).ConfigureAwait(false);
             Logger.ExpiredTicketCredentialsRevoked(CurrentUserDid);
-            await IdentityStore.Remove(CurrentUserDid).ConfigureAwait(false);
+            await IdentityStore.Remove(recordKey).ConfigureAwait(false);
             CurrentUserDid = null;
+            CurrentRecordKey = null;
             return AuthenticateResults.s_expiredTicket;
         }
 
@@ -792,8 +834,9 @@ public class BlueskyAuthenticationHandler : SignInAuthenticationHandler<BlueskyA
                 // nothing to call the PDS with. Authenticating the request on the strength of the DID alone would
                 // hand the application a signed in user it can do nothing for.
                 Logger.StoredIdentityHasNoCredentials(CurrentUserDid);
-                await IdentityStore.Remove(CurrentUserDid).ConfigureAwait(false);
+                await IdentityStore.Remove(recordKey).ConfigureAwait(false);
                 CurrentUserDid = null;
+                CurrentRecordKey = null;
                 return AuthenticateResults.s_noCredentialsInStoredIdentity;
             }
 
@@ -810,15 +853,17 @@ public class BlueskyAuthenticationHandler : SignInAuthenticationHandler<BlueskyA
                 // race to start one means requests arrived closely enough together to contend for the lock.
                 string refreshWaitReason = BlueskyAuthenticationMetrics.TokenRefreshWaitReasonRefreshInProgress;
 
-                if (!await IdentityStore.IsRefreshing(CurrentUserDid, cancellationToken: CancellationToken.None).ConfigureAwait(false))
+                if (!await IdentityStore.IsRefreshing(recordKey, cancellationToken: CancellationToken.None).ConfigureAwait(false))
                 {
                     refreshWaitReason = BlueskyAuthenticationMetrics.TokenRefreshWaitReasonLockDenied;
 
-                    string? refreshLockToken = await IdentityStore.StartRefresh(CurrentUserDid, cancellationToken: CancellationToken.None).ConfigureAwait(false);
+                    string? refreshLockToken = await IdentityStore.StartRefresh(recordKey, cancellationToken: CancellationToken.None).ConfigureAwait(false);
 
                     if (refreshLockToken is not null)
                     {
-                        Did refreshingFor = CurrentUserDid;
+                        Did refreshingFor = CurrentUserDid.Value;
+                        long expectedRevision = IdentityStoreClaims.GetRevision(storedIdentity);
+                        CredentialLineage refreshBasis = CredentialLineage.FromIdentity(storedIdentity);
 
                         try
                         {
@@ -828,7 +873,7 @@ public class BlueskyAuthenticationHandler : SignInAuthenticationHandler<BlueskyA
                                 // A refresh can fail because another request refreshed concurrently and consumed the single use refresh token, so
                                 // check whether the store now holds usable credentials before signing the user out.
                                 ClaimsIdentity? concurrentlyRefreshedIdentity =
-                                    await IdentityStore.GetIdentity(refreshingFor, cancellationToken: CancellationToken.None).ConfigureAwait(false);
+                                    await IdentityStore.GetIdentity(recordKey, cancellationToken: CancellationToken.None).ConfigureAwait(false);
 
                                 if (concurrentlyRefreshedIdentity is not null &&
                                     HasUnexpiredCredentials(concurrentlyRefreshedIdentity, currentUtc))
@@ -848,7 +893,8 @@ public class BlueskyAuthenticationHandler : SignInAuthenticationHandler<BlueskyA
                                     string.Equals(refreshCredentialsResult.Error?.Error, "invalid_grant", StringComparison.Ordinal))
                                 {
                                     CurrentUserDid = null;
-                                    await IdentityStore.Remove(refreshingFor).ConfigureAwait(false);
+                                    CurrentRecordKey = null;
+                                    await IdentityStore.Remove(recordKey).ConfigureAwait(false);
                                 }
                                 _metrics.AccessTokensRefreshFailures.Add(1);
 
@@ -856,13 +902,23 @@ public class BlueskyAuthenticationHandler : SignInAuthenticationHandler<BlueskyA
                             }
                             else
                             {
-                                if (!await IdentityStore.UpdateIfNewer(agent.Credentials, cancellationToken: CancellationToken.None).ConfigureAwait(false))
+                                // Another agent may have stored a nonce update while this refresh ran, which advances the revision
+                                // without replacing the token pair this refresh rotated. Reconcile rather than discard the rotation,
+                                // as the refresh token it superseded is now spent.
+                                if (await IdentityStoreCredentialUpdateHandler.TryApply(
+                                    IdentityStore,
+                                    recordKey,
+                                    expectedRevision,
+                                    [refreshBasis],
+                                    agent.Credentials,
+                                    missingExpiryFallback: ConfiguredTimeProvider.GetUtcNow().AddHours(1),
+                                    cancellationToken: CancellationToken.None).ConfigureAwait(false) is null)
                                 {
                                     Logger.RefreshedCredentialsSupersededByStore(refreshingFor);
                                 }
 
                                 // Update the ticket with the new credentials
-                                ClaimsIdentity? updatedIdentity = await IdentityStore.GetIdentity(refreshingFor).ConfigureAwait(false);
+                                ClaimsIdentity? updatedIdentity = await IdentityStore.GetIdentity(recordKey).ConfigureAwait(false);
                                 if (updatedIdentity == null)
                                 {
                                     RecordIdentityStoreMissAfterRefresh();
@@ -887,7 +943,7 @@ public class BlueskyAuthenticationHandler : SignInAuthenticationHandler<BlueskyA
                         }
                         finally
                         {
-                            if (!await IdentityStore.EndRefresh(refreshingFor, refreshLockToken, cancellationToken: CancellationToken.None).ConfigureAwait(false))
+                            if (!await IdentityStore.EndRefresh(recordKey, refreshLockToken, cancellationToken: CancellationToken.None).ConfigureAwait(false))
                             {
                                 // The lock expired while the refresh was running, so another request may have been refreshing the
                                 // same DID at the same time. The store resolves the resulting write on expiry, so the credentials
@@ -921,10 +977,10 @@ public class BlueskyAuthenticationHandler : SignInAuthenticationHandler<BlueskyA
                             return AuthenticateResults.s_cancellationRequested;
                         }
 
-                        if (!await IdentityStore.IsRefreshing(CurrentUserDid, cancellationToken: CancellationToken.None).ConfigureAwait(false))
+                        if (!await IdentityStore.IsRefreshing(recordKey, cancellationToken: CancellationToken.None).ConfigureAwait(false))
                         {
                             // The refresh has finished, so pick up the identity it stored.
-                            ClaimsIdentity? refreshedIdentity = await IdentityStore.GetIdentity(CurrentUserDid, cancellationToken: CancellationToken.None).ConfigureAwait(false);
+                            ClaimsIdentity? refreshedIdentity = await IdentityStore.GetIdentity(recordKey, cancellationToken: CancellationToken.None).ConfigureAwait(false);
 
                             if (refreshedIdentity is null)
                             {

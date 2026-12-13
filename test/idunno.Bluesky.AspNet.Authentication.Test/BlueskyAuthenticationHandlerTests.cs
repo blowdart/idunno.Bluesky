@@ -63,7 +63,7 @@ public class BlueskyAuthenticationHandlerTests
 
         Assert.Contains("succeeded=True", body, StringComparison.Ordinal);
 
-        // The cookie only carries the DID, so seeing it on the principal proves the handler went back to the store.
+        // The cookie only carries the record key, so seeing the DID on the principal proves the handler went back to the store.
         Assert.Contains($"did={did}", body, StringComparison.Ordinal);
         Assert.Equal("success", OutcomeOf(collector));
     }
@@ -95,8 +95,9 @@ public class BlueskyAuthenticationHandlerTests
 
         Did did = TestData.NewDid();
         string cookie = await host.SignInAndCaptureCookie(TestData.AuthenticatedClaimsIdentity(did));
+        Guid recordKey = host.RecordKeyFromCookie(cookie);
 
-        await host.IdentityStore.Remove(did, TestContext.Current.CancellationToken);
+        await host.IdentityStore.Remove(recordKey, TestContext.Current.CancellationToken);
 
         MetricCollector<long> outcomes = AuthenticationOutcomeCollector(host);
         var misses = new MetricCollector<long>(
@@ -125,6 +126,7 @@ public class BlueskyAuthenticationHandlerTests
         string cookie = await host.SignInAndCaptureCookie(
             TestData.AuthenticatedClaimsIdentity(did),
             expiresUtc: DateTimeOffset.UtcNow.AddMinutes(-5));
+        Guid recordKey = host.RecordKeyFromCookie(cookie);
 
         MetricCollector<long> collector = AuthenticationOutcomeCollector(host);
 
@@ -132,7 +134,7 @@ public class BlueskyAuthenticationHandlerTests
 
         Assert.Contains("succeeded=False", await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken), StringComparison.Ordinal);
         Assert.Equal("ticket_expired", OutcomeOf(collector));
-        Assert.Null(await host.IdentityStore.GetIdentity(did, TestContext.Current.CancellationToken));
+        Assert.Null(await host.IdentityStore.GetIdentity(recordKey, TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -249,6 +251,7 @@ public class BlueskyAuthenticationHandlerTests
 
         Did did = TestData.NewDid();
         string cookie = await host.SignInAndCaptureCookie(TestData.AuthenticatedClaimsIdentity(did));
+        Guid recordKey = host.RecordKeyFromCookie(cookie);
 
         var collector = new MetricCollector<long>(
             host.MeterFactory,
@@ -257,7 +260,7 @@ public class BlueskyAuthenticationHandlerTests
 
         using HttpResponseMessage response = await host.GetWithCookie("/test/signout", cookie);
 
-        Assert.Null(await host.IdentityStore.GetIdentity(did, TestContext.Current.CancellationToken));
+        Assert.Null(await host.IdentityStore.GetIdentity(recordKey, TestContext.Current.CancellationToken));
         Assert.Equal(1, Assert.Single(collector.GetMeasurementSnapshot()).Value);
 
         string? setCookie = AuthenticationTestHost.SetCookieHeader(response, AuthenticationTestHost.CookieName);
@@ -276,14 +279,15 @@ public class BlueskyAuthenticationHandlerTests
 
         Did did = TestData.NewDid();
         string cookie = await host.SignInAndCaptureCookie(TestData.AuthenticatedClaimsIdentity(did));
+        Guid recordKey = host.RecordKeyFromCookie(cookie);
 
-        Assert.NotNull(await host.IdentityStore.GetIdentity(did, TestContext.Current.CancellationToken));
+        Assert.NotNull(await host.IdentityStore.GetIdentity(recordKey, TestContext.Current.CancellationToken));
 
         // /test/signout calls SignOutAsync without ever calling AuthenticateAsync, so the handler has to recover the
-        // DID from the request cookie.
+        // record key from the request cookie.
         using HttpResponseMessage response = await host.GetWithCookie("/test/signout", cookie);
 
-        Assert.Null(await host.IdentityStore.GetIdentity(did, TestContext.Current.CancellationToken));
+        Assert.Null(await host.IdentityStore.GetIdentity(recordKey, TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -320,6 +324,7 @@ public class BlueskyAuthenticationHandlerTests
 
         // No expiresUtc, so the handler has to supply one from ExpireTimeSpan.
         string cookie = await host.SignInAndCaptureCookie(TestData.AuthenticatedClaimsIdentity(did));
+        Guid recordKey = host.RecordKeyFromCookie(cookie);
 
         timeProvider.Advance(TimeSpan.FromSeconds(2));
 
@@ -331,7 +336,7 @@ public class BlueskyAuthenticationHandlerTests
         Assert.Equal("ticket_expired", OutcomeOf(collector));
 
         // The identity is still cleared, so the credentials do not outlive the session they belonged to.
-        Assert.Null(await host.IdentityStore.GetIdentity(did, TestContext.Current.CancellationToken));
+        Assert.Null(await host.IdentityStore.GetIdentity(recordKey, TestContext.Current.CancellationToken));
     }
 
     [Fact]

@@ -1,7 +1,10 @@
 // Copyright (c) Barry Dorrans. All rights reserved.
 // Licensed under the MIT License.
 
+using System.Security.Claims;
+
 using idunno.AtProto;
+using idunno.AtProto.Authentication;
 
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Testing;
@@ -12,8 +15,6 @@ namespace idunno.Bluesky.AspNet.Authentication.SQLite.Test;
 public class SqliteIdentityStoreRefreshLockTests
 {
     private static readonly Did s_did = new("did:plc:ec72yg6n2sydzjvtovvdlxrk");
-    private static readonly Did s_otherDid = new("did:plc:hfgp6pj3akhqxntgqwramlbg");
-
     private static readonly TimeSpan s_shortLockLength = TimeSpan.FromMilliseconds(250);
 
     [Fact]
@@ -23,8 +24,9 @@ public class SqliteIdentityStoreRefreshLockTests
 
         using TemporarySqliteDatabase database = new();
         SqliteIdentityStore store = new(database.ConnectionString);
+        Guid recordKey = await AddIdentity(store, s_did, cancellationToken);
 
-        Assert.NotNull(await store.StartRefresh(s_did, cancellationToken));
+        Assert.NotNull(await store.StartRefresh(recordKey, cancellationToken));
     }
 
     [Fact]
@@ -34,9 +36,10 @@ public class SqliteIdentityStoreRefreshLockTests
 
         using TemporarySqliteDatabase database = new();
         SqliteIdentityStore store = new(database.ConnectionString);
+        Guid recordKey = await AddIdentity(store, s_did, cancellationToken);
 
-        Assert.NotNull(await store.StartRefresh(s_did, cancellationToken));
-        Assert.Null(await store.StartRefresh(s_did, cancellationToken));
+        Assert.NotNull(await store.StartRefresh(recordKey, cancellationToken));
+        Assert.Null(await store.StartRefresh(recordKey, cancellationToken));
     }
 
     [Fact]
@@ -54,12 +57,13 @@ public class SqliteIdentityStoreRefreshLockTests
             meterFactory: null,
             loggerFactory: null,
             expiredEntrySweepInterval: null);
+        Guid recordKey = await AddIdentity(store, s_did, cancellationToken);
 
-        Assert.NotNull(await store.StartRefresh(s_did, cancellationToken));
+        Assert.NotNull(await store.StartRefresh(recordKey, cancellationToken));
 
         timeProvider.Advance(s_shortLockLength);
 
-        Assert.NotNull(await store.StartRefresh(s_did, cancellationToken));
+        Assert.NotNull(await store.StartRefresh(recordKey, cancellationToken));
     }
 
     [Fact]
@@ -69,12 +73,13 @@ public class SqliteIdentityStoreRefreshLockTests
 
         using TemporarySqliteDatabase database = new();
         SqliteIdentityStore store = new(database.ConnectionString);
+        Guid recordKey = await AddIdentity(store, s_did, cancellationToken);
 
-        string? refreshLockToken = await store.StartRefresh(s_did, cancellationToken);
+        string? refreshLockToken = await store.StartRefresh(recordKey, cancellationToken);
         Assert.NotNull(refreshLockToken);
 
-        Assert.True(await store.EndRefresh(s_did, refreshLockToken, cancellationToken));
-        Assert.False(await store.IsRefreshing(s_did, cancellationToken));
+        Assert.True(await store.EndRefresh(recordKey, refreshLockToken, cancellationToken));
+        Assert.False(await store.IsRefreshing(recordKey, cancellationToken));
     }
 
     [Fact]
@@ -84,11 +89,12 @@ public class SqliteIdentityStoreRefreshLockTests
 
         using TemporarySqliteDatabase database = new();
         SqliteIdentityStore store = new(database.ConnectionString);
+        Guid recordKey = await AddIdentity(store, s_did, cancellationToken);
 
-        Assert.NotNull(await store.StartRefresh(s_did, cancellationToken));
+        Assert.NotNull(await store.StartRefresh(recordKey, cancellationToken));
 
-        Assert.False(await store.EndRefresh(s_did, Guid.NewGuid().ToString("N"), cancellationToken));
-        Assert.True(await store.IsRefreshing(s_did, cancellationToken));
+        Assert.False(await store.EndRefresh(recordKey, Guid.NewGuid().ToString("N"), cancellationToken));
+        Assert.True(await store.IsRefreshing(recordKey, cancellationToken));
     }
 
     [Theory]
@@ -100,11 +106,12 @@ public class SqliteIdentityStoreRefreshLockTests
 
         using TemporarySqliteDatabase database = new();
         SqliteIdentityStore store = new(database.ConnectionString);
+        Guid recordKey = await AddIdentity(store, s_did, cancellationToken);
 
-        Assert.NotNull(await store.StartRefresh(s_did, cancellationToken));
+        Assert.NotNull(await store.StartRefresh(recordKey, cancellationToken));
 
-        Assert.False(await store.EndRefresh(s_did, refreshLockToken, cancellationToken));
-        Assert.True(await store.IsRefreshing(s_did, cancellationToken));
+        Assert.False(await store.EndRefresh(recordKey, refreshLockToken, cancellationToken));
+        Assert.True(await store.IsRefreshing(recordKey, cancellationToken));
     }
 
     [Fact]
@@ -114,8 +121,9 @@ public class SqliteIdentityStoreRefreshLockTests
 
         using TemporarySqliteDatabase database = new();
         SqliteIdentityStore store = new(database.ConnectionString);
+        Guid recordKey = await AddIdentity(store, s_did, cancellationToken);
 
-        Assert.False(await store.EndRefresh(s_did, Guid.NewGuid().ToString("N"), cancellationToken));
+        Assert.False(await store.EndRefresh(recordKey, Guid.NewGuid().ToString("N"), cancellationToken));
     }
 
     [Fact]
@@ -147,20 +155,21 @@ public class SqliteIdentityStoreRefreshLockTests
             meterFactory: null,
             loggerFactory: null,
             expiredEntrySweepInterval: null);
+        Guid recordKey = await AddIdentity(expiringStore, s_did, cancellationToken);
 
-        string? expiredLockToken = await expiringStore.StartRefresh(s_did, cancellationToken);
+        string? expiredLockToken = await expiringStore.StartRefresh(recordKey, cancellationToken);
         Assert.NotNull(expiredLockToken);
 
         timeProvider.Advance(s_shortLockLength);
 
-        string? reacquiredLockToken = await store.StartRefresh(s_did, cancellationToken);
+        string? reacquiredLockToken = await store.StartRefresh(recordKey, cancellationToken);
         Assert.NotNull(reacquiredLockToken);
         Assert.NotEqual(expiredLockToken, reacquiredLockToken);
 
-        Assert.False(await store.EndRefresh(s_did, expiredLockToken, cancellationToken));
-        Assert.True(await store.IsRefreshing(s_did, cancellationToken));
+        Assert.False(await store.EndRefresh(recordKey, expiredLockToken, cancellationToken));
+        Assert.True(await store.IsRefreshing(recordKey, cancellationToken));
 
-        Assert.True(await store.EndRefresh(s_did, reacquiredLockToken, cancellationToken));
+        Assert.True(await store.EndRefresh(recordKey, reacquiredLockToken, cancellationToken));
     }
 
     [Fact]
@@ -180,9 +189,10 @@ public class SqliteIdentityStoreRefreshLockTests
             });
 
         SqliteIdentityStore store = new(database.ConnectionString, loggerFactory: loggerFactory);
+        Guid recordKey = await AddIdentity(store, s_did, cancellationToken);
 
-        Assert.NotNull(await store.StartRefresh(s_did, cancellationToken));
-        Assert.False(await store.EndRefresh(s_did, Guid.NewGuid().ToString("N"), cancellationToken));
+        Assert.NotNull(await store.StartRefresh(recordKey, cancellationToken));
+        Assert.False(await store.EndRefresh(recordKey, Guid.NewGuid().ToString("N"), cancellationToken));
 
         FakeLogRecord record = Assert.Single(
             loggerProvider.Collector.GetSnapshot(),
@@ -206,10 +216,11 @@ public class SqliteIdentityStoreRefreshLockTests
             });
 
         SqliteIdentityStore store = new(database.ConnectionString, loggerFactory: loggerFactory);
+        Guid recordKey = await AddIdentity(store, s_did, cancellationToken);
 
-        string? refreshLockToken = await store.StartRefresh(s_did, cancellationToken);
+        string? refreshLockToken = await store.StartRefresh(recordKey, cancellationToken);
         Assert.NotNull(refreshLockToken);
-        Assert.True(await store.EndRefresh(s_did, refreshLockToken, cancellationToken));
+        Assert.True(await store.EndRefresh(recordKey, refreshLockToken, cancellationToken));
 
         Assert.DoesNotContain(loggerProvider.Collector.GetSnapshot(), record => record.Level == LogLevel.Warning);
     }
@@ -221,15 +232,16 @@ public class SqliteIdentityStoreRefreshLockTests
 
         using TemporarySqliteDatabase database = new();
         SqliteIdentityStore store = new(database.ConnectionString);
+        Guid recordKey = await AddIdentity(store, s_did, cancellationToken);
 
-        Assert.False(await store.IsRefreshing(s_did, cancellationToken));
+        Assert.False(await store.IsRefreshing(recordKey, cancellationToken));
 
-        string? refreshLockToken = await store.StartRefresh(s_did, cancellationToken);
+        string? refreshLockToken = await store.StartRefresh(recordKey, cancellationToken);
         Assert.NotNull(refreshLockToken);
-        Assert.True(await store.IsRefreshing(s_did, cancellationToken));
+        Assert.True(await store.IsRefreshing(recordKey, cancellationToken));
 
-        Assert.True(await store.EndRefresh(s_did, refreshLockToken, cancellationToken));
-        Assert.False(await store.IsRefreshing(s_did, cancellationToken));
+        Assert.True(await store.EndRefresh(recordKey, refreshLockToken, cancellationToken));
+        Assert.False(await store.IsRefreshing(recordKey, cancellationToken));
     }
 
     [Fact]
@@ -247,29 +259,32 @@ public class SqliteIdentityStoreRefreshLockTests
             meterFactory: null,
             loggerFactory: null,
             expiredEntrySweepInterval: null);
+        Guid recordKey = await AddIdentity(store, s_did, cancellationToken);
 
-        Assert.NotNull(await store.StartRefresh(s_did, cancellationToken));
+        Assert.NotNull(await store.StartRefresh(recordKey, cancellationToken));
 
         timeProvider.Advance(s_shortLockLength);
 
-        Assert.False(await store.IsRefreshing(s_did, cancellationToken));
+        Assert.False(await store.IsRefreshing(recordKey, cancellationToken));
     }
 
     [Fact]
-    public async Task LocksAreHeldIndependentlyForEachDid()
+    public async Task LocksAreHeldIndependentlyForEachSignInRecord()
     {
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;
 
         using TemporarySqliteDatabase database = new();
         SqliteIdentityStore store = new(database.ConnectionString);
+        Guid recordKey = await AddIdentity(store, s_did, cancellationToken);
+        Guid otherRecordKey = await AddIdentity(store, s_did, cancellationToken);
 
-        string? refreshLockToken = await store.StartRefresh(s_did, cancellationToken);
+        string? refreshLockToken = await store.StartRefresh(recordKey, cancellationToken);
         Assert.NotNull(refreshLockToken);
 
-        Assert.NotNull(await store.StartRefresh(s_otherDid, cancellationToken));
+        Assert.NotNull(await store.StartRefresh(otherRecordKey, cancellationToken));
 
-        Assert.True(await store.EndRefresh(s_did, refreshLockToken, cancellationToken));
-        Assert.True(await store.IsRefreshing(s_otherDid, cancellationToken));
+        Assert.True(await store.EndRefresh(recordKey, refreshLockToken, cancellationToken));
+        Assert.True(await store.IsRefreshing(otherRecordKey, cancellationToken));
     }
 
     [Fact]
@@ -279,13 +294,27 @@ public class SqliteIdentityStoreRefreshLockTests
 
         using TemporarySqliteDatabase database = new();
         SqliteIdentityStore store = new(database.ConnectionString);
+        Guid recordKey = await AddIdentity(store, s_did, cancellationToken);
 
         IEnumerable<Task<string?>> attempts = Enumerable
             .Range(0, 16)
-            .Select(_ => Task.Run(async () => await store.StartRefresh(s_did, cancellationToken), cancellationToken));
+            .Select(_ => Task.Run(async () => await store.StartRefresh(recordKey, cancellationToken), cancellationToken));
 
         string?[] results = await Task.WhenAll(attempts);
 
         Assert.Single(results, result => result is not null);
+    }
+
+    private static Task<Guid> AddIdentity(SqliteIdentityStore store, Did did, CancellationToken cancellationToken)
+    {
+        ClaimsIdentity identity = new(
+        [
+            new Claim(AtProtoClaims.Did, did),
+            new Claim(AtProtoClaims.AccessToken, "access-token"),
+            new Claim(AtProtoClaims.RefreshToken, "refresh-token")
+        ],
+        "Bluesky");
+
+        return store.Add(identity, cancellationToken);
     }
 }

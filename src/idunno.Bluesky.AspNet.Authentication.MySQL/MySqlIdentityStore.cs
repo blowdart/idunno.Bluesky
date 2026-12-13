@@ -23,8 +23,10 @@ namespace idunno.Bluesky.AspNet.Authentication.MySQL;
 /// </summary>
 public class MySqlIdentityStore : IIdentityStore
 {
-    private const string IdentitiesTable = "idunno_bluesky_identities";
-    private const string RefreshLocksTable = "idunno_bluesky_refresh_locks";
+    private const string IdentitiesTable = "idunno_bluesky_sign_in_records";
+    private const string RefreshLocksTable = "idunno_bluesky_record_refresh_locks";
+    private const string LegacyIdentitiesTable = "idunno_bluesky_identities";
+    private const string LegacyRefreshLocksTable = "idunno_bluesky_refresh_locks";
 
     private static readonly TimeSpan s_defaultEntryTimeToLive = TimeSpan.FromDays(7);
     private static readonly TimeSpan s_defaultRefreshLockLength = TimeSpan.FromSeconds(90);
@@ -36,6 +38,7 @@ public class MySqlIdentityStore : IIdentityStore
     private readonly ExpiredEntrySweepThrottle _sweepThrottle;
     private readonly BlueskyAuthenticationMetrics _metrics;
     private readonly ILogger _logger;
+    private readonly StoreSchemaInitializer _schema = MySqlSchema.Create();
 
     /// <summary>
     /// Creates a new instance of <see cref="MySqlIdentityStore"/>.
@@ -90,36 +93,36 @@ public class MySqlIdentityStore : IIdentityStore
     /// </summary>
     /// <param name="claimsIdentity">The identity to add.</param>
     /// <param name="cancellationToken">A cancellation token.</param>
-    /// <returns>A task representing the asynchronous operation.</returns>
+    /// <returns>The key assigned to the new sign-in record.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="claimsIdentity"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException">Thrown when <paramref name="claimsIdentity"/> has no valid DID claim.</exception>
-    public async Task Add(ClaimsIdentity claimsIdentity, CancellationToken cancellationToken = default)
+    public async Task<Guid> Add(ClaimsIdentity claimsIdentity, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(claimsIdentity);
 
         long startTimestamp = Stopwatch.GetTimestamp();
 
-        await StoreIdentity(claimsIdentity, nameof(claimsIdentity), cancellationToken).ConfigureAwait(false);
+        Guid recordKey = Guid.NewGuid();
+        ClaimsIdentity recordIdentity = IdentityStoreClaims.ForNewRecord(claimsIdentity, recordKey);
+        await StoreIdentity(recordKey, recordIdentity, 0, nameof(claimsIdentity), cancellationToken).ConfigureAwait(false);
 
         _metrics.RecordIdentityStoreOperation(BlueskyAuthenticationMetrics.IdentityStoreOperationAdd, startTimestamp);
+        return recordKey;
     }
 
     /// <summary>
-    /// Gets the identity stored for <paramref name="did"/>.
+    /// Gets the identity stored for <paramref name="recordKey"/>.
     /// </summary>
-    /// <param name="did">The DID whose identity should be retrieved.</param>
+    /// <param name="recordKey">The key of the sign-in record to retrieve.</param>
     /// <param name="cancellationToken">A cancellation token.</param>
     /// <returns>The stored identity, or <see langword="null"/> when no unexpired readable identity exists.</returns>
-    /// <exception cref="ArgumentNullException">Thrown when <paramref name="did"/> is <see langword="null"/>.</exception>
-    public async Task<ClaimsIdentity?> GetIdentity(Did did, CancellationToken cancellationToken = default)
+    public async Task<ClaimsIdentity?> GetIdentity(Guid recordKey, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(did);
-
         long startTimestamp = Stopwatch.GetTimestamp();
 
         try
         {
-            return await GetIdentityCore(did, cancellationToken).ConfigureAwait(false);
+            return await GetIdentityCore(recordKey, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
@@ -128,57 +131,83 @@ public class MySqlIdentityStore : IIdentityStore
     }
 
     /// <summary>
-    /// Removes the identity stored for <paramref name="did"/>.
+    /// Removes the identity stored for <paramref name="recordKey"/>.
     /// </summary>
-    /// <param name="did">The DID whose identity should be removed.</param>
+    /// <param name="recordKey">The key of the sign-in record to remove.</param>
     /// <param name="cancellationToken">A cancellation token.</param>
     /// <returns>A task representing the asynchronous operation.</returns>
-    /// <exception cref="ArgumentNullException">Thrown when <paramref name="did"/> is <see langword="null"/>.</exception>
-    public async Task Remove(Did did, CancellationToken cancellationToken = default)
+    public async Task Remove(Guid recordKey, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(did);
-
         long startTimestamp = Stopwatch.GetTimestamp();
 
         using MySqlConnection connection = await OpenConnection(cancellationToken).ConfigureAwait(false);
         using MySqlCommand command = connection.CreateCommand();
         command.CommandText = """
-            DELETE FROM `idunno_bluesky_identities`
-            WHERE `Did` = @did;
+            DELETE FROM `idunno_bluesky_sign_in_records`
+            WHERE `RecordKey` = @recordKey;
             """;
-        command.Parameters.Add("@did", MySqlDbType.VarChar).Value = did.ToString();
-
+        command.Parameters.Add("@recordKey", MySqlDbType.VarChar).Value = recordKey.ToString("N");
         await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        using MySqlCommand lockCommand = connection.CreateCommand();
+        lockCommand.CommandText = "DELETE FROM `idunno_bluesky_record_refresh_locks` WHERE `RecordKey` = @recordKey;";
+        lockCommand.Parameters.Add("@recordKey", MySqlDbType.VarChar).Value = recordKey.ToString("N");
+        await lockCommand.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
 
         _metrics.RecordIdentityStoreOperation(BlueskyAuthenticationMetrics.IdentityStoreOperationRemove, startTimestamp);
     }
 
     /// <summary>
-    /// Replaces a stored identity.
+    /// Replaces a stored identity only if its revision still matches.
     /// </summary>
+    /// <param name="recordKey">The key of the sign-in record to update.</param>
+    /// <param name="expectedRevision">The revision the stored record must have.</param>
     /// <param name="identity">The replacement identity.</param>
     /// <param name="cancellationToken">A cancellation token.</param>
-    /// <returns>A task representing the asynchronous operation.</returns>
+    /// <returns><see langword="true"/> if the record was updated; otherwise, <see langword="false"/>.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="identity"/> is <see langword="null"/>.</exception>
-    /// <exception cref="ArgumentException">Thrown when <paramref name="identity"/> has no valid DID claim.</exception>
-    public async Task Update(ClaimsIdentity identity, CancellationToken cancellationToken)
+    /// <exception cref="ArgumentException">The identity belongs to a different sign-in record.</exception>
+    public async Task<bool> TryUpdate(Guid recordKey, long expectedRevision, ClaimsIdentity identity, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(identity);
 
         long startTimestamp = Stopwatch.GetTimestamp();
 
-        await StoreIdentity(identity, nameof(identity), cancellationToken).ConfigureAwait(false);
+        if (IdentityStoreClaims.GetRecordKey(identity) != recordKey)
+        {
+            throw new ArgumentException("The identity belongs to a different sign-in record.", nameof(identity));
+        }
+
+        long newRevision = checked(expectedRevision + 1);
+        ClaimsIdentity revisedIdentity = IdentityStoreClaims.WithRevision(identity, newRevision);
+        byte[] serializedIdentity = await SerializeIdentity(revisedIdentity, cancellationToken).ConfigureAwait(false);
+        using MySqlConnection connection = await OpenConnection(cancellationToken).ConfigureAwait(false);
+        using MySqlCommand command = connection.CreateCommand();
+        command.CommandText = """
+            UPDATE `idunno_bluesky_sign_in_records`
+            SET `Identity` = @identity,
+                `Revision` = @newRevision,
+                `ExpiresAtUtc` = UTC_TIMESTAMP(6) + INTERVAL @entryTimeToLiveMicroseconds MICROSECOND
+            WHERE `RecordKey` = @recordKey
+                AND `Revision` = @expectedRevision
+                AND `ExpiresAtUtc` > UTC_TIMESTAMP(6);
+            """;
+        command.Parameters.Add("@identity", MySqlDbType.LongBlob).Value = serializedIdentity;
+        command.Parameters.Add("@newRevision", MySqlDbType.Int64).Value = newRevision;
+        command.Parameters.Add("@entryTimeToLiveMicroseconds", MySqlDbType.Int64).Value = _entryTimeToLive.Ticks / TimeSpan.TicksPerMicrosecond;
+        command.Parameters.Add("@recordKey", MySqlDbType.VarChar).Value = recordKey.ToString("N");
+        command.Parameters.Add("@expectedRevision", MySqlDbType.Int64).Value = expectedRevision;
+        bool updated = await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false) == 1;
 
         _metrics.RecordIdentityStoreOperation(BlueskyAuthenticationMetrics.IdentityStoreOperationUpdate, startTimestamp);
+        return updated;
     }
 
     /// <summary>
-    /// Attempts to atomically acquire the refresh lock for <paramref name="did"/>.
+    /// Attempts to atomically acquire the refresh lock for <paramref name="recordKey"/>.
     /// </summary>
-    /// <param name="did">The DID whose credentials will be refreshed.</param>
+    /// <param name="recordKey">The key of the sign-in record whose credentials will be refreshed.</param>
     /// <param name="cancellationToken">A cancellation token.</param>
     /// <returns>An ownership token when the lock was acquired; otherwise, <see langword="null"/>.</returns>
-    /// <exception cref="ArgumentNullException">Thrown when <paramref name="did"/> is <see langword="null"/>.</exception>
     /// <remarks>
     /// <para>
     ///   The expiry is derived from the database clock rather than this server's clock, so that the value written and the value
@@ -187,9 +216,14 @@ public class MySqlIdentityStore : IIdentityStore
     ///   the first still believes it holds.
     /// </para>
     /// </remarks>
-    public async Task<string?> StartRefresh(Did did, CancellationToken cancellationToken = default)
+    public async Task<string?> StartRefresh(Guid recordKey, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(did);
+        ClaimsIdentity? identity = await GetIdentityCore(recordKey, cancellationToken).ConfigureAwait(false);
+        string? didValue = identity?.FindFirst(AtProtoClaims.Did)?.Value;
+        if (identity is null || didValue is null || !Did.TryParse(didValue, out Did? did))
+        {
+            return null;
+        }
 
         string refreshLockToken = Guid.NewGuid().ToString("N");
         long refreshLockMicroseconds = _refreshLockLength.Ticks / TimeSpan.TicksPerMicrosecond;
@@ -198,13 +232,16 @@ public class MySqlIdentityStore : IIdentityStore
         using (MySqlCommand command = connection.CreateCommand())
         {
             command.CommandText = """
-                INSERT INTO `idunno_bluesky_refresh_locks` (`Did`, `LockToken`, `ExpiresAtUtc`)
-                VALUES (@did, @lockToken, UTC_TIMESTAMP(6) + INTERVAL @refreshLockMicroseconds MICROSECOND)
+                INSERT INTO `idunno_bluesky_record_refresh_locks` (`RecordKey`, `LockToken`, `ExpiresAtUtc`)
+                SELECT @recordKey, @lockToken, UTC_TIMESTAMP(6) + INTERVAL @refreshLockMicroseconds MICROSECOND
+                FROM `idunno_bluesky_sign_in_records`
+                WHERE `RecordKey` = @recordKey
+                    AND `ExpiresAtUtc` > UTC_TIMESTAMP(6)
                 ON DUPLICATE KEY UPDATE
-                    `LockToken` = IF(`ExpiresAtUtc` <= UTC_TIMESTAMP(6), @lockToken, `LockToken`),
-                    `ExpiresAtUtc` = IF(`ExpiresAtUtc` <= UTC_TIMESTAMP(6), UTC_TIMESTAMP(6) + INTERVAL @refreshLockMicroseconds MICROSECOND, `ExpiresAtUtc`);
+                    `LockToken` = IF(`idunno_bluesky_record_refresh_locks`.`ExpiresAtUtc` <= UTC_TIMESTAMP(6), @lockToken, `idunno_bluesky_record_refresh_locks`.`LockToken`),
+                    `ExpiresAtUtc` = IF(`idunno_bluesky_record_refresh_locks`.`ExpiresAtUtc` <= UTC_TIMESTAMP(6), UTC_TIMESTAMP(6) + INTERVAL @refreshLockMicroseconds MICROSECOND, `idunno_bluesky_record_refresh_locks`.`ExpiresAtUtc`);
                 """;
-            command.Parameters.Add("@did", MySqlDbType.VarChar).Value = did.ToString();
+            command.Parameters.Add("@recordKey", MySqlDbType.VarChar).Value = recordKey.ToString("N");
             command.Parameters.Add("@lockToken", MySqlDbType.VarChar).Value = refreshLockToken;
             command.Parameters.Add("@refreshLockMicroseconds", MySqlDbType.Int64).Value = refreshLockMicroseconds;
 
@@ -215,11 +252,11 @@ public class MySqlIdentityStore : IIdentityStore
         {
             command.CommandText = """
                 SELECT `LockToken`
-                FROM `idunno_bluesky_refresh_locks`
-                WHERE `Did` = @did
+                FROM `idunno_bluesky_record_refresh_locks`
+                WHERE `RecordKey` = @recordKey
                     AND `ExpiresAtUtc` > UTC_TIMESTAMP(6);
                 """;
-            command.Parameters.Add("@did", MySqlDbType.VarChar).Value = did.ToString();
+            command.Parameters.Add("@recordKey", MySqlDbType.VarChar).Value = recordKey.ToString("N");
 
             string? storedToken = (string?)await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false);
 
@@ -241,22 +278,26 @@ public class MySqlIdentityStore : IIdentityStore
     /// <summary>
     /// Releases a refresh lock when the supplied ownership token matches it.
     /// </summary>
-    /// <param name="did">The DID whose refresh lock should be released.</param>
-    /// <param name="refreshLockToken">The ownership token returned by <see cref="StartRefresh(Did, CancellationToken)"/>.</param>
+    /// <param name="recordKey">The key of the sign-in record whose refresh lock should be released.</param>
+    /// <param name="refreshLockToken">The ownership token returned by <see cref="StartRefresh(Guid, CancellationToken)"/>.</param>
     /// <param name="cancellationToken">A cancellation token.</param>
     /// <returns><see langword="true"/> when the caller still owned the lock and it was released; otherwise, <see langword="false"/>.</returns>
-    /// <exception cref="ArgumentNullException">Thrown when <paramref name="did"/> is <see langword="null"/>.</exception>
     /// <remarks>
     /// <para>
     ///   The token comparison is part of the <c>DELETE</c> rather than a preceding <c>SELECT ... FOR UPDATE</c>, so no transaction
     ///   is needed to make the check and the release atomic. It also avoids taking a gap lock when no row exists for
-    ///   <paramref name="did"/>, which under REPEATABLE READ can deadlock concurrent callers. <c>LockToken</c> is declared
+    ///   <paramref name="recordKey"/>, which under REPEATABLE READ can deadlock concurrent callers. <c>LockToken</c> is declared
     ///   <c>COLLATE ascii_bin</c>, so the comparison is byte exact.
     /// </para>
     /// </remarks>
-    public async Task<bool> EndRefresh(Did did, string? refreshLockToken, CancellationToken cancellationToken = default)
+    public async Task<bool> EndRefresh(Guid recordKey, string? refreshLockToken, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(did);
+        ClaimsIdentity? identity = await GetIdentityCore(recordKey, cancellationToken).ConfigureAwait(false);
+        string? didValue = identity?.FindFirst(AtProtoClaims.Did)?.Value;
+        if (identity is null || didValue is null || !Did.TryParse(didValue, out Did? did))
+        {
+            return false;
+        }
 
         if (string.IsNullOrEmpty(refreshLockToken))
         {
@@ -267,11 +308,11 @@ public class MySqlIdentityStore : IIdentityStore
         using MySqlConnection connection = await OpenConnection(cancellationToken).ConfigureAwait(false);
         using MySqlCommand command = connection.CreateCommand();
         command.CommandText = """
-            DELETE FROM `idunno_bluesky_refresh_locks`
-            WHERE `Did` = @did
+            DELETE FROM `idunno_bluesky_record_refresh_locks`
+            WHERE `RecordKey` = @recordKey
                 AND `LockToken` = @refreshLockToken;
             """;
-        command.Parameters.Add("@did", MySqlDbType.VarChar).Value = did.ToString();
+        command.Parameters.Add("@recordKey", MySqlDbType.VarChar).Value = recordKey.ToString("N");
         command.Parameters.Add("@refreshLockToken", MySqlDbType.VarChar).Value = refreshLockToken;
 
         int rowsAffected = await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
@@ -289,27 +330,24 @@ public class MySqlIdentityStore : IIdentityStore
     }
 
     /// <summary>
-    /// Determines whether <paramref name="did"/> has an unexpired refresh lock.
+    /// Determines whether <paramref name="recordKey"/> has an unexpired refresh lock.
     /// </summary>
-    /// <param name="did">The DID to check.</param>
+    /// <param name="recordKey">The key of the sign-in record to check.</param>
     /// <param name="cancellationToken">A cancellation token.</param>
     /// <returns><see langword="true"/> when a refresh is in progress; otherwise, <see langword="false"/>.</returns>
-    /// <exception cref="ArgumentNullException">Thrown when <paramref name="did"/> is <see langword="null"/>.</exception>
-    public async Task<bool> IsRefreshing(Did did, CancellationToken cancellationToken = default)
+    public async Task<bool> IsRefreshing(Guid recordKey, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(did);
-
         using MySqlConnection connection = await OpenConnection(cancellationToken).ConfigureAwait(false);
         using MySqlCommand command = connection.CreateCommand();
         command.CommandText = """
             SELECT EXISTS(
                 SELECT 1
-                FROM `idunno_bluesky_refresh_locks`
-                WHERE `Did` = @did
+                FROM `idunno_bluesky_record_refresh_locks`
+                WHERE `RecordKey` = @recordKey
                     AND `ExpiresAtUtc` > UTC_TIMESTAMP(6)
             );
             """;
-        command.Parameters.Add("@did", MySqlDbType.VarChar).Value = did.ToString();
+        command.Parameters.Add("@recordKey", MySqlDbType.VarChar).Value = recordKey.ToString("N");
 
         object? result = await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false);
         return Convert.ToBoolean(result, System.Globalization.CultureInfo.InvariantCulture);
@@ -325,17 +363,45 @@ public class MySqlIdentityStore : IIdentityStore
         return value;
     }
 
-    private async Task<Did> StoreIdentity(
+    private async Task StoreIdentity(
+        Guid recordKey,
         ClaimsIdentity claimsIdentity,
+        long revision,
         string paramName,
         CancellationToken cancellationToken)
     {
-        string? didAsString = (claimsIdentity.Claims.FirstOrDefault(
-            claim => claim.Type.Equals(AtProtoClaims.Did, StringComparison.Ordinal))?.Value) ?? throw new ArgumentException("No DID claim found.", paramName);
-        if (!Did.TryParse(didAsString, out Did? did))
+        if (IdentityStoreClaims.GetRecordKey(claimsIdentity) != recordKey ||
+            IdentityStoreClaims.GetRevision(claimsIdentity) != revision)
+        {
+            throw new ArgumentException("The identity does not match the sign-in record metadata.", paramName);
+        }
+
+        string? didAsString = claimsIdentity.FindFirst(AtProtoClaims.Did)?.Value;
+        if (didAsString is null || !Did.TryParse(didAsString, out _))
         {
             throw new ArgumentException("DID claim was not a valid DID.", paramName);
         }
+
+        byte[] serializedIdentity = await SerializeIdentity(claimsIdentity, cancellationToken).ConfigureAwait(false);
+
+        using MySqlConnection connection = await OpenConnection(cancellationToken).ConfigureAwait(false);
+        using MySqlCommand command = connection.CreateCommand();
+        command.CommandText = """
+            INSERT INTO `idunno_bluesky_sign_in_records` (`RecordKey`, `Identity`, `Revision`, `ExpiresAtUtc`)
+            VALUES (@recordKey, @identity, @revision, UTC_TIMESTAMP(6) + INTERVAL @entryTimeToLiveMicroseconds MICROSECOND);
+            """;
+        command.Parameters.Add("@recordKey", MySqlDbType.VarChar).Value = recordKey.ToString("N");
+        command.Parameters.Add("@identity", MySqlDbType.LongBlob).Value = serializedIdentity;
+        command.Parameters.Add("@revision", MySqlDbType.Int64).Value = revision;
+        command.Parameters.Add("@entryTimeToLiveMicroseconds", MySqlDbType.Int64).Value = _entryTimeToLive.Ticks / TimeSpan.TicksPerMicrosecond;
+        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+
+        await SweepExpiredEntries(cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<byte[]> SerializeIdentity(ClaimsIdentity claimsIdentity, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
 
         byte[] serializedIdentity;
         using (MemoryStream memoryStream = new())
@@ -348,29 +414,11 @@ public class MySqlIdentityStore : IIdentityStore
 
         IdentityStoreSettingContext context = new(serializedIdentity);
         await Events.PreStoring(context).ConfigureAwait(false);
-
-        using MySqlConnection connection = await OpenConnection(cancellationToken).ConfigureAwait(false);
-        using MySqlCommand command = connection.CreateCommand();
-        command.CommandText = """
-            INSERT INTO `idunno_bluesky_identities` (`Did`, `Identity`, `ExpiresAtUtc`)
-            VALUES (@did, @identity, UTC_TIMESTAMP(6) + INTERVAL @entryTimeToLiveMicroseconds MICROSECOND)
-            ON DUPLICATE KEY UPDATE
-                `Identity` = @identity,
-                `ExpiresAtUtc` = UTC_TIMESTAMP(6) + INTERVAL @entryTimeToLiveMicroseconds MICROSECOND;
-            """;
-        command.Parameters.Add("@did", MySqlDbType.VarChar).Value = did.ToString();
-        command.Parameters.Add("@identity", MySqlDbType.LongBlob).Value = context.Identity.ToArray();
-        command.Parameters.Add("@entryTimeToLiveMicroseconds", MySqlDbType.Int64).Value = _entryTimeToLive.Ticks / TimeSpan.TicksPerMicrosecond;
-
-        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
-
-        await SweepExpiredEntries(cancellationToken).ConfigureAwait(false);
-
-        return did;
+        return context.Identity.ToArray();
     }
 
     [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "A corrupt stored identity must be treated as a cache miss.")]
-    private async Task<ClaimsIdentity?> GetIdentityCore(Did did, CancellationToken cancellationToken)
+    private async Task<ClaimsIdentity?> GetIdentityCore(Guid recordKey, CancellationToken cancellationToken)
     {
         byte[]? serializedIdentity;
 
@@ -379,11 +427,11 @@ public class MySqlIdentityStore : IIdentityStore
             using MySqlCommand command = connection.CreateCommand();
             command.CommandText = """
                 SELECT `Identity`
-                FROM `idunno_bluesky_identities`
-                WHERE `Did` = @did
+                FROM `idunno_bluesky_sign_in_records`
+                WHERE `RecordKey` = @recordKey
                     AND `ExpiresAtUtc` > UTC_TIMESTAMP(6);
                 """;
-            command.Parameters.Add("@did", MySqlDbType.VarChar).Value = did.ToString();
+            command.Parameters.Add("@recordKey", MySqlDbType.VarChar).Value = recordKey.ToString("N");
 
             serializedIdentity = (byte[]?)await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false);
         }
@@ -409,7 +457,7 @@ public class MySqlIdentityStore : IIdentityStore
         }
         catch (CryptographicException)
         {
-            await RemoveWithoutMetrics(did, cancellationToken).ConfigureAwait(false);
+            await RemoveWithoutMetrics(recordKey, cancellationToken).ConfigureAwait(false);
             _metrics.DataProtectionFailures.Add(
                 1,
                 new KeyValuePair<string, object?>(
@@ -422,7 +470,7 @@ public class MySqlIdentityStore : IIdentityStore
             return null;
         }
 
-        await RefreshIdentityExpiration(did, cancellationToken).ConfigureAwait(false);
+        await RefreshIdentityExpiration(recordKey, cancellationToken).ConfigureAwait(false);
 
         return result;
     }
@@ -434,6 +482,7 @@ public class MySqlIdentityStore : IIdentityStore
         try
         {
             await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
+            await _schema.EnsureCreated(connection, _logger, cancellationToken).ConfigureAwait(false);
             return connection;
         }
         catch
@@ -481,7 +530,7 @@ public class MySqlIdentityStore : IIdentityStore
             using (MySqlCommand command = connection.CreateCommand())
             {
                 command.CommandText = """
-                    DELETE FROM `idunno_bluesky_identities`
+                    DELETE FROM `idunno_bluesky_sign_in_records`
                     WHERE `ExpiresAtUtc` <= UTC_TIMESTAMP(6);
                     """;
 
@@ -494,12 +543,28 @@ public class MySqlIdentityStore : IIdentityStore
             using (MySqlCommand command = connection.CreateCommand())
             {
                 command.CommandText = """
-                    DELETE FROM `idunno_bluesky_refresh_locks`
+                    DELETE FROM `idunno_bluesky_record_refresh_locks`
                     WHERE `ExpiresAtUtc` <= UTC_TIMESTAMP(6);
                     """;
 
                 int rowsDeleted = await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
                 _logger.ExpiredEntriesSwept(rowsDeleted, RefreshLocksTable);
+            }
+
+            table = LegacyIdentitiesTable;
+
+            using (MySqlCommand command = connection.CreateCommand())
+            {
+                command.CommandText = $"DELETE FROM `{LegacyIdentitiesTable}` WHERE `ExpiresAtUtc` <= UTC_TIMESTAMP(6);";
+                await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+            }
+
+            table = LegacyRefreshLocksTable;
+
+            using (MySqlCommand command = connection.CreateCommand())
+            {
+                command.CommandText = $"DELETE FROM `{LegacyRefreshLocksTable}` WHERE `ExpiresAtUtc` <= UTC_TIMESTAMP(6);";
+                await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
             }
         }
         catch (OperationCanceledException)
@@ -512,32 +577,35 @@ public class MySqlIdentityStore : IIdentityStore
         }
     }
 
-    private async Task RefreshIdentityExpiration(Did did, CancellationToken cancellationToken)
+    private async Task RefreshIdentityExpiration(Guid recordKey, CancellationToken cancellationToken)
     {
         using MySqlConnection connection = await OpenConnection(cancellationToken).ConfigureAwait(false);
         using MySqlCommand command = connection.CreateCommand();
         command.CommandText = """
-            UPDATE `idunno_bluesky_identities`
+            UPDATE `idunno_bluesky_sign_in_records`
             SET `ExpiresAtUtc` = UTC_TIMESTAMP(6) + INTERVAL @entryTimeToLiveMicroseconds MICROSECOND
-            WHERE `Did` = @did
+            WHERE `RecordKey` = @recordKey
                 AND `ExpiresAtUtc` > UTC_TIMESTAMP(6);
             """;
         command.Parameters.Add("@entryTimeToLiveMicroseconds", MySqlDbType.Int64).Value = _entryTimeToLive.Ticks / TimeSpan.TicksPerMicrosecond;
-        command.Parameters.Add("@did", MySqlDbType.VarChar).Value = did.ToString();
+        command.Parameters.Add("@recordKey", MySqlDbType.VarChar).Value = recordKey.ToString("N");
 
         await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task RemoveWithoutMetrics(Did did, CancellationToken cancellationToken)
+    private async Task RemoveWithoutMetrics(Guid recordKey, CancellationToken cancellationToken)
     {
         using MySqlConnection connection = await OpenConnection(cancellationToken).ConfigureAwait(false);
         using MySqlCommand command = connection.CreateCommand();
         command.CommandText = """
-            DELETE FROM `idunno_bluesky_identities`
-            WHERE `Did` = @did;
+            DELETE FROM `idunno_bluesky_sign_in_records`
+            WHERE `RecordKey` = @recordKey;
             """;
-        command.Parameters.Add("@did", MySqlDbType.VarChar).Value = did.ToString();
-
+        command.Parameters.Add("@recordKey", MySqlDbType.VarChar).Value = recordKey.ToString("N");
         await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        using MySqlCommand lockCommand = connection.CreateCommand();
+        lockCommand.CommandText = "DELETE FROM `idunno_bluesky_record_refresh_locks` WHERE `RecordKey` = @recordKey;";
+        lockCommand.Parameters.Add("@recordKey", MySqlDbType.VarChar).Value = recordKey.ToString("N");
+        await lockCommand.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
     }
 }

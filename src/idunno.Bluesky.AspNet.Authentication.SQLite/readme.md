@@ -11,7 +11,7 @@ A full [version history](https://github.com/blowdart/idunno.Bluesky/blob/main/CH
 
 ## How to Use
 
-Create the required tables by running the `schema.sql` file included in the package, then configure the authentication options with stores that use your SQLite connection string.
+The stores create or upgrade the database schema the first time they are used, applying the versioned scripts in the package's `Migrations` folder, if the database account in the connection string is allowed to change the schema. Otherwise upgrade it by running the `schema.sql` file included in the package; until it is at the version the package needs, store operations throw `AuthenticationStoreSchemaException`. Then configure the authentication options with stores that use your SQLite connection string.
 
 ```c#
 string connectionString = builder.Configuration.GetConnectionString("BlueskyAuthentication")!;

@@ -55,7 +55,7 @@ Report new findings, previously missed findings, and older findings that remain 
 
 ### Disposable database prerequisites
 
-Before **every full test run**, provision fresh, disposable PostgreSQL 17 and MySQL 8.4 Docker containers. Do not start the suite with missing database configuration and rediscover the same prerequisite failures.
+Before **every full test run**, provision fresh, disposable PostgreSQL 17 and MySQL 8.4 Docker containers, plus a standalone Redis 7.4 container and a single node Redis 7.4 cluster. Do not start the suite with missing database configuration and rediscover the same prerequisite failures.
 
 Use `pwsh -File ./test.ps1` for the local gate. By default it runs a fast incremental Debug build without analyzers
 (shared compilation on), provisions the databases, verifies authenticated access from the runner, runs every test
@@ -64,11 +64,12 @@ for the clean, analyzer-enabled build on every framework that matches CI; run it
 the code, documentation or spelling analyzers.
 
 * Set `LABELER_TEST_POSTGRESQL_CONNECTION` and `LABELER_TEST_MYSQL_CONNECTION` in the test process to administrative connections on those disposable servers. The labeler fixtures create and drop their own databases; never point them at a live labeler database or reuse production containers, credentials, or volumes.
+* Set `AUTH_TEST_REDIS_CONNECTION` and `AUTH_TEST_REDIS_CLUSTER_CONNECTION` to StackExchange.Redis configuration strings for the disposable standalone server and cluster. The cluster must announce its published loopback port so clients can follow it. Redis store tests never skip; they run against both, because only a cluster rejects scripts whose keys span hash slots.
 * Use unique test-container names, generated temporary passwords, disposable storage, and loopback-only published ports. Verify authenticated database connections through the published ports from the test runner before launching the full suite; a running container or an in-container readiness probe alone is insufficient.
 * Do not set `DOTNET_PROCESSOR_COUNT` or throttle `dotnet test` concurrency locally; the default module and xUnit parallelism is used. Labeler fixtures use bounded pools keyed by unique per-test databases and clear only their own pool before dropping the database. Do not disable pooling, clear all pools, change machine-wide TCP settings or weaken fixture isolation to work around resource exhaustion.
 * Record the elapsed time and preserve the complete test log and database diagnostics. In a `finally` block, remove only the containers and disposable storage created for that run, including when tests fail. Do not report the commit gate as passed unless every required test passes.
 
-These database prerequisites also apply to targeted runs that include PostgreSQL or MySQL labeler conformance tests.
+These database prerequisites also apply to targeted runs that include PostgreSQL or MySQL labeler conformance tests, or Redis store tests.
 
 Before *every* commit, run all of these from the repository root and require every step to be clean:
 

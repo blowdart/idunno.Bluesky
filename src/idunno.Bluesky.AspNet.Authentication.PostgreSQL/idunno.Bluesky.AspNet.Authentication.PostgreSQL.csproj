@@ -39,6 +39,8 @@
     <None Include="readme.md" Pack="true" PackagePath="\" />
     <None Include="icon.png" Pack="true" PackagePath="\" />
     <None Include="schema.sql" Pack="true" PackagePath="contentFiles\any\any" />
+    <None Include="Migrations\*.sql" Pack="true" PackagePath="contentFiles\any\any\Migrations" />
+    <EmbeddedResource Include="Migrations\*.sql" LogicalName="idunno.Bluesky.AspNet.Authentication.PostgreSQL.Migrations.%(Filename)%(Extension)" />
     <None Include="..\..\exclusion.dic" Link="exclusion.dic" />
   </ItemGroup>
 

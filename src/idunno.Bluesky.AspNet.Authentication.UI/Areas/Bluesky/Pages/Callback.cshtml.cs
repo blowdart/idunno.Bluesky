@@ -74,7 +74,15 @@ public class CallbackModel(BlueskySignInManager blueskySignInManager, ILogger<Ca
             return BadRequest();
         }
 
-        SignInResult result = await blueskySignInManager.SignIn().ConfigureAwait(false);
+        SignInResult result;
+        try
+        {
+            result = await blueskySignInManager.SignIn().ConfigureAwait(false);
+        }
+        catch (AuthenticationStoreSchemaException ex)
+        {
+            return SignInUnavailableModel.RedirectTo(this, logger, ex);
+        }
 
         if (!result.Succeeded)
         {

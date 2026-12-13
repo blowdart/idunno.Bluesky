@@ -71,10 +71,11 @@ public class SignOutRevocationTests
 
         Did did = TestData.NewDid();
         string cookie = await host.SignInAndCaptureCookie(TestData.AuthenticatedClaimsIdentity(did, signableProofKey: true));
+        Guid recordKey = host.RecordKeyFromCookie(cookie);
 
         using HttpResponseMessage response = await host.GetWithCookie("/test/signout", cookie);
 
-        Assert.Null(await host.IdentityStore.GetIdentity(did, TestContext.Current.CancellationToken));
+        Assert.Null(await host.IdentityStore.GetIdentity(recordKey, TestContext.Current.CancellationToken));
     }
 
     [Theory]
@@ -87,11 +88,12 @@ public class SignOutRevocationTests
 
         Did did = TestData.NewDid();
         string cookie = await host.SignInAndCaptureCookie(TestData.AuthenticatedClaimsIdentity(did, signableProofKey: true));
+        Guid recordKey = host.RecordKeyFromCookie(cookie);
 
         using HttpResponseMessage response = await host.GetWithCookie("/test/signout", cookie);
 
         // A PDS which cannot be reached, or which refuses, must not strand the user in a signed in state locally.
-        Assert.Null(await host.IdentityStore.GetIdentity(did, TestContext.Current.CancellationToken));
+        Assert.Null(await host.IdentityStore.GetIdentity(recordKey, TestContext.Current.CancellationToken));
         Assert.Equal(string.Empty, AuthenticationTestHost.ExtractCookie(response, AuthenticationTestHost.CookieName));
     }
 
@@ -148,12 +150,13 @@ public class SignOutRevocationTests
 
         Did did = TestData.NewDid();
         string cookie = await host.SignInAndCaptureCookie(TestData.AuthenticatedClaimsIdentity(did, signableProofKey: true));
+        Guid recordKey = host.RecordKeyFromCookie(cookie);
 
         using HttpResponseMessage response = await host.GetWithCookie("/test/signout", cookie);
 
         Assert.Empty(pds.RevokedTokenTypeHints);
         Assert.Equal(1, Assert.Single(collector.GetMeasurementSnapshot()).Value);
-        Assert.Null(await host.IdentityStore.GetIdentity(did, TestContext.Current.CancellationToken));
+        Assert.Null(await host.IdentityStore.GetIdentity(recordKey, TestContext.Current.CancellationToken));
     }
 
     [Fact]
