@@ -78,33 +78,33 @@ public class RedisIdentityStore : IIdentityStore
     /// </summary>
     /// <param name="claimsIdentity">The identity to add.</param>
     /// <param name="cancellationToken">A cancellation token.</param>
-    /// <returns>A task representing the asynchronous operation.</returns>
+    /// <returns>The key assigned to the new sign-in record.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="claimsIdentity"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException">Thrown when <paramref name="claimsIdentity"/> has no valid DID claim.</exception>
-    public async Task Add(ClaimsIdentity claimsIdentity, CancellationToken cancellationToken = default)
+    public async Task<Guid> Add(ClaimsIdentity claimsIdentity, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(claimsIdentity);
 
         long startTimestamp = Stopwatch.GetTimestamp();
-        await StoreIdentity(claimsIdentity, nameof(claimsIdentity), cancellationToken).ConfigureAwait(false);
+        Guid recordKey = Guid.NewGuid();
+        ClaimsIdentity recordIdentity = IdentityStoreClaims.ForNewRecord(claimsIdentity, recordKey);
+        await StoreIdentity(recordKey, recordIdentity, 0, nameof(claimsIdentity), cancellationToken).ConfigureAwait(false);
         _metrics.RecordIdentityStoreOperation(BlueskyAuthenticationMetrics.IdentityStoreOperationAdd, startTimestamp);
+        return recordKey;
     }
 
     /// <summary>
-    /// Gets the identity stored for <paramref name="did"/>.
+    /// Gets the identity stored for <paramref name="recordKey"/>.
     /// </summary>
-    /// <param name="did">The DID whose identity should be retrieved.</param>
+    /// <param name="recordKey">The key of the sign-in record to retrieve.</param>
     /// <param name="cancellationToken">A cancellation token.</param>
     /// <returns>The stored identity, or <see langword="null"/> when no readable identity exists.</returns>
-    /// <exception cref="ArgumentNullException">Thrown when <paramref name="did"/> is <see langword="null"/>.</exception>
-    public async Task<ClaimsIdentity?> GetIdentity(Did did, CancellationToken cancellationToken = default)
+    public async Task<ClaimsIdentity?> GetIdentity(Guid recordKey, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(did);
-
         long startTimestamp = Stopwatch.GetTimestamp();
         try
         {
-            return await GetIdentityCore(did, cancellationToken).ConfigureAwait(false);
+            return await GetIdentityCore(recordKey, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
@@ -113,57 +113,98 @@ public class RedisIdentityStore : IIdentityStore
     }
 
     /// <summary>
-    /// Removes the identity stored for <paramref name="did"/>.
+    /// Removes the identity stored for <paramref name="recordKey"/>.
     /// </summary>
-    /// <param name="did">The DID whose identity should be removed.</param>
+    /// <param name="recordKey">The key of the sign-in record to remove.</param>
     /// <param name="cancellationToken">A cancellation token.</param>
     /// <returns>A task representing the asynchronous operation.</returns>
-    /// <exception cref="ArgumentNullException">Thrown when <paramref name="did"/> is <see langword="null"/>.</exception>
-    public async Task Remove(Did did, CancellationToken cancellationToken = default)
+    public async Task Remove(Guid recordKey, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(did);
         cancellationToken.ThrowIfCancellationRequested();
 
         long startTimestamp = Stopwatch.GetTimestamp();
-        await _database.KeyDeleteAsync(IdentityKey(did)).ConfigureAwait(false);
+        await _database.KeyDeleteAsync(IdentityKey(recordKey)).ConfigureAwait(false);
+        await _database.KeyDeleteAsync(RefreshLockKey(recordKey)).ConfigureAwait(false);
         _metrics.RecordIdentityStoreOperation(BlueskyAuthenticationMetrics.IdentityStoreOperationRemove, startTimestamp);
     }
 
     /// <summary>
-    /// Replaces a stored identity.
+    /// Replaces a stored identity only if its revision still matches.
     /// </summary>
+    /// <param name="recordKey">The key of the sign-in record to update.</param>
+    /// <param name="expectedRevision">The revision the stored record must have.</param>
     /// <param name="identity">The replacement identity.</param>
     /// <param name="cancellationToken">A cancellation token.</param>
-    /// <returns>A task representing the asynchronous operation.</returns>
+    /// <returns><see langword="true"/> if the record was updated; otherwise, <see langword="false"/>.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="identity"/> is <see langword="null"/>.</exception>
-    /// <exception cref="ArgumentException">Thrown when <paramref name="identity"/> has no valid DID claim.</exception>
-    public async Task Update(ClaimsIdentity identity, CancellationToken cancellationToken)
+    /// <exception cref="ArgumentException">The identity belongs to a different sign-in record.</exception>
+    public async Task<bool> TryUpdate(Guid recordKey, long expectedRevision, ClaimsIdentity identity, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(identity);
 
         long startTimestamp = Stopwatch.GetTimestamp();
-        await StoreIdentity(identity, nameof(identity), cancellationToken).ConfigureAwait(false);
+        if (IdentityStoreClaims.GetRecordKey(identity) != recordKey)
+        {
+            throw new ArgumentException("The identity belongs to a different sign-in record.", nameof(identity));
+        }
+
+        long newRevision = checked(expectedRevision + 1);
+        ClaimsIdentity revisedIdentity = IdentityStoreClaims.WithRevision(identity, newRevision);
+        byte[] serializedIdentity = await SerializeIdentity(revisedIdentity, cancellationToken).ConfigureAwait(false);
+
+        RedisResult updateResult = await _database.ScriptEvaluateAsync(
+            """
+            if redis.call('HGET', KEYS[1], 'revision') == ARGV[1] then
+                redis.call('HSET', KEYS[1], 'revision', ARGV[2], 'identity', ARGV[3])
+                redis.call('PEXPIRE', KEYS[1], ARGV[4])
+                return 1
+            end
+            return 0
+            """,
+            [IdentityKey(recordKey)],
+            [expectedRevision.ToString(System.Globalization.CultureInfo.InvariantCulture), newRevision.ToString(System.Globalization.CultureInfo.InvariantCulture), serializedIdentity, (long)_entryTimeToLive.TotalMilliseconds]).ConfigureAwait(false);
+        bool updated = (long)updateResult == 1;
         _metrics.RecordIdentityStoreOperation(BlueskyAuthenticationMetrics.IdentityStoreOperationUpdate, startTimestamp);
+        string? identityDid = identity.FindFirst(AtProtoClaims.Did)?.Value;
+        if (updated && identityDid is not null && Did.TryParse(identityDid, out Did? did))
+        {
+            _logger.CachedIdentityUpdated(did);
+        }
+
+        return updated;
     }
 
     /// <summary>
-    /// Attempts to atomically acquire the refresh lock for <paramref name="did"/>.
+    /// Attempts to atomically acquire the refresh lock for <paramref name="recordKey"/>.
     /// </summary>
-    /// <param name="did">The DID whose credentials will be refreshed.</param>
+    /// <param name="recordKey">The key of the sign-in record whose credentials will be refreshed.</param>
     /// <param name="cancellationToken">A cancellation token.</param>
     /// <returns>An ownership token when the lock was acquired; otherwise, <see langword="null"/>.</returns>
-    /// <exception cref="ArgumentNullException">Thrown when <paramref name="did"/> is <see langword="null"/>.</exception>
-    public async Task<string?> StartRefresh(Did did, CancellationToken cancellationToken = default)
+    public async Task<string?> StartRefresh(Guid recordKey, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(did);
         cancellationToken.ThrowIfCancellationRequested();
 
+        ClaimsIdentity? identity = await GetIdentityCore(recordKey, cancellationToken).ConfigureAwait(false);
+        string? didValue = identity?.FindFirst(AtProtoClaims.Did)?.Value;
+        if (identity is null || didValue is null || !Did.TryParse(didValue, out Did? did))
+        {
+            return null;
+        }
+
         string refreshLockToken = Guid.NewGuid().ToString("N");
-        bool acquired = await _database.StringSetAsync(
-            RefreshLockKey(did),
-            refreshLockToken,
-            _refreshLockLength,
-            When.NotExists).ConfigureAwait(false);
+        RedisResult acquireResult = await _database.ScriptEvaluateAsync(
+            """
+            if redis.call('EXISTS', KEYS[1]) == 1 then
+                local result = redis.call('SET', KEYS[2], ARGV[1], 'PX', ARGV[2], 'NX')
+                if result then
+                    return 1
+                end
+            end
+            return 0
+            """,
+            [IdentityKey(recordKey), RefreshLockKey(recordKey)],
+            [refreshLockToken, (long)_refreshLockLength.TotalMilliseconds]).ConfigureAwait(false);
+        bool acquired = (long)acquireResult == 1;
 
         if (!acquired)
         {
@@ -179,11 +220,10 @@ public class RedisIdentityStore : IIdentityStore
     /// <summary>
     /// Releases a refresh lock when the supplied ownership token matches it.
     /// </summary>
-    /// <param name="did">The DID whose refresh lock should be released.</param>
-    /// <param name="refreshLockToken">The ownership token returned by <see cref="StartRefresh(Did, CancellationToken)"/>.</param>
+    /// <param name="recordKey">The key of the sign-in record whose refresh lock should be released.</param>
+    /// <param name="refreshLockToken">The ownership token returned by <see cref="StartRefresh(Guid, CancellationToken)"/>.</param>
     /// <param name="cancellationToken">A cancellation token.</param>
     /// <returns><see langword="true"/> when the caller still owned the lock and it was released; otherwise, <see langword="false"/>.</returns>
-    /// <exception cref="ArgumentNullException">Thrown when <paramref name="did"/> is <see langword="null"/>.</exception>
     /// <remarks>
     /// <para>
     ///   The script compares the caller's own token, so the comparison and the release are a single atomic operation and the
@@ -191,10 +231,16 @@ public class RedisIdentityStore : IIdentityStore
     ///   would leave a window in which the lock expired and was reacquired between the read and the delete.
     /// </para>
     /// </remarks>
-    public async Task<bool> EndRefresh(Did did, string? refreshLockToken, CancellationToken cancellationToken = default)
+    public async Task<bool> EndRefresh(Guid recordKey, string? refreshLockToken, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(did);
         cancellationToken.ThrowIfCancellationRequested();
+
+        ClaimsIdentity? identity = await GetIdentityCore(recordKey, cancellationToken).ConfigureAwait(false);
+        string? didValue = identity?.FindFirst(AtProtoClaims.Did)?.Value;
+        if (identity is null || didValue is null || !Did.TryParse(didValue, out Did? did))
+        {
+            return false;
+        }
 
         if (string.IsNullOrEmpty(refreshLockToken))
         {
@@ -209,7 +255,7 @@ public class RedisIdentityStore : IIdentityStore
             end
             return 0
             """,
-            [RefreshLockKey(did)],
+            [RefreshLockKey(recordKey)],
             [refreshLockToken]).ConfigureAwait(false);
 
         if ((long)result == 0)
@@ -225,18 +271,16 @@ public class RedisIdentityStore : IIdentityStore
     }
 
     /// <summary>
-    /// Determines whether <paramref name="did"/> has an unexpired refresh lock.
+    /// Determines whether <paramref name="recordKey"/> has an unexpired refresh lock.
     /// </summary>
-    /// <param name="did">The DID to check.</param>
+    /// <param name="recordKey">The key of the sign-in record to check.</param>
     /// <param name="cancellationToken">A cancellation token.</param>
     /// <returns><see langword="true"/> when a refresh is in progress; otherwise, <see langword="false"/>.</returns>
-    /// <exception cref="ArgumentNullException">Thrown when <paramref name="did"/> is <see langword="null"/>.</exception>
-    public async Task<bool> IsRefreshing(Did did, CancellationToken cancellationToken = default)
+    public async Task<bool> IsRefreshing(Guid recordKey, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(did);
         cancellationToken.ThrowIfCancellationRequested();
 
-        return await _database.KeyExistsAsync(RefreshLockKey(did)).ConfigureAwait(false);
+        return await _database.KeyExistsAsync(RefreshLockKey(recordKey)).ConfigureAwait(false);
     }
 
     private static TimeSpan ValidateTimeToLive(TimeSpan value, string paramName)
@@ -249,19 +293,49 @@ public class RedisIdentityStore : IIdentityStore
         return value;
     }
 
-    private async Task<Did> StoreIdentity(
+    private async Task StoreIdentity(
+        Guid recordKey,
         ClaimsIdentity claimsIdentity,
+        long revision,
         string paramName,
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        string? didAsString = (claimsIdentity.Claims.FirstOrDefault(
-            claim => claim.Type.Equals(AtProtoClaims.Did, StringComparison.Ordinal))?.Value) ?? throw new ArgumentException("No DID claim found.", paramName);
-        if (!Did.TryParse(didAsString, out Did? did))
+        if (IdentityStoreClaims.GetRecordKey(claimsIdentity) != recordKey ||
+            IdentityStoreClaims.GetRevision(claimsIdentity) != revision)
+        {
+            throw new ArgumentException("The identity does not match the sign-in record metadata.", paramName);
+        }
+
+        byte[] serializedIdentity = await SerializeIdentity(claimsIdentity, cancellationToken).ConfigureAwait(false);
+        if (claimsIdentity.FindFirst(AtProtoClaims.Did)?.Value is not string did)
+        {
+            throw new ArgumentException("No DID claim found.", paramName);
+        }
+
+        if (!Did.TryParse(did, out _))
         {
             throw new ArgumentException("DID claim was not a valid DID.", paramName);
         }
+
+        await _database.ScriptEvaluateAsync(
+            """
+            redis.call('HSET', KEYS[1], 'identity', ARGV[1], 'revision', ARGV[2])
+            redis.call('PEXPIRE', KEYS[1], ARGV[3])
+            return 1
+            """,
+            [IdentityKey(recordKey)],
+            [
+                serializedIdentity,
+                revision.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                (long)_entryTimeToLive.TotalMilliseconds
+            ]).ConfigureAwait(false);
+    }
+
+    private async Task<byte[]> SerializeIdentity(ClaimsIdentity claimsIdentity, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
 
         byte[] serializedIdentity;
         using (MemoryStream memoryStream = new())
@@ -276,21 +350,16 @@ public class RedisIdentityStore : IIdentityStore
         await Events.PreStoring(context).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
 
-        await _database.StringSetAsync(
-            IdentityKey(did),
-            context.Identity.ToArray(),
-            _entryTimeToLive).ConfigureAwait(false);
-
-        return did;
+        return context.Identity.ToArray();
     }
 
     [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "A corrupt stored identity must be treated as a cache miss.")]
-    private async Task<ClaimsIdentity?> GetIdentityCore(Did did, CancellationToken cancellationToken)
+    private async Task<ClaimsIdentity?> GetIdentityCore(Guid recordKey, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        RedisKey key = IdentityKey(did);
-        RedisValue storedIdentity = await _database.StringGetAsync(key).ConfigureAwait(false);
+        RedisKey key = IdentityKey(recordKey);
+        RedisValue storedIdentity = await _database.HashGetAsync(key, "identity").ConfigureAwait(false);
         if (storedIdentity.IsNull)
         {
             return null;
@@ -337,7 +406,7 @@ public class RedisIdentityStore : IIdentityStore
         return result;
     }
 
-    private RedisKey IdentityKey(Did did) => $"{_instanceName}identity:{did}";
+    private RedisKey IdentityKey(Guid recordKey) => $"{_instanceName}identity:{recordKey:N}";
 
-    private RedisKey RefreshLockKey(Did did) => $"{_instanceName}refresh:{did}";
+    private RedisKey RefreshLockKey(Guid recordKey) => $"{_instanceName}refresh:{recordKey:N}";
 }

@@ -181,9 +181,14 @@ public sealed class BlueskyClaimsTransformer : IClaimsTransformation
             // disposed and the next call would have to pay for another nonce rotation round trip.
             IIdentityStore? identityStore = ResolveIdentityStore(principal.Identity.AuthenticationType);
 
-            if (identityStore is not null)
+            if (identityStore is not null &&
+                principal.Identity is ClaimsIdentity identity &&
+                identity.FindFirst(IdentityStoreClaims.RecordKey) is not null)
             {
-                agent.CredentialsUpdatedAsync = identityStore.OnCredentialsUpdated;
+                agent.CredentialsUpdatedAsync = IdentityStoreCredentialUpdateHandler.Create(
+                    identityStore,
+                    identity,
+                    Options.CurrentValue.TimeProvider ?? System.TimeProvider.System);
             }
 
             if (agent.HasCredentials)

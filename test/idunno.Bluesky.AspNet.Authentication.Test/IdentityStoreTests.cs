@@ -6,7 +6,6 @@ using System.Security.Claims;
 
 using idunno.AtProto;
 using idunno.AtProto.Authentication;
-using idunno.AtProto.Events;
 using idunno.Bluesky.AspNet.Authentication.Events;
 
 using Microsoft.AspNetCore.DataProtection;
@@ -50,8 +49,8 @@ public abstract class IdentityStoreTests
             }
         };
 
-        await store.Add(IIdentityStore.BuildClaimsIdentity(credentials), TestContext.Current.CancellationToken);
-        ClaimsIdentity? identity = await store.GetIdentity(did, TestContext.Current.CancellationToken);
+        Guid recordKey = await store.Add(IIdentityStore.BuildClaimsIdentity(credentials), TestContext.Current.CancellationToken);
+        ClaimsIdentity? identity = await store.GetIdentity(recordKey, TestContext.Current.CancellationToken);
 
         Assert.NotNull(identity);
         Assert.True(AtProtoCredential.TryCreate(identity, out DPoPAccessCredentials? restored));
@@ -84,10 +83,11 @@ public abstract class IdentityStoreTests
         IIdentityStore store = CreateStore(meterFactory);
         Did did = TestData.NewDid();
 
-        await store.Add(TestData.ClaimsIdentity(did), cancellationToken);
-        await store.GetIdentity(did, cancellationToken);
-        await store.Update(TestData.ClaimsIdentity(did, accessToken: "updated"), cancellationToken);
-        await store.Remove(did, cancellationToken);
+        Guid recordKey = await store.Add(TestData.ClaimsIdentity(did), cancellationToken);
+        await store.GetIdentity(recordKey, cancellationToken);
+        ClaimsIdentity replacement = IdentityStoreClaims.ForNewRecord(TestData.ClaimsIdentity(did, accessToken: "updated"), recordKey);
+        await store.TryUpdate(recordKey, 0, replacement, cancellationToken);
+        await store.Remove(recordKey, cancellationToken);
 
         IReadOnlyList<CollectedMeasurement<double>> measurements = collector.GetMeasurementSnapshot();
 
@@ -123,7 +123,7 @@ public abstract class IdentityStoreTests
 
         IIdentityStore store = CreateStore(meterFactory);
 
-        Assert.Null(await store.GetIdentity(TestData.NewDid(), cancellationToken));
+        Assert.Null(await store.GetIdentity(Guid.NewGuid(), cancellationToken));
 
         CollectedMeasurement<double> measurement = Assert.Single(collector.GetMeasurementSnapshot());
 
@@ -153,10 +153,10 @@ public abstract class IdentityStoreTests
         Did did = TestData.NewDid();
 
         store.Events = new DataProtectingIdentityStoreEvents(new EphemeralDataProtectionProvider());
-        await store.Add(TestData.ClaimsIdentity(did), cancellationToken);
+        Guid recordKey = await store.Add(TestData.ClaimsIdentity(did), cancellationToken);
 
         store.Events = new DataProtectingIdentityStoreEvents(new EphemeralDataProtectionProvider());
-        Assert.Null(await store.GetIdentity(did, cancellationToken));
+        Assert.Null(await store.GetIdentity(recordKey, cancellationToken));
 
         CollectedMeasurement<long> measurement = Assert.Single(collector.GetMeasurementSnapshot());
 
@@ -175,9 +175,9 @@ public abstract class IdentityStoreTests
         IIdentityStore store = CreateStore();
         Did did = TestData.NewDid();
 
-        await store.Add(TestData.ClaimsIdentity(did, accessToken: "the-access-token"), cancellationToken);
+        Guid recordKey = await store.Add(TestData.ClaimsIdentity(did, accessToken: "the-access-token"), cancellationToken);
 
-        ClaimsIdentity? retrieved = await store.GetIdentity(did, cancellationToken);
+        ClaimsIdentity? retrieved = await store.GetIdentity(recordKey, cancellationToken);
 
         Assert.NotNull(retrieved);
         Assert.Equal("Bluesky", retrieved.AuthenticationType);
@@ -188,11 +188,11 @@ public abstract class IdentityStoreTests
     }
 
     [Fact]
-    public async Task GetIdentityReturnsNullForADidWhichWasNeverStored()
+    public async Task GetIdentityReturnsNullForARecordKeyWhichWasNeverStored()
     {
         IIdentityStore store = CreateStore();
 
-        Assert.Null(await store.GetIdentity(TestData.NewDid(), TestContext.Current.CancellationToken));
+        Assert.Null(await store.GetIdentity(Guid.NewGuid(), TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -233,26 +233,27 @@ public abstract class IdentityStoreTests
         IIdentityStore store = CreateStore();
         Did did = TestData.NewDid();
 
-        await store.Add(TestData.ClaimsIdentity(did), cancellationToken);
-        Assert.NotNull(await store.GetIdentity(did, cancellationToken));
+        Guid recordKey = await store.Add(TestData.ClaimsIdentity(did), cancellationToken);
+        Assert.NotNull(await store.GetIdentity(recordKey, cancellationToken));
 
-        await store.Remove(did, cancellationToken);
+        await store.Remove(recordKey, cancellationToken);
 
-        Assert.Null(await store.GetIdentity(did, cancellationToken));
+        Assert.Null(await store.GetIdentity(recordKey, cancellationToken));
     }
 
     [Fact]
-    public async Task UpdateReplacesTheStoredIdentity()
+    public async Task TryUpdateReplacesTheStoredIdentityWhenItsRevisionMatches()
     {
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;
 
         IIdentityStore store = CreateStore();
         Did did = TestData.NewDid();
 
-        await store.Add(TestData.ClaimsIdentity(did, accessToken: "first-token"), cancellationToken);
-        await store.Update(TestData.ClaimsIdentity(did, accessToken: "second-token"), cancellationToken);
+        Guid recordKey = await store.Add(TestData.ClaimsIdentity(did, accessToken: "first-token"), cancellationToken);
+        ClaimsIdentity replacement = IdentityStoreClaims.ForNewRecord(TestData.ClaimsIdentity(did, accessToken: "second-token"), recordKey);
+        Assert.True(await store.TryUpdate(recordKey, 0, replacement, cancellationToken));
 
-        ClaimsIdentity? retrieved = await store.GetIdentity(did, cancellationToken);
+        ClaimsIdentity? retrieved = await store.GetIdentity(recordKey, cancellationToken);
 
         Assert.NotNull(retrieved);
         Assert.Equal("second-token", retrieved.FindFirst(AtProtoClaims.AccessToken)?.Value);
@@ -264,14 +265,14 @@ public abstract class IdentityStoreTests
         IIdentityStore store = CreateStore();
         Did did = TestData.NewDid();
 
-        await store.Add(TestData.ClaimsIdentity(did), TestContext.Current.CancellationToken);
+        Guid recordKey = await store.Add(TestData.ClaimsIdentity(did), TestContext.Current.CancellationToken);
 
         using CancellationTokenSource cancellationTokenSource = new();
         await cancellationTokenSource.CancelAsync();
 
         // A cancelled request must not look like a user whose identity has gone from the store.
         await Assert.ThrowsAnyAsync<OperationCanceledException>(
-            () => store.GetIdentity(did, cancellationTokenSource.Token));
+            () => store.GetIdentity(recordKey, cancellationTokenSource.Token));
     }
 
     [Fact]
@@ -291,9 +292,9 @@ public abstract class IdentityStoreTests
             }
         };
 
-        await store.Add(TestData.ClaimsIdentity(did), cancellationToken);
+        Guid recordKey = await store.Add(TestData.ClaimsIdentity(did), cancellationToken);
 
-        Assert.Null(await store.GetIdentity(did, cancellationToken));
+        Assert.Null(await store.GetIdentity(recordKey, cancellationToken));
     }
 
     [Fact]
@@ -321,8 +322,8 @@ public abstract class IdentityStoreTests
             }
         };
 
-        await store.Add(TestData.ClaimsIdentity(did), cancellationToken);
-        ClaimsIdentity? retrieved = await store.GetIdentity(did, cancellationToken);
+        Guid recordKey = await store.Add(TestData.ClaimsIdentity(did), cancellationToken);
+        ClaimsIdentity? retrieved = await store.GetIdentity(recordKey, cancellationToken);
 
         Assert.NotNull(retrieved);
         Assert.NotNull(seenWhenStoring);
@@ -343,17 +344,17 @@ public abstract class IdentityStoreTests
         IdentityStoreEvents readable = new DataProtectingIdentityStoreEvents(new EphemeralDataProtectionProvider());
 
         store.Events = readable;
-        await store.Add(TestData.ClaimsIdentity(did), cancellationToken);
-        Assert.NotNull(await store.GetIdentity(did, cancellationToken));
+        Guid recordKey = await store.Add(TestData.ClaimsIdentity(did), cancellationToken);
+        Assert.NotNull(await store.GetIdentity(recordKey, cancellationToken));
 
         // A different provider means a different key ring, which is what a rolled or lost key looks like to the store.
         store.Events = new DataProtectingIdentityStoreEvents(new EphemeralDataProtectionProvider());
-        Assert.Null(await store.GetIdentity(did, cancellationToken));
+        Assert.Null(await store.GetIdentity(recordKey, cancellationToken));
 
         // The unreadable entry should have been dropped rather than left for every subsequent request to fail on,
         // so even the events which could read it a moment ago no longer find anything.
         store.Events = readable;
-        Assert.Null(await store.GetIdentity(did, cancellationToken));
+        Assert.Null(await store.GetIdentity(recordKey, cancellationToken));
     }
 
     [Fact]
@@ -364,13 +365,14 @@ public abstract class IdentityStoreTests
         IIdentityStore store = CreateStore();
         Did did = TestData.NewDid();
 
-        Assert.False(await store.IsRefreshing(did, cancellationToken));
+        Guid recordKey = await store.Add(TestData.ClaimsIdentity(did), cancellationToken);
+        Assert.False(await store.IsRefreshing(recordKey, cancellationToken));
 
-        string? refreshLockToken = await store.StartRefresh(did, cancellationToken);
+        string? refreshLockToken = await store.StartRefresh(recordKey, cancellationToken);
 
         Assert.NotNull(refreshLockToken);
         Assert.NotEmpty(refreshLockToken);
-        Assert.True(await store.IsRefreshing(did, cancellationToken));
+        Assert.True(await store.IsRefreshing(recordKey, cancellationToken));
     }
 
     [Fact]
@@ -383,8 +385,9 @@ public abstract class IdentityStoreTests
 
         // AT Proto refresh tokens are single use, so a second caller allowed in would spend a token the first
         // caller has already consumed.
-        Assert.NotNull(await store.StartRefresh(did, cancellationToken));
-        Assert.Null(await store.StartRefresh(did, cancellationToken));
+        Guid recordKey = await store.Add(TestData.ClaimsIdentity(did), cancellationToken);
+        Assert.NotNull(await store.StartRefresh(recordKey, cancellationToken));
+        Assert.Null(await store.StartRefresh(recordKey, cancellationToken));
     }
 
     [Fact]
@@ -395,11 +398,12 @@ public abstract class IdentityStoreTests
         IIdentityStore store = CreateStore();
         Did did = TestData.NewDid();
 
-        string? refreshLockToken = await store.StartRefresh(did, cancellationToken);
-        await store.EndRefresh(did, refreshLockToken, cancellationToken);
+        Guid recordKey = await store.Add(TestData.ClaimsIdentity(did), cancellationToken);
+        string? refreshLockToken = await store.StartRefresh(recordKey, cancellationToken);
+        await store.EndRefresh(recordKey, refreshLockToken, cancellationToken);
 
-        Assert.False(await store.IsRefreshing(did, cancellationToken));
-        Assert.NotNull(await store.StartRefresh(did, cancellationToken));
+        Assert.False(await store.IsRefreshing(recordKey, cancellationToken));
+        Assert.NotNull(await store.StartRefresh(recordKey, cancellationToken));
     }
 
     [Theory]
@@ -413,35 +417,35 @@ public abstract class IdentityStoreTests
         IIdentityStore store = CreateStore();
         Did did = TestData.NewDid();
 
-        Assert.NotNull(await store.StartRefresh(did, cancellationToken));
+        Guid recordKey = await store.Add(TestData.ClaimsIdentity(did), cancellationToken);
+        Assert.NotNull(await store.StartRefresh(recordKey, cancellationToken));
 
-        await store.EndRefresh(did, refreshLockToken, cancellationToken);
+        await store.EndRefresh(recordKey, refreshLockToken, cancellationToken);
 
-        Assert.True(await store.IsRefreshing(did, cancellationToken));
+        Assert.True(await store.IsRefreshing(recordKey, cancellationToken));
     }
 
     [Fact]
-    public async Task RefreshLocksAreHeldPerDid()
+    public async Task RefreshLocksAreHeldPerSignInRecord()
     {
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;
 
         IIdentityStore store = CreateStore();
-        Did first = TestData.NewDid();
-        Did second = TestData.NewDid();
+        Did did = TestData.NewDid();
 
-        Assert.NotNull(await store.StartRefresh(first, cancellationToken));
-        Assert.NotNull(await store.StartRefresh(second, cancellationToken));
+        Guid firstRecordKey = await store.Add(TestData.ClaimsIdentity(did), cancellationToken);
+        Guid secondRecordKey = await store.Add(TestData.ClaimsIdentity(did), cancellationToken);
 
-        Assert.True(await store.IsRefreshing(first, cancellationToken));
+        Assert.NotNull(await store.StartRefresh(firstRecordKey, cancellationToken));
+        Assert.NotNull(await store.StartRefresh(secondRecordKey, cancellationToken));
+        Assert.True(await store.IsRefreshing(firstRecordKey, cancellationToken));
     }
 
     [Fact]
-    public async Task OnCredentialsUpdatedDoesNotOverwriteAnIdentityAnotherRequestHasAlreadyRefreshed()
+    public async Task TryUpdateCredentialsDoesNotOverwriteAnIdentityAnotherRequestHasAlreadyRefreshed()
     {
-        // An agent raises CredentialsUpdated for a rotated DPoP nonce as well as for a refresh, and writes back the whole
-        // credential. A request which only picks up a nonce does not hold the refresh lock, so it can be carrying tokens a
-        // refresh on another request has already superseded. Writing those back would restore a refresh token the service
-        // has spent, and the user would be signed out the next time the store's credentials needed refreshing.
+        // A request which only picks up a nonce can carry credentials another request has already superseded.
+        // Writing those back would restore a refresh token the service has spent.
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;
 
         IIdentityStore store = CreateStore();
@@ -457,8 +461,6 @@ public abstract class IdentityStoreTests
             did: did,
             expiresOn: new DateTimeOffset(2030, 1, 1, 0, 0, 0, TimeSpan.Zero));
 
-        await store.Add(IIdentityStore.BuildClaimsIdentity(refreshed), cancellationToken);
-
         DPoPAccessCredentials superseded = new(
             service: service,
             accessToken: TestData.Jwt(did, TimeSpan.FromHours(1)),
@@ -468,9 +470,11 @@ public abstract class IdentityStoreTests
             did: did,
             expiresOn: new DateTimeOffset(2029, 1, 1, 0, 0, 0, TimeSpan.Zero));
 
-        await store.OnCredentialsUpdated(new CredentialsUpdatedEventArgs(did, service, superseded), cancellationToken);
+        Guid recordKey = await store.Add(IIdentityStore.BuildClaimsIdentity(superseded), cancellationToken);
+        Assert.True(await store.TryUpdateCredentials(recordKey, 0, refreshed, cancellationToken: cancellationToken));
+        Assert.False(await store.TryUpdateCredentials(recordKey, 0, superseded, cancellationToken: cancellationToken));
 
-        ClaimsIdentity? stored = await store.GetIdentity(did, cancellationToken);
+        ClaimsIdentity? stored = await store.GetIdentity(recordKey, cancellationToken);
 
         Assert.NotNull(stored);
         Assert.Equal(refreshed.RefreshToken, stored.FindFirst(AtProtoClaims.RefreshToken)?.Value);
@@ -478,7 +482,7 @@ public abstract class IdentityStoreTests
     }
 
     [Fact]
-    public async Task OnCredentialsUpdatedStoresCredentialsWhichSupersedeTheStoredIdentity()
+    public async Task TryUpdateCredentialsStoresCredentialsWhenTheRevisionMatches()
     {
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;
 
@@ -495,7 +499,7 @@ public abstract class IdentityStoreTests
             did: did,
             expiresOn: new DateTimeOffset(2029, 1, 1, 0, 0, 0, TimeSpan.Zero));
 
-        await store.Add(IIdentityStore.BuildClaimsIdentity(stale), cancellationToken);
+        Guid recordKey = await store.Add(IIdentityStore.BuildClaimsIdentity(stale), cancellationToken);
 
         DPoPAccessCredentials refreshed = new(
             service: service,
@@ -506,9 +510,9 @@ public abstract class IdentityStoreTests
             did: did,
             expiresOn: new DateTimeOffset(2030, 1, 1, 0, 0, 0, TimeSpan.Zero));
 
-        await store.OnCredentialsUpdated(new CredentialsUpdatedEventArgs(did, service, refreshed), cancellationToken);
+        Assert.True(await store.TryUpdateCredentials(recordKey, 0, refreshed, cancellationToken: cancellationToken));
 
-        ClaimsIdentity? stored = await store.GetIdentity(did, cancellationToken);
+        ClaimsIdentity? stored = await store.GetIdentity(recordKey, cancellationToken);
 
         Assert.NotNull(stored);
         Assert.Equal(refreshed.RefreshToken, stored.FindFirst(AtProtoClaims.RefreshToken)?.Value);
@@ -516,68 +520,4 @@ public abstract class IdentityStoreTests
         Assert.Equal(refreshed.DPoPNonce, stored.FindFirst(AtProtoClaims.DPoPNonce)?.Value);
     }
 
-    [Fact]
-    public async Task UpdateIfNewerReportsThatItStoredCredentialsWhichSupersedeTheStoredIdentity()
-    {
-        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
-
-        IIdentityStore store = CreateStore();
-        Did did = TestData.NewDid();
-        Uri service = new("https://bsky.social");
-
-        DPoPAccessCredentials stale = new(
-            service: service,
-            accessToken: TestData.Jwt(did, TimeSpan.FromHours(1)),
-            refreshToken: "refresh-token-about-to-be-spent",
-            dPoPProofKey: "proof-key",
-            dPoPNonce: "nonce",
-            did: did,
-            expiresOn: new DateTimeOffset(2029, 1, 1, 0, 0, 0, TimeSpan.Zero));
-
-        await store.Add(IIdentityStore.BuildClaimsIdentity(stale), cancellationToken);
-
-        DPoPAccessCredentials refreshed = new(
-            service: service,
-            accessToken: TestData.Jwt(did, TimeSpan.FromHours(2)),
-            refreshToken: "refresh-token-from-the-refresh",
-            dPoPProofKey: "proof-key",
-            dPoPNonce: "nonce-from-the-refresh",
-            did: did,
-            expiresOn: new DateTimeOffset(2030, 1, 1, 0, 0, 0, TimeSpan.Zero));
-
-        Assert.True(await store.UpdateIfNewer(refreshed, cancellationToken));
-    }
-
-    [Fact]
-    public async Task UpdateIfNewerReportsThatItLeftCredentialsWhichTheStoredIdentitySupersedes()
-    {
-        // The handler reports this, as a write losing to a concurrent refresh means two requests refreshed the same DID.
-        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
-
-        IIdentityStore store = CreateStore();
-        Did did = TestData.NewDid();
-        Uri service = new("https://bsky.social");
-
-        DPoPAccessCredentials refreshed = new(
-            service: service,
-            accessToken: TestData.Jwt(did, TimeSpan.FromHours(2)),
-            refreshToken: "refresh-token-from-the-refresh",
-            dPoPProofKey: "proof-key",
-            dPoPNonce: "nonce-from-the-refresh",
-            did: did,
-            expiresOn: new DateTimeOffset(2030, 1, 1, 0, 0, 0, TimeSpan.Zero));
-
-        await store.Add(IIdentityStore.BuildClaimsIdentity(refreshed), cancellationToken);
-
-        DPoPAccessCredentials superseded = new(
-            service: service,
-            accessToken: TestData.Jwt(did, TimeSpan.FromHours(1)),
-            refreshToken: "refresh-token-the-service-has-spent",
-            dPoPProofKey: "proof-key",
-            dPoPNonce: "nonce-rotated-on-the-in-flight-request",
-            did: did,
-            expiresOn: new DateTimeOffset(2029, 1, 1, 0, 0, 0, TimeSpan.Zero));
-
-        Assert.False(await store.UpdateIfNewer(superseded, cancellationToken));
-    }
 }

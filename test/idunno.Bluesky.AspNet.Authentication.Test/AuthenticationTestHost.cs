@@ -7,6 +7,7 @@ using System.Security.Claims;
 
 using idunno.AtProto;
 using idunno.AtProto.Authentication;
+using idunno.AtProto.Events;
 
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Builder;
@@ -257,6 +258,21 @@ internal sealed class AuthenticationTestHost : IAsyncDisposable
     }
 
     /// <summary>
+    /// Reads the sign-in record key referenced by a protected authentication cookie.
+    /// </summary>
+    /// <param name="cookie">The protected authentication cookie.</param>
+    /// <returns>The key of the referenced sign-in record.</returns>
+    internal Guid RecordKeyFromCookie(string cookie)
+    {
+        AuthenticationTicket ticket = Options.TicketDataFormat.Unprotect(cookie)
+            ?? throw new InvalidOperationException("The authentication cookie could not be unprotected.");
+
+        return IdentityStoreClaims.GetRecordKey(
+            ticket.Principal.Identity as ClaimsIdentity
+                ?? throw new InvalidOperationException("The authentication cookie has no claims identity."));
+    }
+
+    /// <summary>
     /// Signs an identity in through the handler whilst the request carries an existing authentication cookie, which is
     /// what an application does when a user signs in again without signing out first.
     /// </summary>
@@ -449,19 +465,42 @@ internal sealed class AuthenticationTestHost : IAsyncDisposable
         {
             string authenticationType = context.Request.Query["scheme"].ToString();
 
-            context.User = new ClaimsPrincipal(
-                TestData.AuthenticatedClaimsIdentity(TestData.NewDid(), authenticationType: authenticationType));
-
-            BlueskyAgentFactory factory = context.RequestServices.GetRequiredService<BlueskyAgentFactory>();
-
-            using BlueskyAgent agent = factory.CreateAgent();
-
             BlueskyAuthenticationOptions options = context.RequestServices
                 .GetRequiredService<Microsoft.Extensions.Options.IOptionsMonitor<BlueskyAuthenticationOptions>>()
                 .Get(Scheme);
 
+            Did did = TestData.NewDid();
+            Guid recordKey = await options.IdentityStore!.Add(
+                TestData.AuthenticatedClaimsIdentity(did, authenticationType: authenticationType),
+                context.RequestAborted);
+            ClaimsIdentity identity = await options.IdentityStore.GetIdentity(recordKey, context.RequestAborted)
+                ?? throw new InvalidOperationException("The identity store did not return the sign-in record it added.");
+            context.User = new ClaimsPrincipal(identity);
+
+            BlueskyAgentFactory factory = context.RequestServices.GetRequiredService<BlueskyAgentFactory>();
+
+            using BlueskyAgent agent = factory.CreateAgent();
+            DPoPAccessCredentials updated = new(
+                service: new Uri("https://bsky.social"),
+                accessToken: "updated-access-token",
+                refreshToken: "updated-refresh-token",
+                dPoPProofKey: "proof-key",
+                dPoPNonce: "updated-nonce",
+                did: did,
+                expiresOn: new DateTimeOffset(2030, 1, 1, 0, 0, 0, TimeSpan.Zero));
+
+            if (agent.CredentialsUpdatedAsync is not { } credentialsUpdated)
+            {
+                await context.Response.WriteAsync("store=other");
+                return;
+            }
+
+            await credentialsUpdated(new CredentialsUpdatedEventArgs(did, updated.Service, updated), context.RequestAborted);
+
+            ClaimsIdentity? updatedIdentity = await options.IdentityStore.GetIdentity(recordKey, context.RequestAborted);
+
             await context.Response.WriteAsync(
-                ReferenceEquals(agent.CredentialsUpdatedAsync?.Target, options.IdentityStore)
+                updatedIdentity?.FindFirst(AtProtoClaims.AccessToken)?.Value == updated.AccessToken
                     ? "store=scheme"
                     : "store=other");
         });

@@ -5,7 +5,6 @@ using System.Security.Authentication;
 using System.Security.Claims;
 using System.Security.Cryptography;
 
-using idunno.AtProto;
 using idunno.AtProto.Authentication;
 using idunno.Bluesky.AspNet.Authentication;
 
@@ -99,15 +98,19 @@ public sealed class CircuitAuthenticationStateProvider : RevalidatingServerAuthe
     {
         if (user.Identity?.IsAuthenticated != true ||
             _expiresUtc is null || _expiresUtc <= _timeProvider.GetUtcNow() ||
-            user.FindFirstValue(AtProtoClaims.Did) is not string didValue ||
-            !Did.TryParse(didValue, out Did? did))
+            user.Identity is not ClaimsIdentity userIdentity ||
+            !CircuitIdentityClaims.TryGetRecordKey(userIdentity, out Guid recordKey))
         {
             return false;
         }
 
-        var identity = await _store.GetIdentity(did, cancellationToken);
+        ClaimsIdentity? identity = await _store.GetIdentity(recordKey, cancellationToken);
         string? proof = user.FindFirstValue(AtProtoClaims.DPoPProof);
 
-        return proof is not null && identity?.FindFirst(AtProtoClaims.DPoPProof)?.Value == proof;
+        return proof is not null &&
+            identity is not null &&
+            CircuitIdentityClaims.TryGetRecordKey(identity, out Guid storedRecordKey) &&
+            storedRecordKey == recordKey &&
+            identity.FindFirst(AtProtoClaims.DPoPProof)?.Value == proof;
     }
 }

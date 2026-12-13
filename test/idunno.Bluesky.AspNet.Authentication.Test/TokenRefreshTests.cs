@@ -96,9 +96,10 @@ public class TokenRefreshTests
     /// </summary>
     private sealed class RefreshingIdentityStore : IIdentityStore
     {
-        private readonly ConcurrentDictionary<string, ClaimsIdentity> _identities = new(StringComparer.Ordinal);
+        private readonly ConcurrentDictionary<Guid, ClaimsIdentity> _identities = new();
 
         internal RefreshClock Clock { get; } = new();
+        internal Guid LastRecordKey { get; private set; }
 
         /// <summary>
         /// Whether <see cref="IsRefreshing"/> reports a refresh is under way. When <see langword="false"/> the handler
@@ -112,36 +113,48 @@ public class TokenRefreshTests
 
         public IdentityStoreEvents Events { get; set; } = new();
 
-        public Task Add(ClaimsIdentity claimsIdentity, CancellationToken cancellationToken = default)
+        public Task<Guid> Add(ClaimsIdentity claimsIdentity, CancellationToken cancellationToken = default)
         {
             ArgumentNullException.ThrowIfNull(claimsIdentity);
-            _identities[claimsIdentity.FindFirst(AtProtoClaims.Did)!.Value] = claimsIdentity;
-            return Task.CompletedTask;
+            Guid recordKey = LastRecordKey = Guid.NewGuid();
+            _identities[recordKey] = IdentityStoreClaims.ForNewRecord(claimsIdentity, recordKey);
+            return Task.FromResult(recordKey);
         }
 
-        public Task<ClaimsIdentity?> GetIdentity(Did did, CancellationToken cancellationToken = default) =>
-            Task.FromResult(_identities.TryGetValue(did.ToString(), out ClaimsIdentity? identity) ? identity : null);
+        public Task<ClaimsIdentity?> GetIdentity(Guid recordKey, CancellationToken cancellationToken = default) =>
+            Task.FromResult(_identities.TryGetValue(recordKey, out ClaimsIdentity? identity) ? identity : null);
 
-        public Task Remove(Did did, CancellationToken cancellationToken = default)
+        public Task Remove(Guid recordKey, CancellationToken cancellationToken = default)
         {
-            _identities.TryRemove(did.ToString(), out _);
+            _identities.TryRemove(recordKey, out _);
             return Task.CompletedTask;
         }
 
-        public Task Update(ClaimsIdentity identity, CancellationToken cancellationToken) => Add(identity, cancellationToken);
+        public Task<bool> TryUpdate(Guid recordKey, long expectedRevision, ClaimsIdentity identity, CancellationToken cancellationToken = default)
+        {
+            if (!_identities.TryGetValue(recordKey, out ClaimsIdentity? current) ||
+                IdentityStoreClaims.GetRevision(current) != expectedRevision ||
+                IdentityStoreClaims.GetRecordKey(identity) != recordKey)
+            {
+                return Task.FromResult(false);
+            }
+
+            _identities[recordKey] = IdentityStoreClaims.WithRevision(identity, expectedRevision + 1);
+            return Task.FromResult(true);
+        }
 
         // The lock is never granted, so every request which needs a refresh ends up waiting for one it believes is
         // already running.
-        public Task<string?> StartRefresh(Did did, CancellationToken cancellationToken = default)
+        public Task<string?> StartRefresh(Guid recordKey, CancellationToken cancellationToken = default)
         {
             Interlocked.Increment(ref _startRefreshCallCount);
             ReportRefreshInProgress = true;
             return Task.FromResult<string?>(null);
         }
 
-        public Task<bool> EndRefresh(Did did, string? refreshLockToken, CancellationToken cancellationToken = default) => Task.FromResult(true);
+        public Task<bool> EndRefresh(Guid recordKey, string? refreshLockToken, CancellationToken cancellationToken = default) => Task.FromResult(true);
 
-        public Task<bool> IsRefreshing(Did did, CancellationToken cancellationToken = default)
+        public Task<bool> IsRefreshing(Guid recordKey, CancellationToken cancellationToken = default)
         {
             return Task.FromResult(ReportRefreshInProgress);
         }
@@ -189,7 +202,8 @@ public class TokenRefreshTests
         // credentials have expired. That is what the store looks like once a token ages out mid-session.
         string cookie = await host.SignInAndCaptureCookie(TestData.AuthenticatedClaimsIdentity(did, timeProvider: store.Clock));
 
-        await store.Add(IdentityWithExpiredCredentials(did, store.Clock), TestContext.Current.CancellationToken);
+        ClaimsIdentity expiredIdentity = IdentityStoreClaims.ForNewRecord(IdentityWithExpiredCredentials(did, store.Clock), store.LastRecordKey);
+        Assert.True(await store.TryUpdate(store.LastRecordKey, 0, expiredIdentity, TestContext.Current.CancellationToken));
 
         return (host, cookie, store);
     }
@@ -298,14 +312,19 @@ public class TokenRefreshTests
 
         Did did = TestData.NewDid();
         string cookie = await host.SignInAndCaptureCookie(TestData.AuthenticatedClaimsIdentity(did, timeProvider: store.Clock));
+        Guid recordKey = store.LastRecordKey;
 
-        await store.Add(IdentityWithExpiredCredentials(did, store.Clock), TestContext.Current.CancellationToken);
+        ClaimsIdentity expiredIdentity = IdentityStoreClaims.ForNewRecord(IdentityWithExpiredCredentials(did, store.Clock), recordKey);
+        Assert.True(await store.TryUpdate(recordKey, 0, expiredIdentity, TestContext.Current.CancellationToken));
 
         // Let the request reach the point where it decides to wait, then complete the refresh underneath it.
         Task<HttpResponseMessage> authenticate = host.GetWithCookie("/test/authenticate", cookie);
 
         await store.Clock.WaitForNextWait();
-        await store.Add(TestData.AuthenticatedClaimsIdentity(did, timeProvider: store.Clock), TestContext.Current.CancellationToken);
+        ClaimsIdentity refreshedIdentity = IdentityStoreClaims.ForNewRecord(
+            TestData.AuthenticatedClaimsIdentity(did, timeProvider: store.Clock),
+            recordKey);
+        Assert.True(await store.TryUpdate(recordKey, 1, refreshedIdentity, TestContext.Current.CancellationToken));
         store.ReportRefreshInProgress = false;
         store.Clock.Advance();
 
@@ -331,8 +350,10 @@ public class TokenRefreshTests
 
         Did did = TestData.NewDid();
         string cookie = await host.SignInAndCaptureCookie(TestData.AuthenticatedClaimsIdentity(did, timeProvider: store.Clock));
+        Guid recordKey = store.LastRecordKey;
 
-        await store.Add(IdentityWithExpiredCredentials(did, store.Clock), TestContext.Current.CancellationToken);
+        ClaimsIdentity expiredIdentity = IdentityStoreClaims.ForNewRecord(IdentityWithExpiredCredentials(did, store.Clock), recordKey);
+        Assert.True(await store.TryUpdate(recordKey, 0, expiredIdentity, TestContext.Current.CancellationToken));
 
         var misses = new MetricCollector<long>(
             host.MeterFactory,
@@ -343,7 +364,7 @@ public class TokenRefreshTests
 
         await store.Clock.WaitForNextWait();
         // The refresh finishes, but the identity it should have stored is gone.
-        await store.Remove(did, TestContext.Current.CancellationToken);
+        await store.Remove(recordKey, TestContext.Current.CancellationToken);
         store.ReportRefreshInProgress = false;
         store.Clock.Advance();
 
@@ -422,6 +443,7 @@ public class TokenRefreshTests
             GrantedScope = "atproto"
         };
         string cookie = await host.SignInAndCaptureCookie(IIdentityStore.BuildClaimsIdentity(current, AuthenticationTestHost.Scheme));
+        Guid recordKey = host.RecordKeyFromCookie(cookie);
 
         DPoPAccessCredentials expired = new(
             service: service,
@@ -434,15 +456,16 @@ public class TokenRefreshTests
         {
             GrantedScope = "atproto"
         };
-        await host.IdentityStore.Update(
+        ClaimsIdentity expiredIdentity = IdentityStoreClaims.ForNewRecord(
             IIdentityStore.BuildClaimsIdentity(expired, AuthenticationTestHost.Scheme),
-            TestContext.Current.CancellationToken);
+            recordKey);
+        Assert.True(await host.IdentityStore.TryUpdate(recordKey, 0, expiredIdentity, TestContext.Current.CancellationToken));
 
         using HttpResponseMessage response = await host.GetWithCookie("/test/authenticate", cookie);
 
         Assert.Contains("succeeded=False", await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken), StringComparison.Ordinal);
         Assert.Equal(1, tokenRequests);
-        ClaimsIdentity? stored = await host.IdentityStore.GetIdentity(did, TestContext.Current.CancellationToken);
+        ClaimsIdentity? stored = await host.IdentityStore.GetIdentity(recordKey, TestContext.Current.CancellationToken);
         Assert.Equal(removed, stored is null);
         if (stored is not null)
         {

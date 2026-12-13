@@ -108,6 +108,7 @@ public class RelationalHostAuthenticationPersistenceTests
         Guid correlation = Guid.NewGuid();
         string cookie;
         string protectedValue;
+        Guid recordKey;
         using (ServiceProvider first = CreateServices(engine, database))
         {
             ILabelerHostAuthenticationPersistence persistence = first.GetRequiredService<ILabelerHostAuthenticationPersistence>();
@@ -122,7 +123,7 @@ public class RelationalHostAuthenticationPersistenceTests
                     new Claim(AtProtoClaims.RefreshToken, "test-refresh-secret")
                 ],
                 BlueskyAuthenticationDefaults.AuthenticationScheme);
-            await options.IdentityStore.Add(identity, token);
+            recordKey = await options.IdentityStore.Add(identity, token);
             await options.CorrelationStateCache.AddOAuthLoginState(correlation, new OAuthLoginState(
                 startUrl: "https://bsky.social/oauth/authorize",
                 state: "test-state",
@@ -135,7 +136,10 @@ public class RelationalHostAuthenticationPersistenceTests
                 proofKey: "test-proof-secret",
                 correlationId: correlation), token);
             cookie = options.TicketDataFormat.Protect(new AuthenticationTicket(
-                principal: new ClaimsPrincipal(identity),
+                principal: new ClaimsPrincipal(new ClaimsIdentity(
+                [
+                    new Claim("urn:bluesky:aspnet:record-key", recordKey.ToString("N"))
+                ])),
                 properties: new AuthenticationProperties(),
                 authenticationScheme: BlueskyAuthenticationDefaults.AuthenticationScheme));
             protectedValue = first.GetRequiredService<IDataProtectionProvider>().CreateProtector("restart").Protect("retained");
@@ -143,8 +147,8 @@ public class RelationalHostAuthenticationPersistenceTests
             await connection.OpenAsync(token);
             using DbCommand command = connection.CreateCommand();
             command.CommandText = engine == "mysql"
-                ? "SELECT `Identity` FROM idunno_bluesky_identities"
-                : """SELECT "Identity" FROM idunno_bluesky_identities""";
+                ? "SELECT `Identity` FROM idunno_bluesky_sign_in_records"
+                : """SELECT "Identity" FROM idunno_bluesky_sign_in_records""";
             Assert.DoesNotContain("test-refresh-secret", Encoding.UTF8.GetString(Assert.IsType<byte[]>(await command.ExecuteScalarAsync(token))), StringComparison.Ordinal);
             command.CommandText = engine == "mysql"
                 ? "SELECT `State` FROM idunno_bluesky_correlation_states"
@@ -163,14 +167,16 @@ public class RelationalHostAuthenticationPersistenceTests
             await second.GetRequiredService<ILabelerHostAuthenticationPersistence>().InitializeAsync(token);
             BlueskyAuthenticationOptions options = Options(second);
             AuthenticationTicket ticket = Assert.IsType<AuthenticationTicket>(options.TicketDataFormat.Unprotect(cookie));
-            Assert.Equal(did.Value, ticket.Principal.FindFirst(AtProtoClaims.Did)?.Value);
-            ClaimsIdentity retained = Assert.IsType<ClaimsIdentity>(await options.IdentityStore!.GetIdentity(did, token));
+            string recordKeyValue = Assert.IsType<string>(ticket.Principal.FindFirst("urn:bluesky:aspnet:record-key")?.Value);
+            Assert.True(Guid.TryParseExact(recordKeyValue, "N", out Guid ticketRecordKey));
+            Assert.Equal(recordKey, ticketRecordKey);
+            ClaimsIdentity retained = Assert.IsType<ClaimsIdentity>(await options.IdentityStore!.GetIdentity(recordKey, token));
             Assert.Equal("test-refresh-secret", retained.FindFirst(AtProtoClaims.RefreshToken)?.Value);
             OAuthLoginState login = Assert.IsType<OAuthLoginState>(await options.CorrelationStateCache!.TakeOAuthLoginState(correlation, token));
             Assert.Equal("test-pkce-secret", login.CodeVerifier);
             Assert.Equal("retained", second.GetRequiredService<IDataProtectionProvider>().CreateProtector("restart").Unprotect(protectedValue));
             second.GetRequiredService<IKeyManager>().RevokeAllKeys(DateTimeOffset.MaxValue, "Test revocation");
-            await options.IdentityStore.Remove(did, token);
+            await options.IdentityStore.Remove(recordKey, token);
             IXmlRepository repository = second.GetRequiredService<IOptions<KeyManagementOptions>>().Value.XmlRepository!;
             repository.StoreElement(new XElement("test", new XAttribute("id", "one")), "duplicate");
             repository.StoreElement(new XElement("test", new XAttribute("id", "two")), "duplicate");
@@ -184,7 +190,7 @@ public class RelationalHostAuthenticationPersistenceTests
         Assert.Throws<CryptographicException>(() =>
             third.GetRequiredService<IDataProtectionProvider>().CreateProtector("restart").Unprotect(protectedValue));
         Assert.Null(await Options(third).CorrelationStateCache!.TakeOAuthLoginState(correlation, token));
-        Assert.Null(await Options(third).IdentityStore!.GetIdentity(did, token));
+        Assert.Null(await Options(third).IdentityStore!.GetIdentity(recordKey, token));
     }
 
     /// <summary>Creates independent host services with a stable origin and the same database.</summary>

@@ -432,20 +432,26 @@ Persistent store implementations are provided for SQLite, MySQL, PostgreSQL and 
 `idunno.Bluesky.AspNet.Authentication.MySQL`, `idunno.Bluesky.AspNet.Authentication.PostgreSQL` and `idunno.Bluesky.AspNet.Authentication.Redis` packages. If none of those suit your deployment you can implement
 your own using the `IIdentityStore` and `ICorrelationStateCache` interfaces.
 
+Each sign-in has a separate identity-store record, identified by a random record key. The authentication cookie contains only the protected record key;
+credentials remain in the identity store, allowing multiple browsers signed in to the same DID to refresh and sign out independently. This changes the
+`IIdentityStore` contract, so custom implementations must adopt record keys and revision-checked updates. There is no migration for existing cookies or
+identity records: users with old cookies must sign in again.
+
 > [!IMPORTANT]
-> The SQL stores do not create their own schema. You must create the database and its tables before your application starts, otherwise the first request which
-> touches a store will fail.
+> The SQL stores bring their database up to the schema version they need the first time they are used, if the database account in the connection string
+> is allowed to change the schema. If it is not, sign-in fails until the database has been upgraded; see
+> [Upgrading an existing SQL authentication database](#upgrading-an-existing-sql-authentication-database).
+> The database itself must already exist for MySQL and PostgreSQL. A SQLite database file is created if it does not exist.
 >
-> The `idunno.Bluesky.AspNet.Authentication.SQLite` package includes `New-AuthenticationDatabase.ps1`, which creates an empty database named
+> If you would rather create the schema yourself, each SQL package includes `schema.sql`, added to your project as content when you install the package.
+> The `idunno.Bluesky.AspNet.Authentication.SQLite` package also includes `New-AuthenticationDatabase.ps1`, which creates an empty database named
 > `idunno.Bluesky.AspNet.Authentication.db` in the directory you give it. It needs `sqlite3` on your `PATH`.
 >
 > ```powershell
 > ./New-AuthenticationDatabase.ps1 -OutputDirectory ./App_Data
 > ```
 >
-> The `idunno.Bluesky.AspNet.Authentication.MySQL` and `idunno.Bluesky.AspNet.Authentication.PostgreSQL` packages include `schema.sql`, which you apply to an existing database with the database client of your choice.
->
-> Both files are added to your project as content when you install the package. Redis needs no schema.
+> Redis needs no schema.
 
 To use a persistent store configure it during authentication configuration in `Program.cs`. For example, to use SQLite,
 
@@ -468,6 +474,67 @@ MySQL, PostgreSQL and Redis are configured the same way, using `MySqlIdentitySto
 `idunno.Bluesky.AspNet.Authentication.MySQL` namespace, `PostgreSqlIdentityStore` and `PostgreSqlCorrelationStateCache` from the
 `idunno.Bluesky.AspNet.Authentication.PostgreSQL` namespace, or `RedisIdentityStore` and `RedisCorrelationStateCache` from the
 `idunno.Bluesky.AspNet.Authentication.Redis` namespace.
+
+#### Upgrading an existing SQL authentication database
+
+Version 10 stores each sign-in in new tables, `idunno_bluesky_sign_in_records` and `idunno_bluesky_record_refresh_locks`.
+
+The SQL schema is versioned. Each package contains numbered migration scripts, `Migrations/0001_initial.sql`, `Migrations/0002_sign_in_records.sql`
+and so on, and records the versions it has applied in a table named `idunno_bluesky_schema_migrations`. Version 1 is the version 9 schema; version 2 adds
+the per-sign-in tables. `schema.sql` is every migration concatenated in order, so running it creates or upgrades a database to the latest version.
+Every migration is written so it can safely be run more than once.
+
+When a SQL store is first used it reads the highest version recorded in `idunno_bluesky_schema_migrations`. If that is lower than the version the package
+needs it runs each newer migration in order, inside a transaction on SQLite and PostgreSQL, and records its version. A database created before version 10
+has no version table; the store recognizes its tables as version 1 and records that without running the version 1 script again, so an account which does
+not own those tables can still upgrade it. If the application's database account can create tables and change the schema, upgrading needs nothing more
+than deploying the new version. The store logs an `Information` event (ID 280) with the versions it migrated from and to.
+
+If the account cannot change the schema, the store cannot migrate it. Every operation which needs the store throws an `AuthenticationStoreSchemaException`
+whose `DatabaseVersion` and `RequiredVersion` properties give the database's schema version and the version the package needs, and the store logs a
+`Critical` event (ID 281) with the same information and the underlying database error. The `idunno.Bluesky.AspNet.Authentication.UI` login and callback
+pages catch the exception, log it with the request ID (event ID 290), and show the user a "Sign-in is unavailable" page with HTTP status 503. That page
+does not show any database details. If you use your own login pages, catch `AuthenticationStoreSchemaException` around
+`BlueskySignInManager.CreateRedirectUri` and `BlueskySignInManager.SignIn` and do the same; do not show the exception message to users.
+
+A failed check is not remembered, so once the database has been upgraded the next request succeeds without restarting the application.
+
+To upgrade the database yourself, run the `schema.sql` from the upgraded package against the database as a user that can create and alter its tables,
+before or after deploying. Unlike the automatic upgrade, this script runs every migration, including those already recorded. If the database already
+has a migration history, you can instead run only the numbered scripts newer than the highest version recorded, in order. Check the history with
+`SELECT * FROM idunno_bluesky_schema_migrations`. If the version table does not exist, use `schema.sql` to create it as part of the upgrade.
+`schema.sql` and the `Migrations` folder are added to your project when you install or update the package. They are also in the NuGet package cache,
+under `~/.nuget/packages/<package-id>/<version>/contentFiles/any/any/`.
+
+For SQLite, using the `sqlite3` command-line tool:
+
+```powershell
+Get-Content ./schema.sql -Raw | sqlite3 ./App_Data/idunno.Bluesky.AspNet.Authentication.db
+```
+
+Do not use `New-AuthenticationDatabase.ps1` to upgrade; it creates a new database and refuses to run if one already exists.
+
+For PostgreSQL, using `psql`:
+
+```shell
+psql "host=<server> dbname=<database> user=<user>" --set ON_ERROR_STOP=1 --file schema.sql
+```
+
+`psql` reports a `NOTICE` that each existing table and index `already exists, skipping`; those notices are expected. PostgreSQL only lets a table's owner
+create indexes on it, even when they already exist, so run the script as the owner of the existing tables.
+
+For MySQL, using the `mysql` client:
+
+```shell
+mysql --host=<server> --user=<user> --password <database> < schema.sql
+```
+
+The application's runtime user needs to read, insert, update and delete rows in the new tables, as well as in the existing tables, and to read
+`idunno_bluesky_schema_migrations`.
+
+The rows in the old DID-keyed tables, `idunno_bluesky_identities` and `idunno_bluesky_refresh_locks`, are not migrated and are no longer used to
+authenticate requests. Users signed in before the upgrade must sign in again. The store deletes the old rows as they reach their existing expiry, so the
+tables empty themselves. Leave the tables in place: the schema still includes them, and the store's expiry sweep still uses them.
 
 #### Expiry and housekeeping
 

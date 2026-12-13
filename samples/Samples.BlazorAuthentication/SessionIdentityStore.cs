@@ -1,10 +1,8 @@
 // Copyright (c) Barry Dorrans. All rights reserved.
 // Licensed under the MIT License.
 
-using System.Security.Authentication;
 using System.Security.Claims;
 
-using idunno.AtProto;
 using idunno.AtProto.Authentication;
 using idunno.Bluesky.AspNet.Authentication;
 using idunno.Bluesky.AspNet.Authentication.Events;
@@ -30,12 +28,12 @@ public sealed class SessionIdentityStore(IIdentityStore inner) : IIdentityStore,
     }
 
     /// <inheritdoc/>
-    public async Task Add(ClaimsIdentity claimsIdentity, CancellationToken cancellationToken = default)
+    public async Task<Guid> Add(ClaimsIdentity claimsIdentity, CancellationToken cancellationToken = default)
     {
         await _mutations.WaitAsync(cancellationToken);
         try
         {
-            await inner.Add(claimsIdentity, cancellationToken);
+            return await inner.Add(claimsIdentity, cancellationToken);
         }
         finally
         {
@@ -44,16 +42,16 @@ public sealed class SessionIdentityStore(IIdentityStore inner) : IIdentityStore,
     }
 
     /// <inheritdoc/>
-    public Task<ClaimsIdentity?> GetIdentity(Did did, CancellationToken cancellationToken = default) =>
-        inner.GetIdentity(did, cancellationToken);
+    public Task<ClaimsIdentity?> GetIdentity(Guid recordKey, CancellationToken cancellationToken = default) =>
+        inner.GetIdentity(recordKey, cancellationToken);
 
     /// <inheritdoc/>
-    public async Task Remove(Did did, CancellationToken cancellationToken = default)
+    public async Task Remove(Guid recordKey, CancellationToken cancellationToken = default)
     {
         await _mutations.WaitAsync(cancellationToken);
         try
         {
-            await inner.Remove(did, cancellationToken);
+            await inner.Remove(recordKey, cancellationToken);
         }
         finally
         {
@@ -62,13 +60,12 @@ public sealed class SessionIdentityStore(IIdentityStore inner) : IIdentityStore,
     }
 
     /// <inheritdoc/>
-    public async Task Update(ClaimsIdentity identity, CancellationToken cancellationToken)
+    public async Task<bool> TryUpdate(Guid recordKey, long expectedRevision, ClaimsIdentity identity, CancellationToken cancellationToken = default)
     {
         await _mutations.WaitAsync(cancellationToken);
         try
         {
-            await RequireCurrentAsync(identity, cancellationToken);
-            await inner.Update(identity, cancellationToken);
+            return await inner.TryUpdate(recordKey, expectedRevision, identity, cancellationToken);
         }
         finally
         {
@@ -77,16 +74,23 @@ public sealed class SessionIdentityStore(IIdentityStore inner) : IIdentityStore,
     }
 
     /// <inheritdoc/>
-    public async Task<bool> UpdateIfNewer(AccessCredentials credentials, CancellationToken cancellationToken = default)
+    public async Task<bool> TryUpdateCredentials(
+        Guid recordKey,
+        long expectedRevision,
+        AccessCredentials credentials,
+        DateTimeOffset? missingExpiryFallback = null,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(credentials);
-        var identity = IIdentityStore.BuildClaimsIdentity(credentials);
         await _mutations.WaitAsync(cancellationToken);
         try
         {
-            // The proof check and write share the gate with login replacement and logout removal.
-            await RequireCurrentAsync(identity, cancellationToken);
-            return await inner.UpdateIfNewer(credentials, cancellationToken);
+            return await inner.TryUpdateCredentials(
+                recordKey,
+                expectedRevision,
+                credentials,
+                missingExpiryFallback,
+                cancellationToken);
         }
         finally
         {
@@ -94,28 +98,17 @@ public sealed class SessionIdentityStore(IIdentityStore inner) : IIdentityStore,
         }
     }
 
-    private async Task RequireCurrentAsync(ClaimsIdentity identity, CancellationToken cancellationToken)
-    {
-        var did = new Did(identity.FindFirst(AtProtoClaims.Did)!.Value);
-        var current = await inner.GetIdentity(did, cancellationToken);
-        string? proof = identity.FindFirst(AtProtoClaims.DPoPProof)?.Value;
-        if (proof is null || current?.FindFirst(AtProtoClaims.DPoPProof)?.Value != proof)
-        {
-            throw new AuthenticationException("Your session has ended. Sign in again.");
-        }
-    }
+    /// <inheritdoc/>
+    public Task<string?> StartRefresh(Guid recordKey, CancellationToken cancellationToken = default) =>
+        inner.StartRefresh(recordKey, cancellationToken);
 
     /// <inheritdoc/>
-    public Task<string?> StartRefresh(Did did, CancellationToken cancellationToken = default) =>
-        inner.StartRefresh(did, cancellationToken);
+    public Task<bool> EndRefresh(Guid recordKey, string? refreshLockToken, CancellationToken cancellationToken = default) =>
+        inner.EndRefresh(recordKey, refreshLockToken, cancellationToken);
 
     /// <inheritdoc/>
-    public Task<bool> EndRefresh(Did did, string? refreshLockToken, CancellationToken cancellationToken = default) =>
-        inner.EndRefresh(did, refreshLockToken, cancellationToken);
-
-    /// <inheritdoc/>
-    public Task<bool> IsRefreshing(Did did, CancellationToken cancellationToken = default) =>
-        inner.IsRefreshing(did, cancellationToken);
+    public Task<bool> IsRefreshing(Guid recordKey, CancellationToken cancellationToken = default) =>
+        inner.IsRefreshing(recordKey, cancellationToken);
 
     /// <summary>
     /// Releases the sample's mutation gate.

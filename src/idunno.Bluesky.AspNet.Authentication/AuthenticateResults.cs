@@ -8,8 +8,8 @@ namespace idunno.Bluesky.AspNet.Authentication;
 internal static class AuthenticateResults
 {
     internal static readonly AuthenticateResult s_failedUnprotectingTicket = AuthenticateResult.Fail("Unprotect ticket failed");
-    internal static readonly AuthenticateResult s_missingDidInCookie = AuthenticateResult.Fail("Did missing in cookie");
-    internal static readonly AuthenticateResult s_invalidDidInCookie = AuthenticateResult.Fail("Did in cookie is not a valid DID");
+    internal static readonly AuthenticateResult s_missingRecordKeyInCookie = AuthenticateResult.Fail("Sign-in record key missing in cookie");
+    internal static readonly AuthenticateResult s_invalidRecordKeyInCookie = AuthenticateResult.Fail("Sign-in record key in cookie is invalid");
     internal static readonly AuthenticateResult s_missingIdentityInStore = AuthenticateResult.Fail("Identity missing in identity store");
     internal static readonly AuthenticateResult s_noCredentialsInStoredIdentity = AuthenticateResult.Fail("Stored identity carries no usable credentials");
     internal static readonly AuthenticateResult s_expiredTicket = AuthenticateResult.Fail("Ticket expired");
@@ -44,12 +44,12 @@ internal static class AuthenticateResults
             return "unprotect_ticket_failed";
         }
 
-        if (ReferenceEquals(result, s_missingDidInCookie))
+        if (ReferenceEquals(result, s_missingRecordKeyInCookie))
         {
             return "did_missing_in_cookie";
         }
 
-        if (ReferenceEquals(result, s_invalidDidInCookie))
+        if (ReferenceEquals(result, s_invalidRecordKeyInCookie))
         {
             return "invalid_did_in_cookie";
         }

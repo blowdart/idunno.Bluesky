@@ -18,6 +18,7 @@ using idunno.Bluesky.AspNet.Labeler.UI;
 using idunno.Bluesky.Labeler.Administration;
 using idunno.Bluesky.Labeler.Host;
 
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Hosting.Server;
@@ -174,7 +175,17 @@ public class StandaloneHostTests
         IEnumerable<string> setCookies = callback.Headers.TryGetValues("Set-Cookie", out IEnumerable<string>? headers) ? headers : [];
         string? authCookie = setCookies.FirstOrDefault(cookie =>
             cookie.StartsWith($"{authenticationOptions.Cookie.Name}=", StringComparison.Ordinal));
-        ClaimsIdentity? storedIdentity = await authenticationOptions.IdentityStore!.GetIdentity(did, cancellationToken);
+        ClaimsIdentity? storedIdentity = null;
+        if (authCookie is not null)
+        {
+            string cookieValue = authCookie.Split(';', 2)[0].Split('=', 2)[1];
+            AuthenticationTicket? ticket = authenticationOptions.TicketDataFormat.Unprotect(cookieValue);
+            if (Guid.TryParseExact(ticket?.Principal.FindFirst("urn:bluesky:aspnet:record-key")?.Value, "N", out Guid recordKey))
+            {
+                storedIdentity = await authenticationOptions.IdentityStore!.GetIdentity(recordKey, cancellationToken);
+            }
+        }
+
         if (valid)
         {
             Assert.NotNull(authCookie);

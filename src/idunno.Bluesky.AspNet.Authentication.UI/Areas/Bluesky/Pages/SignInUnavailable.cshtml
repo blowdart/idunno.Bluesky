@@ -1,0 +1,18 @@
+@page
+@model SignInUnavailableModel
+@{
+    ViewData["Title"] = "Sign-in unavailable";
+}
+
+<h1>Sign-in is unavailable</h1>
+<p>
+    Signing in with Bluesky is not working on this site at the moment, because the site has not been fully set up.
+    Please try again later. If the problem continues, contact the site's administrator.
+</p>
+
+@if (!string.IsNullOrEmpty(Model.RequestId))
+{
+    <p>
+        If you contact the administrator, give them this request ID: <code>@Model.RequestId</code>
+    </p>
+}

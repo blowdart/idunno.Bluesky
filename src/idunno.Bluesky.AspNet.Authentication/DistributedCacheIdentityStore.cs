@@ -29,10 +29,11 @@ namespace idunno.Bluesky.AspNet.Authentication;
 /// </remarks>
 public class DistributedCacheIdentityStore : IIdentityStore
 {
+    private static readonly SemaphoreSlim s_identityUpdateGate = new(1, 1);
     private static readonly TimeSpan s_defaultEntryTTL = TimeSpan.FromDays(7);
     private static readonly TimeSpan s_defaultRefreshLockTTL = TimeSpan.FromSeconds(90);
 
-    const string ClaimsStorePrefix = "_didMap:";
+    const string ClaimsStorePrefix = "_signInRecord:";
     const string RefreshStorePrefix = "_tokenRefreshLock:";
 
     /// <summary>
@@ -116,30 +117,32 @@ public class DistributedCacheIdentityStore : IIdentityStore
     /// <inheritdoc/>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="claimsIdentity"/> is <see langword="null" />./</exception>
     /// <exception cref="ArgumentException">Thrown when <paramref name="claimsIdentity"/> does not have a DID claim, or the DID claim is invalid.</exception>
-    public async Task Add(ClaimsIdentity claimsIdentity, CancellationToken cancellationToken = default)
+    public async Task<Guid> Add(ClaimsIdentity claimsIdentity, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(claimsIdentity);
 
         long startTimestamp = Stopwatch.GetTimestamp();
 
-        Did did = await AddCore(claimsIdentity, nameof(claimsIdentity), cancellationToken).ConfigureAwait(false);
+        Guid recordKey = Guid.NewGuid();
+        ClaimsIdentity recordIdentity = IdentityStoreClaims.ForNewRecord(claimsIdentity, recordKey);
+        Did did = GetDid(recordIdentity, nameof(claimsIdentity));
+        await StoreIdentity(recordKey, recordIdentity, 0, nameof(claimsIdentity), cancellationToken).ConfigureAwait(false);
 
         Metrics.RecordIdentityStoreOperation(BlueskyAuthenticationMetrics.IdentityStoreOperationAdd, startTimestamp);
 
         Logger.IdentityAddedToCache(did);
+        return recordKey;
     }
 
-    private async Task<Did> AddCore(ClaimsIdentity claimsIdentity, string paramName, CancellationToken cancellationToken)
+    private async Task StoreIdentity(Guid recordKey, ClaimsIdentity claimsIdentity, long revision, string paramName, CancellationToken cancellationToken)
     {
-        string? didAsString = (claimsIdentity.Claims?.FirstOrDefault(
-            x => x.Type.Equals(AtProtoClaims.Did, StringComparison.Ordinal))?.Value) ??
-            throw new ArgumentException("No DID claim found", paramName);
-
-        if (!Did.TryParse(didAsString, out Did? did))
+        if (IdentityStoreClaims.GetRecordKey(claimsIdentity) != recordKey ||
+            IdentityStoreClaims.GetRevision(claimsIdentity) != revision)
         {
-            throw new ArgumentException("DID claim was not a valid DID", paramName);
+            throw new ArgumentException("The identity does not match the sign-in record metadata.", paramName);
         }
 
+        _ = GetDid(claimsIdentity, paramName);
         byte[] claimsIdentityAsBytes;
         using (MemoryStream claimsMemoryStream = new())
         {
@@ -153,20 +156,18 @@ public class DistributedCacheIdentityStore : IIdentityStore
         await Events.PreStoring(context).ConfigureAwait(false);
         claimsIdentityAsBytes = context.Identity.ToArray();
 
-        await Cache.SetAsync($"{ClaimsStorePrefix}{did}", claimsIdentityAsBytes, TokenCacheMemoryOptions, token: cancellationToken).ConfigureAwait(false);
-
-        return did;
+        await Cache.SetAsync(IdentityKey(recordKey), claimsIdentityAsBytes, TokenCacheMemoryOptions, token: cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc/>
     /// <exception cref="OperationCanceledException">Thrown when <paramref name="cancellationToken"/> is cancelled.</exception>
-    public async Task<ClaimsIdentity?> GetIdentity(Did did, CancellationToken cancellationToken = default)
+    public async Task<ClaimsIdentity?> GetIdentity(Guid recordKey, CancellationToken cancellationToken = default)
     {
         long startTimestamp = Stopwatch.GetTimestamp();
 
         try
         {
-            return await GetIdentityCore(did, cancellationToken).ConfigureAwait(false);
+            return await GetIdentityCore(recordKey, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
@@ -175,15 +176,14 @@ public class DistributedCacheIdentityStore : IIdentityStore
     }
 
     [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Error handling needs to catch all exceptions")]
-    private async Task<ClaimsIdentity?> GetIdentityCore(Did did, CancellationToken cancellationToken)
+    private async Task<ClaimsIdentity?> GetIdentityCore(Guid recordKey, CancellationToken cancellationToken)
     {
         ClaimsIdentity? result = null;
 
-        byte[]? claimsIdentityAsBytes = await Cache.GetAsync($"{ClaimsStorePrefix}{did}", token: cancellationToken).ConfigureAwait(false);
+        byte[]? claimsIdentityAsBytes = await Cache.GetAsync(IdentityKey(recordKey), token: cancellationToken).ConfigureAwait(false);
 
         if (claimsIdentityAsBytes is null)
         {
-            Logger.IdentityNotFoundInCache(did);
             return null;
         }
 
@@ -204,11 +204,10 @@ public class DistributedCacheIdentityStore : IIdentityStore
         {
             throw;
         }
-        catch (CryptographicException ex)
+        catch (CryptographicException)
         {
             // The stored identity cannot be read, so remove it rather than leaving an entry every subsequent request will fail on.
-            await Cache.RemoveAsync($"{ClaimsStorePrefix}{did}", token: cancellationToken).ConfigureAwait(false);
-            Logger.CachedIdentityCouldNotBeUnprotected(did, ex);
+            await Cache.RemoveAsync(IdentityKey(recordKey), token: cancellationToken).ConfigureAwait(false);
             Metrics.DataProtectionFailures.Add(
                 1,
                 new KeyValuePair<string, object?>(
@@ -216,45 +215,65 @@ public class DistributedCacheIdentityStore : IIdentityStore
                     BlueskyAuthenticationMetrics.DataProtectionSourceIdentityStore));
             return null;
         }
-        catch (Exception ex)
+        catch (Exception)
         {
-            Logger.CachedIdentityIsCorrupt(did, ex);
             return null;
         }
 
-        await Cache.RefreshAsync($"{ClaimsStorePrefix}{did}", token: cancellationToken).ConfigureAwait(false);
+        await Cache.RefreshAsync(IdentityKey(recordKey), token: cancellationToken).ConfigureAwait(false);
 
         return result;
     }
 
     /// <inheritdoc/>
-    public async Task Remove(Did did, CancellationToken cancellationToken = default)
+    public async Task Remove(Guid recordKey, CancellationToken cancellationToken = default)
     {
         long startTimestamp = Stopwatch.GetTimestamp();
 
-        await Cache.RemoveAsync($"{ClaimsStorePrefix}{did}", token: cancellationToken).ConfigureAwait(false);
+        await Cache.RemoveAsync(IdentityKey(recordKey), token: cancellationToken).ConfigureAwait(false);
+        await Cache.RemoveAsync(RefreshKey(recordKey), token: cancellationToken).ConfigureAwait(false);
 
         Metrics.RecordIdentityStoreOperation(BlueskyAuthenticationMetrics.IdentityStoreOperationRemove, startTimestamp);
 
-        Logger.CachedIdentityRemoved(did);
     }
 
     /// <inheritdoc/>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="identity"/> is <see langword="null" />./</exception>
     /// <exception cref="ArgumentException">Thrown when <paramref name="identity"/> does not have a DID claim, or the DID claim is invalid.</exception>
-    public async Task Update(ClaimsIdentity identity, CancellationToken cancellationToken)
+    public async Task<bool> TryUpdate(Guid recordKey, long expectedRevision, ClaimsIdentity identity, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(identity);
 
         long startTimestamp = Stopwatch.GetTimestamp();
 
-        // AddCore rather than Add, otherwise an update would also be timed as an add and the two operations could not
-        // be told apart.
-        Did did = await AddCore(identity, nameof(identity), cancellationToken).ConfigureAwait(false);
+        if (IdentityStoreClaims.GetRecordKey(identity) != recordKey)
+        {
+            throw new ArgumentException("The identity belongs to a different sign-in record.", nameof(identity));
+        }
+
+        await s_identityUpdateGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        bool updated;
+        Did did = GetDid(identity, nameof(identity));
+        try
+        {
+            ClaimsIdentity? current = await GetIdentityCore(recordKey, cancellationToken).ConfigureAwait(false);
+            updated = current is not null && IdentityStoreClaims.GetRevision(current) == expectedRevision;
+            if (updated)
+            {
+                long nextRevision = checked(expectedRevision + 1);
+                ClaimsIdentity revised = IdentityStoreClaims.WithRevision(identity, nextRevision);
+                await StoreIdentity(recordKey, revised, nextRevision, nameof(identity), cancellationToken).ConfigureAwait(false);
+            }
+        }
+        finally
+        {
+            s_identityUpdateGate.Release();
+        }
 
         Metrics.RecordIdentityStoreOperation(BlueskyAuthenticationMetrics.IdentityStoreOperationUpdate, startTimestamp);
 
-        Logger.CachedIdentityUpdated(did);
+        if (updated) Logger.CachedIdentityUpdated(did);
+        return updated;
     }
 
     /// <inheritdoc/>
@@ -265,13 +284,21 @@ public class DistributedCacheIdentityStore : IIdentityStore
     ///   refresh to the gap between the write and the read back, rather than it spanning the whole refresh, but it cannot close it entirely.
     /// </para>
     /// <para>
-    ///   A cache which supports an atomic conditional set, such as Redis with <c>SET NX</c>, should derive from this class and override this method and
-    ///   <see cref="EndRefresh(Did, string?, CancellationToken)"/> to use it.
+    ///   The generic <see cref="IDistributedCache"/> abstraction cannot provide atomic conditional writes or coordination
+    ///   between processes. Applications using this store across multiple processes must provide that coordination in the
+    ///   backing store or use a store implementation that supports it.
     /// </para>
     /// </remarks>
-    public virtual async Task<string?> StartRefresh(Did did, CancellationToken cancellationToken = default)
+    public virtual async Task<string?> StartRefresh(Guid recordKey, CancellationToken cancellationToken = default)
     {
-        string refreshLockKey = $"{RefreshStorePrefix}{did}";
+        ClaimsIdentity? identity = await GetIdentityCore(recordKey, cancellationToken).ConfigureAwait(false);
+        if (identity is null)
+        {
+            return null;
+        }
+
+        Did did = GetDid(identity, nameof(recordKey));
+        string refreshLockKey = RefreshKey(recordKey);
 
         byte[]? existing = await Cache.GetAsync(refreshLockKey, token: cancellationToken).ConfigureAwait(false);
 
@@ -300,9 +327,16 @@ public class DistributedCacheIdentityStore : IIdentityStore
     }
 
     /// <inheritdoc/>
-    public virtual async Task<bool> EndRefresh(Did did, string? refreshLockToken, CancellationToken cancellationToken = default)
+    public virtual async Task<bool> EndRefresh(Guid recordKey, string? refreshLockToken, CancellationToken cancellationToken = default)
     {
-        string refreshLockKey = $"{RefreshStorePrefix}{did}";
+        ClaimsIdentity? identity = await GetIdentityCore(recordKey, cancellationToken).ConfigureAwait(false);
+        if (identity is null)
+        {
+            return false;
+        }
+
+        Did did = GetDid(identity, nameof(recordKey));
+        string refreshLockKey = RefreshKey(recordKey);
 
         byte[]? current = await Cache.GetAsync(refreshLockKey, token: cancellationToken).ConfigureAwait(false);
 
@@ -329,9 +363,24 @@ public class DistributedCacheIdentityStore : IIdentityStore
     }
 
     /// <inheritdoc/>
-    public async Task<bool> IsRefreshing(Did did, CancellationToken cancellationToken = default)
+    public async Task<bool> IsRefreshing(Guid recordKey, CancellationToken cancellationToken = default)
     {
-        byte[]? existing = await Cache.GetAsync($"{RefreshStorePrefix}{did}", token: cancellationToken).ConfigureAwait(false);
+        byte[]? existing = await Cache.GetAsync(RefreshKey(recordKey), token: cancellationToken).ConfigureAwait(false);
         return existing is not null;
+    }
+
+    private static string IdentityKey(Guid recordKey) => $"{ClaimsStorePrefix}{recordKey:N}";
+
+    private static string RefreshKey(Guid recordKey) => $"{RefreshStorePrefix}{recordKey:N}";
+
+    private static Did GetDid(ClaimsIdentity identity, string paramName)
+    {
+        string? value = identity.FindFirst(AtProtoClaims.Did)?.Value;
+        if (value is null || !Did.TryParse(value, out Did? did))
+        {
+            throw new ArgumentException("The identity does not contain a valid DID claim.", paramName);
+        }
+
+        return did;
     }
 }

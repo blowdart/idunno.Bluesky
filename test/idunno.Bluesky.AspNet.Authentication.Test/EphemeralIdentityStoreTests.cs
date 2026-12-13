@@ -48,7 +48,7 @@ public class EphemeralIdentityStoreTests : IdentityStoreTests
         EphemeralIdentityStore store = new(NullLoggerFactory.Instance);
 
         Did did = TestData.NewDid();
-        await store.Add(TestData.ClaimsIdentity(did), TestContext.Current.CancellationToken);
+        Guid recordKey = await store.Add(TestData.ClaimsIdentity(did), TestContext.Current.CancellationToken);
 
         store.Dispose();
 
@@ -57,12 +57,12 @@ public class EphemeralIdentityStoreTests : IdentityStoreTests
         List<Func<Task>> operations =
         [
             () => store.Add(TestData.ClaimsIdentity(did), cancellationToken),
-            () => store.GetIdentity(did, cancellationToken),
-            () => store.Remove(did, cancellationToken),
-            () => store.Update(TestData.ClaimsIdentity(did), cancellationToken),
-            () => store.StartRefresh(did, cancellationToken),
-            () => store.EndRefresh(did, "token", cancellationToken),
-            () => store.IsRefreshing(did, cancellationToken),
+            () => store.GetIdentity(recordKey, cancellationToken),
+            () => store.Remove(recordKey, cancellationToken),
+            () => store.TryUpdate(recordKey, 0, IdentityStoreClaims.ForNewRecord(TestData.ClaimsIdentity(did), recordKey), cancellationToken),
+            () => store.StartRefresh(recordKey, cancellationToken),
+            () => store.EndRefresh(recordKey, "token", cancellationToken),
+            () => store.IsRefreshing(recordKey, cancellationToken),
         ];
 
         foreach (Func<Task> operation in operations)
@@ -86,16 +86,17 @@ public class EphemeralIdentityStoreTests : IdentityStoreTests
         CancellationToken cancelled = cancellationTokenSource.Token;
         Did did = TestData.NewDid();
         ClaimsIdentity identity = TestData.ClaimsIdentity(did);
+        Guid recordKey = Guid.NewGuid();
 
         List<Func<Task>> operations =
         [
             () => store.Add(identity, cancelled),
-            () => store.GetIdentity(did, cancelled),
-            () => store.Remove(did, cancelled),
-            () => store.Update(identity, cancelled),
-            () => store.StartRefresh(did, cancelled),
-            () => store.EndRefresh(did, "token", cancelled),
-            () => store.IsRefreshing(did, cancelled),
+            () => store.GetIdentity(recordKey, cancelled),
+            () => store.Remove(recordKey, cancelled),
+            () => store.TryUpdate(recordKey, 0, IdentityStoreClaims.ForNewRecord(identity, recordKey), cancelled),
+            () => store.StartRefresh(recordKey, cancelled),
+            () => store.EndRefresh(recordKey, "token", cancelled),
+            () => store.IsRefreshing(recordKey, cancelled),
         ];
 
         foreach (Func<Task> operation in operations)
@@ -113,12 +114,12 @@ public class EphemeralIdentityStoreTests : IdentityStoreTests
 
         store.Dispose();
 
-        Did did = TestData.NewDid();
+        Guid recordKey = Guid.NewGuid();
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;
 
-        Assert.Throws<ObjectDisposedException>(() => { Task unawaited = store.StartRefresh(did, cancellationToken); });
-        Assert.Throws<ObjectDisposedException>(() => { Task unawaited = store.EndRefresh(did, "token", cancellationToken); });
-        Assert.Throws<ObjectDisposedException>(() => { Task unawaited = store.IsRefreshing(did, cancellationToken); });
+        Assert.Throws<ObjectDisposedException>(() => { Task unawaited = store.StartRefresh(recordKey, cancellationToken); });
+        Assert.Throws<ObjectDisposedException>(() => { Task unawaited = store.EndRefresh(recordKey, "token", cancellationToken); });
+        Assert.Throws<ObjectDisposedException>(() => { Task unawaited = store.IsRefreshing(recordKey, cancellationToken); });
     }
 
     [Fact]
@@ -140,9 +141,10 @@ public class EphemeralIdentityStoreTests : IdentityStoreTests
 
         EphemeralIdentityStore store = new(NullLoggerFactory.Instance);
         Did did = TestData.NewDid();
+        Guid recordKey = await store.Add(TestData.ClaimsIdentity(did), cancellationToken);
 
         string?[] results = await Task.WhenAll(
-            Enumerable.Range(0, 64).Select(_ => Task.Run(() => store.StartRefresh(did, cancellationToken), cancellationToken)));
+            Enumerable.Range(0, 64).Select(_ => Task.Run(() => store.StartRefresh(recordKey, cancellationToken), cancellationToken)));
 
         Assert.Single(results, token => token is not null);
     }
@@ -163,20 +165,21 @@ public class EphemeralIdentityStoreTests : IdentityStoreTests
             timeProvider: timeProvider);
 
         Did did = TestData.NewDid();
+        Guid recordKey = await store.Add(TestData.ClaimsIdentity(did), cancellationToken);
 
-        string? expiredToken = await store.StartRefresh(did, cancellationToken);
+        string? expiredToken = await store.StartRefresh(recordKey, cancellationToken);
         Assert.NotNull(expiredToken);
 
         timeProvider.Advance(TimeSpan.FromSeconds(2));
 
-        string? newOwnersToken = await store.StartRefresh(did, cancellationToken);
+        string? newOwnersToken = await store.StartRefresh(recordKey, cancellationToken);
         Assert.NotNull(newOwnersToken);
         Assert.NotEqual(expiredToken, newOwnersToken);
 
         // The original owner finishing late must not release the lock the new owner is now holding.
-        await store.EndRefresh(did, expiredToken, cancellationToken);
+        await store.EndRefresh(recordKey, expiredToken, cancellationToken);
 
-        Assert.True(await store.IsRefreshing(did, cancellationToken));
+        Assert.True(await store.IsRefreshing(recordKey, cancellationToken));
     }
 
     [Fact]
@@ -227,13 +230,11 @@ public class EphemeralIdentityStoreTests : IdentityStoreTests
             await store.Add(TestData.ClaimsIdentity(TestData.NewDid()), cancellationToken);
         }
 
-        for (int identity = 0; identity < 8; identity++)
+        for (int identity = 0; identity < 3; identity++)
         {
-            Did did = TestData.NewDid();
+            Guid recordKey = await store.Add(TestData.ClaimsIdentity(TestData.NewDid()), cancellationToken);
 
-            await store.Add(TestData.ClaimsIdentity(did), cancellationToken);
-
-            Assert.NotNull(await store.GetIdentity(did, cancellationToken));
+            Assert.NotNull(await store.GetIdentity(recordKey, cancellationToken));
         }
     }
 
@@ -247,16 +248,19 @@ public class EphemeralIdentityStoreTests : IdentityStoreTests
         using EphemeralIdentityStore store = new(NullLoggerFactory.Instance, sizeLimit: 4);
 
         Did did = TestData.NewDid();
-        await store.Add(TestData.ClaimsIdentity(did, accessToken: "first-token"), cancellationToken);
+        Guid recordKey = await store.Add(TestData.ClaimsIdentity(did, accessToken: "first-token"), cancellationToken);
 
-        for (int identity = 0; identity < 8; identity++)
+        for (int identity = 0; identity < 3; identity++)
         {
             await store.Add(TestData.ClaimsIdentity(TestData.NewDid()), cancellationToken);
         }
 
-        await store.Update(TestData.ClaimsIdentity(did, accessToken: "second-token"), cancellationToken);
+        ClaimsIdentity replacement = IdentityStoreClaims.ForNewRecord(
+            TestData.ClaimsIdentity(did, accessToken: "second-token"),
+            recordKey);
+        Assert.True(await store.TryUpdate(recordKey, 0, replacement, cancellationToken));
 
-        ClaimsIdentity? retrieved = await store.GetIdentity(did, cancellationToken);
+        ClaimsIdentity? retrieved = await store.GetIdentity(recordKey, cancellationToken);
 
         Assert.NotNull(retrieved);
         Assert.Equal("second-token", retrieved.FindFirst(AtProtoClaims.AccessToken)?.Value);
@@ -273,10 +277,12 @@ public class EphemeralIdentityStoreTests : IdentityStoreTests
         using EphemeralIdentityStore second = new(NullLoggerFactory.Instance);
 
         Did did = TestData.NewDid();
-        await first.Add(TestData.ClaimsIdentity(did), cancellationToken);
+        Guid firstRecordKey = await first.Add(TestData.ClaimsIdentity(did), cancellationToken);
+        Guid secondRecordKey = await second.Add(TestData.ClaimsIdentity(did), cancellationToken);
 
-        Assert.NotNull(await first.GetIdentity(did, cancellationToken));
-        Assert.Null(await second.GetIdentity(did, cancellationToken));
+        Assert.NotNull(await first.GetIdentity(firstRecordKey, cancellationToken));
+        Assert.Null(await second.GetIdentity(firstRecordKey, cancellationToken));
+        Assert.NotNull(await second.GetIdentity(secondRecordKey, cancellationToken));
     }
 
     [Fact]
@@ -287,25 +293,27 @@ public class EphemeralIdentityStoreTests : IdentityStoreTests
         using EphemeralIdentityStore limited = new(NullLoggerFactory.Instance, sizeLimit: 2);
         using EphemeralIdentityStore unlimited = new(NullLoggerFactory.Instance, sizeLimit: 32);
 
-        List<Did> dids = [TestData.NewDid(), TestData.NewDid(), TestData.NewDid()];
+        List<(Guid LimitedKey, Guid UnlimitedKey)> recordKeys = [];
 
-        foreach (Did did in dids)
+        for (int index = 0; index < 3; index++)
         {
-            await limited.Add(TestData.ClaimsIdentity(did), cancellationToken);
-            await unlimited.Add(TestData.ClaimsIdentity(did), cancellationToken);
+            Did did = TestData.NewDid();
+            Guid limitedKey = await limited.Add(TestData.ClaimsIdentity(did), cancellationToken);
+            Guid unlimitedKey = await unlimited.Add(TestData.ClaimsIdentity(did), cancellationToken);
+            recordKeys.Add((limitedKey, unlimitedKey));
         }
 
         int heldByLimited = 0;
         int heldByUnlimited = 0;
 
-        foreach (Did did in dids)
+        foreach ((Guid limitedKey, Guid unlimitedKey) in recordKeys)
         {
-            if (await limited.GetIdentity(did, cancellationToken) is not null)
+            if (await limited.GetIdentity(limitedKey, cancellationToken) is not null)
             {
                 heldByLimited++;
             }
 
-            if (await unlimited.GetIdentity(did, cancellationToken) is not null)
+            if (await unlimited.GetIdentity(unlimitedKey, cancellationToken) is not null)
             {
                 heldByUnlimited++;
             }

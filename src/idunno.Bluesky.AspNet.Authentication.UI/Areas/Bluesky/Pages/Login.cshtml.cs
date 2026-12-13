@@ -153,6 +153,10 @@ public class LoginModel(BlueskySignInManager blueskySignInManager, ILogger<Login
                 
             return Redirect(redirectUri.ToString());
         }
+        catch (AuthenticationStoreSchemaException ex)
+        {
+            return SignInUnavailableModel.RedirectTo(this, logger, ex);
+        }
         catch (Exception ex)
         {
             ErrorMessage = "Could not build the login URI";

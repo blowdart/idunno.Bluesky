@@ -4,7 +4,6 @@
 using System.Diagnostics.CodeAnalysis;
 
 using idunno.AtProto;
-using idunno.AtProto.Authentication;
 
 using Microsoft.AspNetCore.Authentication;
 
@@ -16,7 +15,7 @@ namespace idunno.Bluesky.AspNet.Authentication.Test;
 /// <remarks>
 /// <para>
 ///   The handler keeps the access token, the refresh token and the DPoP proof key in the identity store and writes a
-///   cookie holding nothing but the DID, so that a stolen cookie is worth nothing without the store behind it. A
+///   cookie holding nothing but the sign-in record key, so that a stolen cookie is worth nothing without the store behind it. A
 ///   renewal which re-issues the hydrated ticket would put all three in the browser instead, and would still work, so
 ///   nothing but an assertion on the cookie contents catches it.
 /// </para>
@@ -28,7 +27,7 @@ public class ReferenceCookieTests
 
     [Theory]
     [MemberData(nameof(RenewalTriggers))]
-    public async Task ARenewedCookieCarriesOnlyTheDidClaim(string trigger)
+    public async Task ARenewedCookieCarriesOnlyTheSignInRecordKey(string trigger)
     {
         await using AuthenticationTestHost host = await AuthenticationTestHost.Create(configureOptions: options =>
         {
@@ -61,12 +60,12 @@ public class ReferenceCookieTests
         AuthenticationTicket? ticket = host.Options.TicketDataFormat!.Unprotect(renewed);
 
         Assert.NotNull(ticket);
-        Assert.Equal([AtProtoClaims.Did], ticket.Principal.Claims.Select(claim => claim.Type));
-        Assert.Equal(did.Value, ticket.Principal.FindFirst(AtProtoClaims.Did)!.Value);
+        Assert.Equal([IdentityStoreClaims.RecordKey], ticket.Principal.Claims.Select(claim => claim.Type));
+        Assert.Equal(host.RecordKeyFromCookie(cookie), host.RecordKeyFromCookie(renewed));
     }
 
     [Fact]
-    public async Task TheCookieWrittenAtSignInCarriesOnlyTheDidClaim()
+    public async Task TheCookieWrittenAtSignInCarriesOnlyTheSignInRecordKey()
     {
         await using AuthenticationTestHost host = await AuthenticationTestHost.Create();
 
@@ -76,11 +75,11 @@ public class ReferenceCookieTests
         AuthenticationTicket? ticket = host.Options.TicketDataFormat!.Unprotect(cookie);
 
         Assert.NotNull(ticket);
-        Assert.Equal([AtProtoClaims.Did], ticket.Principal.Claims.Select(claim => claim.Type));
+        Assert.Equal([IdentityStoreClaims.RecordKey], ticket.Principal.Claims.Select(claim => claim.Type));
     }
 
     [Fact]
-    public async Task ARenewedCookieStillAuthenticates()
+    public async Task ARenewedRecordKeyCookieStillAuthenticates()
     {
         // The reduced principal has to be enough to rehydrate the identity from the store on the next request,
         // otherwise a renewal would quietly sign the user out.

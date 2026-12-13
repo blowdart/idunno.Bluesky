@@ -78,10 +78,12 @@ public class DistributedCacheIdentityStoreTests : IdentityStoreTests
         DistributedCacheIdentityStore second = new(TestData.DistributedCache(), NullLoggerFactory.Instance);
 
         Did did = TestData.NewDid();
-        await first.Add(TestData.ClaimsIdentity(did), cancellationToken);
+        Guid firstRecordKey = await first.Add(TestData.ClaimsIdentity(did), cancellationToken);
+        Guid secondRecordKey = await second.Add(TestData.ClaimsIdentity(did), cancellationToken);
 
-        Assert.NotNull(await first.GetIdentity(did, cancellationToken));
-        Assert.Null(await second.GetIdentity(did, cancellationToken));
+        Assert.NotNull(await first.GetIdentity(firstRecordKey, cancellationToken));
+        Assert.Null(await second.GetIdentity(firstRecordKey, cancellationToken));
+        Assert.NotNull(await second.GetIdentity(secondRecordKey, cancellationToken));
     }
 
     [Fact]
@@ -101,13 +103,13 @@ public class DistributedCacheIdentityStoreTests : IdentityStoreTests
 
         Did did = TestData.NewDid();
 
-        await store.Add(TestData.ClaimsIdentity(did), cancellationToken);
-        Assert.NotNull(await store.StartRefresh(did, cancellationToken));
+        Guid recordKey = await store.Add(TestData.ClaimsIdentity(did), cancellationToken);
+        Assert.NotNull(await store.StartRefresh(recordKey, cancellationToken));
 
         timeProvider.Advance(TimeSpan.FromMilliseconds(50));
 
-        Assert.Null(await store.GetIdentity(did, cancellationToken));
-        Assert.False(await store.IsRefreshing(did, cancellationToken));
+        Assert.Null(await store.GetIdentity(recordKey, cancellationToken));
+        Assert.False(await store.IsRefreshing(recordKey, cancellationToken));
     }
 
     [Fact]
@@ -123,11 +125,12 @@ public class DistributedCacheIdentityStoreTests : IdentityStoreTests
         DistributedCacheIdentityStore store = new(cache, NullLoggerFactory.Instance);
 
         Did did = TestData.NewDid();
+        Guid recordKey = await store.Add(TestData.ClaimsIdentity(did), cancellationToken);
 
-        await store.EndRefresh(did, "a-token-whose-lock-has-already-expired", cancellationToken);
+        await store.EndRefresh(recordKey, "a-token-whose-lock-has-already-expired", cancellationToken);
 
         Assert.True(cache.Stole, "the cache did not steal the lock, so the race this test covers was never run");
-        Assert.True(await store.IsRefreshing(did, cancellationToken));
+        Assert.True(await store.IsRefreshing(recordKey, cancellationToken));
     }
 
     /// <summary>

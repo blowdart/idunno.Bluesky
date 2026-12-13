@@ -63,15 +63,19 @@ public class StoredCredentialLifetimeTests
 
         Did first = TestData.NewDid();
         string cookie = await host.SignInAndCaptureCookie(TestData.AuthenticatedClaimsIdentity(first, signableProofKey: true));
+        Guid firstRecordKey = host.RecordKeyFromCookie(cookie);
 
         Did second = TestData.NewDid();
 
         using HttpResponseMessage response = await host.SignInCarryingCookie(
             TestData.AuthenticatedClaimsIdentity(second, signableProofKey: true),
             cookie);
+        Guid secondRecordKey = host.RecordKeyFromCookie(
+            AuthenticationTestHost.ExtractCookie(response, AuthenticationTestHost.CookieName)
+                ?? throw new InvalidOperationException("The replacement sign-in did not write an authentication cookie."));
 
-        Assert.Null(await host.IdentityStore.GetIdentity(first, TestContext.Current.CancellationToken));
-        Assert.NotNull(await host.IdentityStore.GetIdentity(second, TestContext.Current.CancellationToken));
+        Assert.Null(await host.IdentityStore.GetIdentity(firstRecordKey, TestContext.Current.CancellationToken));
+        Assert.NotNull(await host.IdentityStore.GetIdentity(secondRecordKey, TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -91,22 +95,27 @@ public class StoredCredentialLifetimeTests
     }
 
     [Fact]
-    public async Task SigningInAsTheSameDidDoesNotRevokeAnything()
+    public async Task SigningInAsTheSameDidReplacesAndRevokesThePreviousSignInRecord()
     {
-        // Signing in again as the same user replaces the stored identity with fresher credentials, so revoking the
-        // ones it just replaced would revoke the session it is in the middle of establishing.
+        // A new sign-in is a separate record even when it belongs to the same DID. The old cookie no longer names a
+        // usable session, so its credentials are revoked before the replacement is stored.
         await using FakePds pds = await FakePds.Create();
         await using AuthenticationTestHost host = await AuthenticationTestHost.Create(httpClientFactory: pds.HttpClientFactory);
 
         Did did = TestData.NewDid();
         string cookie = await host.SignInAndCaptureCookie(TestData.AuthenticatedClaimsIdentity(did, signableProofKey: true));
+        Guid previousRecordKey = host.RecordKeyFromCookie(cookie);
 
         using HttpResponseMessage response = await host.SignInCarryingCookie(
             TestData.AuthenticatedClaimsIdentity(did, signableProofKey: true),
             cookie);
+        Guid replacementRecordKey = host.RecordKeyFromCookie(
+            AuthenticationTestHost.ExtractCookie(response, AuthenticationTestHost.CookieName)
+                ?? throw new InvalidOperationException("The replacement sign-in did not write an authentication cookie."));
 
-        Assert.Empty(pds.RevokedTokenTypeHints);
-        Assert.NotNull(await host.IdentityStore.GetIdentity(did, TestContext.Current.CancellationToken));
+        Assert.Equal(["refresh_token", "access_token"], pds.RevokedTokenTypeHints);
+        Assert.Null(await host.IdentityStore.GetIdentity(previousRecordKey, TestContext.Current.CancellationToken));
+        Assert.NotNull(await host.IdentityStore.GetIdentity(replacementRecordKey, TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -121,6 +130,7 @@ public class StoredCredentialLifetimeTests
         string cookie = await host.SignInAndCaptureCookie(
             TestData.AuthenticatedClaimsIdentity(did, signableProofKey: true),
             expiresUtc: DateTimeOffset.UtcNow.AddMinutes(-1));
+        Guid recordKey = host.RecordKeyFromCookie(cookie);
 
         using HttpResponseMessage response = await host.GetWithCookie("/test/authenticate", cookie);
 
@@ -129,7 +139,7 @@ public class StoredCredentialLifetimeTests
             await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken),
             StringComparison.Ordinal);
         Assert.Equal(["refresh_token", "access_token"], pds.RevokedTokenTypeHints);
-        Assert.Null(await host.IdentityStore.GetIdentity(did, TestContext.Current.CancellationToken));
+        Assert.Null(await host.IdentityStore.GetIdentity(recordKey, TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -141,15 +151,16 @@ public class StoredCredentialLifetimeTests
 
         Did did = TestData.NewDid();
         string cookie = await host.SignInAndCaptureCookie(TestData.AuthenticatedClaimsIdentity(did));
+        Guid recordKey = host.RecordKeyFromCookie(cookie);
 
         // Replace the stored identity with one which carries no tokens at all, which is what a store entry written by
         // an older version, or corrupted in the store, looks like once it has been read back.
-        await host.IdentityStore.Remove(did, TestContext.Current.CancellationToken);
-        await host.IdentityStore.Add(
+        ClaimsIdentity invalidIdentity = IdentityStoreClaims.ForNewRecord(
             new ClaimsIdentity(
                 [new Claim(AtProtoClaims.Did, did, ClaimValueTypes.String, "https://bsky.social")],
                 AuthenticationTestHost.Scheme),
-            TestContext.Current.CancellationToken);
+            recordKey);
+        Assert.True(await host.IdentityStore.TryUpdate(recordKey, 0, invalidIdentity, TestContext.Current.CancellationToken));
 
         using HttpResponseMessage response = await host.GetWithCookie("/test/authenticate", cookie);
 
@@ -157,13 +168,13 @@ public class StoredCredentialLifetimeTests
             "succeeded=False",
             await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken),
             StringComparison.Ordinal);
-        Assert.Null(await host.IdentityStore.GetIdentity(did, TestContext.Current.CancellationToken));
+        Assert.Null(await host.IdentityStore.GetIdentity(recordKey, TestContext.Current.CancellationToken));
     }
 
     [Theory]
     [InlineData("Bluesky", "store=scheme")]
     [InlineData("SomeOtherScheme", "store=scheme")]
-    [InlineData("", "store=scheme")]
+    [InlineData("", "store=other")]
     public async Task AnAgentsCredentialUpdatesAreWrittenToTheRegisteredSchemesIdentityStore(string authenticationType, string expected)
     {
         // An identity issued by something other than a Bluesky scheme names a scheme the options monitor has never

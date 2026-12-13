@@ -110,8 +110,8 @@ internal static partial class Logger
     [LoggerMessage(255, LogLevel.Warning, "The stored identity for {did} could not be unprotected and has been removed from the store. The data protection key ring may have changed, or its keys may not be persisted between restarts.")]
     public static partial void CachedIdentityCouldNotBeUnprotected(this ILogger logger, Did did, Exception ex);
 
-    [LoggerMessage(256, LogLevel.Warning, "The DID claim in the authentication cookie is not a valid DID.")]
-    public static partial void InvalidDidInCookie(this ILogger logger);
+    [LoggerMessage(256, LogLevel.Warning, "The sign-in record key in the authentication cookie is invalid.")]
+    public static partial void InvalidRecordKeyInCookie(this ILogger logger);
 
     [LoggerMessage(257, LogLevel.Warning, "The in memory identity store reached its size limit of {sizeLimit} identities and has evicted some of them. The users whose identities were evicted will be signed out even though their authentication cookies are still valid. Use a distributed identity store, or raise the size limit.")]
     public static partial void EphemeralIdentityStoreCapacityReached(this ILogger logger, int sizeLimit);
@@ -166,6 +166,12 @@ internal static partial class Logger
 
     [LoggerMessage(272, LogLevel.Debug, "Refreshed credentials for {did} were not stored because the identity store already held credentials which expire later.")]
     public static partial void RefreshedCredentialsSupersededByStore(this ILogger logger, Did did);
+
+    [LoggerMessage(280, LogLevel.Information, "Upgraded the {provider} authentication database from schema version {fromVersion} to {toVersion}.")]
+    public static partial void AuthenticationStoreSchemaMigrated(this ILogger logger, string provider, int fromVersion, int toVersion);
+
+    [LoggerMessage(281, LogLevel.Critical, "The {provider} authentication database is at schema version {databaseVersion}, the application requires version {requiredVersion}, and it could not be upgraded, so sign-in will fail. Run the migrations newer than version {databaseVersion} from the {packageId} package against the database, or allow the application's database account to change the schema.")]
+    public static partial void AuthenticationStoreSchemaMigrationFailed(this ILogger logger, string provider, int databaseVersion, int requiredVersion, string packageId, Exception? exception);
 
     [LoggerMessage(300, LogLevel.Error, "Credentials were refreshed for {did} but were not DPoPAccessCredentials.")]
     public static partial void CredentialsRefreshedNotDPoP(this ILogger logger, Did did);
