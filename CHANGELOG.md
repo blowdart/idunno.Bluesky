@@ -42,6 +42,12 @@
 * Display access-token expiry from authentication metadata without decoding the token, and demonstrate background refresh without modifying the agent's internal timer.
 * Preserve stored credentials on nonterminal refresh failures in the agent-events and React BFF samples; the BFF does not automatically repeat exchanges with uncertain outcomes.
 
+### ✅ Fixed
+
+#### idunno.Bluesky.AspNet.Authentication.MySQL
+
+* Qualify refresh-lock columns in the MySQL upsert so acquisition and expired-lock takeover work when the source sign-in table contains the same column names.
+
 ## 9.0.2 - 2026-12-11
 
 ### ⚠️ Breaking Changes

@@ -238,8 +238,8 @@ public class MySqlIdentityStore : IIdentityStore
                 WHERE `RecordKey` = @recordKey
                     AND `ExpiresAtUtc` > UTC_TIMESTAMP(6)
                 ON DUPLICATE KEY UPDATE
-                    `LockToken` = IF(`ExpiresAtUtc` <= UTC_TIMESTAMP(6), @lockToken, `LockToken`),
-                    `ExpiresAtUtc` = IF(`ExpiresAtUtc` <= UTC_TIMESTAMP(6), UTC_TIMESTAMP(6) + INTERVAL @refreshLockMicroseconds MICROSECOND, `ExpiresAtUtc`);
+                    `LockToken` = IF(`idunno_bluesky_record_refresh_locks`.`ExpiresAtUtc` <= UTC_TIMESTAMP(6), @lockToken, `idunno_bluesky_record_refresh_locks`.`LockToken`),
+                    `ExpiresAtUtc` = IF(`idunno_bluesky_record_refresh_locks`.`ExpiresAtUtc` <= UTC_TIMESTAMP(6), UTC_TIMESTAMP(6) + INTERVAL @refreshLockMicroseconds MICROSECOND, `idunno_bluesky_record_refresh_locks`.`ExpiresAtUtc`);
                 """;
             command.Parameters.Add("@recordKey", MySqlDbType.VarChar).Value = recordKey.ToString("N");
             command.Parameters.Add("@lockToken", MySqlDbType.VarChar).Value = refreshLockToken;

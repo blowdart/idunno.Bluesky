@@ -146,6 +146,25 @@ public class RelationalHostAuthenticationPersistenceTests
             using DbConnection connection = engine == "mysql" ? new MySqlConnection(database) : new NpgsqlConnection(database);
             await connection.OpenAsync(token);
             using DbCommand command = connection.CreateCommand();
+            string? refreshLockToken = await options.IdentityStore.StartRefresh(recordKey, token);
+            Assert.NotNull(refreshLockToken);
+            Assert.Null(await options.IdentityStore.StartRefresh(recordKey, token));
+
+            command.CommandText = engine == "mysql"
+                ? "UPDATE idunno_bluesky_record_refresh_locks SET `ExpiresAtUtc` = UTC_TIMESTAMP(6) - INTERVAL 1 SECOND WHERE `RecordKey` = @recordKey"
+                : """UPDATE idunno_bluesky_record_refresh_locks SET "ExpiresAtUtc" = CURRENT_TIMESTAMP - INTERVAL '1 second' WHERE "RecordKey" = @recordKey""";
+            DbParameter recordKeyParameter = command.CreateParameter();
+            recordKeyParameter.ParameterName = "@recordKey";
+            recordKeyParameter.DbType = engine == "mysql" ? System.Data.DbType.String : System.Data.DbType.Guid;
+            recordKeyParameter.Value = engine == "mysql" ? recordKey.ToString("N") : recordKey;
+            command.Parameters.Add(recordKeyParameter);
+            Assert.Equal(1, await command.ExecuteNonQueryAsync(token));
+
+            string? reacquiredRefreshLockToken = await options.IdentityStore.StartRefresh(recordKey, token);
+            Assert.NotNull(reacquiredRefreshLockToken);
+            Assert.NotEqual(refreshLockToken, reacquiredRefreshLockToken);
+            Assert.True(await options.IdentityStore.EndRefresh(recordKey, reacquiredRefreshLockToken, token));
+
             command.CommandText = engine == "mysql"
                 ? "SELECT `Identity` FROM idunno_bluesky_sign_in_records"
                 : """SELECT "Identity" FROM idunno_bluesky_sign_in_records""";
