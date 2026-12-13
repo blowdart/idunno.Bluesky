@@ -84,8 +84,53 @@ public class DistributedCacheIdentityStoreTests : IdentityStoreTests
 
         await Assert.ThrowsAsync<ArgumentException>(() => store.TryUpdate(recordKey, 0, withoutDid, cancellationToken));
 
-        // The update gate is shared by every store in the process, so a leak would hang this and every later update.
+        // A leaked record gate would hang every later update and removal of this record.
         Assert.True(await store.TryUpdate(recordKey, 0, current, cancellationToken).WaitAsync(TimeSpan.FromSeconds(30), cancellationToken));
+    }
+
+    [Fact]
+    public async Task AnUpdateInProgressForOneRecordDoesNotBlockUpdatesOrRemovalsOfAnother()
+    {
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        IDistributedCache cache = TestData.DistributedCache();
+
+        DistributedCacheIdentityStore pausedStore = new(cache, NullLoggerFactory.Instance);
+        DistributedCacheIdentityStore otherStore = new(cache, NullLoggerFactory.Instance);
+        Guid pausedKey = await pausedStore.Add(TestData.ClaimsIdentity(TestData.NewDid()), cancellationToken);
+        Guid otherKey = await otherStore.Add(TestData.ClaimsIdentity(TestData.NewDid()), cancellationToken);
+        Guid removedKey = await otherStore.Add(TestData.ClaimsIdentity(TestData.NewDid()), cancellationToken);
+        ClaimsIdentity? paused = await pausedStore.GetIdentity(pausedKey, cancellationToken);
+        ClaimsIdentity? other = await otherStore.GetIdentity(otherKey, cancellationToken);
+        Assert.NotNull(paused);
+        Assert.NotNull(other);
+
+        TaskCompletionSource storing = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        pausedStore.Events = new IdentityStoreEvents
+        {
+            OnStoring = async _ =>
+            {
+                storing.TrySetResult();
+                await release.Task;
+            }
+        };
+
+        Task<bool> pausedUpdate = pausedStore.TryUpdate(pausedKey, 0, paused, cancellationToken);
+        try
+        {
+            await storing.Task.WaitAsync(TimeSpan.FromSeconds(30), cancellationToken);
+
+            Assert.True(await otherStore.TryUpdate(otherKey, 0, other, cancellationToken).WaitAsync(TimeSpan.FromSeconds(30), cancellationToken));
+            await otherStore.Remove(removedKey, cancellationToken).WaitAsync(TimeSpan.FromSeconds(30), cancellationToken);
+            Assert.False(pausedUpdate.IsCompleted);
+        }
+        finally
+        {
+            release.TrySetResult();
+        }
+
+        Assert.True(await pausedUpdate.WaitAsync(TimeSpan.FromSeconds(30), cancellationToken));
+        Assert.Null(await otherStore.GetIdentity(removedKey, cancellationToken));
     }
 
     [Fact]

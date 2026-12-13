@@ -779,6 +779,26 @@ public partial class AuthenticationTests
         Assert.Contains(errors, error => error.MemberNames.Contains(nameof(ProfileInput.Pronouns)));
     }
 
+    [Fact]
+    public async Task ACallbackCarryingASignInCookieShowsSignInUnavailableWhenTheDatabaseSchemaIsNotCurrent()
+    {
+        // Authentication middleware reads the sign-in record before the callback page runs, so a schema failure there must
+        // not escape as a server error before the page can show its unavailable response.
+        await using var factory = new SampleFactory();
+        using HttpClient browser = factory.CreateClient(new() { AllowAutoRedirect = false });
+        await Login(browser);
+        using HttpResponseMessage prepared = await browser.GetAsync("/test/prepare", TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.Redirect, prepared.StatusCode);
+
+        factory.AuthenticationStoreUnavailable = true;
+        using HttpResponseMessage callback = await browser.GetAsync(prepared.Headers.Location, TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.Redirect, callback.StatusCode);
+        Assert.Equal("/Bluesky/SignInUnavailable", callback.Headers.Location?.OriginalString);
+        using HttpResponseMessage unavailable = await browser.GetAsync(callback.Headers.Location, TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, unavailable.StatusCode);
+    }
+
     private static async Task Login(HttpClient browser)
     {
         using HttpResponseMessage response = await browser.GetAsync("/test/login", TestContext.Current.CancellationToken);
@@ -935,6 +955,8 @@ public partial class AuthenticationTests
         internal FakePds Pds { get; } = new();
         internal Func<IIdentityStore, Task>? BeforeRenewalValidation { get; set; }
 
+        internal bool AuthenticationStoreUnavailable { get; set; }
+
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
             builder.UseEnvironment("Development");
@@ -944,6 +966,11 @@ public partial class AuthenticationTests
                 services.AddSingleton<IHttpClientFactory>(Pds);
                 services.AddSingleton<IStartupFilter, TestLogin>();
                 services.AddScoped<IJSRuntime, TestJavaScript>();
+                services.PostConfigure<BlueskyAuthenticationOptions>(BlueskyAuthenticationDefaults.AuthenticationScheme, options =>
+                {
+                    options.IdentityStore = new SchemaFailingIdentityStore(options.IdentityStore!, () => AuthenticationStoreUnavailable);
+                    options.CorrelationStateCache = new SchemaFailingCorrelationStateCache(options.CorrelationStateCache!, () => AuthenticationStoreUnavailable);
+                });
                 services.Configure<BlueskyAuthenticationOptions>(BlueskyAuthenticationDefaults.AuthenticationScheme, options =>
                 {
                     options.Events.OnValidatePrincipal = async context =>
@@ -1041,6 +1068,25 @@ public partial class AuthenticationTests
                     return;
                 }
 
+                if (context.Request.Path == "/test/prepare")
+                {
+                    OAuthLoginState state = new(
+                        startUrl: "https://auth.example/authorize",
+                        state: Guid.NewGuid().ToString("N"),
+                        codeVerifier: "test-code-verifier",
+                        redirectUri: "http://localhost/Bluesky/Callback",
+                        error: string.Empty,
+                        errorDescription: string.Empty,
+                        expectedAuthority: "https://auth.example",
+                        expectedService: "https://pds.example",
+                        proofKey: JsonWebKeys.CreateRsaJson(),
+                        correlationId: Guid.NewGuid());
+                    BlueskySignInManager manager = context.RequestServices.GetRequiredService<BlueskySignInManager>();
+                    await manager.SaveStateAndCreateCorrelationCookie(state, markCookieAsSecure: false);
+                    context.Response.Redirect($"/Bluesky/Callback?code=test-code&state={state.State}&iss={Uri.EscapeDataString("https://auth.example")}");
+                    return;
+                }
+
                 if (context.Request.Path == "/test/cookie")
                 {
                     await context.Response.WriteAsync(context.Request.Headers.Cookie.ToString());
@@ -1051,6 +1097,66 @@ public partial class AuthenticationTests
             });
             next(app);
         };
+    }
+
+    private static AuthenticationStoreSchemaException SchemaNotCurrent() =>
+        new("The authentication database schema is not current.", databaseVersion: 1, requiredVersion: 2, innerException: null);
+
+    /// <summary>
+    /// Fails every identity store operation as a SQL store does when its schema cannot be upgraded.
+    /// </summary>
+    private sealed class SchemaFailingIdentityStore(IIdentityStore inner, Func<bool> unavailable) : IIdentityStore
+    {
+        public idunno.Bluesky.AspNet.Authentication.Events.IdentityStoreEvents Events
+        {
+            get => inner.Events;
+            set => inner.Events = value;
+        }
+
+        public Task<Guid> Add(ClaimsIdentity claimsIdentity, CancellationToken cancellationToken = default) =>
+            unavailable() ? throw SchemaNotCurrent() : inner.Add(claimsIdentity, cancellationToken);
+
+        public Task<ClaimsIdentity?> GetIdentity(Guid recordKey, CancellationToken cancellationToken = default) =>
+            unavailable() ? throw SchemaNotCurrent() : inner.GetIdentity(recordKey, cancellationToken);
+
+        public Task Remove(Guid recordKey, CancellationToken cancellationToken = default) =>
+            unavailable() ? throw SchemaNotCurrent() : inner.Remove(recordKey, cancellationToken);
+
+        public Task<bool> TryUpdate(Guid recordKey, long expectedRevision, ClaimsIdentity identity, CancellationToken cancellationToken = default) =>
+            unavailable() ? throw SchemaNotCurrent() : inner.TryUpdate(recordKey, expectedRevision, identity, cancellationToken);
+
+        public Task<string?> StartRefresh(Guid recordKey, CancellationToken cancellationToken = default) =>
+            unavailable() ? throw SchemaNotCurrent() : inner.StartRefresh(recordKey, cancellationToken);
+
+        public Task<bool> EndRefresh(Guid recordKey, string? refreshLockToken, CancellationToken cancellationToken = default) =>
+            unavailable() ? throw SchemaNotCurrent() : inner.EndRefresh(recordKey, refreshLockToken, cancellationToken);
+
+        public Task<bool> IsRefreshing(Guid recordKey, CancellationToken cancellationToken = default) =>
+            unavailable() ? throw SchemaNotCurrent() : inner.IsRefreshing(recordKey, cancellationToken);
+    }
+
+    /// <summary>
+    /// Fails every correlation state operation as a SQL cache does when its schema cannot be upgraded.
+    /// </summary>
+    private sealed class SchemaFailingCorrelationStateCache(ICorrelationStateCache inner, Func<bool> unavailable) : ICorrelationStateCache
+    {
+        public idunno.Bluesky.AspNet.Authentication.Events.CorrelationStateCacheEvents Events
+        {
+            get => inner.Events;
+            set => inner.Events = value;
+        }
+
+        public Task AddOAuthLoginState(Guid correlationId, OAuthLoginState state, CancellationToken cancellationToken = default) =>
+            unavailable() ? throw SchemaNotCurrent() : inner.AddOAuthLoginState(correlationId, state, cancellationToken);
+
+        public Task<OAuthLoginState?> PeekOAuthLoginState(Guid correlationId, CancellationToken cancellationToken = default) =>
+            unavailable() ? throw SchemaNotCurrent() : inner.PeekOAuthLoginState(correlationId, cancellationToken);
+
+        public Task<OAuthLoginState?> TakeOAuthLoginState(Guid correlationId, CancellationToken cancellationToken = default) =>
+            unavailable() ? throw SchemaNotCurrent() : inner.TakeOAuthLoginState(correlationId, cancellationToken);
+
+        public Task RemoveCorrelationState(Guid correlationId, CancellationToken cancellationToken = default) =>
+            unavailable() ? throw SchemaNotCurrent() : inner.RemoveCorrelationState(correlationId, cancellationToken);
     }
 
     private sealed class FakePds : IHttpClientFactory

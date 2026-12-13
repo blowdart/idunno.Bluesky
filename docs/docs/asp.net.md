@@ -500,6 +500,9 @@ whose `DatabaseVersion` and `RequiredVersion` properties give the database's sch
 pages catch the exception, log it with the request ID (event ID 290), and show the user a "Sign-in is unavailable" page with HTTP status 503. That page
 does not show any database details. If you use your own login pages, catch `AuthenticationStoreSchemaException` around
 `BlueskySignInManager.CreateRedirectUri` and `BlueskySignInManager.SignIn` and do the same; do not show the exception message to users.
+Authentication itself runs in middleware, before any page can catch the exception, so when it cannot read the sign-in record for a request's cookie
+the handler logs an `Error` event (ID 282) and treats the request as unauthenticated, with the `authentication_store_unavailable` authentication
+result. The cookie is kept, so the user is signed in again once the database has been upgraded.
 
 A failed check is not remembered, so once the database has been upgraded the next request succeeds without restarting the application.
 

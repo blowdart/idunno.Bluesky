@@ -173,6 +173,9 @@ internal static partial class Logger
     [LoggerMessage(281, LogLevel.Critical, "The {provider} authentication database is at schema version {databaseVersion}, the application requires version {requiredVersion}, and it could not be upgraded, so sign-in will fail. Run the migrations newer than version {databaseVersion} from the {packageId} package against the database, or allow the application's database account to change the schema.")]
     public static partial void AuthenticationStoreSchemaMigrationFailed(this ILogger logger, string provider, int databaseVersion, int requiredVersion, string packageId, Exception? exception);
 
+    [LoggerMessage(282, LogLevel.Error, "The authentication cookie for the '{scheme}' scheme could not be checked because the authentication database schema is not current, so the request is treated as unauthenticated.")]
+    public static partial void AuthenticationStoreUnavailableDuringAuthentication(this ILogger logger, string scheme, Exception exception);
+
     [LoggerMessage(300, LogLevel.Error, "Credentials were refreshed for {did} but were not DPoPAccessCredentials.")]
     public static partial void CredentialsRefreshedNotDPoP(this ILogger logger, Did did);
 

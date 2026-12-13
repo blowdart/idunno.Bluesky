@@ -161,7 +161,20 @@ public class BlueskyAuthenticationHandler : SignInAuthenticationHandler<BlueskyA
     /// <returns>The result of the authentication attempt.</returns>
     protected override async Task<AuthenticateResult> HandleAuthenticateAsync()
     {
-        AuthenticateResult result = await HandleAuthenticateCoreAsync().ConfigureAwait(false);
+        AuthenticateResult result;
+        try
+        {
+            result = await HandleAuthenticateCoreAsync().ConfigureAwait(false);
+        }
+        catch (AuthenticationStoreSchemaException ex)
+        {
+            // Authentication runs in middleware, before any page can catch the exception and show its "sign-in is unavailable"
+            // response, so it would otherwise surface as a server error on every request carrying a cookie, including the
+            // login and callback pages. Failing authentication lets anonymous pages run, and the store operations they make
+            // report the problem. The cookie is kept, as it will be valid again once the database has been upgraded.
+            Logger.AuthenticationStoreUnavailableDuringAuthentication(Scheme.Name, ex);
+            result = AuthenticateResults.s_authenticationStoreUnavailable;
+        }
 
         // A request with no cookie for this scheme is not an authentication attempt, and counting it would make the
         // counter track request volume instead of the health of established sessions.
@@ -896,7 +909,7 @@ public class BlueskyAuthenticationHandler : SignInAuthenticationHandler<BlueskyA
                                     IdentityStore,
                                     recordKey,
                                     expectedRevision,
-                                    refreshBasis,
+                                    [refreshBasis],
                                     agent.Credentials,
                                     missingExpiryFallback: ConfiguredTimeProvider.GetUtcNow().AddHours(1),
                                     cancellationToken: CancellationToken.None).ConfigureAwait(false) is null)

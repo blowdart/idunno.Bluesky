@@ -24,7 +24,7 @@
 
 #### idunno.Bluesky.AspNet.Authentication
 
-* The SQLite, PostgreSQL and MySQL stores have a versioned schema. They record applied migrations in `idunno_bluesky_schema_migrations` and apply any newer packaged migrations on first use when their database account has permission. Look for event **280** (Information) when an upgrade succeeds and **281** (Critical) when it fails. A failed upgrade throws `AuthenticationStoreSchemaException`, which reports the database and required schema versions. See [Upgrading an existing SQL authentication database](https://bluesky.idunno.dev/docs/asp.net.html#upgrading-an-existing-sql-authentication-database) for details.
+* The SQLite, PostgreSQL and MySQL stores have a versioned schema. They record applied migrations in `idunno_bluesky_schema_migrations` and apply any newer packaged migrations on first use when their database account has permission. Look for event **280** (Information) when an upgrade succeeds and **281** (Critical) when it fails. A failed upgrade throws `AuthenticationStoreSchemaException`, which reports the database and required schema versions. While the schema is not current, requests carrying a sign-in cookie are treated as unauthenticated (event **282**, `authentication_store_unavailable` authentication result) rather than failing with a server error, so the login and callback pages can show their sign-in unavailable response. See [Upgrading an existing SQL authentication database](https://bluesky.idunno.dev/docs/asp.net.html#upgrading-an-existing-sql-authentication-database) for details.
 
 #### idunno.Bluesky.AspNet.Authentication.UI
 

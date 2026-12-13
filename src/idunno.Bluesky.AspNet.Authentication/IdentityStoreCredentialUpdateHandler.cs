@@ -17,10 +17,6 @@ namespace idunno.Bluesky.AspNet.Authentication;
 /// </summary>
 internal static class IdentityStoreCredentialUpdateHandler
 {
-    /// <summary>
-    /// The number of times a conflicting update is retried at the record's current revision before it is abandoned.
-    /// </summary>
-    private const int MaximumUpdateAttempts = 4;
 
     /// <summary>
     /// Creates a callback which serializes updates and advances its expected revision after each successful write.
@@ -47,7 +43,7 @@ internal static class IdentityStoreCredentialUpdateHandler
 
         Guid recordKey = IdentityStoreClaims.GetRecordKey(identity);
         long revision = IdentityStoreClaims.GetRevision(identity);
-        CredentialLineage basis = CredentialLineage.FromIdentity(identity);
+        List<CredentialLineage> bases = [CredentialLineage.FromIdentity(identity)];
         SemaphoreSlim gate = new(1, 1);
 
         return async (e, cancellationToken) =>
@@ -57,19 +53,32 @@ internal static class IdentityStoreCredentialUpdateHandler
             await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
             try
             {
-                long? appliedRevision = await TryApply(
-                    store,
-                    recordKey,
-                    revision,
-                    basis,
-                    e.AccessCredentials,
-                    timeProvider.GetUtcNow().AddHours(1),
-                    cancellationToken).ConfigureAwait(false);
+                long? appliedRevision;
+                try
+                {
+                    appliedRevision = await TryApply(
+                        store,
+                        recordKey,
+                        revision,
+                        bases,
+                        e.AccessCredentials,
+                        timeProvider.GetUtcNow().AddHours(1),
+                        cancellationToken).ConfigureAwait(false);
+                }
+                catch
+                {
+                    // A store can commit a write and then fail to report it, for example when a network call times out
+                    // after the server applied it. The next update derives from these credentials if they were stored,
+                    // so they are accepted as a basis as well as the last confirmed credentials until a write succeeds.
+                    bases.Add(CredentialLineage.FromCredentials(e.AccessCredentials));
+                    throw;
+                }
 
                 if (appliedRevision is long applied)
                 {
                     revision = applied;
-                    basis = CredentialLineage.FromCredentials(e.AccessCredentials);
+                    bases.Clear();
+                    bases.Add(CredentialLineage.FromCredentials(e.AccessCredentials));
                 }
             }
             finally
@@ -80,13 +89,16 @@ internal static class IdentityStoreCredentialUpdateHandler
     }
 
     /// <summary>
-    /// Stores credentials derived from <paramref name="basis"/>, retrying at the current revision when the record has only
+    /// Stores credentials derived from one of <paramref name="bases"/>, retrying at the current revision when the record has only
     /// changed in ways that do not compete with them.
     /// </summary>
     /// <param name="store">The identity store to update.</param>
     /// <param name="recordKey">The sign-in record to update.</param>
     /// <param name="expectedRevision">The revision the caller read.</param>
-    /// <param name="basis">The credentials the new credentials were derived from.</param>
+    /// <param name="bases">
+    ///   The credentials the new credentials may have been derived from. This is normally the last credentials confirmed as stored,
+    ///   plus any whose write failed in a way which leaves it unknown whether they were stored.
+    /// </param>
     /// <param name="credentials">The new credentials.</param>
     /// <param name="missingExpiryFallback">The expiry to store when the credentials do not include one.</param>
     /// <param name="cancellationToken">A cancellation token.</param>
@@ -95,26 +107,34 @@ internal static class IdentityStoreCredentialUpdateHandler
     /// <para>
     ///   A revision changes for any write, including a nonce-only update by another agent. Discarding a refresh because of such a
     ///   write would lose single-use refresh token rotation and leave a spent refresh token in the store. The update is therefore
-    ///   retried at the current revision while the stored access token, refresh token and DPoP proof key still match
-    ///   <paramref name="basis"/>, which means nobody else has changed the token pair this update supersedes. If they differ,
+    ///   retried at the current revision while the stored access token, refresh token and DPoP proof key still match one of
+    ///   <paramref name="bases"/>, which means nobody else has changed the token pair this update supersedes. If they differ,
     ///   another caller has replaced the credentials and this update is stale, so it is abandoned.
+    /// </para>
+    /// <para>
+    ///   There is no fixed retry limit, because a burst of nonce-only writes could otherwise exhaust it and discard a rotation.
+    ///   Each retry requires another writer to have advanced the revision, and a conflict where the revision has not advanced
+    ///   abandons the update, so the loop cannot spin without progress.
     /// </para>
     /// </remarks>
     internal static async Task<long?> TryApply(
         IIdentityStore store,
         Guid recordKey,
         long expectedRevision,
-        CredentialLineage basis,
+        IReadOnlyList<CredentialLineage> bases,
         AccessCredentials credentials,
         DateTimeOffset missingExpiryFallback,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(store);
+        ArgumentNullException.ThrowIfNull(bases);
         ArgumentNullException.ThrowIfNull(credentials);
 
         long revision = expectedRevision;
-        for (int attempt = 0; attempt < MaximumUpdateAttempts; attempt++)
+        while (true)
         {
+            cancellationToken.ThrowIfCancellationRequested();
+
             if (await store.TryUpdateCredentials(
                 recordKey,
                 revision,
@@ -126,16 +146,25 @@ internal static class IdentityStoreCredentialUpdateHandler
             }
 
             ClaimsIdentity? current = await store.GetIdentity(recordKey, cancellationToken).ConfigureAwait(false);
-            if (current is null || !basis.Matches(current))
+            if (current is null || !MatchesAny(bases, current))
             {
                 return null;
             }
 
-            revision = IdentityStoreClaims.GetRevision(current);
-        }
+            long currentRevision = IdentityStoreClaims.GetRevision(current);
+            if (currentRevision <= revision)
+            {
+                return null;
+            }
 
-        return null;
+            revision = currentRevision;
+        }
     }
+
+    /// <summary>
+    /// Determines whether the stored identity still carries any of the credentials an update may descend from.
+    /// </summary>
+    private static bool MatchesAny(IReadOnlyList<CredentialLineage> bases, ClaimsIdentity current) => bases.Any(basis => basis.Matches(current));
 }
 
 /// <summary>

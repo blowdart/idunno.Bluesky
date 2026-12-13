@@ -91,10 +91,7 @@ public sealed partial class CircuitBlueskyClient(
                 throw SessionExpired();
             }
 
-            long expectedRevision = CircuitIdentityClaims.GetRevision(identity);
-            string? basisAccessToken = identity.FindFirst(AtProtoClaims.AccessToken)?.Value;
-            string? basisRefreshToken = identity.FindFirst(AtProtoClaims.RefreshToken)?.Value;
-            using SemaphoreSlim credentialUpdateGate = new(1, 1);
+            using CircuitCredentialWriter credentialWriter = new(store, identity, user.FindFirstValue(AtProtoClaims.DPoPProof));
             using var agent = new BlueskyAgent(new ClaimsIdentity(identity), httpClientFactory: httpClientFactory, options: agentOptions.Value);
             agent.CredentialsUpdatedAsync = async (e, token) =>
             {
@@ -104,43 +101,7 @@ public sealed partial class CircuitBlueskyClient(
                     throw SessionExpired();
                 }
 
-                await credentialUpdateGate.WaitAsync(token);
-                try
-                {
-                    // Another request can store a nonce-only update while this circuit holds the refresh lock. That advances
-                    // the revision without replacing the token pair, so retry at the current revision rather than discard
-                    // a rotation whose superseded refresh token is now spent.
-                    for (int attempt = 0; attempt < 4; attempt++)
-                    {
-                        if (await store.TryUpdateCredentials(
-                            recordKey,
-                            expectedRevision,
-                            e.AccessCredentials,
-                            timeProvider.GetUtcNow().AddHours(1),
-                            token))
-                        {
-                            expectedRevision++;
-                            basisAccessToken = e.AccessCredentials.AccessToken;
-                            basisRefreshToken = e.AccessCredentials.RefreshToken;
-                            break;
-                        }
-
-                        ClaimsIdentity? current = await store.GetIdentity(recordKey, token);
-                        if (current is null ||
-                            current.FindFirst(AtProtoClaims.AccessToken)?.Value != basisAccessToken ||
-                            current.FindFirst(AtProtoClaims.RefreshToken)?.Value != basisRefreshToken ||
-                            current.FindFirst(AtProtoClaims.DPoPProof)?.Value != user.FindFirstValue(AtProtoClaims.DPoPProof))
-                        {
-                            break;
-                        }
-
-                        expectedRevision = CircuitIdentityClaims.GetRevision(current);
-                    }
-                }
-                finally
-                {
-                    credentialUpdateGate.Release();
-                }
+                await credentialWriter.WriteAsync(e.AccessCredentials, timeProvider.GetUtcNow().AddHours(1), token);
             };
             if (agent.Credentials is null)
             {
@@ -165,7 +126,11 @@ public sealed partial class CircuitBlueskyClient(
         }
     }
 
-    private static AuthenticationException SessionExpired() =>
+    /// <summary>
+    /// Creates the exception which stops a circuit operation whose session has ended.
+    /// </summary>
+    /// <returns>The exception to throw.</returns>
+    internal static AuthenticationException SessionExpired() =>
         new("Your session has ended. Reload the page and sign in again.");
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Credential refresh failed for circuit user {Did}.")]

@@ -18,6 +18,7 @@ internal static class AuthenticateResults
     internal static readonly AuthenticateResult s_identityStoreRefreshMissing = AuthenticateResult.Fail("Identity missing in identity store after token refresh");
     internal static readonly AuthenticateResult s_awaitTokenRefreshLoopExpired = AuthenticateResult.Fail("Token refresh check loop expired.");
     internal static readonly AuthenticateResult s_cancellationRequested = AuthenticateResult.Fail("Request cancelled.");
+    internal static readonly AuthenticateResult s_authenticationStoreUnavailable = AuthenticateResult.Fail("The authentication database schema is not current.");
 
     /// <summary>
     /// Returns a short, lower case tag value describing <paramref name="result"/>, for use as the value of the
@@ -92,6 +93,11 @@ internal static class AuthenticateResults
         if (ReferenceEquals(result, s_cancellationRequested))
         {
             return "request_cancelled";
+        }
+
+        if (ReferenceEquals(result, s_authenticationStoreUnavailable))
+        {
+            return "authentication_store_unavailable";
         }
 
         return "failure";

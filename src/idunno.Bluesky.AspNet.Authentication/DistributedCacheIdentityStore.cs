@@ -29,7 +29,9 @@ namespace idunno.Bluesky.AspNet.Authentication;
 /// </remarks>
 public class DistributedCacheIdentityStore : IIdentityStore
 {
-    private static readonly SemaphoreSlim s_identityUpdateGate = new(1, 1);
+    // Keyed by record so updates and removals for one sign-in never wait on another's. It is static because several stores,
+    // for different schemes, can share one cache, and record keys are unique across them.
+    private static readonly KeyedAsyncLock<Guid> s_recordGates = new();
     private static readonly TimeSpan s_defaultEntryTTL = TimeSpan.FromDays(7);
     private static readonly TimeSpan s_defaultRefreshLockTTL = TimeSpan.FromSeconds(90);
 
@@ -230,17 +232,12 @@ public class DistributedCacheIdentityStore : IIdentityStore
     {
         long startTimestamp = Stopwatch.GetTimestamp();
 
-        // Taking the update gate stops an in-process update which has already read the record from writing it back
+        // Taking the record's gate stops an in-process update which has already read the record from writing it back
         // after it has been removed, which would make a signed out cookie usable again.
-        await s_identityUpdateGate.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
+        using (await s_recordGates.Acquire(recordKey, cancellationToken).ConfigureAwait(false))
         {
             await Cache.RemoveAsync(IdentityKey(recordKey), token: cancellationToken).ConfigureAwait(false);
             await Cache.RemoveAsync(RefreshKey(recordKey), token: cancellationToken).ConfigureAwait(false);
-        }
-        finally
-        {
-            s_identityUpdateGate.Release();
         }
 
         Metrics.RecordIdentityStoreOperation(BlueskyAuthenticationMetrics.IdentityStoreOperationRemove, startTimestamp);
@@ -260,13 +257,10 @@ public class DistributedCacheIdentityStore : IIdentityStore
             throw new ArgumentException("The identity belongs to a different sign-in record.", nameof(identity));
         }
 
-        // Validated before the gate is taken, as a throw between acquiring the gate and entering the try block would
-        // never release it and so block every later update and removal.
         Did did = GetDid(identity, nameof(identity));
 
-        await s_identityUpdateGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         bool updated;
-        try
+        using (await s_recordGates.Acquire(recordKey, cancellationToken).ConfigureAwait(false))
         {
             ClaimsIdentity? current = await GetIdentityCore(recordKey, cancellationToken).ConfigureAwait(false);
             updated = current is not null && IdentityStoreClaims.GetRevision(current) == expectedRevision;
@@ -276,10 +270,6 @@ public class DistributedCacheIdentityStore : IIdentityStore
                 ClaimsIdentity revised = IdentityStoreClaims.WithRevision(identity, nextRevision);
                 await StoreIdentity(recordKey, revised, nextRevision, nameof(identity), cancellationToken).ConfigureAwait(false);
             }
-        }
-        finally
-        {
-            s_identityUpdateGate.Release();
         }
 
         Metrics.RecordIdentityStoreOperation(BlueskyAuthenticationMetrics.IdentityStoreOperationUpdate, startTimestamp);

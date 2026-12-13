@@ -557,7 +557,7 @@ public abstract class IdentityStoreTests
             store,
             recordKey,
             expectedRevision: 0,
-            basis: CredentialLineage.FromIdentity(beforeRefresh),
+            bases: [CredentialLineage.FromIdentity(beforeRefresh)],
             credentials: rotated,
             missingExpiryFallback: DateTimeOffset.UnixEpoch,
             cancellationToken: cancellationToken);
@@ -590,7 +590,7 @@ public abstract class IdentityStoreTests
             store,
             recordKey,
             expectedRevision: 0,
-            basis: CredentialLineage.FromIdentity(beforeRefresh),
+            bases: [CredentialLineage.FromIdentity(beforeRefresh)],
             credentials: CredentialsFor(did, TestData.Jwt(did, TimeSpan.FromHours(2)), "refresh-token-from-the-loser", "loser-nonce"),
             missingExpiryFallback: DateTimeOffset.UnixEpoch,
             cancellationToken: cancellationToken);
@@ -642,5 +642,169 @@ public abstract class IdentityStoreTests
         Assert.Equal(rotated.RefreshToken, stored.FindFirst(AtProtoClaims.RefreshToken)?.Value);
         Assert.Equal(rotated.AccessToken, stored.FindFirst(AtProtoClaims.AccessToken)?.Value);
         Assert.Equal(rotated.DPoPNonce, stored.FindFirst(AtProtoClaims.DPoPNonce)?.Value);
+    }
+
+    [Fact]
+    public async Task ARefreshIsStoredWhenMoreNonceOnlyUpdatesCommitFirstThanAFixedRetryLimitWouldAllow()
+    {
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+
+        IIdentityStore inner = CreateStore();
+        Did did = TestData.NewDid();
+        string accessToken = TestData.Jwt(did, TimeSpan.FromHours(1));
+        DPoPAccessCredentials original = CredentialsFor(did, accessToken, "refresh-token-being-rotated", "nonce");
+
+        Guid recordKey = await inner.Add(IIdentityStore.BuildClaimsIdentity(original), cancellationToken);
+        ClaimsIdentity? beforeRefresh = await inner.GetIdentity(recordKey, cancellationToken);
+        Assert.NotNull(beforeRefresh);
+
+        const int competingNonceWrites = 10;
+        int nonceWrites = 0;
+        InterceptingIdentityStore store = new(inner)
+        {
+            BeforeUpdate = async (key, cancel) =>
+            {
+                if (nonceWrites < competingNonceWrites)
+                {
+                    nonceWrites++;
+                    ClaimsIdentity? current = await inner.GetIdentity(key, cancel);
+                    Assert.True(await inner.TryUpdateCredentials(
+                        key,
+                        IdentityStoreClaims.GetRevision(current!),
+                        CredentialsFor(did, accessToken, "refresh-token-being-rotated", $"competing-nonce-{nonceWrites}"),
+                        cancellationToken: cancel));
+                }
+            }
+        };
+
+        DPoPAccessCredentials rotated = CredentialsFor(did, TestData.Jwt(did, TimeSpan.FromHours(2)), "rotated-refresh-token", "nonce-from-the-refresh");
+        long? revision = await IdentityStoreCredentialUpdateHandler.TryApply(
+            store,
+            recordKey,
+            expectedRevision: 0,
+            bases: [CredentialLineage.FromIdentity(beforeRefresh)],
+            credentials: rotated,
+            missingExpiryFallback: DateTimeOffset.UnixEpoch,
+            cancellationToken: cancellationToken);
+
+        ClaimsIdentity? stored = await inner.GetIdentity(recordKey, cancellationToken);
+
+        Assert.Equal(competingNonceWrites + 1, revision);
+        Assert.NotNull(stored);
+        Assert.Equal(rotated.RefreshToken, stored.FindFirst(AtProtoClaims.RefreshToken)?.Value);
+    }
+
+    [Fact]
+    public async Task ACallbackWhoseWriteCommittedBeforeFailingStoresItsNextRotation()
+    {
+        // A store can apply a write and then throw, for example when a network call times out after the server applied it.
+        // The next rotation descends from the credentials which were stored, not from the ones the callback last confirmed.
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+
+        IIdentityStore inner = CreateStore();
+        Did did = TestData.NewDid();
+        Uri service = new("https://bsky.social");
+        DPoPAccessCredentials original = CredentialsFor(did, TestData.Jwt(did, TimeSpan.FromHours(1)), "first-refresh-token", "nonce");
+
+        Guid recordKey = await inner.Add(IIdentityStore.BuildClaimsIdentity(original), cancellationToken);
+        ClaimsIdentity? snapshot = await inner.GetIdentity(recordKey, cancellationToken);
+        Assert.NotNull(snapshot);
+
+        InterceptingIdentityStore store = new(inner) { ThrowAfterNextCommit = true };
+        Func<CredentialsUpdatedEventArgs, CancellationToken, Task> callback =
+            IdentityStoreCredentialUpdateHandler.Create(store, snapshot, TimeProvider.System);
+
+        DPoPAccessCredentials committed = CredentialsFor(did, TestData.Jwt(did, TimeSpan.FromHours(2)), "second-refresh-token", "nonce-2");
+        await Assert.ThrowsAsync<TimeoutException>(() => callback(new CredentialsUpdatedEventArgs(did, service, committed), cancellationToken));
+
+        DPoPAccessCredentials next = CredentialsFor(did, TestData.Jwt(did, TimeSpan.FromHours(3)), "third-refresh-token", "nonce-3");
+        await callback(new CredentialsUpdatedEventArgs(did, service, next), cancellationToken);
+
+        ClaimsIdentity? stored = await inner.GetIdentity(recordKey, cancellationToken);
+
+        Assert.NotNull(stored);
+        Assert.Equal(next.RefreshToken, stored.FindFirst(AtProtoClaims.RefreshToken)?.Value);
+        Assert.Equal(next.AccessToken, stored.FindFirst(AtProtoClaims.AccessToken)?.Value);
+    }
+
+    [Fact]
+    public async Task ACallbackWhoseWriteFailedDoesNotOverwriteAnUnrelatedRotation()
+    {
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+
+        IIdentityStore inner = CreateStore();
+        Did did = TestData.NewDid();
+        Uri service = new("https://bsky.social");
+        DPoPAccessCredentials original = CredentialsFor(did, TestData.Jwt(did, TimeSpan.FromHours(1)), "first-refresh-token", "nonce");
+
+        Guid recordKey = await inner.Add(IIdentityStore.BuildClaimsIdentity(original), cancellationToken);
+        ClaimsIdentity? snapshot = await inner.GetIdentity(recordKey, cancellationToken);
+        Assert.NotNull(snapshot);
+
+        InterceptingIdentityStore store = new(inner) { ThrowAfterNextCommit = true };
+        Func<CredentialsUpdatedEventArgs, CancellationToken, Task> callback =
+            IdentityStoreCredentialUpdateHandler.Create(store, snapshot, TimeProvider.System);
+
+        await Assert.ThrowsAsync<TimeoutException>(() => callback(
+            new CredentialsUpdatedEventArgs(did, service, CredentialsFor(did, TestData.Jwt(did, TimeSpan.FromHours(2)), "second-refresh-token", "nonce-2")),
+            cancellationToken));
+
+        DPoPAccessCredentials winner = CredentialsFor(did, TestData.Jwt(did, TimeSpan.FromHours(4)), "refresh-token-from-another-caller", "winner-nonce");
+        Assert.True(await inner.TryUpdateCredentials(recordKey, 1, winner, cancellationToken: cancellationToken));
+
+        await callback(
+            new CredentialsUpdatedEventArgs(did, service, CredentialsFor(did, TestData.Jwt(did, TimeSpan.FromHours(3)), "third-refresh-token", "nonce-3")),
+            cancellationToken);
+
+        ClaimsIdentity? stored = await inner.GetIdentity(recordKey, cancellationToken);
+
+        Assert.NotNull(stored);
+        Assert.Equal(winner.RefreshToken, stored.FindFirst(AtProtoClaims.RefreshToken)?.Value);
+    }
+
+    /// <summary>
+    /// Wraps a store so tests can inject competing writes before an update, or fail an update after it has been applied.
+    /// </summary>
+    private sealed class InterceptingIdentityStore(IIdentityStore inner) : IIdentityStore
+    {
+        internal Func<Guid, CancellationToken, Task>? BeforeUpdate { get; init; }
+
+        internal bool ThrowAfterNextCommit { get; set; }
+
+        public IdentityStoreEvents Events
+        {
+            get => inner.Events;
+            set => inner.Events = value;
+        }
+
+        public Task<Guid> Add(ClaimsIdentity claimsIdentity, CancellationToken cancellationToken = default) => inner.Add(claimsIdentity, cancellationToken);
+
+        public Task<ClaimsIdentity?> GetIdentity(Guid recordKey, CancellationToken cancellationToken = default) => inner.GetIdentity(recordKey, cancellationToken);
+
+        public Task Remove(Guid recordKey, CancellationToken cancellationToken = default) => inner.Remove(recordKey, cancellationToken);
+
+        public async Task<bool> TryUpdate(Guid recordKey, long expectedRevision, ClaimsIdentity identity, CancellationToken cancellationToken = default)
+        {
+            if (BeforeUpdate is not null)
+            {
+                await BeforeUpdate(recordKey, cancellationToken);
+            }
+
+            bool updated = await inner.TryUpdate(recordKey, expectedRevision, identity, cancellationToken);
+            if (updated && ThrowAfterNextCommit)
+            {
+                ThrowAfterNextCommit = false;
+                throw new TimeoutException("The store applied the write but did not confirm it.");
+            }
+
+            return updated;
+        }
+
+        public Task<string?> StartRefresh(Guid recordKey, CancellationToken cancellationToken = default) => inner.StartRefresh(recordKey, cancellationToken);
+
+        public Task<bool> EndRefresh(Guid recordKey, string? refreshLockToken, CancellationToken cancellationToken = default) =>
+            inner.EndRefresh(recordKey, refreshLockToken, cancellationToken);
+
+        public Task<bool> IsRefreshing(Guid recordKey, CancellationToken cancellationToken = default) => inner.IsRefreshing(recordKey, cancellationToken);
     }
 }

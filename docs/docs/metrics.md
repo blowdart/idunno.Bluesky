@@ -579,6 +579,7 @@ Tagged with `result`, whose value is `success` when the request authenticated, o
 | `identity_missing_after_refresh` | The identity vanished from the store while its token was being refreshed. |
 | `token_refresh_wait_expired` | The request gave up waiting for another request to finish refreshing the token. |
 | `request_cancelled` | The request was cancelled during authentication. |
+| `authentication_store_unavailable` | The identity store threw `AuthenticationStoreSchemaException` because the authentication database schema is not current. |
 | `failure` | A catch-all for any other failure, including results substituted by an application event handler. |
 
 ### Metric: idunno.bluesky.aspnet.authentication.signins.total.successful
