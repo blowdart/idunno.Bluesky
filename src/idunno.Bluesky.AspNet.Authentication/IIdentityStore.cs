@@ -13,6 +13,39 @@ namespace idunno.Bluesky.AspNet.Authentication;
 /// <summary>
 /// Defines the methods needed to store an identity and its claims server side.
 /// </summary>
+/// <remarks>
+/// <para>
+///   Each browser sign-in is a separate record, identified by a record key, and carries a revision used to detect concurrent
+///   updates. The authentication handler, agent factory and claims transformer read both from claims on the identities a store
+///   returns, so a custom implementation must maintain them:
+/// </para>
+/// <list type="bullet">
+///   <item>
+///     <description>
+///       <c>urn:bluesky:aspnet:record-key</c> holds the record key, formatted with the <c>"N"</c> <see cref="Guid"/> format
+///       (32 lowercase hexadecimal digits with no separators).
+///     </description>
+///   </item>
+///   <item>
+///     <description>
+///       <c>urn:bluesky:aspnet:record-revision</c> holds the revision as a non-negative <see cref="long"/> formatted with the
+///       invariant culture.
+///     </description>
+///   </item>
+/// </list>
+/// <para>
+///   <see cref="Add(ClaimsIdentity, CancellationToken)"/> generates a new record key, replaces any record key and revision claims
+///   on the identity with that key and revision <c>0</c>, and stores it. <see cref="GetIdentity(Guid, CancellationToken)"/> returns
+///   the identity with both claims as stored.
+///   <see cref="TryUpdate(Guid, long, ClaimsIdentity, CancellationToken)"/> must, as a single atomic operation, compare the stored
+///   revision with the expected revision and, only when they match, store the replacement identity with its revision claim set to
+///   the expected revision plus one. Callers rely on a successful update advancing the revision by exactly one.
+/// </para>
+/// <para>
+///   <see cref="Remove(Guid, CancellationToken)"/> must not race with an update so that an update which checked the revision before
+///   the removal recreates the record afterwards, as that would make a signed out cookie usable again.
+/// </para>
+/// </remarks>
 public interface IIdentityStore
 {
     /// <summary>

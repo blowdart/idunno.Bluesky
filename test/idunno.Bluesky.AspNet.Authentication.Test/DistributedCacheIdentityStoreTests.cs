@@ -2,8 +2,11 @@
 // Licensed under the MIT License.
 
 using System.Diagnostics.Metrics;
+using System.Security.Claims;
 
 using idunno.AtProto;
+using idunno.AtProto.Authentication;
+using idunno.Bluesky.AspNet.Authentication.Events;
 
 using Microsoft.Extensions.Caching.Distributed;
 using Microsoft.Extensions.DependencyInjection;
@@ -22,6 +25,68 @@ public class DistributedCacheIdentityStoreTests : IdentityStoreTests
 
     protected override IIdentityStore CreateStore(IMeterFactory meterFactory) =>
         new DistributedCacheIdentityStore(TestData.DistributedCache(), NullLoggerFactory.Instance, meterFactory: meterFactory);
+
+    [Fact]
+    public async Task RemoveWaitsForAnUpdateWhichHasAlreadyCheckedTheRevisionSoTheRecordStaysRemoved()
+    {
+        // An update which has read the record must not write it back after sign out removed it, or the old cookie
+        // would authenticate again.
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+
+        DistributedCacheIdentityStore store = new(TestData.DistributedCache(), NullLoggerFactory.Instance);
+        Guid recordKey = await store.Add(TestData.ClaimsIdentity(TestData.NewDid()), cancellationToken);
+        ClaimsIdentity? current = await store.GetIdentity(recordKey, cancellationToken);
+        Assert.NotNull(current);
+
+        TaskCompletionSource storing = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        store.Events = new IdentityStoreEvents
+        {
+            OnStoring = async _ =>
+            {
+                storing.TrySetResult();
+                await release.Task;
+            }
+        };
+
+        Task<bool> update = store.TryUpdate(recordKey, 0, current, cancellationToken);
+        Task remove;
+        try
+        {
+            await storing.Task.WaitAsync(TimeSpan.FromSeconds(30), cancellationToken);
+            remove = store.Remove(recordKey, cancellationToken);
+
+            Assert.False(remove.IsCompleted);
+        }
+        finally
+        {
+            release.TrySetResult();
+        }
+
+        Assert.True(await update.WaitAsync(TimeSpan.FromSeconds(30), cancellationToken));
+        await remove.WaitAsync(TimeSpan.FromSeconds(30), cancellationToken);
+
+        Assert.Null(await store.GetIdentity(recordKey, cancellationToken));
+    }
+
+    [Fact]
+    public async Task AnUpdateWithAnInvalidDidDoesNotBlockLaterUpdates()
+    {
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+
+        DistributedCacheIdentityStore store = new(TestData.DistributedCache(), NullLoggerFactory.Instance);
+        Guid recordKey = await store.Add(TestData.ClaimsIdentity(TestData.NewDid()), cancellationToken);
+        ClaimsIdentity? current = await store.GetIdentity(recordKey, cancellationToken);
+        Assert.NotNull(current);
+
+        ClaimsIdentity withoutDid = new(current);
+        withoutDid.RemoveClaim(withoutDid.FindFirst(AtProtoClaims.Did));
+
+        await Assert.ThrowsAsync<ArgumentException>(() => store.TryUpdate(recordKey, 0, withoutDid, cancellationToken));
+
+        // The update gate is shared by every store in the process, so a leak would hang this and every later update.
+        Assert.True(await store.TryUpdate(recordKey, 0, current, cancellationToken).WaitAsync(TimeSpan.FromSeconds(30), cancellationToken));
+    }
 
     [Fact]
     public void ASubclassCanRecordAgainstTheProtectedMetricsProperty()

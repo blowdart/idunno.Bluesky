@@ -406,7 +406,9 @@ public class RedisIdentityStore : IIdentityStore
         return result;
     }
 
-    private RedisKey IdentityKey(Guid recordKey) => $"{_instanceName}identity:{recordKey:N}";
+    // The record key is wrapped in a Redis Cluster hash tag so a record's identity and refresh lock keys hash to the same
+    // slot. The refresh lock script touches both keys, and Redis Cluster rejects scripts whose keys span slots.
+    private RedisKey IdentityKey(Guid recordKey) => $"{_instanceName}identity:{{{recordKey:N}}}";
 
-    private RedisKey RefreshLockKey(Guid recordKey) => $"{_instanceName}refresh:{recordKey:N}";
+    private RedisKey RefreshLockKey(Guid recordKey) => $"{_instanceName}refresh:{{{recordKey:N}}}";
 }

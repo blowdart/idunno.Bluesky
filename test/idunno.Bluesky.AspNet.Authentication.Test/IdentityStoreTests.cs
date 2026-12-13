@@ -6,6 +6,7 @@ using System.Security.Claims;
 
 using idunno.AtProto;
 using idunno.AtProto.Authentication;
+using idunno.AtProto.Events;
 using idunno.Bluesky.AspNet.Authentication.Events;
 
 using Microsoft.AspNetCore.DataProtection;
@@ -520,4 +521,126 @@ public abstract class IdentityStoreTests
         Assert.Equal(refreshed.DPoPNonce, stored.FindFirst(AtProtoClaims.DPoPNonce)?.Value);
     }
 
+    private static DPoPAccessCredentials CredentialsFor(Did did, string accessToken, string refreshToken, string nonce) => new(
+        service: new Uri("https://bsky.social"),
+        accessToken: accessToken,
+        refreshToken: refreshToken,
+        dPoPProofKey: "proof-key",
+        dPoPNonce: nonce,
+        did: did,
+        expiresOn: new DateTimeOffset(2030, 1, 1, 0, 0, 0, TimeSpan.Zero));
+
+    [Fact]
+    public async Task ARefreshIsStoredWhenANonceOnlyUpdateCommitsFirst()
+    {
+        // The nonce update advances the revision without replacing the token pair the refresh rotated. Discarding the
+        // refresh would leave its now spent refresh token in the store.
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+
+        IIdentityStore store = CreateStore();
+        Did did = TestData.NewDid();
+        string accessToken = TestData.Jwt(did, TimeSpan.FromHours(1));
+        DPoPAccessCredentials original = CredentialsFor(did, accessToken, "refresh-token-being-rotated", "nonce");
+
+        Guid recordKey = await store.Add(IIdentityStore.BuildClaimsIdentity(original), cancellationToken);
+        ClaimsIdentity? beforeRefresh = await store.GetIdentity(recordKey, cancellationToken);
+        Assert.NotNull(beforeRefresh);
+
+        Assert.True(await store.TryUpdateCredentials(
+            recordKey,
+            0,
+            CredentialsFor(did, accessToken, "refresh-token-being-rotated", "nonce-from-another-agent"),
+            cancellationToken: cancellationToken));
+
+        DPoPAccessCredentials rotated = CredentialsFor(did, TestData.Jwt(did, TimeSpan.FromHours(2)), "rotated-refresh-token", "nonce-from-the-refresh");
+        long? revision = await IdentityStoreCredentialUpdateHandler.TryApply(
+            store,
+            recordKey,
+            expectedRevision: 0,
+            basis: CredentialLineage.FromIdentity(beforeRefresh),
+            credentials: rotated,
+            missingExpiryFallback: DateTimeOffset.UnixEpoch,
+            cancellationToken: cancellationToken);
+
+        ClaimsIdentity? stored = await store.GetIdentity(recordKey, cancellationToken);
+
+        Assert.Equal(2, revision);
+        Assert.NotNull(stored);
+        Assert.Equal(rotated.RefreshToken, stored.FindFirst(AtProtoClaims.RefreshToken)?.Value);
+        Assert.Equal(rotated.AccessToken, stored.FindFirst(AtProtoClaims.AccessToken)?.Value);
+    }
+
+    [Fact]
+    public async Task ARefreshIsDiscardedWhenAnotherRefreshReplacedTheTokensFirst()
+    {
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+
+        IIdentityStore store = CreateStore();
+        Did did = TestData.NewDid();
+        DPoPAccessCredentials original = CredentialsFor(did, TestData.Jwt(did, TimeSpan.FromHours(1)), "refresh-token-being-rotated", "nonce");
+
+        Guid recordKey = await store.Add(IIdentityStore.BuildClaimsIdentity(original), cancellationToken);
+        ClaimsIdentity? beforeRefresh = await store.GetIdentity(recordKey, cancellationToken);
+        Assert.NotNull(beforeRefresh);
+
+        DPoPAccessCredentials winner = CredentialsFor(did, TestData.Jwt(did, TimeSpan.FromHours(3)), "refresh-token-from-the-winner", "winner-nonce");
+        Assert.True(await store.TryUpdateCredentials(recordKey, 0, winner, cancellationToken: cancellationToken));
+
+        long? revision = await IdentityStoreCredentialUpdateHandler.TryApply(
+            store,
+            recordKey,
+            expectedRevision: 0,
+            basis: CredentialLineage.FromIdentity(beforeRefresh),
+            credentials: CredentialsFor(did, TestData.Jwt(did, TimeSpan.FromHours(2)), "refresh-token-from-the-loser", "loser-nonce"),
+            missingExpiryFallback: DateTimeOffset.UnixEpoch,
+            cancellationToken: cancellationToken);
+
+        ClaimsIdentity? stored = await store.GetIdentity(recordKey, cancellationToken);
+
+        Assert.Null(revision);
+        Assert.NotNull(stored);
+        Assert.Equal(winner.RefreshToken, stored.FindFirst(AtProtoClaims.RefreshToken)?.Value);
+    }
+
+    [Fact]
+    public async Task CredentialCallbacksCreatedFromTheSameSnapshotDoNotDiscardEachOthersRotations()
+    {
+        // The agent factory creates every agent in a request from the same principal, so a later agent's snapshot is
+        // stale once an earlier agent has persisted a nonce.
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+
+        IIdentityStore store = CreateStore();
+        Did did = TestData.NewDid();
+        Uri service = new("https://bsky.social");
+        string accessToken = TestData.Jwt(did, TimeSpan.FromHours(1));
+        DPoPAccessCredentials original = CredentialsFor(did, accessToken, "refresh-token-being-rotated", "nonce");
+
+        Guid recordKey = await store.Add(IIdentityStore.BuildClaimsIdentity(original), cancellationToken);
+        ClaimsIdentity? snapshot = await store.GetIdentity(recordKey, cancellationToken);
+        Assert.NotNull(snapshot);
+
+        Func<CredentialsUpdatedEventArgs, CancellationToken, Task> firstAgent =
+            IdentityStoreCredentialUpdateHandler.Create(store, snapshot, TimeProvider.System);
+        Func<CredentialsUpdatedEventArgs, CancellationToken, Task> secondAgent =
+            IdentityStoreCredentialUpdateHandler.Create(store, snapshot, TimeProvider.System);
+
+        await firstAgent(
+            new CredentialsUpdatedEventArgs(did, service, CredentialsFor(did, accessToken, "refresh-token-being-rotated", "first-agent-nonce")),
+            cancellationToken);
+
+        DPoPAccessCredentials rotated = CredentialsFor(did, TestData.Jwt(did, TimeSpan.FromHours(2)), "rotated-refresh-token", "second-agent-nonce");
+        await secondAgent(new CredentialsUpdatedEventArgs(did, service, rotated), cancellationToken);
+
+        // The first agent still holds the spent token pair, so its next nonce update must not restore it.
+        await firstAgent(
+            new CredentialsUpdatedEventArgs(did, service, CredentialsFor(did, accessToken, "refresh-token-being-rotated", "stale-nonce")),
+            cancellationToken);
+
+        ClaimsIdentity? stored = await store.GetIdentity(recordKey, cancellationToken);
+
+        Assert.NotNull(stored);
+        Assert.Equal(rotated.RefreshToken, stored.FindFirst(AtProtoClaims.RefreshToken)?.Value);
+        Assert.Equal(rotated.AccessToken, stored.FindFirst(AtProtoClaims.AccessToken)?.Value);
+        Assert.Equal(rotated.DPoPNonce, stored.FindFirst(AtProtoClaims.DPoPNonce)?.Value);
+    }
 }

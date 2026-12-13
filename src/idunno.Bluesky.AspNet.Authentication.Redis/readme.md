@@ -28,6 +28,8 @@ builder.Services
 
 An optional Redis database number and instance name can isolate stores which share a Redis server. The identity store uses a seven-day sliding expiration by default. Refresh locks expire after 90 seconds, and correlation state expires after 15 minutes. Alternate lifetimes can be supplied to the constructors.
 
+The stores support Redis Cluster. A sign-in record's keys use its record key as a hash tag so they share a slot; do not put braces in the instance name, as Redis would use the first braced section as the hash tag instead.
+
 The application owns the `IConnectionMultiplexer` and must dispose it when the application shuts down.
 
 ## Documentation

@@ -14,9 +14,13 @@
 
 #### idunno.Bluesky.AspNet.Authentication
 
-* Identity stores use per-sign-in record keys and revision-checked updates, so custom `IIdentityStore` implementations must update. Authentication cookies contain only protected record-key references; existing cookies require users to sign in again. SQLite, PostgreSQL and MySQL databases need two new tables, which the stores add automatically, through versioned schema migrations, when their database account is allowed to create tables; otherwise run the upgraded package's `schema.sql` against the existing database, as described in [Upgrading an existing SQL authentication database](https://bluesky.idunno.dev/docs/asp.net.html#upgrading-an-existing-sql-authentication-database). Existing DID-keyed rows are not migrated and are removed when they expire.
+* Identity stores use per-sign-in record keys and revision-checked updates, so custom `IIdentityStore` implementations must update; the `IIdentityStore` remarks describe the record key and revision claims they must maintain. Authentication cookies contain only protected record-key references; existing cookies require users to sign in again. SQLite, PostgreSQL and MySQL databases need two new tables, which the stores add automatically, through versioned schema migrations, when their database account is allowed to create tables; otherwise run the upgraded package's `schema.sql` against the existing database, as described in [Upgrading an existing SQL authentication database](https://bluesky.idunno.dev/docs/asp.net.html#upgrading-an-existing-sql-authentication-database). Existing DID-keyed rows are not migrated and are removed when they expire.
 
 ### ➕ Added
+
+#### idunno.Bluesky.AspNet.Authentication.Redis
+
+* The Redis stores support Redis Cluster. Each sign-in record's keys share a hash tag, so instance names must not contain braces.
 
 #### idunno.Bluesky.AspNet.Authentication
 

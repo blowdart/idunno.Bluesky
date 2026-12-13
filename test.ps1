@@ -4,7 +4,8 @@ Runs the clean Debug build and full test suite against disposable databases.
 
 .DESCRIPTION
 Requires PowerShell 7 and Docker with Linux containers. Creates unique, loopback-only PostgreSQL 17 and
-MySQL 8.4 servers with temporary storage, verifies authenticated access from the test runner, runs every
+MySQL 8.4 servers, plus a standalone Redis 7.4 server and a single node Redis 7.4 cluster, with temporary
+storage and generated passwords, verifies authenticated access from the test runner, runs every
 test project and framework with the default test parallelism, and removes only this run's containers in finally.
 Runs PostgreSQL and other tests first, then MySQL-named tests, so the two providers do not compete during the suite.
 Logs, the build binary log, JUnit results, and elapsed times are retained under the ignored .artifacts/test-runs directory.
@@ -38,7 +39,10 @@ $environmentNames = @(
     'LABELER_TEST_POSTGRESQL_CONNECTION',
     'LABELER_TEST_MYSQL_CONNECTION',
     'BOTSDK_TEST_POSTGRESQL_CONNECTION',
-    'BOTSDK_TEST_MYSQL_CONNECTION'
+    'BOTSDK_TEST_MYSQL_CONNECTION',
+    'REDIS_PASSWORD',
+    'AUTH_TEST_REDIS_CONNECTION',
+    'AUTH_TEST_REDIS_CLUSTER_CONNECTION'
 )
 $previousEnvironment = @{}
 $total = [Diagnostics.Stopwatch]::StartNew()
@@ -59,6 +63,43 @@ function Invoke-DotNet
     if ($result -ne 0)
     {
         throw "$Name failed with exit code $result. Logs: $logDirectory"
+    }
+}
+
+function Get-LoopbackPort
+{
+    param([string] $Container, [string] $ContainerPort, [string] $Name)
+
+    $binding = & docker port $Container $ContainerPort
+    if ($LASTEXITCODE -ne 0 -or $binding -notmatch '^127\.0\.0\.1:(\d+)$') { throw "$Name loopback binding was not found." }
+    return $Matches[1]
+}
+
+# Authenticates and pings over the published port, so the check is made from the test runner rather than inside the container.
+function Test-RedisConnection
+{
+    param([string] $Port, [string] $Password)
+
+    try
+    {
+        $client = [Net.Sockets.TcpClient]::new('127.0.0.1', [int] $Port)
+        try
+        {
+            $stream = $client.GetStream()
+            $stream.ReadTimeout = 5000
+            $request = [Text.Encoding]::ASCII.GetBytes("AUTH $Password`r`nPING`r`n")
+            $stream.Write($request, 0, $request.Length)
+            $reader = [IO.StreamReader]::new($stream, [Text.Encoding]::ASCII)
+            return ($reader.ReadLine() -eq '+OK') -and ($reader.ReadLine() -eq '+PONG')
+        }
+        finally
+        {
+            $client.Dispose()
+        }
+    }
+    catch
+    {
+        return $false
     }
 }
 
@@ -103,6 +144,23 @@ try
         --max-connections=500 --innodb-redo-log-capacity=536870912 | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'Disposable MySQL startup failed.' }
     $containers.Add($mysql)
+    $env:REDIS_PASSWORD = $password
+    $redis = "idunno-tests-$suffix-redis"
+    $redisCluster = "idunno-tests-$suffix-redis-cluster"
+    & docker run --detach --name $redis --env REDIS_PASSWORD --publish '127.0.0.1::6379' `
+        --memory=1g --memory-swap=1g --tmpfs '/data:rw,size=268435456' redis:7.4 `
+        sh -c 'exec redis-server --requirepass "$REDIS_PASSWORD" --appendonly no --save ""' | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'Disposable Redis startup failed.' }
+    $containers.Add($redis)
+    # A single node owning every slot still rejects scripts whose keys hash to different slots.
+    & docker run --detach --name $redisCluster --env REDIS_PASSWORD --publish '127.0.0.1::6379' `
+        --memory=1g --memory-swap=1g --tmpfs '/data:rw,size=268435456' redis:7.4 `
+        sh -c 'exec redis-server --requirepass "$REDIS_PASSWORD" --cluster-enabled yes --cluster-config-file /data/nodes.conf --appendonly no --save ""' | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'Disposable Redis cluster startup failed.' }
+    $containers.Add($redisCluster)
+    $redisPort = Get-LoopbackPort -Container $redis -ContainerPort '6379/tcp' -Name 'Redis'
+    $redisClusterPort = Get-LoopbackPort -Container $redisCluster -ContainerPort '6379/tcp' -Name 'Redis cluster'
+    $redisClusterConfigured = $false
 
     $deadline = [DateTimeOffset]::UtcNow.AddMinutes(3)
     do
@@ -111,10 +169,24 @@ try
         $pgReady = $LASTEXITCODE -eq 0
         & docker exec $mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql --protocol=TCP -h 127.0.0.1 -uroot -N -e "SELECT 1"' *> $null
         $myReady = $LASTEXITCODE -eq 0
-        if ($pgReady -and $myReady) { break }
+        $redisReady = Test-RedisConnection -Port $redisPort -Password $password
+        $redisClusterReady = $false
+        if (Test-RedisConnection -Port $redisClusterPort -Password $password)
+        {
+            if (!$redisClusterConfigured)
+            {
+                # Clients follow the addresses the cluster announces, so announce the published loopback port.
+                & docker exec $redisCluster sh -c "export REDISCLI_AUTH=`"`$REDIS_PASSWORD`"; redis-cli CONFIG SET cluster-announce-ip 127.0.0.1 && redis-cli CONFIG SET cluster-announce-port $redisClusterPort && redis-cli CLUSTER ADDSLOTSRANGE 0 16383" *> $null
+                if ($LASTEXITCODE -ne 0) { throw 'Disposable Redis cluster configuration failed.' }
+                $redisClusterConfigured = $true
+            }
+            $clusterInfo = & docker exec $redisCluster sh -c 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli CLUSTER INFO'
+            $redisClusterReady = $LASTEXITCODE -eq 0 -and ($clusterInfo -match '^cluster_state:ok')
+        }
+        if ($pgReady -and $myReady -and $redisReady -and $redisClusterReady) { break }
         Start-Sleep -Seconds 1
     } while ([DateTimeOffset]::UtcNow -lt $deadline)
-    if (!$pgReady -or !$myReady) { throw 'Disposable databases did not become ready for authenticated TCP access.' }
+    if (!$pgReady -or !$myReady -or !$redisReady -or !$redisClusterReady) { throw 'Disposable databases did not become ready for authenticated TCP access.' }
 
     $pgBinding = & docker port $postgres 5432/tcp
     if ($LASTEXITCODE -ne 0 -or $pgBinding -notmatch '^127\.0\.0\.1:(\d+)$') { throw 'PostgreSQL loopback binding was not found.' }
@@ -126,6 +198,8 @@ try
     $env:LABELER_TEST_MYSQL_CONNECTION = "Server=127.0.0.1;Port=$myPort;User ID=root;Password=$password;SslMode=None;AllowPublicKeyRetrieval=True"
     $env:BOTSDK_TEST_POSTGRESQL_CONNECTION = $env:LABELER_TEST_POSTGRESQL_CONNECTION
     $env:BOTSDK_TEST_MYSQL_CONNECTION = $env:LABELER_TEST_MYSQL_CONNECTION
+    $env:AUTH_TEST_REDIS_CONNECTION = "127.0.0.1:$redisPort,password=$password"
+    $env:AUTH_TEST_REDIS_CLUSTER_CONNECTION = "127.0.0.1:$redisClusterPort,password=$password"
     $frameworkArguments = @()
     if (-not ($Full -or $AllFrameworks))
     {
@@ -148,7 +222,7 @@ try
         '--report-xunit-junit', '--filter-not-display-name', '*mysql*',
         "-bl:$logDirectory\tests-postgresql-{}.binlog") + $frameworkArguments)
     if (Select-String -Path (Join-Path $logDirectory 'tests-postgresql.log') -Quiet `
-        -Pattern '^\s*Set (BOTSDK|LABELER)_TEST_(MYSQL|POSTGRESQL)_CONNECTION\b')
+        -Pattern '^\s*Set ((BOTSDK|LABELER)_TEST_(MYSQL|POSTGRESQL)|AUTH_TEST_REDIS(_CLUSTER)?)_CONNECTION\b')
     {
         throw "A database test was skipped because its connection was missing. Logs: $logDirectory"
     }
@@ -163,7 +237,7 @@ try
         '--report-xunit-junit', '--filter-display-name', '*mysql*', '--ignore-exit-code', '8',
         '--minimum-expected-tests', '1', "-bl:$logDirectory\tests-mysql-{}.binlog") + $frameworkArguments)
     if (Select-String -Path (Join-Path $logDirectory 'tests-mysql.log') -Quiet `
-        -Pattern '^\s*Set (BOTSDK|LABELER)_TEST_(MYSQL|POSTGRESQL)_CONNECTION\b')
+        -Pattern '^\s*Set ((BOTSDK|LABELER)_TEST_(MYSQL|POSTGRESQL)|AUTH_TEST_REDIS(_CLUSTER)?)_CONNECTION\b')
     {
         throw "A database test was skipped because its connection was missing. Logs: $logDirectory"
     }

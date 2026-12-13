@@ -537,6 +537,9 @@
     <Project Path="test/idunno.AtProto.Types.Test/idunno.AtProto.Types.Test.csproj">
       <Build Solution="CodeQL|*" Project="false" />
     </Project>
+    <Project Path="test/idunno.Bluesky.AspNet.Authentication.Redis.Test/idunno.Bluesky.AspNet.Authentication.Redis.Test.csproj">
+      <Build Solution="CodeQL|*" Project="false" />
+    </Project>
     <Project Path="test/idunno.Bluesky.AspNet.Authentication.SQLite.Test/idunno.Bluesky.AspNet.Authentication.SQLite.Test.csproj">
       <Build Solution="CodeQL|*" Project="false" />
     </Project>

@@ -434,8 +434,9 @@ your own using the `IIdentityStore` and `ICorrelationStateCache` interfaces.
 
 Each sign-in has a separate identity-store record, identified by a random record key. The authentication cookie contains only the protected record key;
 credentials remain in the identity store, allowing multiple browsers signed in to the same DID to refresh and sign out independently. This changes the
-`IIdentityStore` contract, so custom implementations must adopt record keys and revision-checked updates. There is no migration for existing cookies or
-identity records: users with old cookies must sign in again.
+`IIdentityStore` contract, so custom implementations must adopt record keys and revision-checked updates. The remarks on `IIdentityStore` describe the
+record key and revision claims a custom store must maintain, how revisions advance, and why removal must not race with an update. There is no migration
+for existing cookies or identity records: users with old cookies must sign in again.
 
 > [!IMPORTANT]
 > The SQL stores bring their database up to the schema version they need the first time they are used, if the database account in the connection string
@@ -474,6 +475,9 @@ MySQL, PostgreSQL and Redis are configured the same way, using `MySqlIdentitySto
 `idunno.Bluesky.AspNet.Authentication.MySQL` namespace, `PostgreSqlIdentityStore` and `PostgreSqlCorrelationStateCache` from the
 `idunno.Bluesky.AspNet.Authentication.PostgreSQL` namespace, or `RedisIdentityStore` and `RedisCorrelationStateCache` from the
 `idunno.Bluesky.AspNet.Authentication.Redis` namespace.
+
+The Redis stores support Redis Cluster. A sign-in record's identity and refresh lock keys use the record key as a hash tag, so they are always in the same
+slot. Do not put braces in a Redis instance name, as Redis would use the first braced section as the hash tag instead.
 
 #### Upgrading an existing SQL authentication database
 

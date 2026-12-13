@@ -850,6 +850,7 @@ public class BlueskyAuthenticationHandler : SignInAuthenticationHandler<BlueskyA
                     {
                         Did refreshingFor = CurrentUserDid.Value;
                         long expectedRevision = IdentityStoreClaims.GetRevision(storedIdentity);
+                        CredentialLineage refreshBasis = CredentialLineage.FromIdentity(storedIdentity);
 
                         try
                         {
@@ -888,12 +889,17 @@ public class BlueskyAuthenticationHandler : SignInAuthenticationHandler<BlueskyA
                             }
                             else
                             {
-                                if (!await IdentityStore.TryUpdateCredentials(
+                                // Another agent may have stored a nonce update while this refresh ran, which advances the revision
+                                // without replacing the token pair this refresh rotated. Reconcile rather than discard the rotation,
+                                // as the refresh token it superseded is now spent.
+                                if (await IdentityStoreCredentialUpdateHandler.TryApply(
+                                    IdentityStore,
                                     recordKey,
                                     expectedRevision,
+                                    refreshBasis,
                                     agent.Credentials,
                                     missingExpiryFallback: ConfiguredTimeProvider.GetUtcNow().AddHours(1),
-                                    cancellationToken: CancellationToken.None).ConfigureAwait(false))
+                                    cancellationToken: CancellationToken.None).ConfigureAwait(false) is null)
                                 {
                                     Logger.RefreshedCredentialsSupersededByStore(refreshingFor);
                                 }

@@ -207,9 +207,16 @@ public class EphemeralIdentityStore : IIdentityStore, IDisposable
 
         long startTimestamp = Stopwatch.GetTimestamp();
 
-        StoredIdentity? storedIdentity = Cache.Get(Key(recordKey)) as StoredIdentity;
-        Cache.Remove(Key(recordKey));
-        RefreshCache.Remove(Key(recordKey));
+        StoredIdentity? storedIdentity;
+
+        // Removal takes the lock that guards the revision check and write in TryUpdate, so an update which has already
+        // checked the record cannot write it back after it has been removed.
+        lock (_refreshLock)
+        {
+            storedIdentity = Cache.Get(Key(recordKey)) as StoredIdentity;
+            Cache.Remove(Key(recordKey));
+            RefreshCache.Remove(Key(recordKey));
+        }
 
         _metrics.RecordIdentityStoreOperation(BlueskyAuthenticationMetrics.IdentityStoreOperationRemove, startTimestamp);
 

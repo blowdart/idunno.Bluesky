@@ -230,11 +230,20 @@ public class DistributedCacheIdentityStore : IIdentityStore
     {
         long startTimestamp = Stopwatch.GetTimestamp();
 
-        await Cache.RemoveAsync(IdentityKey(recordKey), token: cancellationToken).ConfigureAwait(false);
-        await Cache.RemoveAsync(RefreshKey(recordKey), token: cancellationToken).ConfigureAwait(false);
+        // Taking the update gate stops an in-process update which has already read the record from writing it back
+        // after it has been removed, which would make a signed out cookie usable again.
+        await s_identityUpdateGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await Cache.RemoveAsync(IdentityKey(recordKey), token: cancellationToken).ConfigureAwait(false);
+            await Cache.RemoveAsync(RefreshKey(recordKey), token: cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            s_identityUpdateGate.Release();
+        }
 
         Metrics.RecordIdentityStoreOperation(BlueskyAuthenticationMetrics.IdentityStoreOperationRemove, startTimestamp);
-
     }
 
     /// <inheritdoc/>
@@ -251,9 +260,12 @@ public class DistributedCacheIdentityStore : IIdentityStore
             throw new ArgumentException("The identity belongs to a different sign-in record.", nameof(identity));
         }
 
+        // Validated before the gate is taken, as a throw between acquiring the gate and entering the try block would
+        // never release it and so block every later update and removal.
+        Did did = GetDid(identity, nameof(identity));
+
         await s_identityUpdateGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         bool updated;
-        Did did = GetDid(identity, nameof(identity));
         try
         {
             ClaimsIdentity? current = await GetIdentityCore(recordKey, cancellationToken).ConfigureAwait(false);
