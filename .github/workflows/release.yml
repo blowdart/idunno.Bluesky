@@ -159,6 +159,52 @@ jobs:
         configuration: Release
         arguments: --property:PublicRelease=true
 
+    # Service containers cannot pass a server command, which Redis needs for a password and cluster mode, so both are started here.
+    - name: 'Start Redis'
+      shell: bash
+      run: |
+        set -euo pipefail
+        password=redis-ci-only
+        start() {
+          docker run --detach --name "$1" --env REDIS_PASSWORD="${password}" --publish 127.0.0.1::6379 \
+            --memory=1g --memory-swap=1g --tmpfs /data:rw,size=256m redis:7.4 \
+            sh -c "exec redis-server --requirepass \"\$REDIS_PASSWORD\" --appendonly no --save '' $2" > /dev/null
+        }
+        port() {
+          docker port "$1" 6379/tcp | sed -n 's/^127\.0\.0\.1:\([0-9][0-9]*\)$/\1/p'
+        }
+        # Authenticates and pings over the published port, so access is verified from the runner.
+        ready() {
+          exec 3<>"/dev/tcp/127.0.0.1/$1" || return 1
+          printf 'AUTH %s\r\nPING\r\n' "${password}" >&3
+          local auth pong
+          IFS= read -r -t 5 auth <&3 && IFS= read -r -t 5 pong <&3
+          exec 3<&-
+          [[ "${auth}" == $'+OK\r' && "${pong}" == $'+PONG\r' ]]
+        }
+        wait_for() {
+          for _ in $(seq 1 60); do
+            if "$@" 2> /dev/null; then return 0; fi
+            sleep 1
+          done
+          return 1
+        }
+        cluster_ok() {
+          docker exec redis-cluster sh -c 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli CLUSTER INFO' | grep -q '^cluster_state:ok'
+        }
+        start redis ''
+        # A single node owning every slot still rejects scripts whose keys hash to different slots.
+        start redis-cluster '--cluster-enabled yes --cluster-config-file /data/nodes.conf'
+        redis_port="$(port redis)"
+        cluster_port="$(port redis-cluster)"
+        wait_for ready "${redis_port}" || { echo "::error::Redis did not become ready."; exit 1; }
+        wait_for ready "${cluster_port}" || { echo "::error::Redis cluster did not become ready."; exit 1; }
+        # Clients follow the addresses the cluster announces, so announce the published loopback port.
+        docker exec redis-cluster sh -c "export REDISCLI_AUTH=\"\$REDIS_PASSWORD\"; redis-cli CONFIG SET cluster-announce-ip 127.0.0.1 && redis-cli CONFIG SET cluster-announce-port ${cluster_port} && redis-cli CLUSTER ADDSLOTSRANGE 0 16383"
+        wait_for cluster_ok || { echo "::error::Redis cluster did not reach cluster_state:ok."; exit 1; }
+        echo "AUTH_TEST_REDIS_CONNECTION=127.0.0.1:${redis_port},password=${password}" >> "${GITHUB_ENV}"
+        echo "AUTH_TEST_REDIS_CLUSTER_CONNECTION=127.0.0.1:${cluster_port},password=${password}" >> "${GITHUB_ENV}"
+
     - name: 'Test'
       uses: $/.github/actions/test
       with:
