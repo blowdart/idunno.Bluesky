@@ -34,6 +34,7 @@
 
 * Treat OAuth and password-session access tokens as opaque. The agent uses authentication-response metadata for identity, expiry and granted scope, and supports a configurable fallback refresh interval and safe pre-send retry attempts.
 * An `ExpiredToken` response can trigger a credential refresh. The original request is not replayed; its result includes the refresh outcome. Credential persistence can be awaited through `CredentialsUpdatedAsync`.
+* `AtProtoAgent.RefreshCredentials(AtProtoCredential, Did, CancellationToken)` restores a saved `RefreshCredential` or `DPoPRefreshCredential` only if the server issues credentials for the expected, separately saved DID. A mismatch is rejected before the agent's credentials are replaced or `CredentialsUpdatedAsync` is invoked.
 
 ### 🟢 Changed
 

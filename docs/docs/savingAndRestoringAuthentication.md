@@ -124,11 +124,12 @@ DPoPRefreshCredential restoredCredential = new(
 };
 ```
 
-Pass the restored credential to `RefreshCredentials()`:
+Pass the restored credential, and the DID you saved with it, to `RefreshCredentials()`:
 
 ```c#
 CredentialRefreshResult resumeResult = await agent.RefreshCredentials(
-    credential: restoredCredential);
+    credential: restoredCredential,
+    expectedDid: persistedLoginState.Did);
 
 if (!resumeResult.Succeeded)
 {
@@ -137,6 +138,11 @@ if (!resumeResult.Succeeded)
 ```
 
 On success the agent holds the new access and refresh tokens, and `CredentialsUpdatedAsync` receives them for storage.
+
+A refresh credential does not carry a DID and its tokens are opaque, so supplying `expectedDid` is how the agent knows which
+account the refresh must return. If the server issues credentials for a different account the result status is
+`InvalidResponse`; the agent's existing credentials are kept and `CredentialsUpdatedAsync` is not invoked. Restoring
+without `expectedDid` remains supported, but accepts whichever account the server identifies.
 Restoring saved OAuth access credentials through `Login` also refreshes them if their granted scope was not saved.
 
 ## <a name="disablingTokenRefresh">Automatic and manual token refresh</a>

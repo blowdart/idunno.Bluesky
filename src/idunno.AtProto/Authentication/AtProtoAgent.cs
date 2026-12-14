@@ -3440,8 +3440,57 @@ public partial class AtProtoAgent
 
         // The DID the credential was issued for, where the caller supplied something which carries one, so that the tokens
         // the refresh token is exchanged for can be checked to belong to the same actor.
-        Did? expectedDid = (credential as AccessCredentials)?.Did;
+        return await RefreshSuppliedCredential(credential, (credential as AccessCredentials)?.Did, cancellationToken).ConfigureAwait(false);
+    }
 
+    /// <summary>
+    /// Acquires a new access and refresh token for the specified <paramref name="credential"/>, requiring them to be issued
+    /// for <paramref name="expectedDid"/>, and updates the agent <see cref="Credentials"/>.
+    /// </summary>
+    /// <param name="credential">The credential to refresh.</param>
+    /// <param name="expectedDid">The DID of the account the credential was issued to, as saved alongside it.</param>
+    /// <param name="cancellationToken">An optional cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
+    /// <returns>The outcome and any available failure details.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="credential"/> or <paramref name="expectedDid"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException"><paramref name="credential"/> is an <see cref="AccessCredentials"/> issued to a DID other than <paramref name="expectedDid"/>.</exception>
+    /// <exception cref="CredentialException">Thrown when <paramref name="credential"/> is not valid for refreshing.</exception>
+    /// <remarks>
+    /// <para>
+    ///   Use this overload when restoring a session from a saved <see cref="RefreshCredential"/> or <see cref="DPoPRefreshCredential"/>.
+    ///   A refresh-only credential does not carry a DID, and its tokens are opaque, so without <paramref name="expectedDid"/> the
+    ///   refresh accepts whichever account the server identifies. Save the DID returned with the credentials, for example
+    ///   <see cref="AccessCredentials.Did"/> when <see cref="CredentialsUpdatedAsync"/> is invoked, and supply it here.
+    /// </para>
+    /// <para>
+    ///   If the agent already holds credentials for a different DID, the refresh is declined before the refresh token is sent and the
+    ///   result is <see cref="CredentialRefreshStatus.Superseded"/>. If the server issues credentials for a different DID, or does not
+    ///   identify the account, the result is <see cref="CredentialRefreshStatus.InvalidResponse"/>. In either case the agent
+    ///   <see cref="Credentials"/> are not replaced and <see cref="CredentialsUpdatedAsync"/> is not invoked.
+    /// </para>
+    /// </remarks>
+    [SuppressMessage("ApiDesign", "RS0026:Do not add multiple public overloads with optional parameters", Justification = "The overloads preserve the existing refresh entry points.")]
+    public async Task<CredentialRefreshResult> RefreshCredentials(AtProtoCredential credential, Did expectedDid, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(credential);
+        ArgumentNullException.ThrowIfNull(expectedDid);
+
+        if (credential is AccessCredentials accessCredentials && accessCredentials.Did != expectedDid)
+        {
+            throw new ArgumentException($"The credential was issued to {accessCredentials.Did}, not {expectedDid}.", nameof(expectedDid));
+        }
+
+        return await RefreshSuppliedCredential(credential, expectedDid, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Refreshes a caller supplied credential, requiring the refreshed credentials to be issued to <paramref name="expectedDid"/> when it is known.
+    /// </summary>
+    /// <param name="credential">The credential to refresh.</param>
+    /// <param name="expectedDid">The DID the credential was issued to, if known.</param>
+    /// <param name="cancellationToken">A cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
+    /// <returns>The outcome and any available failure details.</returns>
+    private async Task<CredentialRefreshResult> RefreshSuppliedCredential(AtProtoCredential credential, Did? expectedDid, CancellationToken cancellationToken)
+    {
         // Create refresh credentials if passed access credentials.
         if (credential is DPoPAccessCredentials dPoPAccessCredentials)
         {
