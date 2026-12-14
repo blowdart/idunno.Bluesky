@@ -244,7 +244,7 @@ public class OAuthCredentialRefreshTests
             refreshToken: original.RefreshToken,
             dPoPProofKey: JwtBuilder.CreateProofKey(),
             dPoPNonce: "nonce");
-        CredentialRefreshResult result = await agent.RefreshCredentials(otherSession, TestContext.Current.CancellationToken);
+        CredentialRefreshResult result = await agent.RefreshCredentials(otherSession, cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.True(result.Succeeded);
         Assert.Equal(2, server.RefreshCount);
@@ -259,7 +259,7 @@ public class OAuthCredentialRefreshTests
         await Login(agent);
         DPoPAccessCredentials original = Assert.IsType<DPoPAccessCredentials>(agent.Credentials);
         DPoPRefreshCredential supplied = new(original);
-        Task<CredentialRefreshResult> refresh = agent.RefreshCredentials(supplied, TestContext.Current.CancellationToken);
+        Task<CredentialRefreshResult> refresh = agent.RefreshCredentials(supplied, cancellationToken: TestContext.Current.CancellationToken);
 
         try
         {
@@ -274,7 +274,7 @@ public class OAuthCredentialRefreshTests
 
         Assert.True((await refresh).Succeeded);
         Assert.Equal(original.DPoPProofKey, Assert.IsType<DPoPAccessCredentials>(agent.Credentials).DPoPProofKey);
-        Assert.True((await agent.RefreshCredentials(original, TestContext.Current.CancellationToken)).Succeeded);
+        Assert.True((await agent.RefreshCredentials(original, cancellationToken: TestContext.Current.CancellationToken)).Succeeded);
         Assert.Equal(1, server.RefreshCount);
     }
 
@@ -310,7 +310,7 @@ public class OAuthCredentialRefreshTests
             await persistenceEntered.Task.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
             concurrent = rejectedRequest
                 ? agent.RefreshRejectedCredentials(originalCredentials, originalCredentials.AccessToken, TestContext.Current.CancellationToken)
-                : agent.RefreshCredentials(originalCredentials, TestContext.Current.CancellationToken);
+                : agent.RefreshCredentials(originalCredentials, cancellationToken: TestContext.Current.CancellationToken);
             completedBeforePersistence = concurrent.IsCompleted;
         }
         finally
@@ -1326,7 +1326,7 @@ public class OAuthCredentialRefreshTests
 
         DPoPAccessCredentials credentials = CreateCredentials();
 
-        CredentialRefreshResult result = await agent.RefreshCredentials(credentials, TestContext.Current.CancellationToken);
+        CredentialRefreshResult result = await agent.RefreshCredentials(credentials, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(CredentialRefreshStatus.InvalidResponse, result.Status);
         Assert.IsType<SecurityTokenValidationException>(result.Exception);
 
@@ -1392,16 +1392,62 @@ public class OAuthCredentialRefreshTests
         Assert.Equal(0, persistedCount);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ARefreshOfAStoredDPoPRefreshCredentialWhoseResponseDoesNotIdentifyTheAccountIsRejected(bool agentHoldsCredentials)
+    {
+        OAuthTestServer server = new();
+        using AtProtoAgent agent = CreateAgent(server);
+
+        if (agentHoldsCredentials)
+        {
+            await Login(agent);
+        }
+
+        AccessCredentials? credentialsBeforeRefresh = agent.Credentials;
+
+        int persistedCount = 0;
+        agent.CredentialsUpdatedAsync = (_, _) =>
+        {
+            Interlocked.Increment(ref persistedCount);
+            return Task.CompletedTask;
+        };
+
+        server.OmitIssuedDid = true;
+
+        CredentialRefreshResult result = await agent.RefreshCredentials(
+            new DPoPRefreshCredential(CreateCredentials()),
+            new Did(AccountDid),
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(1, server.RefreshCount);
+        Assert.Equal(CredentialRefreshStatus.InvalidResponse, result.Status);
+        Assert.Same(credentialsBeforeRefresh, agent.Credentials);
+        Assert.Equal(0, persistedCount);
+    }
+
     [Fact]
-    public async Task ARefreshOfADPoPCredentialWithAnExpectedDidRejectsAMissingDidOrAContradictingCredentialBeforeSendingIt()
+    public async Task ARefreshOfAStoredDPoPRefreshCredentialWithoutAnExpectedDidAcceptsTheAccountTheServerIdentifies()
+    {
+        OAuthTestServer server = new() { IssuedDid = new Did(OtherDid) };
+        using AtProtoAgent agent = CreateAgent(server);
+
+        CredentialRefreshResult result = await agent.RefreshCredentials(
+            new DPoPRefreshCredential(CreateCredentials()),
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.True(result.Succeeded);
+        Assert.Equal(new Did(OtherDid), agent.Did);
+    }
+
+    [Fact]
+    public async Task ARefreshOfADPoPCredentialWithAnExpectedDidRejectsAContradictingCredentialBeforeSendingIt()
     {
         OAuthTestServer server = new();
         using AtProtoAgent agent = CreateAgent(server);
 
         DPoPAccessCredentials credentials = CreateCredentials();
-
-        await Assert.ThrowsAsync<ArgumentNullException>(
-            () => agent.RefreshCredentials(new DPoPRefreshCredential(credentials), expectedDid: null!, TestContext.Current.CancellationToken));
 
         await Assert.ThrowsAsync<ArgumentException>(
             () => agent.RefreshCredentials(credentials, new Did(OtherDid), TestContext.Current.CancellationToken));
@@ -1533,7 +1579,7 @@ public class OAuthCredentialRefreshTests
 
         Assert.Equal(
             CredentialRefreshStatus.Superseded,
-            (await agent.RefreshCredentials(CreateCredentials(new Did(OtherDid)), TestContext.Current.CancellationToken)).Status);
+            (await agent.RefreshCredentials(CreateCredentials(new Did(OtherDid)), cancellationToken: TestContext.Current.CancellationToken)).Status);
 
         Assert.Same(credentialsBeforeRefresh, agent.Credentials);
         Assert.Equal(new Did(AccountDid), agent.Credentials!.Did);
@@ -1665,7 +1711,7 @@ public class OAuthCredentialRefreshTests
         agent.Authenticated += (_, _) => throw new InvalidOperationException("Session start handling failed.");
 
         await Assert.ThrowsAsync<InvalidOperationException>(
-            () => agent.RefreshCredentials(CreateCredentials(), TestContext.Current.CancellationToken));
+            () => agent.RefreshCredentials(CreateCredentials(), cancellationToken: TestContext.Current.CancellationToken));
 
         // The credentials are already live in the agent and the token they replaced has been spent, so they have to be
         // notified even though the session start handler failed, otherwise storage keeps a token the server has burnt.
@@ -1820,7 +1866,7 @@ public class OAuthCredentialRefreshTests
         Did? authenticatedAs = null;
         agent.Authenticated += (_, e) => authenticatedAs = e.Did;
 
-        Assert.True((await agent.RefreshCredentials(CreateCredentials(), TestContext.Current.CancellationToken)).Succeeded);
+        Assert.True((await agent.RefreshCredentials(CreateCredentials(), cancellationToken: TestContext.Current.CancellationToken)).Succeeded);
 
         Assert.True(agent.HasCredentials);
         Assert.Equal(new Did(AccountDid), authenticatedAs);
@@ -1954,7 +2000,7 @@ public class OAuthCredentialRefreshTests
             };
         }
 
-        Task<CredentialRefreshResult> refresh = agent.RefreshCredentials(credentialsSnapshot, TestContext.Current.CancellationToken);
+        Task<CredentialRefreshResult> refresh = agent.RefreshCredentials(credentialsSnapshot, cancellationToken: TestContext.Current.CancellationToken);
 
         if (rotateNonceDuringRefresh)
         {
@@ -2035,7 +2081,7 @@ public class OAuthCredentialRefreshTests
             Assert.True(resource.Succeeded);
         };
 
-        Assert.True((await agent.RefreshCredentials(credentialsSnapshot, TestContext.Current.CancellationToken)).Succeeded);
+        Assert.True((await agent.RefreshCredentials(credentialsSnapshot, cancellationToken: TestContext.Current.CancellationToken)).Succeeded);
 
         DPoPAccessCredentials refreshedCredentials = Assert.IsType<DPoPAccessCredentials>(agent.Credentials);
         Assert.Equal("rotatedWhileRefreshQueued", refreshedCredentials.DPoPNonces["https://oauth.test.internal"]);
@@ -2281,6 +2327,11 @@ public class OAuthCredentialRefreshTests
         internal Did IssuedDid { get; set; } = new Did(AccountDid);
 
         /// <summary>
+        /// Gets or sets whether the token endpoint omits <c>sub</c>, so that a response which does not identify the account can be exercised.
+        /// </summary>
+        internal bool OmitIssuedDid { get; set; }
+
+        /// <summary>
         /// Gets or sets whether the revocation endpoint accepts a token, so that a logout which fails at the server
         /// can be exercised.
         /// </summary>
@@ -2428,11 +2479,12 @@ public class OAuthCredentialRefreshTests
                     response.ContentType = "application/json";
                     string tokenType = IssuedTokenType is null ? "null" : $"\"{IssuedTokenType}\"";
                     string tokenExpiry = IncludeTokenExpiry ? "\"expires_in\": 900," : string.Empty;
+                    string subject = OmitIssuedDid ? string.Empty : $"\"sub\": \"{IssuedDid}\",";
                     await response.WriteAsync($$"""
                         {
                           "access_token": "{{IssuedAccessToken ?? CreateAccessJwt(IssuedDid)}}",
                           "token_type": {{tokenType}},
-                          "sub": "{{IssuedDid}}",
+                          {{subject}}
                           {{tokenExpiry}}
                           "refresh_token": "{{LastIssuedRefreshToken}}",
                           "scope": "atproto"

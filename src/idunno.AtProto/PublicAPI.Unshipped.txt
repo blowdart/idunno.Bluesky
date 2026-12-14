@@ -32,8 +32,7 @@ idunno.AtProto.AtProtoAgentOptions.CredentialRefreshMaximumAttempts.get -> int
 idunno.AtProto.AtProtoAgentOptions.CredentialRefreshMaximumAttempts.set -> void
 idunno.AtProto.AtErrorDetail.CredentialRefresh.get -> idunno.AtProto.CredentialRefreshResult?
 idunno.AtProto.AtProtoHttpResult<TResult>.CredentialRefresh.get -> idunno.AtProto.CredentialRefreshResult?
-idunno.AtProto.AtProtoAgent.RefreshCredentials(idunno.AtProto.Authentication.AtProtoCredential! credential, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.CredentialRefreshResult!>!
-idunno.AtProto.AtProtoAgent.RefreshCredentials(idunno.AtProto.Authentication.AtProtoCredential! credential, idunno.AtProto.Did! expectedDid, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.CredentialRefreshResult!>!
+idunno.AtProto.AtProtoAgent.RefreshCredentials(idunno.AtProto.Authentication.AtProtoCredential! credential, idunno.AtProto.Did? expectedDid = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.CredentialRefreshResult!>!
 idunno.AtProto.AtProtoAgent.RefreshCredentials(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.CredentialRefreshResult!>!
 idunno.AtProto.CredentialRefreshResult
 idunno.AtProto.CredentialRefreshResult.Error.get -> idunno.AtProto.AtErrorDetail?

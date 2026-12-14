@@ -10,6 +10,7 @@
 * `ServiceCredential` treats service-auth tokens as opaque strings and no longer parses them as JWTs. Its `Did` and `ExpiresOn` properties are removed, it no longer implements `IAccessCredential`, and a token without an audience is no longer rejected.
 * `Agent.IsAuthenticated` is replaced by `HasCredentials`, which reports locally held credentials rather than server acceptance. Credential DIDs may be unknown, and an unknown expiry is represented by `DateTimeOffset.MaxValue`. Constructing an `AccessTokenCredential` requires its service and accepts a separately supplied DID.
 * `AtProtoAgent.RefreshCredentials()` returns `CredentialRefreshResult` rather than `bool`. OAuth responses must supply the account DID and granted scope, and refresh responses must specify a DPoP token type; saved OAuth access credentials without a granted scope are refreshed when explicitly restored.
+* `AtProtoAgent.RefreshCredentials(AtProtoCredential, CancellationToken)` is replaced by `RefreshCredentials(AtProtoCredential, Did?, CancellationToken)`. Calls that pass a cancellation token positionally after the credential must name it, for example `RefreshCredentials(credential, cancellationToken: cancellationToken)`.
 * Service-auth requests reject account credentials bound to a different issuing service.
 
 #### idunno.Bluesky.AspNet.Authentication
@@ -34,9 +35,13 @@
 
 * Treat OAuth and password-session access tokens as opaque. The agent uses authentication-response metadata for identity, expiry and granted scope, and supports a configurable fallback refresh interval and safe pre-send retry attempts.
 * An `ExpiredToken` response can trigger a credential refresh. The original request is not replayed; its result includes the refresh outcome. Credential persistence can be awaited through `CredentialsUpdatedAsync`.
-* `AtProtoAgent.RefreshCredentials(AtProtoCredential, Did, CancellationToken)` restores a saved `RefreshCredential` or `DPoPRefreshCredential` only if the server issues credentials for the expected, separately saved DID. A mismatch is rejected before the agent's credentials are replaced or `CredentialsUpdatedAsync` is invoked.
+* `AtProtoAgent.RefreshCredentials(AtProtoCredential, Did?, CancellationToken)` accepts the DID saved alongside a `RefreshCredential` or `DPoPRefreshCredential`. When it is supplied, credentials the server issues for a different account, or without identifying the account, are rejected before the agent's credentials are replaced or `CredentialsUpdatedAsync` is invoked.
 
 ### 🟢 Changed
+
+#### idunno.Bluesky.BotSdk
+
+* Restoring saved credentials requires the refresh to be issued for `Bot:Did`. A refresh for another account fails with `InvalidResponse` before the agent holds that account's credentials.
 
 #### Samples
 

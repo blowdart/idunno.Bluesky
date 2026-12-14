@@ -140,9 +140,11 @@ if (!resumeResult.Succeeded)
 On success the agent holds the new access and refresh tokens, and `CredentialsUpdatedAsync` receives them for storage.
 
 A refresh credential does not carry a DID and its tokens are opaque, so supplying `expectedDid` is how the agent knows which
-account the refresh must return. If the server issues credentials for a different account the result status is
-`InvalidResponse`; the agent's existing credentials are kept and `CredentialsUpdatedAsync` is not invoked. Restoring
-without `expectedDid` remains supported, but accepts whichever account the server identifies.
+account the refresh must return. If the server issues credentials for a different account, or does not identify the account,
+the result status is `InvalidResponse`; the agent's existing credentials are kept and `CredentialsUpdatedAsync` is not invoked.
+If you omit `expectedDid`, the refresh accepts whichever account the server identifies. To pass a cancellation token, name it,
+for example `RefreshCredentials(restoredCredential, expectedDid: did, cancellationToken: cancellationToken)`.
+
 Restoring saved OAuth access credentials through `Login` also refreshes them if their granted scope was not saved.
 
 ## <a name="disablingTokenRefresh">Automatic and manual token refresh</a>
