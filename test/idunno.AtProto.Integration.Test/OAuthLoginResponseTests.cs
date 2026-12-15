@@ -91,6 +91,77 @@ public class OAuthLoginResponseTests
         Assert.Equal("opaque-access-token", credentials.AccessToken);
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task LoginSupportsPathBearingAuthorizationServerIssuers(bool didStarted, bool restoreState)
+    {
+        string issuer = $"https://{DomainName}/tenant";
+        Uri authority = new(issuer);
+        LoginTestServer server = new()
+        {
+            MetadataAuthority = issuer,
+            MetadataIssuer = issuer,
+            IssueOpaqueAccessToken = true
+        };
+        OAuthClient client = CreateClient(server);
+        if (didStarted)
+        {
+            await client.BuildOAuth2LoginUriForDid(
+                new Did(AccountDid),
+                s_returnUri,
+                cancellationToken: TestContext.Current.CancellationToken);
+        }
+        else
+        {
+            await client.BuildOAuth2LoginUriFromAuthority(
+                authority,
+                s_returnUri,
+                cancellationToken: TestContext.Current.CancellationToken);
+        }
+
+        OAuthLoginState state = OAuthLoginState.FromJson(client.State!.ToJson())!;
+        Assert.Equal(issuer, state.ExpectedAuthority);
+        Assert.Equal(issuer, state.ExpectedIssuer);
+        Assert.Contains("oauth-authorization-server", server.AuthorizationMetadataPath);
+
+        DPoPAccessCredentials? credentials = restoreState
+            ? await CreateClient(server).ProcessOAuth2Response(
+                state,
+                CallbackData(state.State, issuer),
+                TestContext.Current.CancellationToken)
+            : await client.ProcessOAuth2LoginResponse(
+                CallbackData(state.State, issuer),
+                cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.NotNull(credentials);
+        Assert.Equal(new Did(AccountDid), credentials.Did);
+        Assert.Equal(s_service, credentials.Service);
+    }
+
+    [Fact]
+    public async Task ServerStartedLoginRejectsDifferentAuthorizationServerPaths()
+    {
+        string issuer = $"https://{DomainName}/tenant";
+        LoginTestServer server = new()
+        {
+            MetadataAuthority = issuer,
+            MetadataIssuer = issuer,
+            IssueOpaqueAccessToken = true
+        };
+        OAuthClient client = CreateClient(server);
+        await client.BuildOAuth2LoginUriFromAuthority(new Uri(issuer), s_returnUri, cancellationToken: TestContext.Current.CancellationToken);
+        string callback = CallbackData(client.State!.State, issuer);
+        server.MetadataAuthority = $"https://{DomainName}/another-tenant";
+
+        await Assert.ThrowsAsync<OAuthException>(() =>
+            client.ProcessOAuth2LoginResponse(callback, cancellationToken: TestContext.Current.CancellationToken));
+
+        Assert.Null(client.State);
+    }
+
     [Fact]
     public async Task AuthorityOnlyLoginResolvesDidWebSubjects()
     {
@@ -315,6 +386,9 @@ public class OAuthLoginResponseTests
             did: new Did(AccountDid),
             returnUri: s_returnUri,
             cancellationToken: TestContext.Current.CancellationToken);
+        Assert.Equal(1, server.DidDocumentRequests);
+        Assert.Equal(1, server.ResourceMetadataRequests);
+        Assert.Equal(AccountDid, server.LoginHint);
         OAuthLoginState state = OAuthLoginState.FromJson(client.State!.ToJson())!;
         server.TokenSubject = matches ? AccountDid : "did:plc:someoneelse";
 
@@ -1400,7 +1474,8 @@ public class OAuthLoginResponseTests
         Assert.Equal(stateBeforeLogout, client.State);
     }
 
-    private static string CallbackData(string state) => $"?code=authorizationCode&state={state}&iss={Uri.EscapeDataString(Authority.TrimEnd('/'))}";
+    private static string CallbackData(string state, string? issuer = null) =>
+        $"?code=authorizationCode&state={state}&iss={Uri.EscapeDataString(issuer ?? Authority.TrimEnd('/'))}";
 
     private static object? GetPrivateField(OAuthClient client, string name) =>
         typeof(OAuthClient).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(client);
@@ -1535,11 +1610,17 @@ public class OAuthLoginResponseTests
 
         internal Uri Pds { get; set; } = s_service;
 
+        internal int DidDocumentRequests { get; private set; }
+
         internal string? DocumentSubject { get; set; }
 
         internal string ClaimedHandle { get; set; } = DomainName;
 
         internal string MetadataAuthority { get; set; } = Authority;
+
+        internal string MetadataIssuer { get; set; } = Authority.TrimEnd('/');
+
+        internal string? AuthorizationMetadataPath { get; private set; }
 
         internal string? ResourceMetadataBody { get; set; }
 
@@ -1595,6 +1676,8 @@ public class OAuthLoginResponseTests
 
         internal string? RequestedClientId { get; private set; }
 
+        internal string? LoginHint { get; private set; }
+
         internal string? TokenRequestedClientId { get; private set; }
 
         internal string? RefreshRequestedScopes { get; private set; }
@@ -1624,10 +1707,14 @@ public class OAuthLoginResponseTests
         {
             HttpRequest request = context.Request;
             HttpResponse response = context.Response;
+            string authorityPath = new Uri(MetadataIssuer).AbsolutePath.TrimEnd('/');
+            string authorityBase = $"https://{DomainName}{authorityPath}";
+            string Endpoint(string name) => $"{authorityPath}/{name}";
 
             if (request.Path.Value?.StartsWith("/did:plc:", StringComparison.Ordinal) == true ||
                 request.Path == "/.well-known/did.json")
             {
+                DidDocumentRequests++;
                 response.ContentType = "application/json";
                 string did = DocumentSubject ?? TokenSubject;
                 await response.WriteAsync($$"""
@@ -1642,7 +1729,7 @@ public class OAuthLoginResponseTests
                 return;
             }
 
-            switch (request.Path)
+            switch (request.Path.Value)
             {
                 case "/.well-known/oauth-protected-resource":
                     ResourceMetadataRequests++;
@@ -1657,16 +1744,17 @@ public class OAuthLoginResponseTests
                     await response.WriteAsync(ResourceMetadataBody ?? $$"""{"authorization_servers":["{{MetadataAuthority}}"]}""");
                     return;
 
-                case "/.well-known/oauth-authorization-server":
+                case var _ when request.Path.Value?.Contains("/.well-known/oauth-authorization-server", StringComparison.Ordinal) == true:
+                    AuthorizationMetadataPath = request.Path.Value;
                     response.ContentType = "application/json";
                     await response.WriteAsync($$"""
                         {
-                          "issuer": "https://{{DomainName}}",
-                          "authorization_endpoint": "https://{{DomainName}}/authorize",
-                          "token_endpoint": "https://{{DomainName}}/token",
-                          "pushed_authorization_request_endpoint": "https://{{DomainName}}/par",
-                          "end_session_endpoint": "https://{{DomainName}}/logout",
-                          "jwks_uri": "https://{{DomainName}}/jwks",
+                          "issuer": "{{MetadataIssuer}}",
+                          "authorization_endpoint": "{{authorityBase}}/authorize",
+                          "token_endpoint": "{{authorityBase}}/token",
+                          "pushed_authorization_request_endpoint": "{{authorityBase}}/par",
+                          "end_session_endpoint": "{{authorityBase}}/logout",
+                          "jwks_uri": "{{authorityBase}}/jwks",
                           "response_types_supported": [ "code" ],
                           "dpop_signing_alg_values_supported": {{DPoPAlgorithms}},
                           "token_endpoint_auth_signing_alg_values_supported": {{ClientSigningAlgorithms}},
@@ -1676,18 +1764,19 @@ public class OAuthLoginResponseTests
                         """);
                     return;
 
-                case "/jwks":
+                case var path when path == Endpoint("jwks"):
                     response.ContentType = "application/json";
                     await response.WriteAsync($$"""{"keys":[{{s_signingKeyJson}}]}""");
                     return;
 
-                case "/par" when request.Method == HttpMethod.Post.Method:
+                case var path when path == Endpoint("par") && request.Method == HttpMethod.Post.Method:
                     IFormCollection form = await request.ReadFormAsync();
                     RequestedScopes = form["scope"].ToString();
                     ParClientAssertion = form["client_assertion"].ToString();
                     ParRedirectUri = form["redirect_uri"].ToString();
                     ParCodeChallenge = form["code_challenge"].ToString();
                     RequestedClientId = form["client_id"].ToString();
+                    LoginHint = form["login_hint"].ToString();
                     if (ChallengeNonce && await ChallengeOrRejectAssertion(context, ParClientAssertion, "par"))
                     {
                         return;
@@ -1699,7 +1788,7 @@ public class OAuthLoginResponseTests
                     await response.WriteAsync("""{"request_uri":"urn:ietf:params:oauth:request_uri:test","expires_in":90}""");
                     return;
 
-                case "/token" when request.Method == HttpMethod.Post.Method:
+                case var path when path == Endpoint("token") && request.Method == HttpMethod.Post.Method:
                     if (GateTokenRequests)
                     {
                         TokenEntered.TrySetResult();

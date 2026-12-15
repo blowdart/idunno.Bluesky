@@ -67,6 +67,27 @@ internal sealed class OAuthIdentityValidator(
     }
 
     /// <summary>
+    /// Validates an authorization-server issuer identifier, which may include a path.
+    /// </summary>
+    internal void ValidateIssuer(Uri uri)
+    {
+        if (!uri.IsAbsoluteUri ||
+            (uri.Scheme != Uri.UriSchemeHttps && !(allowInsecureProtocols && uri.Scheme == Uri.UriSchemeHttp)) ||
+            !string.IsNullOrEmpty(uri.UserInfo) ||
+            !string.IsNullOrEmpty(uri.Query) ||
+            !string.IsNullOrEmpty(uri.Fragment))
+        {
+            throw new OAuthException("The authorization-server issuer is not a permitted URI.");
+        }
+    }
+
+    /// <summary>
+    /// Gets the issuer identifier represented by a URI, preserving any non-root path.
+    /// </summary>
+    internal static string GetIssuerIdentifier(Uri uri) =>
+        uri.AbsolutePath == "/" ? uri.GetLeftPart(UriPartial.Authority) : uri.GetLeftPart(UriPartial.Path);
+
+    /// <summary>
     /// Resolves the DID document and checks the account's declared PDS and authorization server.
     /// </summary>
     private async Task<(DidDocument Document, Uri Pds, Uri Authority)> Resolve(
@@ -130,7 +151,7 @@ internal sealed class OAuthIdentityValidator(
                 throw new OAuthException("The PDS protected-resource metadata has no valid authorization server.");
             }
 
-            ValidateOrigin(authority);
+            ValidateIssuer(authority);
 
             return (document, pds, authority);
         }

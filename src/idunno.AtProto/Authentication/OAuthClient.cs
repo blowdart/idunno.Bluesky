@@ -187,7 +187,7 @@ public class OAuthClient
 
             Uri expectedAuthority = ParseLoginStateUri(value.ExpectedAuthority, nameof(OAuthLoginState.ExpectedAuthority));
             Uri? expectedService = value.ExpectedService is null ? null : ParseLoginStateUri(value.ExpectedService, nameof(OAuthLoginState.ExpectedService));
-            CreateIdentityValidator().ValidateOrigin(expectedAuthority);
+            CreateIdentityValidator().ValidateIssuer(expectedAuthority);
             if (expectedService is not null)
             {
                 CreateIdentityValidator().ValidateOrigin(expectedService);
@@ -203,7 +203,7 @@ public class OAuthClient
                 expectedDid is not null && expectedService is not null;
             bool serverBinding = string.Equals(value.IdentityBindingKind, "server", StringComparison.Ordinal) &&
                 expectedDid is null;
-            if (!string.Equals(value.ExpectedIssuer, expectedAuthority.GetLeftPart(UriPartial.Authority), StringComparison.Ordinal) ||
+            if (!string.Equals(value.ExpectedIssuer, OAuthIdentityValidator.GetIssuerIdentifier(expectedAuthority), StringComparison.Ordinal) ||
                 (!identifierBinding && !serverBinding))
             {
                 throw new OAuthException("The saved OAuth login state contains invalid identity binding.");
@@ -376,6 +376,7 @@ public class OAuthClient
             clientId: clientId,
             scopes: scopes,
             identifier: handle,
+            resolvedIdentity: null,
             uriExtraParameters: uriExtraParameters,
             stateExtraProperties: stateExtraProperties,
             cancellationToken: cancellationToken);
@@ -417,6 +418,7 @@ public class OAuthClient
             clientId: clientId,
             scopes: scopes,
             identifier: null,
+            resolvedIdentity: null,
             uriExtraParameters: uriExtraParameters,
             stateExtraProperties: stateExtraProperties,
             cancellationToken: cancellationToken);
@@ -447,7 +449,7 @@ public class OAuthClient
     {
         ArgumentNullException.ThrowIfNull(did);
 
-        (_, Uri service, Uri authority) = await CreateIdentityValidator().ResolveIdentifier(did, cancellationToken).ConfigureAwait(false);
+        (Did resolvedDid, Uri service, Uri authority) = await CreateIdentityValidator().ResolveIdentifier(did, cancellationToken).ConfigureAwait(false);
 
         return await BuildOAuth2LoginUriCore(
             service: service,
@@ -455,7 +457,8 @@ public class OAuthClient
             returnUri: returnUri,
             clientId: clientId,
             scopes: scopes,
-            identifier: did,
+            identifier: resolvedDid,
+            resolvedIdentity: (resolvedDid, service, authority),
             uriExtraParameters: uriExtraParameters,
             stateExtraProperties: stateExtraProperties,
             cancellationToken: cancellationToken).ConfigureAwait(false);
@@ -471,13 +474,14 @@ public class OAuthClient
         string? clientId,
         IEnumerable<string>? scopes,
         AtIdentifier? identifier,
+        (Did Did, Uri Pds, Uri Authority)? resolvedIdentity,
         IEnumerable<KeyValuePair<string, string>>? uriExtraParameters,
         IDictionary<string, string>? stateExtraProperties,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(authority);
         ArgumentNullException.ThrowIfNull(returnUri);
-        CreateIdentityValidator().ValidateOrigin(authority);
+        CreateIdentityValidator().ValidateIssuer(authority);
         if (service is not null)
         {
             CreateIdentityValidator().ValidateOrigin(service);
@@ -499,10 +503,29 @@ public class OAuthClient
         string scopeString = string.Join(" ", requestedScopes.Where(s => !string.IsNullOrEmpty(s)));
 
         Did? expectedDid = null;
-        if (identifier is not null)
+        if (resolvedIdentity is { } verifiedIdentity)
+        {
+            if (identifier is not Did identifierDid ||
+                identifierDid != verifiedIdentity.Did ||
+                service != verifiedIdentity.Pds ||
+                !string.Equals(
+                    OAuthIdentityValidator.GetIssuerIdentifier(authority),
+                    OAuthIdentityValidator.GetIssuerIdentifier(verifiedIdentity.Authority),
+                    StringComparison.Ordinal))
+            {
+                throw new OAuthException("The account's PDS or authorization server does not match the requested endpoints.");
+            }
+
+            expectedDid = verifiedIdentity.Did;
+        }
+        else if (identifier is not null)
         {
             (Did did, Uri pds, Uri resolvedAuthority) = await CreateIdentityValidator().ResolveIdentifier(identifier, cancellationToken, service).ConfigureAwait(false);
-            if (service != pds || authority != resolvedAuthority)
+            if (service != pds ||
+                !string.Equals(
+                    OAuthIdentityValidator.GetIssuerIdentifier(authority),
+                    OAuthIdentityValidator.GetIssuerIdentifier(resolvedAuthority),
+                    StringComparison.Ordinal))
             {
                 throw new OAuthException("The account's PDS or authorization server does not match the requested endpoints.");
             }
@@ -511,7 +534,7 @@ public class OAuthClient
         }
 
         DiscoveryDocumentResponse metadata = await GetAuthorizationMetadata(authority, cancellationToken).ConfigureAwait(false);
-        if (!string.Equals(metadata.Issuer, authority.GetLeftPart(UriPartial.Authority), StringComparison.Ordinal))
+        if (!string.Equals(metadata.Issuer, OAuthIdentityValidator.GetIssuerIdentifier(authority), StringComparison.Ordinal))
         {
             throw new OAuthException("The authorization server metadata issuer does not match its origin.");
         }
@@ -756,7 +779,10 @@ public class OAuthClient
             {
                 (Uri resolvedService, Uri resolvedAuthority) = await CreateIdentityValidator().ResolveSubject(did, expectedService, cancellationToken).ConfigureAwait(false);
                 if ((expectedService is not null && expectedService != resolvedService) ||
-                    expectedAuthority != resolvedAuthority)
+                    !string.Equals(
+                        OAuthIdentityValidator.GetIssuerIdentifier(expectedAuthority),
+                        OAuthIdentityValidator.GetIssuerIdentifier(resolvedAuthority),
+                        StringComparison.Ordinal))
                 {
                     throw new OAuthException("The authorized account's PDS or authorization server does not match the login.");
                 }
