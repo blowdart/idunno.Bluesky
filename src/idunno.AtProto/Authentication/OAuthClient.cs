@@ -35,8 +35,6 @@ namespace idunno.AtProto.Authentication;
 /// </remarks>
 public class OAuthClient
 {
-    const string OAuthDiscoveryDocumentEndpoint = ".well-known/oauth-authorization-server";
-
     /// <summary>
     /// The token type an authorization server issues for a DPoP bound access token.
     /// </summary>
@@ -253,10 +251,11 @@ public class OAuthClient
         CancellationToken cancellationToken)
     {
         policy.Authority = OAuthIdentityValidator.GetIssuerIdentifier(authority);
-        policy.DiscoveryDocumentPath = GetAuthorizationMetadataPath(authority);
+        Uri metadataUri = OAuthIdentityValidator.GetAuthorizationMetadataUri(authority);
+        policy.DiscoveryDocumentPath = OAuthIdentityValidator.GetAuthorizationMetadataPath(authority);
         using DiscoveryDocumentRequest request = new()
         {
-            Address = authority.GetLeftPart(UriPartial.Authority),
+            Address = metadataUri.GetLeftPart(UriPartial.Authority),
             Policy = policy
         };
         DiscoveryDocumentResponse metadata = await httpClient.GetDiscoveryDocumentAsync(request, cancellationToken).ConfigureAwait(false);
@@ -282,24 +281,14 @@ public class OAuthClient
     }
 
     /// <summary>
-    /// Gets the RFC 8414 discovery path for an authorization-server issuer.
-    /// </summary>
-    private static string GetAuthorizationMetadataPath(Uri authority)
-    {
-        string issuerPath = authority.AbsolutePath.TrimStart('/');
-        return issuerPath.Length == 0
-            ? OAuthDiscoveryDocumentEndpoint
-            : $"{OAuthDiscoveryDocumentEndpoint}/{issuerPath}";
-    }
-
-    /// <summary>
     /// Configures discovery to request metadata from the issuer's RFC 8414 location while validating its original issuer identifier.
     /// </summary>
     private static void ConfigureOidcDiscovery(OidcClientOptions oidcOptions, Uri authority)
     {
-        oidcOptions.Authority = authority.GetLeftPart(UriPartial.Authority);
+        Uri metadataUri = OAuthIdentityValidator.GetAuthorizationMetadataUri(authority);
+        oidcOptions.Authority = metadataUri.GetLeftPart(UriPartial.Authority);
         oidcOptions.Policy.Discovery.Authority = OAuthIdentityValidator.GetIssuerIdentifier(authority);
-        oidcOptions.Policy.Discovery.DiscoveryDocumentPath = GetAuthorizationMetadataPath(authority);
+        oidcOptions.Policy.Discovery.DiscoveryDocumentPath = OAuthIdentityValidator.GetAuthorizationMetadataPath(authority);
     }
 
     /// <summary>

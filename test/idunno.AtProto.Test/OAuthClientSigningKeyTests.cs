@@ -307,7 +307,8 @@ public class OAuthClientSigningKeyTests
     [Theory]
     [InlineData("https://auth.example.com", "https://auth.example.com")]
     [InlineData("https://auth.example.com/", "https://auth.example.com")]
-    [InlineData("https://auth.example.com:8443/oauth/", "https://auth.example.com:8443")]
+    [InlineData("https://auth.example.com/tenant", "https://auth.example.com/tenant")]
+    [InlineData("https://auth.example.com:8443/oauth/", "https://auth.example.com:8443/oauth/")]
     public void CreateClientAssertionProducesAVerifiableEs256Jwt(string authority, string expectedAudience)
     {
         using ECDsa ecdsa = ECDsa.Create(ECCurve.NamedCurves.nistP256);

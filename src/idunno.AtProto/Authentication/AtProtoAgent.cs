@@ -2650,19 +2650,22 @@ public partial class AtProtoAgent
     /// <summary>
     /// Resolves the token endpoint <see cref="Uri"/> for the specified <paramref name="authorizationServer"/>.
     /// </summary>
-    /// <param name="authorizationServer">The <see cref="Uri"/> of the the authorization server whose token endpoint uri should be retrieved.</param>
+    /// <param name="authorizationServer">The <see cref="Uri"/> of the authorization server whose token endpoint URI should be retrieved.</param>
     /// <param name="cancellationToken">A cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
     /// <returns>The task object representing the asynchronous operation.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="authorizationServer"/> is <see langword="null"/>.</exception>
+    /// <exception cref="OAuthException">The authorization-server issuer is not permitted by the configured transport policy.</exception>
     public async Task<Uri?> GetTokenEndpoint(Uri authorizationServer, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(authorizationServer);
+        OAuthIdentityValidator.ValidateIssuer(authorizationServer, Options?.OAuthOptions?.AllowInsecureProtocolsOnTheWire == true);
 
         Uri? tokenEndpoint = null;
 
         if (!cancellationToken.IsCancellationRequested)
         {
-            using (Stream responseStream = await HttpClient.GetStreamAsync(new Uri($"https://{authorizationServer.Host}/.well-known/oauth-authorization-server"), cancellationToken).ConfigureAwait(false))
+            Uri metadataUri = OAuthIdentityValidator.GetAuthorizationMetadataUri(authorizationServer);
+            using (Stream responseStream = await HttpClient.GetStreamAsync(metadataUri, cancellationToken).ConfigureAwait(false))
             using (JsonDocument protectedResultMetadata = await JsonDocument.ParseAsync(responseStream, cancellationToken: cancellationToken).ConfigureAwait(false))
             {
                 if (!cancellationToken.IsCancellationRequested && protectedResultMetadata is not null)
@@ -2683,34 +2686,37 @@ public partial class AtProtoAgent
     /// <summary>
     /// Resolves the revocation endpoint <see cref="Uri"/> for the specified <paramref name="authorizationServer"/>.
     /// </summary>
-    /// <param name="authorizationServer">The <see cref="Uri"/> of the the authorization server whose token endpoint uri should be retrieved.</param>
+    /// <param name="authorizationServer">The <see cref="Uri"/> of the authorization server whose revocation endpoint URI should be retrieved.</param>
     /// <param name="cancellationToken">A cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
     /// <returns>The task object representing the asynchronous operation.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="authorizationServer"/> is <see langword="null"/>.</exception>
+    /// <exception cref="OAuthException">The authorization-server issuer is not permitted by the configured transport policy.</exception>
     public async Task<Uri?> GetRevocationEndpoint(Uri authorizationServer, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(authorizationServer);
+        OAuthIdentityValidator.ValidateIssuer(authorizationServer, Options?.OAuthOptions?.AllowInsecureProtocolsOnTheWire == true);
 
-        Uri? tokenEndpoint = null;
+        Uri? revocationEndpoint = null;
 
         if (!cancellationToken.IsCancellationRequested)
         {
-            using (Stream responseStream = await HttpClient.GetStreamAsync(new Uri($"https://{authorizationServer.Host}/.well-known/oauth-authorization-server"), cancellationToken).ConfigureAwait(false))
+            Uri metadataUri = OAuthIdentityValidator.GetAuthorizationMetadataUri(authorizationServer);
+            using (Stream responseStream = await HttpClient.GetStreamAsync(metadataUri, cancellationToken).ConfigureAwait(false))
             using (JsonDocument protectedResultMetadata = await JsonDocument.ParseAsync(responseStream, cancellationToken: cancellationToken).ConfigureAwait(false))
             {
                 if (!cancellationToken.IsCancellationRequested && protectedResultMetadata is not null)
                 {
-                    string? tokenEndpointValue = protectedResultMetadata.RootElement.GetProperty("revocation_endpoint").GetString();
+                    string? revocationEndpointValue = protectedResultMetadata.RootElement.GetProperty("revocation_endpoint").GetString();
 
-                    if (!cancellationToken.IsCancellationRequested && !string.IsNullOrWhiteSpace(tokenEndpointValue))
+                    if (!cancellationToken.IsCancellationRequested && !string.IsNullOrWhiteSpace(revocationEndpointValue))
                     {
-                        tokenEndpoint = new Uri(tokenEndpointValue);
+                        revocationEndpoint = new Uri(revocationEndpointValue);
                     }
                 }
             }
         }
 
-        return tokenEndpoint;
+        return revocationEndpoint;
     }
 
     /// <summary>

@@ -39,6 +39,7 @@
 * An `ExpiredToken` response, or an OAuth `401 Unauthorized` response carrying a `WWW-Authenticate: DPoP error="invalid_token"` challenge, can trigger a credential refresh. The original request is not replayed; its result includes the refresh outcome. Credential persistence can be awaited through `CredentialsUpdatedAsync`.
 * `AtProtoAgent.RefreshCredentials(AtProtoCredential, Did?, CancellationToken)` accepts the DID saved alongside a `RefreshCredential` or `DPoPRefreshCredential`. When it is supplied, credentials the server issues for a different account, or without identifying the account, are rejected before the agent's credentials are replaced or `CredentialsUpdatedAsync` is invoked.
 * OAuth login verifies the authorized DID against the account or the DID document's PDS and authorization server. Authority-only and DID-based login entry points support discovery for issuers with path components without decoding access tokens.
+* Confidential-client assertions use the complete authorization-server issuer as their audience, and token/revocation metadata discovery preserves issuer paths and ports.
 
 ### 🟢 Changed
 

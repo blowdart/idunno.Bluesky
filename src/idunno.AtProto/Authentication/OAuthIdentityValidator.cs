@@ -20,6 +20,8 @@ internal sealed class OAuthIdentityValidator(
     int maximumWellKnownResponseSize,
     bool allowInsecureProtocols)
 {
+    private const string OAuthDiscoveryDocumentEndpoint = "/.well-known/oauth-authorization-server";
+
     /// <summary>
     /// Resolves an account identifier and verifies a handle against the resulting DID document.
     /// </summary>
@@ -71,6 +73,14 @@ internal sealed class OAuthIdentityValidator(
     /// </summary>
     internal void ValidateIssuer(Uri uri)
     {
+        ValidateIssuer(uri, allowInsecureProtocols);
+    }
+
+    /// <summary>
+    /// Validates an authorization-server issuer identifier against the permitted transport policy.
+    /// </summary>
+    internal static void ValidateIssuer(Uri uri, bool allowInsecureProtocols)
+    {
         if (!uri.IsAbsoluteUri ||
             (uri.Scheme != Uri.UriSchemeHttps && !(allowInsecureProtocols && uri.Scheme == Uri.UriSchemeHttp)) ||
             !string.IsNullOrEmpty(uri.UserInfo) ||
@@ -80,6 +90,22 @@ internal sealed class OAuthIdentityValidator(
             throw new OAuthException("The authorization-server issuer is not a permitted URI.");
         }
     }
+
+    /// <summary>
+    /// Gets the RFC 8414 metadata URI for an authorization-server issuer.
+    /// </summary>
+    internal static Uri GetAuthorizationMetadataUri(Uri issuer)
+    {
+        string issuerPath = issuer.AbsolutePath.TrimEnd('/');
+        string metadataUri = $"{issuer.GetLeftPart(UriPartial.Authority)}{OAuthDiscoveryDocumentEndpoint}{issuerPath}";
+        return new Uri(metadataUri, UriKind.Absolute);
+    }
+
+    /// <summary>
+    /// Gets the RFC 8414 discovery path for an authorization-server issuer.
+    /// </summary>
+    internal static string GetAuthorizationMetadataPath(Uri issuer) =>
+        GetAuthorizationMetadataUri(issuer).AbsolutePath.TrimStart('/');
 
     /// <summary>
     /// Gets the issuer identifier represented by a URI, preserving any non-root path.

@@ -150,6 +150,67 @@ public class OAuthLoginResponseTests
         Assert.Equal("/.well-known/oauth-authorization-server/tenant", server.AuthorizationMetadataPath);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ConfidentialPathIssuerUsesFullIssuerInClientAssertions(bool restoreState)
+    {
+        string issuer = $"https://{DomainName}/tenant";
+        Uri authority = new(issuer);
+        LoginTestServer server = new()
+        {
+            MetadataAuthority = issuer,
+            MetadataIssuer = issuer,
+            IssueOpaqueAccessToken = true
+        };
+        using ECDsa key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        OAuthOptions options = new(ClientId, s_returnUri)
+        {
+            ClientSigningKey = OAuthClientSigningKey.FromPem(key.ExportPkcs8PrivateKeyPem(), "active")
+        };
+        OAuthClient client = CreateClient(server, options);
+
+        await client.BuildOAuth2LoginUriFromAuthority(authority, s_returnUri, cancellationToken: TestContext.Current.CancellationToken);
+        OAuthLoginState state = OAuthLoginState.FromJson(client.State!.ToJson())!;
+        DPoPAccessCredentials? credentials = restoreState
+            ? await CreateClient(server, options).ProcessOAuth2Response(
+                state,
+                CallbackData(state.State, issuer),
+                TestContext.Current.CancellationToken)
+            : await client.ProcessOAuth2LoginResponse(
+                CallbackData(state.State, issuer),
+                cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.NotNull(credentials);
+        Assert.Equal(issuer, new JsonWebToken(server.ParClientAssertion!).Audiences.Single());
+        Assert.Equal(issuer, new JsonWebToken(server.TokenClientAssertion!).Audiences.Single());
+
+        DPoPAccessCredentials? refreshed = await CreateClient(server, options).RefreshCredentials(
+            new DPoPRefreshCredential(credentials),
+            authority,
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.NotNull(refreshed);
+        Assert.Equal(issuer, new JsonWebToken(server.TokenClientAssertion!).Audiences.Single());
+    }
+
+    [Fact]
+    public async Task TokenAndRevocationEndpointDiscoveryPreserveIssuerPathAndPort()
+    {
+        string issuer = $"https://{DomainName}:8443/tenant";
+        LoginTestServer server = new() { MetadataIssuer = issuer };
+        using AtProtoAgent agent = new(s_service, new TestHttpClientFactory(server.TestServer));
+        Uri authority = new(issuer);
+
+        Assert.Equal(
+            new Uri($"{issuer}/token"),
+            await agent.GetTokenEndpoint(authority, TestContext.Current.CancellationToken));
+        Assert.Equal(
+            new Uri($"{issuer}/revoke"),
+            await agent.GetRevocationEndpoint(authority, TestContext.Current.CancellationToken));
+        Assert.Equal("/.well-known/oauth-authorization-server/tenant", server.AuthorizationMetadataPath);
+    }
+
     [Fact]
     public async Task ServerStartedLoginRejectsDifferentAuthorizationServerPaths()
     {
@@ -1716,8 +1777,9 @@ public class OAuthLoginResponseTests
         {
             HttpRequest request = context.Request;
             HttpResponse response = context.Response;
-            string authorityPath = new Uri(MetadataIssuer).AbsolutePath.TrimEnd('/');
-            string authorityBase = $"https://{DomainName}{authorityPath}";
+            Uri metadataIssuer = new(MetadataIssuer);
+            string authorityPath = metadataIssuer.AbsolutePath.TrimEnd('/');
+            string authorityBase = $"{metadataIssuer.GetLeftPart(UriPartial.Authority)}{authorityPath}";
             string metadataPath = $"/.well-known/oauth-authorization-server{authorityPath}";
             string Endpoint(string name) => $"{authorityPath}/{name}";
 
@@ -1762,6 +1824,7 @@ public class OAuthLoginResponseTests
                           "issuer": "{{MetadataIssuer}}",
                           "authorization_endpoint": "{{authorityBase}}/authorize",
                           "token_endpoint": "{{authorityBase}}/token",
+                          "revocation_endpoint": "{{authorityBase}}/revoke",
                           "pushed_authorization_request_endpoint": "{{authorityBase}}/par",
                           "end_session_endpoint": "{{authorityBase}}/logout",
                           "jwks_uri": "{{authorityBase}}/jwks",
@@ -1787,6 +1850,11 @@ public class OAuthLoginResponseTests
                     ParCodeChallenge = form["code_challenge"].ToString();
                     RequestedClientId = form["client_id"].ToString();
                     LoginHint = form["login_hint"].ToString();
+                    if (!await ValidateClientAssertionAudience(context, ParClientAssertion))
+                    {
+                        return;
+                    }
+
                     if (ChallengeNonce && await ChallengeOrRejectAssertion(context, ParClientAssertion, "par"))
                     {
                         return;
@@ -1826,6 +1894,11 @@ public class OAuthLoginResponseTests
                     TokenClientAssertion = tokenForm["client_assertion"].ToString();
                     TokenRedirectUri = tokenForm["redirect_uri"].ToString();
                     TokenCodeVerifier = tokenForm["code_verifier"].ToString();
+                    if (!await ValidateClientAssertionAudience(context, TokenClientAssertion))
+                    {
+                        return;
+                    }
+
                     if (ChallengeNonce && await ChallengeOrRejectAssertion(context, TokenClientAssertion, tokenForm["grant_type"].ToString()))
                     {
                         return;
@@ -1906,6 +1979,26 @@ public class OAuthLoginResponseTests
                 return true;
             }
 
+            return false;
+        }
+
+        private async Task<bool> ValidateClientAssertionAudience(HttpContext context, string assertion)
+        {
+            if (string.IsNullOrEmpty(assertion))
+            {
+                return true;
+            }
+
+            JsonWebToken clientAssertion = new(assertion);
+            if (clientAssertion.TryGetClaim("aud", out Claim? audience) &&
+                string.Equals(audience.Value, MetadataIssuer, StringComparison.Ordinal))
+            {
+                return true;
+            }
+
+            context.Response.StatusCode = StatusCodes.Status400BadRequest;
+            context.Response.ContentType = "application/json";
+            await context.Response.WriteAsync("""{"error":"invalid_client","error_description":"Invalid client assertion audience"}""");
             return false;
         }
 
