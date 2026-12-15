@@ -16,6 +16,14 @@ public class OAuthTransportSsrfTests
     private const string Authority = "https://192.0.2.1";
     private const string TokenEndpoint = "https://192.0.2.1/token";
 
+    [Theory]
+    [InlineData("https://auth.example/tenant")]
+    [InlineData("https://auth.example/tenant/")]
+    public void IssuerValidationRejectsPathComponents(string issuer)
+    {
+        Assert.Throws<OAuthException>(() => OAuthIdentityValidator.ValidateIssuer(new Uri(issuer), allowInsecureProtocols: false));
+    }
+
     [Fact]
     public async Task RefreshRejectsTokenEndpointInReservedAddressRange()
     {

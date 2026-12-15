@@ -2320,29 +2320,21 @@ public partial class AtProtoAgent
         allowInsecureProtocols = allowInsecureProtocols || Options.OAuthOptions.AllowInsecureProtocols;
         allowLoopback = allowLoopback || Options.OAuthOptions.AllowLoopback;
 
-        Did? did = await ResolveHandle(handle, cancellationToken).ConfigureAwait(false) ?? throw new OAuthException("Could not resolve DID");
-        Uri? pds = await ResolvePds(did, cancellationToken).ConfigureAwait(false) ?? throw new OAuthException($"Could not resolve PDS for {did}.");
+        (Did did, Uri pds, Uri authorizationServer) = await oAuthClient.ResolveIdentifier(
+            identifier: handle,
+            cancellationToken: cancellationToken,
+            validatePds: validatePds,
+            validateAuthorizationServer: validateAuthorizationServer,
+            allowInsecureProtocolsForDiscovery: allowInsecureProtocols,
+            allowLoopback: allowLoopback).ConfigureAwait(false);
 
-        if (validatePds is not null &&
-            !await validatePds.Invoke(pds, allowInsecureProtocols, allowLoopback, LoggerFactory, cancellationToken).ConfigureAwait(false))
-        {
-            throw new OAuthException($"The discovered PDS {pds} did not pass validation.");
-        }
-
-        Uri? authorizationServer = await ResolveAuthorizationServer(pds, cancellationToken).ConfigureAwait(false) ?? throw new OAuthException($"Could not discover authorization server for {handle}.");
-
-        if (validateAuthorizationServer is not null &&
-            !await validateAuthorizationServer.Invoke(authorizationServer, allowInsecureProtocols, allowLoopback, LoggerFactory, cancellationToken).ConfigureAwait(false))
-        {
-            throw new OAuthException($"The discovered authorization server {authorizationServer} did not pass validation.");
-        }
-
-        return await oAuthClient.BuildOAuth2LoginUri(
+        return await oAuthClient.BuildOAuth2LoginUriForResolvedIdentity(
             service: pds,
-            returnUri: returnUri,
             authority: authorizationServer,
-            scopes: scopes,
+            returnUri: returnUri,
             handle: handle,
+            resolvedIdentity: (did, pds, authorizationServer),
+            scopes: scopes,
             uriExtraParameters: uriExtraParameters,
             stateExtraProperties: stateExtraProperties,
             cancellationToken: cancellationToken).ConfigureAwait(false);

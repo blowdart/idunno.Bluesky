@@ -28,7 +28,11 @@ internal sealed class OAuthIdentityValidator(
     internal async Task<(Did Did, Uri Pds, Uri Authority)> ResolveIdentifier(
         AtIdentifier identifier,
         CancellationToken cancellationToken,
-        Uri? expectedPds = null)
+        Uri? expectedPds = null,
+        Func<Uri, bool, bool, ILoggerFactory?, CancellationToken, Task<bool>>? validatePds = null,
+        Func<Uri, bool, bool, ILoggerFactory?, CancellationToken, Task<bool>>? validateAuthorizationServer = null,
+        bool allowInsecureProtocolsForDiscovery = false,
+        bool allowLoopback = false)
     {
         using HttpClient transport = new(createHandler());
         using HttpClient client = configureClient(transport);
@@ -46,7 +50,15 @@ internal sealed class OAuthIdentityValidator(
             _ => throw new OAuthException("The account identifier is not a handle or DID.")
         };
 
-        (DidDocument document, Uri pds, Uri authority) = await Resolve(did, client, expectedPds, cancellationToken).ConfigureAwait(false);
+        (DidDocument document, Uri pds, Uri authority) = await Resolve(
+            did: did,
+            client: client,
+            expectedPds: expectedPds,
+            cancellationToken: cancellationToken,
+            validatePds: validatePds,
+            validateAuthorizationServer: validateAuthorizationServer,
+            allowInsecureProtocolsForDiscovery: allowInsecureProtocolsForDiscovery,
+            allowLoopback: allowLoopback).ConfigureAwait(false);
 
         if (identifier is Handle expectedHandle && GetClaimedHandle(document) != expectedHandle)
         {
@@ -69,7 +81,7 @@ internal sealed class OAuthIdentityValidator(
     }
 
     /// <summary>
-    /// Validates an authorization-server issuer identifier, which may include a path.
+    /// Validates an AT Protocol authorization-server issuer identifier.
     /// </summary>
     internal void ValidateIssuer(Uri uri)
     {
@@ -84,10 +96,12 @@ internal sealed class OAuthIdentityValidator(
         if (!uri.IsAbsoluteUri ||
             (uri.Scheme != Uri.UriSchemeHttps && !(allowInsecureProtocols && uri.Scheme == Uri.UriSchemeHttp)) ||
             !string.IsNullOrEmpty(uri.UserInfo) ||
+            uri.AbsolutePath != "/" ||
             !string.IsNullOrEmpty(uri.Query) ||
             !string.IsNullOrEmpty(uri.Fragment))
         {
-            throw new OAuthException("The authorization-server issuer is not a permitted URI.");
+            // AT Protocol OAuth issuers are HTTPS origins without paths; see https://atproto.com/specs/oauth#server-metadata.
+            throw new OAuthException("The authorization-server issuer is not a permitted origin.");
         }
     }
 
@@ -108,7 +122,7 @@ internal sealed class OAuthIdentityValidator(
         GetAuthorizationMetadataUri(issuer).AbsolutePath.TrimStart('/');
 
     /// <summary>
-    /// Gets the issuer identifier represented by a URI, preserving any non-root path.
+    /// Gets the exact issuer identifier represented by a URI without discarding any path.
     /// </summary>
     internal static string GetIssuerIdentifier(Uri uri) =>
         uri.AbsolutePath == "/" ? uri.GetLeftPart(UriPartial.Authority) : uri.GetLeftPart(UriPartial.Path);
@@ -120,7 +134,11 @@ internal sealed class OAuthIdentityValidator(
         Did did,
         HttpClient client,
         Uri? expectedPds,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        Func<Uri, bool, bool, ILoggerFactory?, CancellationToken, Task<bool>>? validatePds = null,
+        Func<Uri, bool, bool, ILoggerFactory?, CancellationToken, Task<bool>>? validateAuthorizationServer = null,
+        bool allowInsecureProtocolsForDiscovery = false,
+        bool allowLoopback = false)
     {
         DidDocument document = await IdentityResolution.ResolveDidDocumentAsync(
             did: did,
@@ -149,6 +167,18 @@ internal sealed class OAuthIdentityValidator(
             throw new OAuthException("The account's PDS does not match the expected service.");
         }
 
+        if (validatePds is not null &&
+            !await validatePds.Invoke(
+                pds,
+                allowInsecureProtocolsForDiscovery,
+                allowLoopback,
+                loggerFactory,
+                cancellationToken).ConfigureAwait(false))
+        {
+            throw new OAuthException($"The discovered PDS {pds} did not pass validation.");
+        }
+
+        (DidDocument Document, Uri Pds, Uri Authority) identity;
         try
         {
             using HttpResponseMessage response = await client.GetAsync(
@@ -178,8 +208,7 @@ internal sealed class OAuthIdentityValidator(
             }
 
             ValidateIssuer(authority);
-
-            return (document, pds, authority);
+            identity = (document, pds, authority);
         }
         catch (JsonException exception)
         {
@@ -189,6 +218,19 @@ internal sealed class OAuthIdentityValidator(
         {
             throw new OAuthException("The PDS protected-resource metadata could not be retrieved.", exception);
         }
+
+        if (validateAuthorizationServer is not null &&
+            !await validateAuthorizationServer.Invoke(
+                identity.Authority,
+                allowInsecureProtocolsForDiscovery,
+                allowLoopback,
+                loggerFactory,
+                cancellationToken).ConfigureAwait(false))
+        {
+            throw new OAuthException($"The discovered authorization server {identity.Authority} did not pass validation.");
+        }
+
+        return identity;
     }
 
     /// <summary>

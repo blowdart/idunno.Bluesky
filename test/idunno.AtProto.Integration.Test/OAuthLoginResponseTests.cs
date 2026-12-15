@@ -92,112 +92,26 @@ public class OAuthLoginResponseTests
     }
 
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(false, true)]
-    [InlineData(true, false)]
-    [InlineData(true, true)]
-    public async Task LoginSupportsPathBearingAuthorizationServerIssuers(bool didStarted, bool restoreState)
+    [InlineData("https://login.test.internal/tenant")]
+    [InlineData("https://login.test.internal/tenant/")]
+    public async Task AuthorityOnlyLoginRejectsPathBearingIssuer(string issuer)
     {
-        string issuer = $"https://{DomainName}/tenant";
-        Uri authority = new(issuer);
-        LoginTestServer server = new()
-        {
-            MetadataAuthority = issuer,
-            MetadataIssuer = issuer,
-            IssueOpaqueAccessToken = true
-        };
+        LoginTestServer server = new();
         OAuthClient client = CreateClient(server);
-        if (didStarted)
-        {
-            await client.BuildOAuth2LoginUriForDid(
-                new Did(AccountDid),
-                s_returnUri,
-                cancellationToken: TestContext.Current.CancellationToken);
-        }
-        else
-        {
-            await client.BuildOAuth2LoginUriFromAuthority(
-                authority,
-                s_returnUri,
-                cancellationToken: TestContext.Current.CancellationToken);
-        }
 
-        OAuthLoginState state = OAuthLoginState.FromJson(client.State!.ToJson())!;
-        Assert.Equal(issuer, state.ExpectedAuthority);
-        Assert.Equal(issuer, state.ExpectedIssuer);
-        Assert.Equal("/.well-known/oauth-authorization-server/tenant", server.AuthorizationMetadataPath);
+        await Assert.ThrowsAsync<OAuthException>(() => client.BuildOAuth2LoginUriFromAuthority(
+            new Uri(issuer),
+            s_returnUri,
+            cancellationToken: TestContext.Current.CancellationToken));
 
-        DPoPAccessCredentials? credentials = restoreState
-            ? await CreateClient(server).ProcessOAuth2Response(
-                state,
-                CallbackData(state.State, issuer),
-                TestContext.Current.CancellationToken)
-            : await client.ProcessOAuth2LoginResponse(
-                CallbackData(state.State, issuer),
-                cancellationToken: TestContext.Current.CancellationToken);
-
-        Assert.NotNull(credentials);
-        Assert.Equal(new Did(AccountDid), credentials.Did);
-        Assert.Equal(s_service, credentials.Service);
-
-        DPoPAccessCredentials? refreshed = await CreateClient(server).RefreshCredentials(
-            new DPoPRefreshCredential(credentials),
-            authority,
-            cancellationToken: TestContext.Current.CancellationToken);
-
-        Assert.NotNull(refreshed);
-        Assert.Equal("opaque-access-token", refreshed.AccessToken);
-        Assert.Equal("/.well-known/oauth-authorization-server/tenant", server.AuthorizationMetadataPath);
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task ConfidentialPathIssuerUsesFullIssuerInClientAssertions(bool restoreState)
-    {
-        string issuer = $"https://{DomainName}/tenant";
-        Uri authority = new(issuer);
-        LoginTestServer server = new()
-        {
-            MetadataAuthority = issuer,
-            MetadataIssuer = issuer,
-            IssueOpaqueAccessToken = true
-        };
-        using ECDsa key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
-        OAuthOptions options = new(ClientId, s_returnUri)
-        {
-            ClientSigningKey = OAuthClientSigningKey.FromPem(key.ExportPkcs8PrivateKeyPem(), "active")
-        };
-        OAuthClient client = CreateClient(server, options);
-
-        await client.BuildOAuth2LoginUriFromAuthority(authority, s_returnUri, cancellationToken: TestContext.Current.CancellationToken);
-        OAuthLoginState state = OAuthLoginState.FromJson(client.State!.ToJson())!;
-        DPoPAccessCredentials? credentials = restoreState
-            ? await CreateClient(server, options).ProcessOAuth2Response(
-                state,
-                CallbackData(state.State, issuer),
-                TestContext.Current.CancellationToken)
-            : await client.ProcessOAuth2LoginResponse(
-                CallbackData(state.State, issuer),
-                cancellationToken: TestContext.Current.CancellationToken);
-
-        Assert.NotNull(credentials);
-        Assert.Equal(issuer, new JsonWebToken(server.ParClientAssertion!).Audiences.Single());
-        Assert.Equal(issuer, new JsonWebToken(server.TokenClientAssertion!).Audiences.Single());
-
-        DPoPAccessCredentials? refreshed = await CreateClient(server, options).RefreshCredentials(
-            new DPoPRefreshCredential(credentials),
-            authority,
-            cancellationToken: TestContext.Current.CancellationToken);
-
-        Assert.NotNull(refreshed);
-        Assert.Equal(issuer, new JsonWebToken(server.TokenClientAssertion!).Audiences.Single());
+        Assert.Null(client.State);
+        Assert.Null(server.AuthorizationMetadataPath);
     }
 
     [Fact]
-    public async Task TokenAndRevocationEndpointDiscoveryPreserveIssuerPathAndPort()
+    public async Task TokenAndRevocationEndpointDiscoveryPreserveIssuerPort()
     {
-        string issuer = $"https://{DomainName}:8443/tenant";
+        string issuer = $"https://{DomainName}:8443";
         LoginTestServer server = new() { MetadataIssuer = issuer };
         using AtProtoAgent agent = new(s_service, new TestHttpClientFactory(server.TestServer));
         Uri authority = new(issuer);
@@ -208,13 +122,13 @@ public class OAuthLoginResponseTests
         Assert.Equal(
             new Uri($"{issuer}/revoke"),
             await agent.GetRevocationEndpoint(authority, TestContext.Current.CancellationToken));
-        Assert.Equal("/.well-known/oauth-authorization-server/tenant", server.AuthorizationMetadataPath);
+        Assert.Equal("/.well-known/oauth-authorization-server", server.AuthorizationMetadataPath);
     }
 
     [Fact]
-    public async Task ServerStartedLoginRejectsDifferentAuthorizationServerPaths()
+    public async Task ServerStartedLoginRejectsDifferentAuthorizationServers()
     {
-        string issuer = $"https://{DomainName}/tenant";
+        string issuer = $"https://{DomainName}";
         LoginTestServer server = new()
         {
             MetadataAuthority = issuer,
@@ -224,7 +138,7 @@ public class OAuthLoginResponseTests
         OAuthClient client = CreateClient(server);
         await client.BuildOAuth2LoginUriFromAuthority(new Uri(issuer), s_returnUri, cancellationToken: TestContext.Current.CancellationToken);
         string callback = CallbackData(client.State!.State, issuer);
-        server.MetadataAuthority = $"https://{DomainName}/another-tenant";
+        server.MetadataAuthority = "https://another-login.test.internal";
 
         await Assert.ThrowsAsync<OAuthException>(() =>
             client.ProcessOAuth2LoginResponse(callback, cancellationToken: TestContext.Current.CancellationToken));
@@ -379,6 +293,59 @@ public class OAuthLoginResponseTests
 
         Assert.NotNull(credentials);
         Assert.Equal(new Did(AccountDid), credentials.Did);
+    }
+
+    [Fact]
+    public async Task AgentHandleStartedLoginResolvesTheIdentityOnlyOnce()
+    {
+        using TestDns dns = TestDns.WithTextRecordsFor(DomainName, $"did={AccountDid}");
+        LoginTestServer server = new();
+        OAuthOptions options = new(ClientId, s_returnUri);
+        AtProtoAgentOptions agentOptions = new() { OAuthOptions = options };
+        using AtProtoAgent agent = new(s_service, new TestHttpClientFactory(server.TestServer), agentOptions);
+        OAuthClient client = CreateClient(server, options);
+        bool pdsValidated = false;
+        bool authorizationServerValidated = false;
+
+        Task<bool> ValidatePds(
+            Uri uri,
+            bool allowInsecureProtocols,
+            bool allowLoopback,
+            ILoggerFactory? loggerFactory,
+            CancellationToken cancellationToken)
+        {
+            Assert.Equal(DomainName, uri.Host);
+            Assert.Equal(0, server.ResourceMetadataRequests);
+            pdsValidated = true;
+            return Task.FromResult(true);
+        }
+
+        Task<bool> ValidateAuthorizationServer(
+            Uri uri,
+            bool allowInsecureProtocols,
+            bool allowLoopback,
+            ILoggerFactory? loggerFactory,
+            CancellationToken cancellationToken)
+        {
+            Assert.Equal(DomainName, uri.Host);
+            Assert.Equal(1, server.ResourceMetadataRequests);
+            authorizationServerValidated = true;
+            return Task.FromResult(true);
+        }
+
+        await agent.BuildOAuth2LoginUri(
+            oAuthClient: client,
+            handle: new Handle(DomainName),
+            validatePds: ValidatePds,
+            validateAuthorizationServer: ValidateAuthorizationServer,
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.True(pdsValidated);
+        Assert.True(authorizationServerValidated);
+        Assert.Equal(1, server.DidDocumentRequests);
+        Assert.Equal(1, server.ResourceMetadataRequests);
+        Assert.Equal(DomainName, server.LoginHint);
+        Assert.Equal(AccountDid, client.State!.ExpectedDid);
     }
 
     [Theory]

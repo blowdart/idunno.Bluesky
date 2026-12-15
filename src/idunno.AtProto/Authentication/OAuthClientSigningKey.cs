@@ -266,7 +266,7 @@ public sealed class OAuthClientSigningKey
     /// <returns>The compact serialized client assertion.</returns>
     /// <remarks>
     /// <para>
-    ///   The audience is the full authorization-server issuer identifier, including any path component.
+    ///   The audience is the authorization-server issuer identifier, which the AT Protocol OAuth specification defines as an origin.
     ///   Every assertion carries a new random <c>jti</c>, because authorization servers reject a replayed one.
     ///   The issued-at timestamp is backdated by <paramref name="clockSkew"/> to accommodate small clock differences,
     ///   while the assertion expires one minute after <paramref name="now"/>.

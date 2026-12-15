@@ -115,6 +115,35 @@ public class OAuthClient
     public static IEnumerable<string> DefaultScopes => ["atproto"];
 
     /// <summary>
+    /// Resolves an identifier and verifies its PDS and authorization server using the protected OAuth transport.
+    /// </summary>
+    /// <param name="identifier">The account handle or DID.</param>
+    /// <param name="cancellationToken">A token that cancels the resolution.</param>
+    /// <param name="validatePds">An optional validator invoked after resolving the PDS and before contacting it.</param>
+    /// <param name="validateAuthorizationServer">An optional validator invoked after resolving the authorization server.</param>
+    /// <param name="allowInsecureProtocolsForDiscovery">Whether the discovery validators may allow HTTP.</param>
+    /// <param name="allowLoopback">Whether the discovery validators may allow loopback addresses.</param>
+    /// <returns>The verified DID, PDS and authorization server.</returns>
+    internal Task<(Did Did, Uri Pds, Uri Authority)> ResolveIdentifier(
+        AtIdentifier identifier,
+        CancellationToken cancellationToken,
+        Func<Uri, bool, bool, ILoggerFactory?, CancellationToken, Task<bool>>? validatePds = null,
+        Func<Uri, bool, bool, ILoggerFactory?, CancellationToken, Task<bool>>? validateAuthorizationServer = null,
+        bool allowInsecureProtocolsForDiscovery = false,
+        bool allowLoopback = false)
+    {
+        ArgumentNullException.ThrowIfNull(identifier);
+
+        return CreateIdentityValidator().ResolveIdentifier(
+            identifier: identifier,
+            cancellationToken: cancellationToken,
+            validatePds: validatePds,
+            validateAuthorizationServer: validateAuthorizationServer,
+            allowInsecureProtocolsForDiscovery: allowInsecureProtocolsForDiscovery,
+            allowLoopback: allowLoopback);
+    }
+
+    /// <summary>
     /// Gets the maximum number of bytes to read from an XRPC response body.
     /// </summary>
     internal int MaximumResponseSize { get; init; } = AtProtoHttpClient.DefaultMaximumResponseSize;
@@ -287,6 +316,7 @@ public class OAuthClient
     {
         Uri metadataUri = OAuthIdentityValidator.GetAuthorizationMetadataUri(authority);
         oidcOptions.Authority = metadataUri.GetLeftPart(UriPartial.Authority);
+        // AT Protocol issuers are origins, so Duende's endpoint validation checks endpoints against the issuer origin.
         oidcOptions.Policy.Discovery.Authority = OAuthIdentityValidator.GetIssuerIdentifier(authority);
         oidcOptions.Policy.Discovery.DiscoveryDocumentPath = OAuthIdentityValidator.GetAuthorizationMetadataPath(authority);
     }
@@ -388,6 +418,43 @@ public class OAuthClient
             scopes: scopes,
             identifier: handle,
             resolvedIdentity: null,
+            uriExtraParameters: uriExtraParameters,
+            stateExtraProperties: stateExtraProperties,
+            cancellationToken: cancellationToken);
+    }
+
+    /// <summary>
+    /// Builds an authorization URI from an identifier and identity that have already been verified together.
+    /// </summary>
+    /// <param name="service">The verified PDS.</param>
+    /// <param name="authority">The verified authorization server.</param>
+    /// <param name="returnUri">The redirect URI.</param>
+    /// <param name="handle">The verified account handle to use as the login hint.</param>
+    /// <param name="resolvedIdentity">The DID, PDS and authorization server resolved for <paramref name="handle"/>.</param>
+    /// <param name="scopes">The requested scopes, or <see langword="null"/> to use the configured scopes.</param>
+    /// <param name="uriExtraParameters">Additional authorization parameters.</param>
+    /// <param name="stateExtraProperties">Additional properties to retain in the login state.</param>
+    /// <param name="cancellationToken">A token that cancels the authorization request.</param>
+    /// <returns>A URI for the authorization request.</returns>
+    internal Task<Uri> BuildOAuth2LoginUriForResolvedIdentity(
+        Uri service,
+        Uri authority,
+        Uri returnUri,
+        Handle handle,
+        (Did Did, Uri Pds, Uri Authority) resolvedIdentity,
+        IEnumerable<string>? scopes,
+        IEnumerable<KeyValuePair<string, string>>? uriExtraParameters,
+        IDictionary<string, string>? stateExtraProperties,
+        CancellationToken cancellationToken)
+    {
+        return BuildOAuth2LoginUriCore(
+            service: service,
+            authority: authority,
+            returnUri: returnUri,
+            clientId: null,
+            scopes: scopes,
+            identifier: handle,
+            resolvedIdentity: resolvedIdentity,
             uriExtraParameters: uriExtraParameters,
             stateExtraProperties: stateExtraProperties,
             cancellationToken: cancellationToken);
@@ -516,8 +583,13 @@ public class OAuthClient
         Did? expectedDid = null;
         if (resolvedIdentity is { } verifiedIdentity)
         {
-            if (identifier is not Did identifierDid ||
-                identifierDid != verifiedIdentity.Did ||
+            bool identifierMatchesDid = identifier switch
+            {
+                Did identifierDid => identifierDid == verifiedIdentity.Did,
+                Handle => true,
+                _ => false
+            };
+            if (!identifierMatchesDid ||
                 service != verifiedIdentity.Pds ||
                 !string.Equals(
                     OAuthIdentityValidator.GetIssuerIdentifier(authority),
