@@ -126,22 +126,27 @@ public static class ClaimsExtensions
         GetSafeWebUriClaimValue(principal, Bluesky.ClaimTypes.Banner);
 
     /// <summary>
-    /// Gets a value that indicates whether the Bluesky credentials for the specified <paramref name="principal"/> needed
-    /// refreshing when the request was authenticated, but could not be refreshed.
+    /// Indicates whether authentication continued with the specified <paramref name="principal"/> while its Bluesky credentials
+    /// still needed refreshing.
     /// </summary>
     /// <param name="principal">The <see cref="ClaimsPrincipal"/> to check.</param>
     /// <returns>
-    ///   <see langword="true"/> if the credentials could not be refreshed when the request was authenticated; otherwise, <see langword="false"/>.
+    ///   <see langword="true"/> if the principal carries the request's credential refresh failure marker; otherwise, <see langword="false"/>.
     /// </returns>
     /// <remarks>
     /// <para>
-    ///   A refresh which fails for any reason other than the authorization server rejecting the refresh token with <c>invalid_grant</c>
-    ///   does not sign the user out of the application. The user stays signed in with their stored credentials, which have expired or are
-    ///   about to, so calls to their PDS may fail until a later refresh succeeds. The refresh is attempted again on the next request, and an
-    ///   agent can also refresh when its PDS rejects an expired access token.
+    ///   Authentication can continue with the stored identity after a nonterminal refresh failure or when the request stops waiting for
+    ///   another refresh. The marker is set if the stored credentials still need refreshing. Calls to the user's PDS may fail until a
+    ///   later refresh succeeds.
     /// </para>
     /// <para>
-    ///   Applications can use this to tell the user that their connection to Bluesky is degraded. To sign the user out instead, call
+    ///   Authentication fails and the sign-in record is removed if the stored credentials cannot be refreshed, or if the authorization
+    ///   server rejects the refresh token with <c>invalid_grant</c> and no usable replacement credentials are in the store. Unexpected
+    ///   exceptions during refresh, such as an identity store failure, can fail authentication for the request without removing the record.
+    ///   In either case there is no authenticated principal carrying the marker.
+    /// </para>
+    /// <para>
+    ///   Applications can use this to tell the user that their connection to Bluesky is degraded. To fail authentication for the request instead, call
     ///   <see cref="Events.BlueskyValidatePrincipalContext.RejectPrincipal"/> from
     ///   <see cref="Events.BlueskyAuthenticationEvents.OnValidatePrincipal"/> when this returns <see langword="true"/>.
     /// </para>

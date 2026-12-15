@@ -135,16 +135,16 @@ If your app persists `OAuthLoginState`, store the complete SDK-generated object 
 
 ### Local sign-in and PDS health
 
-A request can authenticate to your app even if its PDS credentials could not be refreshed. Use `HasCredentialRefreshFailed()` from `idunno.Bluesky.AspNet.Authentication` on the request's `ClaimsPrincipal` to show a reconnect warning or to avoid offering actions that depend on a healthy PDS connection. The flag is not persisted and is not a substitute for checking the result of a PDS call.
+A request can authenticate to your app even if its PDS credentials still need refreshing. Use `HasCredentialRefreshFailed()` from `idunno.Bluesky.AspNet.Authentication` on the request's `ClaimsPrincipal` to show a reconnect warning or to avoid offering actions that depend on a healthy PDS connection. The flag is not persisted, is not set on authentication failures, and is not a substitute for checking the result of a PDS call.
 
 | During an ASP.NET request | Version 10 behavior |
 |---|---|
-| A nonterminal refresh response or transport failure; the request stops waiting for another refresh | Authenticates with the stored identity, keeps the record and credentials, and marks the request as having a refresh failure. |
-| OAuth `invalid_grant`, or stored credentials that cannot be refreshed | Fails authentication and removes the sign-in record. |
+| A nonterminal refresh failure, or the request stops waiting for another refresh | Authenticates if the stored identity still exists, and sets the flag if its credentials still need refreshing. |
+| OAuth `invalid_grant` with no usable replacement credentials in the store, or stored credentials that cannot be refreshed | Fails authentication and removes the sign-in record. |
 | An unexpected exception such as an identity-store failure | Fails authentication for the request but keeps the record when it still exists. |
 | The sign-in record is missing or deleted | Fails authentication; a cookie cannot recreate the record. |
 
-To keep rejecting principals on refresh failure, handle `OnValidatePrincipal` and call `RejectPrincipal()` when the flag is set. See [Token refresh failures](asp.net.md#token-refresh-failures) for the example. If you monitor authentication outcomes, the `token_refresh_wait_expired` result is removed; see [authentication metrics](metrics.md) for how failures are counted.
+To also fail authentication when the flag is set, handle `OnValidatePrincipal` and call `RejectPrincipal()`. See [Token refresh failures](asp.net.md#token-refresh-failures) for the example. If you monitor authentication outcomes, the `token_refresh_wait_expired` result is removed; see [authentication metrics](metrics.md) for how failures are counted.
 
 ### Existing cookies and databases
 

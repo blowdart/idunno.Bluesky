@@ -421,20 +421,20 @@ stylesheet is only referenced by the package's layout, so once you supply your o
 
 ### Token refresh failures
 
-When a request arrives with expired credentials, the authentication handler refreshes them before authenticating the request. Signing in to your
-application is separate from the health of the user's session with their PDS, so a failed refresh only signs the user out when the stored sign-in
-can never work again:
+When a request arrives with credentials that need refreshing, the authentication handler tries to refresh them before authenticating the request.
+Local sign-in and the health of the user's PDS session are separate:
 
-* If the authorization server rejects the refresh token with `invalid_grant`, authentication fails and the sign-in record is removed.
+* If the authorization server rejects the refresh token with `invalid_grant` and no usable replacement credentials are in the store,
+  authentication fails and the sign-in record is removed.
 * If the stored credentials have no refresh token, or cannot be refreshed, authentication fails and the sign-in record is removed.
-* If the refresh throws for any other reason, such as an identity store failure, authentication fails for that request. The sign-in record is kept.
-* Any other failure, such as an unreachable or failing authorization server, keeps the user signed in with their stored credentials, which are not
-  changed. The same applies when a request stops waiting for another request's refresh to finish.
+* If the refresh throws for another reason, such as an identity store failure, authentication fails for that request without removing the sign-in record.
+* If a refresh reports a nonterminal failure or the request stops waiting for another refresh, authentication can continue with the stored identity.
 
-When the user stays signed in after a failed refresh, `User.HasCredentialRefreshFailed()` returns `true` for that request. Calls to the user's PDS may fail
-until a later refresh succeeds, so use it to tell the user that their connection to Bluesky is degraded. The refresh is attempted again on the next request.
+`User.HasCredentialRefreshFailed()` returns `true` when the request authenticates with credentials that still need refreshing. Use it to tell the
+user that their connection to Bluesky is degraded and PDS calls may fail until a later refresh succeeds. If the handler fails authentication,
+there's no authenticated principal for this sign-in carrying the flag.
 
-To fail authentication whenever a refresh fails instead, reject the principal when it is validated:
+To also fail authentication when the flag is set, reject the principal when it is validated:
 
 ```c#
 builder.Services
