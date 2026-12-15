@@ -79,6 +79,8 @@ public class OAuthClient
     private AuthorizeState? _authorizeState;
     private Uri? _expectedAuthority;
     private Uri? _expectedService;
+    private Did? _expectedDid;
+    private string? _expectedIssuer;
     private string? _proofKey;
     private IDictionary<string, string>? _stateExtraProperties;
     private string? _loginClientId;
@@ -119,6 +121,10 @@ public class OAuthClient
     /// </summary>
     internal int MaximumResponseSize { get; init; } = AtProtoHttpClient.DefaultMaximumResponseSize;
 
+    internal int MaximumWellKnownResponseSize { get; init; } = AtProtoServer.DefaultMaximumWellKnownResponseSize;
+
+    internal Uri PlcDirectory { get; init; } = idunno.DidPlcDirectory.DirectoryAgent.s_defaultDirectoryServer;
+
     /// <summary>
     /// Gets or sets the state the needs to be held between starting the authorize request and the parsing the response
     /// </summary>
@@ -127,6 +133,7 @@ public class OAuthClient
     /// Thrown when the <see cref="OAuthLoginState.ExpectedAuthority"/> or <see cref="OAuthLoginState.ExpectedService"/> of the
     /// value being set is not an absolute http or https uri.
     /// </exception>
+    /// <exception cref="OAuthException">The saved state lacks valid identity-binding information.</exception>
     /// <remarks>
     /// <para>
     ///   <see cref="OAuthLoginState.ExpectedAuthority"/> identifies the authorization server used for the token exchange.
@@ -141,7 +148,7 @@ public class OAuthClient
             {
                 if (_authorizeState == null ||
                     _expectedAuthority == null ||
-                    _expectedService == null ||
+                    _expectedIssuer == null ||
                     _proofKey == null)
                 {
                     return null;
@@ -151,7 +158,7 @@ public class OAuthClient
                     return new OAuthLoginState(
                         _authorizeState,
                         _expectedAuthority.ToString(),
-                        _expectedService.ToString(),
+                        _expectedService?.ToString(),
                         _proofKey,
                         _correlationId,
                         _stateExtraProperties)
@@ -159,6 +166,10 @@ public class OAuthClient
                         OAuthClientId = _loginClientId,
                         RequestedScope = _loginRequestedScope,
                         ClientSigningKeyId = _loginSigningKeyId,
+                        IdentityBindingVersion = 1,
+                        IdentityBindingKind = _expectedDid is null ? "server" : "identifier",
+                        ExpectedDid = _expectedDid?.ToString(),
+                        ExpectedIssuer = _expectedIssuer,
                         DPoPNonces = _loginNonces?.Snapshot ?? new Dictionary<string, string>()
                     };
                 }
@@ -169,8 +180,34 @@ public class OAuthClient
         {
             ArgumentNullException.ThrowIfNull(value);
 
+            if (value.IdentityBindingVersion != 1 || string.IsNullOrEmpty(value.ExpectedIssuer))
+            {
+                throw new OAuthException("The saved OAuth login state lacks identity binding. Restart the login.");
+            }
+
             Uri expectedAuthority = ParseLoginStateUri(value.ExpectedAuthority, nameof(OAuthLoginState.ExpectedAuthority));
-            Uri expectedService = ParseLoginStateUri(value.ExpectedService, nameof(OAuthLoginState.ExpectedService));
+            Uri? expectedService = value.ExpectedService is null ? null : ParseLoginStateUri(value.ExpectedService, nameof(OAuthLoginState.ExpectedService));
+            CreateIdentityValidator().ValidateOrigin(expectedAuthority);
+            if (expectedService is not null)
+            {
+                CreateIdentityValidator().ValidateOrigin(expectedService);
+            }
+
+            Did? expectedDid = null;
+            if (value.ExpectedDid is not null && !Did.TryParse(value.ExpectedDid, out expectedDid))
+            {
+                throw new OAuthException("The saved OAuth login state contains an invalid expected DID.");
+            }
+
+            bool identifierBinding = string.Equals(value.IdentityBindingKind, "identifier", StringComparison.Ordinal) &&
+                expectedDid is not null && expectedService is not null;
+            bool serverBinding = string.Equals(value.IdentityBindingKind, "server", StringComparison.Ordinal) &&
+                expectedDid is null;
+            if (!string.Equals(value.ExpectedIssuer, expectedAuthority.GetLeftPart(UriPartial.Authority), StringComparison.Ordinal) ||
+                (!identifierBinding && !serverBinding))
+            {
+                throw new OAuthException("The saved OAuth login state contains invalid identity binding.");
+            }
             DPoPNonceStore nonces = new();
             nonces.Restore(value.DPoPNonces);
 
@@ -181,6 +218,8 @@ public class OAuthClient
                 _authorizeState = value;
                 _expectedAuthority = expectedAuthority;
                 _expectedService = expectedService;
+                _expectedDid = expectedDid;
+                _expectedIssuer = value.ExpectedIssuer;
                 _proofKey = value.ProofKey;
                 _correlationId = value.CorrelationId;
                 _stateExtraProperties = value.ExtraProperties;
@@ -310,7 +349,14 @@ public class OAuthClient
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="returnUri"/>, <paramref name="authority"/> or <paramref name="scopes"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentOutOfRangeException">Thrown when <paramref name="scopes"/> is empty.</exception>
     /// <exception cref="OAuthException">Thrown when the authorize state cannot be prepared or encounters an error during preparation.</exception>
-    public async Task<Uri> BuildOAuth2LoginUri(
+    /// <remarks>
+    /// <para>
+    ///   The supplied <paramref name="service"/> is pinned to this login. The returned account's DID document must
+    ///   identify that PDS. If <paramref name="handle"/> is supplied, the verified DID is also bound to the login.
+    ///   Use <see cref="BuildOAuth2LoginUriFromAuthority"/> when the PDS is not known.
+    /// </para>
+    /// </remarks>
+    public Task<Uri> BuildOAuth2LoginUri(
         Uri service,
         Uri authority,
         Uri returnUri,
@@ -321,8 +367,121 @@ public class OAuthClient
         IDictionary<string, string>? stateExtraProperties = null,
         CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(service);
+
+        return BuildOAuth2LoginUriCore(
+            service: service,
+            authority: authority,
+            returnUri: returnUri,
+            clientId: clientId,
+            scopes: scopes,
+            identifier: handle,
+            uriExtraParameters: uriExtraParameters,
+            stateExtraProperties: stateExtraProperties,
+            cancellationToken: cancellationToken);
+    }
+
+    /// <summary>
+    /// Builds an OAuth authorization URI for an authorization server without an initially known PDS.
+    /// </summary>
+    /// <param name="authority">The authorization server.</param>
+    /// <param name="returnUri">The redirect URI.</param>
+    /// <param name="clientId">The client identifier, or <see langword="null"/> to use the configured identifier.</param>
+    /// <param name="scopes">The requested scopes, or <see langword="null"/> to use the configured scopes.</param>
+    /// <param name="uriExtraParameters">Additional authorization parameters.</param>
+    /// <param name="stateExtraProperties">Additional properties to retain in the login state.</param>
+    /// <param name="cancellationToken">A cancellation token.</param>
+    /// <returns>A URI for the authorization request.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="authority"/> or <paramref name="returnUri"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException">The client identifier is missing.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="scopes"/> is empty.</exception>
+    /// <exception cref="OAuthException">The authorization server metadata or login request is invalid.</exception>
+    /// <remarks>
+    /// <para>
+    ///   The PDS is discovered from the returned account DID after authorization. Its authorization server must
+    ///   match <paramref name="authority"/> before credentials are returned.
+    /// </para>
+    /// </remarks>
+    public Task<Uri> BuildOAuth2LoginUriFromAuthority(
+        Uri authority,
+        Uri returnUri,
+        string? clientId = null,
+        IEnumerable<string>? scopes = null,
+        IEnumerable<KeyValuePair<string, string>>? uriExtraParameters = null,
+        IDictionary<string, string>? stateExtraProperties = null,
+        CancellationToken cancellationToken = default) =>
+        BuildOAuth2LoginUriCore(
+            service: null,
+            authority: authority,
+            returnUri: returnUri,
+            clientId: clientId,
+            scopes: scopes,
+            identifier: null,
+            uriExtraParameters: uriExtraParameters,
+            stateExtraProperties: stateExtraProperties,
+            cancellationToken: cancellationToken);
+
+    /// <summary>
+    /// Builds an OAuth authorization URI for an account identified by <paramref name="did"/>.
+    /// </summary>
+    /// <param name="did">The expected account DID.</param>
+    /// <param name="returnUri">The redirect URI.</param>
+    /// <param name="clientId">The client identifier, or <see langword="null"/> to use the configured identifier.</param>
+    /// <param name="scopes">The requested scopes, or <see langword="null"/> to use the configured scopes.</param>
+    /// <param name="uriExtraParameters">Additional authorization parameters.</param>
+    /// <param name="stateExtraProperties">Additional properties to retain in the login state.</param>
+    /// <param name="cancellationToken">A cancellation token.</param>
+    /// <returns>A URI for the authorization request.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="did"/> or <paramref name="returnUri"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException">The client identifier is missing.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="scopes"/> is empty.</exception>
+    /// <exception cref="OAuthException">The account or authorization server cannot be verified, or the login request is invalid.</exception>
+    public async Task<Uri> BuildOAuth2LoginUriForDid(
+        Did did,
+        Uri returnUri,
+        string? clientId = null,
+        IEnumerable<string>? scopes = null,
+        IEnumerable<KeyValuePair<string, string>>? uriExtraParameters = null,
+        IDictionary<string, string>? stateExtraProperties = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(did);
+
+        (_, Uri service, Uri authority) = await CreateIdentityValidator().ResolveIdentifier(did, cancellationToken).ConfigureAwait(false);
+
+        return await BuildOAuth2LoginUriCore(
+            service: service,
+            authority: authority,
+            returnUri: returnUri,
+            clientId: clientId,
+            scopes: scopes,
+            identifier: did,
+            uriExtraParameters: uriExtraParameters,
+            stateExtraProperties: stateExtraProperties,
+            cancellationToken: cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Prepares an authorization request and binds its verified identity context to the saved state.
+    /// </summary>
+    private async Task<Uri> BuildOAuth2LoginUriCore(
+        Uri? service,
+        Uri authority,
+        Uri returnUri,
+        string? clientId,
+        IEnumerable<string>? scopes,
+        AtIdentifier? identifier,
+        IEnumerable<KeyValuePair<string, string>>? uriExtraParameters,
+        IDictionary<string, string>? stateExtraProperties,
+        CancellationToken cancellationToken)
+    {
         ArgumentNullException.ThrowIfNull(authority);
         ArgumentNullException.ThrowIfNull(returnUri);
+        CreateIdentityValidator().ValidateOrigin(authority);
+        if (service is not null)
+        {
+            CreateIdentityValidator().ValidateOrigin(service);
+        }
 
         clientId ??= _options?.ClientId;
         ArgumentException.ThrowIfNullOrWhiteSpace(clientId);
@@ -339,7 +498,23 @@ public class OAuthClient
 
         string scopeString = string.Join(" ", requestedScopes.Where(s => !string.IsNullOrEmpty(s)));
 
+        Did? expectedDid = null;
+        if (identifier is not null)
+        {
+            (Did did, Uri pds, Uri resolvedAuthority) = await CreateIdentityValidator().ResolveIdentifier(identifier, cancellationToken, service).ConfigureAwait(false);
+            if (service != pds || authority != resolvedAuthority)
+            {
+                throw new OAuthException("The account's PDS or authorization server does not match the requested endpoints.");
+            }
+
+            expectedDid = did;
+        }
+
         DiscoveryDocumentResponse metadata = await GetAuthorizationMetadata(authority, cancellationToken).ConfigureAwait(false);
+        if (!string.Equals(metadata.Issuer, authority.GetLeftPart(UriPartial.Authority), StringComparison.Ordinal))
+        {
+            throw new OAuthException("The authorization server metadata issuer does not match its origin.");
+        }
         string proofKey = CreateProofKey(metadata.DPoPSigningAlgorithmsSupported);
 
         // Special case the client ID if it matches localhost to add the desired scope as query string parameters.
@@ -371,9 +546,9 @@ public class OAuthClient
 
         Parameters? extraParameters = null;
 
-        if (handle is not null)
+        if (identifier is not null)
         {
-            extraParameters = [KeyValuePair.Create("login_hint", handle.ToString())];
+            extraParameters = [KeyValuePair.Create("login_hint", identifier.ToString())];
         }
 
         if (uriExtraParameters is not null && uriExtraParameters.Any())
@@ -415,6 +590,8 @@ public class OAuthClient
                 _proofKey = proofKey;
                 _expectedAuthority = authority;
                 _expectedService = service;
+                _expectedDid = expectedDid;
+                _expectedIssuer = metadata.Issuer;
                 _authorizeState = authorizeState;
                 _loginClientId = clientId;
                 _loginRequestedScope = scopeString;
@@ -446,6 +623,7 @@ public class OAuthClient
     /// <param name="cancellationToken">A cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
     /// <returns>The task object representing the asynchronous operation.</returns>
     /// <exception cref="ArgumentException">Thrown when <paramref name="clientId"/> is <see langword="null"/> or white space and no default <see cref="OAuthOptions.ClientId" /> has been set on <see cref="OAuthOptions"/>.</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="callbackData"/> is <see langword="null"/>.</exception>
     /// <exception cref="OAuthException">Thrown when the internal state of this instance is faulty.</exception>
     public async Task<DPoPAccessCredentials?> ProcessOAuth2LoginResponse(
         string callbackData,
@@ -453,10 +631,13 @@ public class OAuthClient
         IEnumerable<string>? scopes = null,
         CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(callbackData);
         string proofKey;
         AuthorizeState authorizeState;
-        Uri expectedService;
+        Uri? expectedService;
         Uri expectedAuthority;
+        Did? expectedDid;
+        string expectedIssuer;
         Guid correlationId;
         object? loginGeneration;
         string? savedScope;
@@ -470,8 +651,8 @@ public class OAuthClient
         {
             if (_proofKey is null ||
                 _authorizeState is null ||
-                _expectedService is null ||
-                _expectedAuthority is null)
+                _expectedAuthority is null ||
+                _expectedIssuer is null)
             {
                 throw new OAuthException("There is no login in progress on this instance. Start one with BuildOAuth2LoginUri(), or restore a saved one by setting State.");
             }
@@ -480,6 +661,8 @@ public class OAuthClient
             authorizeState = _authorizeState;
             expectedService = _expectedService;
             expectedAuthority = _expectedAuthority;
+            expectedDid = _expectedDid;
+            expectedIssuer = _expectedIssuer;
             correlationId = _correlationId;
             loginGeneration = _loginGeneration;
             clientId ??= _loginClientId;
@@ -494,6 +677,16 @@ public class OAuthClient
         // so neither has any further use to this instance and both remain readable through State until they are cleared.
         try
         {
+            int queryStart = callbackData.IndexOf('?', StringComparison.Ordinal);
+            string query = queryStart >= 0 ? callbackData[queryStart..] : callbackData;
+            Dictionary<string, Microsoft.Extensions.Primitives.StringValues> parameters = QueryHelpers.ParseQuery(query);
+            if (!parameters.TryGetValue("iss", out Microsoft.Extensions.Primitives.StringValues issuers) ||
+                issuers.Count != 1 ||
+                !string.Equals(issuers[0], expectedIssuer, StringComparison.Ordinal))
+            {
+                throw new OAuthException("The authorization response issuer does not match the login.");
+            }
+
             clientId ??= _options?.ClientId;
             ArgumentException.ThrowIfNullOrWhiteSpace(clientId);
 
@@ -549,12 +742,40 @@ public class OAuthClient
                 expiresIn: tokenResponse.ExpiresIn,
                 correlationId: correlationId);
 
+            Uri service;
+            if (expectedDid is not null)
+            {
+                if (did != expectedDid)
+                {
+                    throw new OAuthException("The authorization response identifies a different account.");
+                }
+
+                service = expectedService ?? throw new OAuthException("The expected PDS is missing from the login state.");
+            }
+            else
+            {
+                (Uri resolvedService, Uri resolvedAuthority) = await CreateIdentityValidator().ResolveSubject(did, expectedService, cancellationToken).ConfigureAwait(false);
+                if ((expectedService is not null && expectedService != resolvedService) ||
+                    expectedAuthority != resolvedAuthority)
+                {
+                    throw new OAuthException("The authorized account's PDS or authorization server does not match the login.");
+                }
+
+                DiscoveryDocumentResponse metadata = await GetAuthorizationMetadata(resolvedAuthority, cancellationToken).ConfigureAwait(false);
+                if (!string.Equals(metadata.Issuer, expectedIssuer, StringComparison.Ordinal))
+                {
+                    throw new OAuthException("The account's authorization server issuer does not match the login.");
+                }
+
+                service = resolvedService;
+            }
+
             WarnOnScopesNotGranted(requestedScopes, effectiveScope, correlationId);
 
             Logger.OAuthLoginCompleted(_logger, correlationId);
 
             return new(
-                expectedService,
+                service,
                 loginResult.AccessToken,
                 loginResult.RefreshToken,
                 proofKey,
@@ -600,6 +821,8 @@ public class OAuthClient
             _authorizeState = null;
             _expectedAuthority = null;
             _expectedService = null;
+            _expectedDid = null;
+            _expectedIssuer = null;
             _stateExtraProperties = null;
             _loginClientId = null;
             _loginRequestedScope = null;
@@ -617,6 +840,19 @@ public class OAuthClient
         _oidcClientSigningKeyId = null;
         _oidcClientAuthority = null;
     }
+
+    /// <summary>
+    /// Creates an identity resolver using the same protected transport as OAuth exchanges.
+    /// </summary>
+    private OAuthIdentityValidator CreateIdentityValidator() =>
+        new(
+            configureClient: _clientConfigurationHandler,
+            createHandler: _innerFactoryHandler,
+            plcDirectory: PlcDirectory,
+            loggerFactory: _loggerFactory,
+            maximumResponseSize: MaximumResponseSize,
+            maximumWellKnownResponseSize: MaximumWellKnownResponseSize,
+            allowInsecureProtocols: _options?.AllowInsecureProtocolsOnTheWire == true);
 
     internal void WarnOnScopesNotGranted(IEnumerable<string> requestedScopes, string? grantedScopes, Guid correlationId)
     {

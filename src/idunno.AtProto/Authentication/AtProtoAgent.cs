@@ -2154,7 +2154,9 @@ public partial class AtProtoAgent
     {
         return new OAuthClient(ConfigureHttpClient, OAuthProxyHttpMessageHandlerBuilder, LoggerFactory, Options?.OAuthOptions, Clock)
         {
-            MaximumResponseSize = MaximumResponseSize
+            MaximumResponseSize = MaximumResponseSize,
+            MaximumWellKnownResponseSize = Options?.MaximumWellKnownResponseSize ?? AtProtoServer.DefaultMaximumWellKnownResponseSize,
+            PlcDirectory = Options?.PlcDirectoryServer ?? idunno.DidPlcDirectory.DirectoryAgent.s_defaultDirectoryServer
         };
     }
 
@@ -2171,7 +2173,9 @@ public partial class AtProtoAgent
         var oAuthClient = new OAuthClient(ConfigureHttpClient, OAuthProxyHttpMessageHandlerBuilder, LoggerFactory, Options?.OAuthOptions, Clock)
         {
             State = state,
-            MaximumResponseSize = MaximumResponseSize
+            MaximumResponseSize = MaximumResponseSize,
+            MaximumWellKnownResponseSize = Options?.MaximumWellKnownResponseSize ?? AtProtoServer.DefaultMaximumWellKnownResponseSize,
+            PlcDirectory = Options?.PlcDirectoryServer ?? idunno.DidPlcDirectory.DirectoryAgent.s_defaultDirectoryServer
         };
 
         return oAuthClient;

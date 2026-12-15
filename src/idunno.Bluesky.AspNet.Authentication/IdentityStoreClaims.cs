@@ -23,6 +23,41 @@ internal static class IdentityStoreClaims
     internal const string Revision = "urn:bluesky:aspnet:record-revision";
 
     /// <summary>
+    /// Marks a request principal whose credentials needed refreshing but could not be refreshed.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    ///   The marker describes a single authenticated request. It is added to the principal the handler hydrates and is never
+    ///   persisted, so any copy found in a stored identity is discarded when that identity is hydrated.
+    /// </para>
+    /// </remarks>
+    internal const string CredentialRefreshFailed = "urn:bluesky:aspnet:credential-refresh-failed";
+
+    /// <summary>
+    /// Creates a request principal from a stored identity, setting the credential refresh failure marker as requested.
+    /// </summary>
+    /// <param name="identity">The stored identity.</param>
+    /// <param name="credentialRefreshFailed">
+    ///   <see langword="true"/> to mark the principal as carrying credentials which could not be refreshed; otherwise, <see langword="false"/>.
+    /// </param>
+    /// <returns>A principal holding a copy of the identity, carrying the marker only when <paramref name="credentialRefreshFailed"/> is set.</returns>
+    internal static ClaimsPrincipal ToRequestPrincipal(ClaimsIdentity identity, bool credentialRefreshFailed)
+    {
+        ClaimsIdentity result = new(identity);
+        foreach (Claim claim in result.FindAll(CredentialRefreshFailed).ToArray())
+        {
+            result.RemoveClaim(claim);
+        }
+
+        if (credentialRefreshFailed)
+        {
+            result.AddClaim(new Claim(CredentialRefreshFailed, bool.TrueString, ClaimValueTypes.Boolean));
+        }
+
+        return new ClaimsPrincipal(result);
+    }
+
+    /// <summary>
     /// Creates a stored identity for a newly allocated sign-in record.
     /// </summary>
     /// <param name="identity">The identity to store.</param>

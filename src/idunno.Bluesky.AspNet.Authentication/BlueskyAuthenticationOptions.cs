@@ -312,4 +312,20 @@ public class BlueskyAuthenticationOptions : AuthenticationSchemeOptions
     /// </summary>
     [JsonIgnore]
     public ISecureDataFormat<AuthenticationTicket> TicketDataFormat { get; set; } = default!;
+
+    /// <summary>
+    /// Gets or sets the factory the authentication handler uses to create the agent which refreshes stored credentials.
+    /// </summary>
+    /// <value>
+    ///   A delegate taking the hydrated principal, the HTTP client factory and the agent options, or <see langword="null"/> to construct a
+    ///   <see cref="BlueskyAgent"/> directly. The default is <see langword="null"/>.
+    /// </value>
+    /// <remarks>
+    /// <para>
+    ///   This is a test seam. Agents built from stored claims always carry refreshable OAuth credentials, so the refresh failures which
+    ///   depend on other credential shapes can only be exercised by supplying a different agent.
+    /// </para>
+    /// </remarks>
+    [JsonIgnore]
+    internal Func<System.Security.Claims.ClaimsPrincipal, IHttpClientFactory, BlueskyAgentOptions, BlueskyAgent>? RefreshAgentFactory { get; set; }
 }

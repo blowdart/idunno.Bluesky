@@ -440,7 +440,7 @@ internal sealed class AuthenticationTestHost : IAsyncDisposable
             await context.Response.WriteAsync(
                 string.Create(
                     CultureInfo.InvariantCulture,
-                    $"succeeded={result.Succeeded};none={result.None};failure={result.Failure?.Message};did={did}"));
+                    $"succeeded={result.Succeeded};none={result.None};failure={result.Failure?.Message};did={did};refreshFailed={result.Principal.HasCredentialRefreshFailed()}"));
         });
 
         endpoints.MapGet("/test/challenge", context => context.ChallengeAsync(Scheme));
@@ -550,9 +550,8 @@ internal sealed class AuthenticationTestHost : IAsyncDisposable
                 });
         });
 
-        // The correlation endpoints drive BlueskySignInManager directly. They stop short of processing an OAuth
-        // response, which would need an authorization server, and cover the correlation state handling which runs
-        // before that point.
+        // The correlation endpoints drive BlueskySignInManager directly, including callback rejection before an
+        // authorization server is needed.
         endpoints.MapGet("/test/correlation/create", async context =>
         {
             BlueskySignInManager signInManager = context.RequestServices.GetRequiredService<BlueskySignInManager>();

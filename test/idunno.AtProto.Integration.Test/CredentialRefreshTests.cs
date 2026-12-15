@@ -1764,10 +1764,11 @@ public class CredentialRefreshTests
     }
 
     [Theory]
-    [InlineData("ExpiredToken", true)]
-    [InlineData("InvalidToken", false)]
-    [InlineData("AuthenticationRequired", false)]
-    public async Task OnlyAnExpiredTokenResponseTriggersARefresh(string error, bool refreshExpected)
+    [InlineData("ExpiredToken", true, null)]
+    [InlineData("InvalidToken", false, null)]
+    [InlineData("InvalidToken", false, "DPoP error=\"invalid_token\"")]
+    [InlineData("AuthenticationRequired", false, null)]
+    public async Task OnlyAnExpiredTokenResponseTriggersARefresh(string error, bool refreshExpected, string? challenge)
     {
         RefreshTestServer server = new(this);
         using AtProtoAgent agent = CreateAgent(server);
@@ -1775,6 +1776,7 @@ public class CredentialRefreshTests
 
         AccessCredentials originalCredentials = agent.Credentials!;
         server.GetSessionError = error;
+        server.GetSessionChallenge = challenge;
 
         AtProtoHttpResult<Session> result = await agent.GetSession(TestContext.Current.CancellationToken);
 
@@ -2127,6 +2129,8 @@ public class CredentialRefreshTests
 
         internal string? GetSessionError { get; set; }
 
+        internal string? GetSessionChallenge { get; set; }
+
         internal bool GateGetSession { get; set; }
 
         internal int GetSessionRequestsBeforeRelease { get; set; } = 1;
@@ -2274,6 +2278,11 @@ public class CredentialRefreshTests
                 if (GetSessionError is string error)
                 {
                     response.StatusCode = StatusCodes.Status401Unauthorized;
+                    if (GetSessionChallenge is string challenge)
+                    {
+                        response.Headers.WWWAuthenticate = challenge;
+                    }
+
                     response.ContentType = "application/json";
                     await response.WriteAsync($$"""{"error":"{{error}}","message":"Original request failed."}""");
                     return;

@@ -72,6 +72,284 @@ public class OAuthLoginResponseTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task AuthorityOnlyLoginReturnsTheResolvedPds(bool restoreState)
+    {
+        Uri pds = new("https://pds.other.test:8443");
+        LoginTestServer server = new() { Pds = pds, IssueOpaqueAccessToken = true };
+        OAuthClient client = CreateClient(server);
+        await client.BuildOAuth2LoginUriFromAuthority(s_authority, s_returnUri, cancellationToken: TestContext.Current.CancellationToken);
+        OAuthLoginState state = OAuthLoginState.FromJson(client.State!.ToJson())!;
+        Assert.Null(state.ExpectedService);
+
+        DPoPAccessCredentials? credentials = restoreState
+            ? await CreateClient(server).ProcessOAuth2Response(state, CallbackData(state.State), TestContext.Current.CancellationToken)
+            : await client.ProcessOAuth2LoginResponse(CallbackData(state.State), cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.NotNull(credentials);
+        Assert.Equal(pds, credentials.Service);
+        Assert.Equal(new Did(AccountDid), credentials.Did);
+        Assert.Equal("opaque-access-token", credentials.AccessToken);
+    }
+
+    [Fact]
+    public async Task AuthorityOnlyLoginResolvesDidWebSubjects()
+    {
+        LoginTestServer server = new() { TokenSubject = ServerDid, IssueOpaqueAccessToken = true };
+        OAuthClient client = CreateClient(server);
+        await client.BuildOAuth2LoginUriFromAuthority(s_authority, s_returnUri, cancellationToken: TestContext.Current.CancellationToken);
+
+        DPoPAccessCredentials? credentials = await client.ProcessOAuth2LoginResponse(
+            CallbackData(client.State!.State),
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.NotNull(credentials);
+        Assert.Equal(new Did(ServerDid), credentials.Did);
+        Assert.Equal(s_service, credentials.Service);
+    }
+
+    [Theory]
+    [InlineData("pds")]
+    [InlineData("authority")]
+    [InlineData("document")]
+    public async Task ServerStartedLoginRejectsUnboundSubjectBeforePublishingCredentials(string mismatch)
+    {
+        LoginTestServer server = new() { IssueOpaqueAccessToken = true };
+        using AtProtoAgent agent = new(s_service, new TestHttpClientFactory(server.TestServer));
+        AccessCredentials original = new(s_service, AuthenticationType.UsernamePassword, "old-access", "old-refresh", new Did(AccountDid));
+        await agent.Login(original, TestContext.Current.CancellationToken);
+        int notifications = 0;
+        agent.Authenticated += (_, _) => notifications++;
+        agent.CredentialsUpdatedAsync = (_, _) =>
+        {
+            notifications++;
+            return Task.CompletedTask;
+        };
+
+        OAuthClient client = CreateClient(server);
+        await client.BuildOAuth2LoginUri(s_service, s_authority, s_returnUri, cancellationToken: TestContext.Current.CancellationToken);
+        string callback = CallbackData(client.State!.State);
+        switch (mismatch)
+        {
+            case "pds":
+                server.Pds = new Uri("https://other-pds.example");
+                break;
+            case "authority":
+                server.MetadataAuthority = "https://other-authority.example";
+                break;
+            case "document":
+                server.DocumentSubject = "did:plc:someoneelse";
+                break;
+        }
+
+        await Assert.ThrowsAsync<OAuthException>(() => agent.ProcessOAuth2LoginResponse(client, callback, TestContext.Current.CancellationToken));
+        Assert.Same(original, agent.Credentials);
+        Assert.Equal(0, notifications);
+        Assert.Null(client.State);
+        if (mismatch == "pds")
+        {
+            Assert.Equal(0, server.ResourceMetadataRequests);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task HandleStartedLoginRejectsAnotherAccountOnTheSameAuthority(bool restored)
+    {
+        using TestDns dns = TestDns.WithTextRecordsFor(DomainName, $"did={AccountDid}");
+        LoginTestServer server = new() { IssueOpaqueAccessToken = true };
+        OAuthClient client = CreateClient(server);
+        await client.BuildOAuth2LoginUri(
+            service: s_service,
+            authority: s_authority,
+            returnUri: s_returnUri,
+            handle: new Handle(DomainName),
+            cancellationToken: TestContext.Current.CancellationToken);
+        OAuthLoginState state = OAuthLoginState.FromJson(client.State!.ToJson())!;
+        Assert.Equal(AccountDid, state.ExpectedDid);
+        server.TokenSubject = "did:plc:someoneelse";
+
+        if (restored)
+        {
+            await Assert.ThrowsAsync<OAuthException>(() =>
+                CreateClient(server).ProcessOAuth2Response(state, CallbackData(state.State), TestContext.Current.CancellationToken));
+        }
+        else
+        {
+            await Assert.ThrowsAsync<OAuthException>(() =>
+                client.ProcessOAuth2LoginResponse(CallbackData(state.State), cancellationToken: TestContext.Current.CancellationToken));
+        }
+    }
+
+    [Fact]
+    public async Task HandleStartedLoginRejectsAnUnclaimedHandleBeforeAuthorization()
+    {
+        using TestDns dns = TestDns.WithTextRecordsFor(DomainName, $"did={AccountDid}");
+        LoginTestServer server = new() { ClaimedHandle = "another.example" };
+        OAuthClient client = CreateClient(server);
+
+        await Assert.ThrowsAsync<OAuthException>(() => client.BuildOAuth2LoginUri(
+            service: s_service,
+            authority: s_authority,
+            returnUri: s_returnUri,
+            handle: new Handle(DomainName),
+            cancellationToken: TestContext.Current.CancellationToken));
+        Assert.Null(client.State);
+        Assert.Null(server.RequestedClientId);
+    }
+
+    [Fact]
+    public async Task HandleStartedLoginDoesNotContactAnUnexpectedPds()
+    {
+        using TestDns dns = TestDns.WithTextRecordsFor(DomainName, $"did={AccountDid}");
+        LoginTestServer server = new() { Pds = new Uri("https://unexpected.example") };
+        OAuthClient client = CreateClient(server);
+
+        await Assert.ThrowsAsync<OAuthException>(() => client.BuildOAuth2LoginUri(
+            service: s_service,
+            authority: s_authority,
+            returnUri: s_returnUri,
+            handle: new Handle(DomainName),
+            cancellationToken: TestContext.Current.CancellationToken));
+
+        Assert.Equal(0, server.ResourceMetadataRequests);
+        Assert.Null(client.State);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task HandleStartedLoginAcceptsTheVerifiedAccount(bool restored)
+    {
+        using TestDns dns = TestDns.WithTextRecordsFor(DomainName, $"did={AccountDid}");
+        LoginTestServer server = new() { IssueOpaqueAccessToken = true };
+        OAuthClient client = CreateClient(server);
+        await client.BuildOAuth2LoginUri(
+            service: s_service,
+            authority: s_authority,
+            returnUri: s_returnUri,
+            handle: new Handle(DomainName),
+            cancellationToken: TestContext.Current.CancellationToken);
+        OAuthLoginState state = OAuthLoginState.FromJson(client.State!.ToJson())!;
+
+        DPoPAccessCredentials? credentials = restored
+            ? await CreateClient(server).ProcessOAuth2Response(state, CallbackData(state.State), TestContext.Current.CancellationToken)
+            : await client.ProcessOAuth2LoginResponse(CallbackData(state.State), cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.NotNull(credentials);
+        Assert.Equal(new Did(AccountDid), credentials.Did);
+    }
+
+    [Theory]
+    [InlineData("invalid-json")]
+    [InlineData("duplicate-authorities")]
+    [InlineData("oversized")]
+    [InlineData("unavailable")]
+    [InlineData("wrong-content-type")]
+    public async Task ServerStartedLoginRejectsInvalidResourceMetadata(string failure)
+    {
+        LoginTestServer server = new();
+        OAuthClient client = CreateClient(server, maximumResponseSize: 1024);
+        await client.BuildOAuth2LoginUriFromAuthority(s_authority, s_returnUri, cancellationToken: TestContext.Current.CancellationToken);
+        string callback = CallbackData(client.State!.State);
+
+        switch (failure)
+        {
+            case "invalid-json":
+                server.ResourceMetadataBody = "{";
+                break;
+            case "duplicate-authorities":
+                server.ResourceMetadataBody = $$"""{"authorization_servers":["{{Authority}}"],"authorization_servers":["{{Authority}}"]}""";
+                break;
+            case "oversized":
+                server.ResourceMetadataBody = new string(' ', 1025);
+                break;
+            case "unavailable":
+                server.ResourceMetadataStatus = StatusCodes.Status503ServiceUnavailable;
+                break;
+            case "wrong-content-type":
+                server.ResourceMetadataContentType = "text/plain";
+                break;
+        }
+
+        await Assert.ThrowsAsync<OAuthException>(() =>
+            client.ProcessOAuth2LoginResponse(callback, cancellationToken: TestContext.Current.CancellationToken));
+        Assert.Null(client.State);
+    }
+
+    [Fact]
+    public async Task CancelledSubjectDiscoveryPreservesANewerLogin()
+    {
+        LoginTestServer server = new() { GateResourceMetadata = true };
+        OAuthClient client = CreateClient(server);
+        await client.BuildOAuth2LoginUriFromAuthority(s_authority, s_returnUri, cancellationToken: TestContext.Current.CancellationToken);
+        string callback = CallbackData(client.State!.State);
+        using CancellationTokenSource cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        Task<DPoPAccessCredentials?> processing = client.ProcessOAuth2LoginResponse(callback, cancellationToken: cancellation.Token);
+
+        try
+        {
+            await server.ResourceMetadataEntered.Task.WaitAsync(TestContext.Current.CancellationToken);
+            await client.BuildOAuth2LoginUriFromAuthority(s_authority, s_returnUri, cancellationToken: TestContext.Current.CancellationToken);
+            OAuthLoginState newerState = client.State!;
+
+            await cancellation.CancelAsync();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => processing);
+            Assert.Equal(newerState, client.State);
+        }
+        finally
+        {
+            server.ResourceMetadataRelease.TrySetResult();
+            await cancellation.CancelAsync();
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DidStartedLoginBindsTheExpectedAccount(bool matches)
+    {
+        LoginTestServer server = new() { IssueOpaqueAccessToken = true };
+        OAuthClient client = CreateClient(server);
+        await client.BuildOAuth2LoginUriForDid(
+            did: new Did(AccountDid),
+            returnUri: s_returnUri,
+            cancellationToken: TestContext.Current.CancellationToken);
+        OAuthLoginState state = OAuthLoginState.FromJson(client.State!.ToJson())!;
+        server.TokenSubject = matches ? AccountDid : "did:plc:someoneelse";
+
+        if (matches)
+        {
+            DPoPAccessCredentials? credentials = await CreateClient(server).ProcessOAuth2Response(
+                state, CallbackData(state.State), TestContext.Current.CancellationToken);
+            Assert.NotNull(credentials);
+            Assert.Equal(new Did(AccountDid), credentials.Did);
+        }
+        else
+        {
+            await Assert.ThrowsAsync<OAuthException>(() =>
+                CreateClient(server).ProcessOAuth2Response(state, CallbackData(state.State), TestContext.Current.CancellationToken));
+        }
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("&iss=https%3A%2F%2Fwrong.example")]
+    [InlineData("&iss=https%3A%2F%2Flogin.test.internal&iss=https%3A%2F%2Flogin.test.internal")]
+    public async Task LoginRejectsMissingWrongOrDuplicateCallbackIssuerBeforeTokenExchange(string issuer)
+    {
+        LoginTestServer server = new();
+        OAuthClient client = CreateClient(server);
+        await client.BuildOAuth2LoginUri(s_service, s_authority, s_returnUri, cancellationToken: TestContext.Current.CancellationToken);
+
+        await Assert.ThrowsAsync<OAuthException>(() =>
+            client.ProcessOAuth2LoginResponse($"?code=authorizationCode&state={client.State!.State}{issuer}", cancellationToken: TestContext.Current.CancellationToken));
+        Assert.Empty(server.TokenNonces);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task PublicClientsRetryNonceChallengesWithoutAddingClientAssertions(bool restoreState)
     {
         LoginTestServer server = new() { ChallengeNonce = true };
@@ -101,7 +379,7 @@ public class OAuthLoginResponseTests
     public async Task LoginResourceRequestsAndRefreshKeepNoncesAtTheirDestinationOrigins()
     {
         Uri service = new("https://pds.other.test:8443");
-        LoginTestServer server = new();
+        LoginTestServer server = new() { Pds = service };
         OAuthClient client = CreateClient(server);
         await client.BuildOAuth2LoginUri(
             service: service,
@@ -1122,7 +1400,7 @@ public class OAuthLoginResponseTests
         Assert.Equal(stateBeforeLogout, client.State);
     }
 
-    private static string CallbackData(string state) => $"?code=authorizationCode&state={state}";
+    private static string CallbackData(string state) => $"?code=authorizationCode&state={state}&iss={Uri.EscapeDataString(Authority.TrimEnd('/'))}";
 
     private static object? GetPrivateField(OAuthClient client, string name) =>
         typeof(OAuthClient).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(client);
@@ -1167,11 +1445,18 @@ public class OAuthLoginResponseTests
             RequestedScope = "atproto"
         });
 
-    private static OAuthClient CreateClient(LoginTestServer server, OAuthOptions? options = null, ILoggerFactory? loggerFactory = null) =>
+    private static OAuthClient CreateClient(
+        LoginTestServer server,
+        OAuthOptions? options = null,
+        ILoggerFactory? loggerFactory = null,
+        int maximumResponseSize = AtProtoHttpClient.DefaultMaximumResponseSize) =>
         new(httpClientConfigurator: httpClient => httpClient,
             innerHandlerFactory: server.TestServer.CreateHandler,
             loggerFactory: loggerFactory,
-            options: options ?? new OAuthOptions(ClientId, s_returnUri));
+            options: options ?? new OAuthOptions(ClientId, s_returnUri))
+        {
+            MaximumResponseSize = maximumResponseSize
+        };
 
     private static string CreateAccessJwt(Did did) =>
         JwtBuilder.CreateJwt(did, issuer: Authority, audience: ServerDid, scope: "atproto");
@@ -1248,6 +1533,28 @@ public class OAuthLoginResponseTests
         /// </summary>
         internal string TokenSubject { get; set; } = AccountDid;
 
+        internal Uri Pds { get; set; } = s_service;
+
+        internal string? DocumentSubject { get; set; }
+
+        internal string ClaimedHandle { get; set; } = DomainName;
+
+        internal string MetadataAuthority { get; set; } = Authority;
+
+        internal string? ResourceMetadataBody { get; set; }
+
+        internal int ResourceMetadataStatus { get; set; } = StatusCodes.Status200OK;
+
+        internal string ResourceMetadataContentType { get; set; } = "application/json";
+
+        internal int ResourceMetadataRequests { get; private set; }
+
+        internal bool GateResourceMetadata { get; set; }
+
+        internal TaskCompletionSource ResourceMetadataEntered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        internal TaskCompletionSource ResourceMetadataRelease { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
         /// <summary>
         /// Gets or sets a value indicating whether the token response omits its top level <c>scope</c> member.
         /// </summary>
@@ -1318,8 +1625,38 @@ public class OAuthLoginResponseTests
             HttpRequest request = context.Request;
             HttpResponse response = context.Response;
 
+            if (request.Path.Value?.StartsWith("/did:plc:", StringComparison.Ordinal) == true ||
+                request.Path == "/.well-known/did.json")
+            {
+                response.ContentType = "application/json";
+                string did = DocumentSubject ?? TokenSubject;
+                await response.WriteAsync($$"""
+                    {
+                      "id": "{{did}}",
+                      "alsoKnownAs": [ "at://{{ClaimedHandle}}" ],
+                      "service": [
+                        { "id": "#atproto_pds", "type": "AtprotoPersonalDataServer", "serviceEndpoint": "{{Pds}}" }
+                      ]
+                    }
+                    """);
+                return;
+            }
+
             switch (request.Path)
             {
+                case "/.well-known/oauth-protected-resource":
+                    ResourceMetadataRequests++;
+                    if (GateResourceMetadata)
+                    {
+                        ResourceMetadataEntered.TrySetResult();
+                        await ResourceMetadataRelease.Task.WaitAsync(context.RequestAborted);
+                    }
+
+                    response.StatusCode = ResourceMetadataStatus;
+                    response.ContentType = ResourceMetadataContentType;
+                    await response.WriteAsync(ResourceMetadataBody ?? $$"""{"authorization_servers":["{{MetadataAuthority}}"]}""");
+                    return;
+
                 case "/.well-known/oauth-authorization-server":
                     response.ContentType = "application/json";
                     await response.WriteAsync($$"""

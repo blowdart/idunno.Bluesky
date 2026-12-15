@@ -12,8 +12,34 @@ namespace idunno.AtProto.Authentication;
 /// <summary>
 /// Encapsulates state that is generated when a start URI is created and must be present for the response to be parsed.
 /// </summary>
+/// <remarks>
+/// <para>
+///   Protect this state from disclosure and tampering. Saved state from versions without identity binding cannot
+///   be resumed and requires the login to be restarted.
+/// </para>
+/// </remarks>
 public sealed class OAuthLoginState : IEquatable<OAuthLoginState>
 {
+    /// <summary>
+    /// Gets the version of the identity-binding information held in this state.
+    /// </summary>
+    public int IdentityBindingVersion { get; init; }
+
+    /// <summary>
+    /// Gets whether the login was started with an account identifier or a server.
+    /// </summary>
+    public string? IdentityBindingKind { get; init; }
+
+    /// <summary>
+    /// Gets the account DID bound to an identifier-initiated login, or <see langword="null"/> for a server-initiated login.
+    /// </summary>
+    public string? ExpectedDid { get; init; }
+
+    /// <summary>
+    /// Gets the issuer bound to the authorization request.
+    /// </summary>
+    public string? ExpectedIssuer { get; init; }
+
     /// <summary>
     /// Gets the origin-bound DPoP nonces learned while preparing this login.
     /// </summary>
@@ -53,10 +79,11 @@ public sealed class OAuthLoginState : IEquatable<OAuthLoginState>
     /// <param name="correlationId">The correlation identifier used in logging to tie requests and responses together.</param>
     /// <param name="extraProperties">Any extra properties to save in state.</param>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="state"/> is <see langword="null"/>.</exception>
+    [SuppressMessage("ApiDesign", "RS0026:Do not add multiple public overloads with optional parameters", Justification = "Existing constructor; only the service nullability has changed.")]
     public OAuthLoginState(
         AuthorizeState state,
         string expectedAuthority,
-        string expectedService,
+        string? expectedService,
         string proofKey,
         Guid correlationId,
         IDictionary<string, string>? extraProperties = null)
@@ -94,6 +121,7 @@ public sealed class OAuthLoginState : IEquatable<OAuthLoginState>
     /// <param name="correlationId">The correlation identifier used in logging to tie requests and responses together.</param>
     /// <param name="extraProperties">Any extra properties to save in state.</param>
     [SuppressMessage("Design", "CA1054:URI-like parameters should not be strings", Justification = "Matching the Duende property")]
+    [SuppressMessage("ApiDesign", "RS0026:Do not add multiple public overloads with optional parameters", Justification = "Existing constructor; only the service nullability has changed.")]
     [JsonConstructor]
     public OAuthLoginState(
         string startUrl,
@@ -103,7 +131,7 @@ public sealed class OAuthLoginState : IEquatable<OAuthLoginState>
         string error,
         string errorDescription,
         string expectedAuthority,
-        string expectedService,
+        string? expectedService,
         string proofKey,
         Guid correlationId,
         IDictionary<string, string>? extraProperties = null)
@@ -130,10 +158,10 @@ public sealed class OAuthLoginState : IEquatable<OAuthLoginState>
     public string ExpectedAuthority { get; set; }
 
     /// <summary>
-    /// Gets or sets the service that the issued token should be issued for.
+    /// Gets or sets the PDS that the issued token should be issued for, or <see langword="null"/> when it is not known at the start of the login.
     /// </summary>
     [JsonInclude]
-    public string ExpectedService { get; set; }
+    public string? ExpectedService { get; set; }
 
     /// <summary>
     /// Gets or sets the DPoP proof key which was used to sign the token request.
@@ -283,6 +311,10 @@ public sealed class OAuthLoginState : IEquatable<OAuthLoginState>
         hash.Add(ErrorDescription, StringComparer.Ordinal);
         hash.Add(ExpectedAuthority, StringComparer.Ordinal);
         hash.Add(ExpectedService, StringComparer.Ordinal);
+        hash.Add(IdentityBindingVersion);
+        hash.Add(IdentityBindingKind, StringComparer.Ordinal);
+        hash.Add(ExpectedDid, StringComparer.Ordinal);
+        hash.Add(ExpectedIssuer, StringComparer.Ordinal);
         hash.Add(ProofKey, StringComparer.Ordinal);
         hash.Add(StartUrl, StringComparer.Ordinal);
         hash.Add(State, StringComparer.Ordinal);
@@ -384,6 +416,10 @@ public sealed class OAuthLoginState : IEquatable<OAuthLoginState>
               string.Equals(ErrorDescription, other.ErrorDescription, StringComparison.Ordinal) &&
               string.Equals(ExpectedAuthority, other.ExpectedAuthority, StringComparison.Ordinal) &&
               string.Equals(ExpectedService, other.ExpectedService, StringComparison.Ordinal) &&
+              IdentityBindingVersion == other.IdentityBindingVersion &&
+              string.Equals(IdentityBindingKind, other.IdentityBindingKind, StringComparison.Ordinal) &&
+              string.Equals(ExpectedDid, other.ExpectedDid, StringComparison.Ordinal) &&
+              string.Equals(ExpectedIssuer, other.ExpectedIssuer, StringComparison.Ordinal) &&
               string.Equals(ProofKey, other.ProofKey, StringComparison.Ordinal) &&
               string.Equals(StartUrl, other.StartUrl, StringComparison.Ordinal) &&
               string.Equals(State, other.State, StringComparison.Ordinal) &&

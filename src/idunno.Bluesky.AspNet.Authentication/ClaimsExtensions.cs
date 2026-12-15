@@ -124,4 +124,29 @@ public static class ClaimsExtensions
     /// <returns>The banner if present; otherwise, <see langword="null"/>.</returns>
     public static Uri? GetBanner(this ClaimsPrincipal? principal) =>
         GetSafeWebUriClaimValue(principal, Bluesky.ClaimTypes.Banner);
+
+    /// <summary>
+    /// Gets a value that indicates whether the Bluesky credentials for the specified <paramref name="principal"/> needed
+    /// refreshing when the request was authenticated, but could not be refreshed.
+    /// </summary>
+    /// <param name="principal">The <see cref="ClaimsPrincipal"/> to check.</param>
+    /// <returns>
+    ///   <see langword="true"/> if the credentials could not be refreshed when the request was authenticated; otherwise, <see langword="false"/>.
+    /// </returns>
+    /// <remarks>
+    /// <para>
+    ///   A refresh which fails for any reason other than the authorization server rejecting the refresh token with <c>invalid_grant</c>
+    ///   does not sign the user out of the application. The user stays signed in with their stored credentials, which have expired or are
+    ///   about to, so calls to their PDS may fail until a later refresh succeeds. The refresh is attempted again on the next request, and an
+    ///   agent can also refresh when its PDS rejects an expired access token.
+    /// </para>
+    /// <para>
+    ///   Applications can use this to tell the user that their connection to Bluesky is degraded. To sign the user out instead, call
+    ///   <see cref="Events.BlueskyValidatePrincipalContext.RejectPrincipal"/> from
+    ///   <see cref="Events.BlueskyAuthenticationEvents.OnValidatePrincipal"/> when this returns <see langword="true"/>.
+    /// </para>
+    /// <para>The value describes only the request being processed, and is not persisted.</para>
+    /// </remarks>
+    public static bool HasCredentialRefreshFailed(this ClaimsPrincipal? principal) =>
+        principal?.HasClaim(claim => claim.Type == IdentityStoreClaims.CredentialRefreshFailed) ?? false;
 }

@@ -63,6 +63,59 @@ public class OAuthTransportSsrfTests
         Assert.IsType<SsrfException>(transportException.InnerException);
     }
 
+    [Fact]
+    public async Task SubjectDiscoveryRejectsPdsInReservedAddressRange()
+    {
+        using AtProtoAgent agent = new(new AtProtoAgentOptions());
+        OAuthIdentityValidator validator = new(
+            configureClient: client => client,
+            createHandler: () => new DidDocumentHandler(agent.OAuthProxyHttpMessageHandlerBuilder()),
+            plcDirectory: new Uri("https://plc.example"),
+            loggerFactory: Microsoft.Extensions.Logging.Abstractions.NullLoggerFactory.Instance,
+            maximumResponseSize: 4096,
+            maximumWellKnownResponseSize: 4096,
+            allowInsecureProtocols: false);
+
+        OAuthException exception = await Assert.ThrowsAsync<OAuthException>(() =>
+            validator.ResolveSubject(new Did("did:plc:loginaccount"), null, TestContext.Current.CancellationToken));
+
+        HttpRequestException transportException = Assert.IsType<HttpRequestException>(exception.InnerException);
+        Assert.IsType<SsrfException>(transportException.InnerException);
+    }
+
+    [Fact]
+    public void SubjectDiscoveryTransportDisablesAutomaticRedirects()
+    {
+        using AtProtoAgent agent = new(new AtProtoAgentOptions());
+        using HttpMessageHandler handler = agent.OAuthProxyHttpMessageHandlerBuilder();
+
+        SocketsHttpHandler sockets = Assert.IsType<SocketsHttpHandler>(handler);
+        Assert.False(sockets.AllowAutoRedirect);
+        Assert.NotNull(sockets.ConnectCallback);
+    }
+
+    /// <summary>
+    /// Supplies a DID document but sends its advertised PDS request through the protected transport.
+    /// </summary>
+    private sealed class DidDocumentHandler(HttpMessageHandler innerHandler) : DelegatingHandler(innerHandler)
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            if (request.RequestUri?.Host == "plc.example")
+            {
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(
+                        """{"id":"did:plc:loginaccount","service":[{"id":"#atproto_pds","type":"AtprotoPersonalDataServer","serviceEndpoint":"https://192.0.2.1"}]}""",
+                        Encoding.UTF8,
+                        "application/json")
+                });
+            }
+
+            return base.SendAsync(request, cancellationToken);
+        }
+    }
+
     /// <summary>
     /// Supplies discovery metadata in-process and forwards token requests through the configured transport.
     /// </summary>

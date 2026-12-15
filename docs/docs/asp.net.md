@@ -419,6 +419,40 @@ layout you want to use.
 The markup in the pages uses Bootstrap class names, so an application whose layout loads Bootstrap will style them without any further work. The package's own
 stylesheet is only referenced by the package's layout, so once you supply your own layout it is never loaded and cannot conflict with your styles.
 
+### Token refresh failures
+
+When a request arrives with expired credentials, the authentication handler refreshes them before authenticating the request. Signing in to your
+application is separate from the health of the user's session with their PDS, so a failed refresh only signs the user out when the stored sign-in
+can never work again:
+
+* If the authorization server rejects the refresh token with `invalid_grant`, authentication fails and the sign-in record is removed.
+* If the stored credentials have no refresh token, or cannot be refreshed, authentication fails and the sign-in record is removed.
+* If the refresh throws for any other reason, such as an identity store failure, authentication fails for that request. The sign-in record is kept.
+* Any other failure, such as an unreachable or failing authorization server, keeps the user signed in with their stored credentials, which are not
+  changed. The same applies when a request stops waiting for another request's refresh to finish.
+
+When the user stays signed in after a failed refresh, `User.HasCredentialRefreshFailed()` returns `true` for that request. Calls to the user's PDS may fail
+until a later refresh succeeds, so use it to tell the user that their connection to Bluesky is degraded. The refresh is attempted again on the next request.
+
+To fail authentication whenever a refresh fails instead, reject the principal when it is validated:
+
+```c#
+builder.Services
+    .AddAuthentication(BlueskyAuthenticationDefaults.AuthenticationScheme)
+    .AddBluesky(options =>
+    {
+        options.Events.OnValidatePrincipal = context =>
+        {
+            if (context.Principal.HasCredentialRefreshFailed())
+            {
+                context.RejectPrincipal();
+            }
+
+            return Task.CompletedTask;
+        };
+    });
+```
+
 ### Stores
 
 Bluesky authentication requires two different stores, an identity store and a correlation state store. The identity store keeps the tokens issued by Bluesky for

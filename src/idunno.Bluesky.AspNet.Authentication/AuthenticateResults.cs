@@ -16,7 +16,6 @@ internal static class AuthenticateResults
     internal static readonly AuthenticateResult s_noPrincipal = AuthenticateResult.Fail("No principal.");
     internal static readonly AuthenticateResult s_tokenRefreshFailed = AuthenticateResult.Fail("Token refresh failed.");
     internal static readonly AuthenticateResult s_identityStoreRefreshMissing = AuthenticateResult.Fail("Identity missing in identity store after token refresh");
-    internal static readonly AuthenticateResult s_awaitTokenRefreshLoopExpired = AuthenticateResult.Fail("Token refresh check loop expired.");
     internal static readonly AuthenticateResult s_cancellationRequested = AuthenticateResult.Fail("Request cancelled.");
     internal static readonly AuthenticateResult s_authenticationStoreUnavailable = AuthenticateResult.Fail("The authentication database schema is not current.");
 
@@ -83,11 +82,6 @@ internal static class AuthenticateResults
         if (ReferenceEquals(result, s_identityStoreRefreshMissing))
         {
             return "identity_missing_after_refresh";
-        }
-
-        if (ReferenceEquals(result, s_awaitTokenRefreshLoopExpired))
-        {
-            return "token_refresh_wait_expired";
         }
 
         if (ReferenceEquals(result, s_cancellationRequested))

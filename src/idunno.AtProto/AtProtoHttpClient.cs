@@ -382,6 +382,8 @@ public class AtProtoHttpClient<TResult> where TResult : class
 
     const string DPoPNonceRetryError = "use_dpop_nonce";
 
+    const string DPoPInvalidTokenError = "invalid_token";
+
     private readonly ILogger<AtProtoHttpClient<TResult>> _logger;
 
     private readonly AtProtoHttpClientMetrics _metrics;
@@ -2195,9 +2197,15 @@ public class AtProtoHttpClient<TResult> where TResult : class
                                 }
                             }
 
+                            // An OAuth resource server reports an expired or revoked access token with an RFC 6750 invalid_token
+                            // challenge rather than the XRPC ExpiredToken error, so both share the same bounded refresh.
+                            bool isOAuthInvalidToken = credentials is IDPoPBoundCredential &&
+                                httpResponseMessage.StatusCode == HttpStatusCode.Unauthorized &&
+                                httpResponseMessage.Headers.HasDPoPChallengeError(DPoPInvalidTokenError);
+
                             if (credentials is IAccessCredential &&
                                 onCredentialsUpdated?.Target is AtProtoAgent agent &&
-                                string.Equals(atErrorDetail.Error, "ExpiredToken", StringComparison.Ordinal))
+                                (string.Equals(atErrorDetail.Error, "ExpiredToken", StringComparison.Ordinal) || isOAuthInvalidToken))
                             {
                                 atErrorDetail.CredentialRefresh = await agent.RefreshRejectedCredentials(
                                     rejectedCredential: credentials,

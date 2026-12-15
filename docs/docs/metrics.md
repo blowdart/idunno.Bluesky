@@ -573,11 +573,11 @@ Tagged with `result`, whose value is `success` when the request authenticated, o
 | `did_missing_in_cookie` | The ticket carried no DID claim. |
 | `invalid_did_in_cookie` | The ticket carried a DID claim which is not a valid DID. |
 | `identity_missing_in_store` | The identity store no longer holds the identity the ticket points at. |
+| `no_credentials_in_stored_identity` | The stored identity carries no credentials which can be used or refreshed, so its sign-in record was removed. |
 | `ticket_expired` | The ticket expired and could not be renewed. |
 | `no_principal` | The ticket carried no principal. |
-| `token_refresh_failed` | The access token needed refreshing and the refresh failed. |
+| `token_refresh_failed` | The authorization server rejected the refresh token with `invalid_grant`, so the sign-in record was removed, or the refresh threw an exception, such as an identity store failure. Other refresh failures keep the user signed in, are reported as `success`, and are counted by `tokenrefreshfailures.total`. |
 | `identity_missing_after_refresh` | The identity vanished from the store while its token was being refreshed. |
-| `token_refresh_wait_expired` | The request gave up waiting for another request to finish refreshing the token. |
 | `request_cancelled` | The request was cancelled during authentication. |
 | `authentication_store_unavailable` | The identity store threw `AuthenticationStoreSchemaException` because the authentication database schema is not current. |
 | `failure` | A catch-all for any other failure, including results substituted by an application event handler. |

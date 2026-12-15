@@ -28,3 +28,4 @@ idunno.Bluesky.AspNet.Authentication.AuthenticationStoreSchemaException.Authenti
 idunno.Bluesky.AspNet.Authentication.AuthenticationStoreSchemaException.AuthenticationStoreSchemaException(string! message, System.Exception! innerException) -> void
 idunno.Bluesky.AspNet.Authentication.AuthenticationStoreSchemaException.DatabaseVersion.get -> int
 idunno.Bluesky.AspNet.Authentication.AuthenticationStoreSchemaException.RequiredVersion.get -> int
+static idunno.Bluesky.AspNet.Authentication.ClaimsExtensions.HasCredentialRefreshFailed(this System.Security.Claims.ClaimsPrincipal? principal) -> bool

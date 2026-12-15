@@ -256,7 +256,7 @@ public class TokenRefreshTests
     }
 
     [Fact]
-    public async Task AWaitForARefreshWhichNeverFinishesFailsAuthenticationRatherThanHangingTheRequest()
+    public async Task AWaitForARefreshWhichNeverFinishesKeepsTheSignInAndMarksTheRequest()
     {
         (AuthenticationTestHost host, string cookie, RefreshingIdentityStore store) = await HostNeedingARefresh(reportRefreshInProgress: true);
 
@@ -269,11 +269,36 @@ public class TokenRefreshTests
 
             using HttpResponseMessage response = await store.ExhaustRefreshWaits(host.GetWithCookie("/test/authenticate", cookie));
 
-            Assert.Contains("succeeded=False", await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken), StringComparison.Ordinal);
+            string body = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+            Assert.Contains("succeeded=True", body, StringComparison.Ordinal);
+            Assert.Contains("refreshFailed=True", body, StringComparison.Ordinal);
 
             Assert.Equal(
-                "token_refresh_wait_expired",
+                "success",
                 Assert.Single(outcomes.GetMeasurementSnapshot()).Tags[BlueskyAuthenticationMetrics.AuthenticationResultTagName]);
+            Assert.NotNull(await store.GetIdentity(store.LastRecordKey, TestContext.Current.CancellationToken));
+        }
+    }
+
+    [Fact]
+    public async Task ARefreshWhichFinishesWithoutNewCredentialsMarksTheWaitingRequest()
+    {
+        (AuthenticationTestHost host, string cookie, RefreshingIdentityStore store) = await HostNeedingARefresh(reportRefreshInProgress: true);
+
+        await using (host)
+        {
+            Task<HttpResponseMessage> authenticate = host.GetWithCookie("/test/authenticate", cookie);
+
+            // The other request's refresh finishes, having failed to store new credentials.
+            await store.Clock.WaitForNextWait();
+            store.ReportRefreshInProgress = false;
+            store.Clock.Advance();
+
+            using HttpResponseMessage response = await authenticate.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+
+            string body = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+            Assert.Contains("succeeded=True", body, StringComparison.Ordinal);
+            Assert.Contains("refreshFailed=True", body, StringComparison.Ordinal);
         }
     }
 
@@ -330,10 +355,9 @@ public class TokenRefreshTests
 
         using HttpResponseMessage response = await authenticate.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
 
-        Assert.Contains(
-            "succeeded=True",
-            await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken),
-            StringComparison.Ordinal);
+        string body = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        Assert.Contains("succeeded=True", body, StringComparison.Ordinal);
+        Assert.Contains("refreshFailed=False", body, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -375,101 +399,309 @@ public class TokenRefreshTests
             Assert.Single(misses.GetMeasurementSnapshot()).Tags[BlueskyAuthenticationMetrics.IdentityStoreMissPhaseTagName]);
     }
 
-    [Theory]
-    [InlineData(StatusCodes.Status400BadRequest, "invalid_grant", true)]
-    [InlineData(StatusCodes.Status400BadRequest, "invalid_client", false)]
-    [InlineData(StatusCodes.Status429TooManyRequests, "temporarily_unavailable", false)]
-    [InlineData(StatusCodes.Status503ServiceUnavailable, "invalid_grant", false)]
-    public async Task OnlyAnInvalidGrantRejectionRemovesStoredCredentials(int statusCode, string error, bool removed)
+    /// <summary>
+    /// Runs an authorization server whose token endpoint always fails, and a host signed in with expired credentials
+    /// issued by it, so the next authenticated request performs a refresh which fails.
+    /// </summary>
+    private sealed class FailingRefreshServer : IAsyncDisposable
     {
-        using RSA rsa = RSA.Create(2048);
-        JsonWebKey proofKey = JsonWebKeyConverter.ConvertFromSecurityKey(new RsaSecurityKey(rsa));
-        proofKey.Alg = "PS256";
-        string proofKeyJson = JsonSerializer.Serialize(proofKey);
-        RSAParameters publicKey = rsa.ExportParameters(false);
-        string signingKey = $$"""{"kty":"RSA","use":"sig","alg":"RS256","kid":"test","n":"{{Base64UrlEncoder.Encode(publicKey.Modulus!)}}","e":"{{Base64UrlEncoder.Encode(publicKey.Exponent!)}}"}""";
+        private int _tokenRequests;
 
-        WebApplicationBuilder builder = WebApplication.CreateBuilder();
-        builder.WebHost.UseUrls("http://127.0.0.1:0");
-        builder.Logging.ClearProviders();
-        await using WebApplication app = builder.Build();
-        int tokenRequests = 0;
-        app.MapGet("/.well-known/oauth-protected-resource", (HttpContext context) =>
-            Results.Content($$"""{"authorization_servers":["{{context.Request.Scheme}}://{{context.Request.Host}}"]}""", "application/json"));
-        app.MapGet("/.well-known/oauth-authorization-server", (HttpContext context) =>
+        private FailingRefreshServer(WebApplication app, AuthenticationTestHost host, string cookie, Guid recordKey, string refreshToken)
         {
-            string authority = $"{context.Request.Scheme}://{context.Request.Host}";
-            return Results.Content($$"""
-                {
-                  "issuer": "{{authority}}",
-                  "authorization_endpoint": "{{authority}}/authorize",
-                  "token_endpoint": "{{authority}}/token",
-                  "jwks_uri": "{{authority}}/jwks",
-                  "response_types_supported": ["code"],
-                  "grant_types_supported": ["authorization_code", "refresh_token"]
-                }
-                """, "application/json");
-        });
-        app.MapGet("/jwks", () => Results.Content($$"""{"keys":[{{signingKey}}]}""", "application/json"));
-        app.MapPost("/token", () =>
-        {
-            Interlocked.Increment(ref tokenRequests);
-            return Results.Json(new { error }, statusCode: statusCode);
-        });
-        await app.StartAsync(TestContext.Current.CancellationToken);
+            App = app;
+            Host = host;
+            Cookie = cookie;
+            RecordKey = recordKey;
+            RefreshToken = refreshToken;
+        }
 
+        private WebApplication App { get; }
+
+        internal AuthenticationTestHost Host { get; }
+
+        internal string Cookie { get; }
+
+        internal Guid RecordKey { get; }
+
+        internal string RefreshToken { get; }
+
+        internal int TokenRequests => Volatile.Read(ref _tokenRequests);
+
+        internal static async Task<FailingRefreshServer> Create(int statusCode, string error, IIdentityStore? identityStore = null)
+        {
+            using RSA rsa = RSA.Create(2048);
+            JsonWebKey proofKey = JsonWebKeyConverter.ConvertFromSecurityKey(new RsaSecurityKey(rsa));
+            proofKey.Alg = "PS256";
+            string proofKeyJson = JsonSerializer.Serialize(proofKey);
+            RSAParameters publicKey = rsa.ExportParameters(false);
+            string signingKey = $$"""{"kty":"RSA","use":"sig","alg":"RS256","kid":"test","n":"{{Base64UrlEncoder.Encode(publicKey.Modulus!)}}","e":"{{Base64UrlEncoder.Encode(publicKey.Exponent!)}}"}""";
+
+            WebApplicationBuilder builder = WebApplication.CreateBuilder();
+            builder.WebHost.UseUrls("http://127.0.0.1:0");
+            builder.Logging.ClearProviders();
+            WebApplication app = builder.Build();
+            FailingRefreshServer? server = null;
+            app.MapGet("/.well-known/oauth-protected-resource", (HttpContext context) =>
+                Results.Content($$"""{"authorization_servers":["{{context.Request.Scheme}}://{{context.Request.Host}}"]}""", "application/json"));
+            app.MapGet("/.well-known/oauth-authorization-server", (HttpContext context) =>
+            {
+                string authority = $"{context.Request.Scheme}://{context.Request.Host}";
+                return Results.Content($$"""
+                    {
+                      "issuer": "{{authority}}",
+                      "authorization_endpoint": "{{authority}}/authorize",
+                      "token_endpoint": "{{authority}}/token",
+                      "jwks_uri": "{{authority}}/jwks",
+                      "response_types_supported": ["code"],
+                      "grant_types_supported": ["authorization_code", "refresh_token"]
+                    }
+                    """, "application/json");
+            });
+            app.MapGet("/jwks", () => Results.Content($$"""{"keys":[{{signingKey}}]}""", "application/json"));
+            app.MapPost("/token", () =>
+            {
+                Interlocked.Increment(ref server!._tokenRequests);
+                return Results.Json(new { error }, statusCode: statusCode);
+            });
+            await app.StartAsync(TestContext.Current.CancellationToken);
+
+            FakeTimeProvider time = new(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
+            Uri service = new(app.Urls.Single());
+            OAuthOptions oAuthOptions = new("http://localhost", new Uri("http://localhost/callback"))
+            {
+                AllowInsecureProtocols = true,
+                AllowLoopback = true
+            };
+            AuthenticationTestHost host = await AuthenticationTestHost.Create(
+                identityStore: identityStore,
+                configureOptions: options => options.TimeProvider = time,
+                httpClientFactory: new LoopbackHttpClientFactory(service),
+                oAuthOptions: oAuthOptions);
+
+            Did did = TestData.NewDid();
+            DPoPAccessCredentials current = new(
+                service: service,
+                accessToken: "opaque-access-token",
+                refreshToken: "opaque-refresh-token",
+                dPoPProofKey: proofKeyJson,
+                dPoPNonce: "nonce",
+                did: did,
+                expiresOn: time.GetUtcNow().AddHours(1))
+            {
+                GrantedScope = "atproto"
+            };
+            string cookie = await host.SignInAndCaptureCookie(IIdentityStore.BuildClaimsIdentity(current, AuthenticationTestHost.Scheme));
+            Guid recordKey = host.RecordKeyFromCookie(cookie);
+
+            DPoPAccessCredentials expired = new(
+                service: service,
+                accessToken: current.AccessToken,
+                refreshToken: current.RefreshToken,
+                dPoPProofKey: proofKeyJson,
+                dPoPNonce: "nonce",
+                did: did,
+                expiresOn: time.GetUtcNow().AddMinutes(-30))
+            {
+                GrantedScope = "atproto"
+            };
+            ClaimsIdentity expiredIdentity = IdentityStoreClaims.ForNewRecord(
+                IIdentityStore.BuildClaimsIdentity(expired, AuthenticationTestHost.Scheme),
+                recordKey);
+            Assert.True(await host.IdentityStore.TryUpdate(recordKey, 0, expiredIdentity, TestContext.Current.CancellationToken));
+
+            server = new FailingRefreshServer(app, host, cookie, recordKey, expired.RefreshToken!);
+            return server;
+        }
+
+        internal async Task<string> Authenticate()
+        {
+            using HttpResponseMessage response = await Host.GetWithCookie("/test/authenticate", Cookie);
+
+            return await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            await Host.DisposeAsync();
+            await App.DisposeAsync();
+        }
+    }
+
+    /// <summary>
+    /// An identity store which throws when a stored identity is read while a refresh lock is held, simulating a store which
+    /// fails part way through a refresh.
+    /// </summary>
+    private sealed class FailingDuringRefreshIdentityStore : IIdentityStore
+    {
+        private readonly ConcurrentDictionary<Guid, ClaimsIdentity> _identities = new();
+        private readonly ConcurrentDictionary<Guid, string> _locks = new();
+
+        internal bool Fail { get; set; }
+
+        public IdentityStoreEvents Events { get; set; } = new();
+
+        public Task<Guid> Add(ClaimsIdentity claimsIdentity, CancellationToken cancellationToken = default)
+        {
+            Guid recordKey = Guid.NewGuid();
+            _identities[recordKey] = IdentityStoreClaims.ForNewRecord(claimsIdentity, recordKey);
+            return Task.FromResult(recordKey);
+        }
+
+        public Task<ClaimsIdentity?> GetIdentity(Guid recordKey, CancellationToken cancellationToken = default)
+        {
+            if (Fail && _locks.ContainsKey(recordKey))
+            {
+                throw new InvalidOperationException("The identity store is unavailable.");
+            }
+
+            return Task.FromResult(_identities.TryGetValue(recordKey, out ClaimsIdentity? identity) ? identity : null);
+        }
+
+        public Task Remove(Guid recordKey, CancellationToken cancellationToken = default)
+        {
+            _identities.TryRemove(recordKey, out _);
+            return Task.CompletedTask;
+        }
+
+        public Task<bool> TryUpdate(Guid recordKey, long expectedRevision, ClaimsIdentity identity, CancellationToken cancellationToken = default)
+        {
+            if (!_identities.TryGetValue(recordKey, out ClaimsIdentity? current) ||
+                IdentityStoreClaims.GetRevision(current) != expectedRevision)
+            {
+                return Task.FromResult(false);
+            }
+
+            _identities[recordKey] = IdentityStoreClaims.WithRevision(identity, expectedRevision + 1);
+            return Task.FromResult(true);
+        }
+
+        public Task<string?> StartRefresh(Guid recordKey, CancellationToken cancellationToken = default)
+        {
+            string token = Guid.NewGuid().ToString("N");
+            return Task.FromResult(_locks.TryAdd(recordKey, token) ? token : null);
+        }
+
+        public Task<bool> EndRefresh(Guid recordKey, string? refreshLockToken, CancellationToken cancellationToken = default) =>
+            Task.FromResult(refreshLockToken is not null && _locks.TryRemove(new KeyValuePair<Guid, string>(recordKey, refreshLockToken)));
+
+        public Task<bool> IsRefreshing(Guid recordKey, CancellationToken cancellationToken = default) =>
+            Task.FromResult(_locks.ContainsKey(recordKey));
+    }
+
+    [Theory]
+    [InlineData(StatusCodes.Status400BadRequest, "invalid_client")]
+    [InlineData(StatusCodes.Status429TooManyRequests, "temporarily_unavailable")]
+    [InlineData(StatusCodes.Status500InternalServerError, "server_error")]
+    [InlineData(StatusCodes.Status503ServiceUnavailable, "invalid_grant")]
+    public async Task ATransientRefreshFailureKeepsTheSignInAndMarksTheRequest(int statusCode, string error)
+    {
+        await using FailingRefreshServer server = await FailingRefreshServer.Create(statusCode, error);
+
+        var outcomes = new MetricCollector<long>(
+            server.Host.MeterFactory,
+            BlueskyAuthenticationMetrics.MeterName,
+            "idunno.bluesky.aspnet.authentication.authentications.total");
+        var failures = new MetricCollector<long>(
+            server.Host.MeterFactory,
+            BlueskyAuthenticationMetrics.MeterName,
+            "idunno.bluesky.aspnet.authentication.tokenrefreshfailures.total");
+
+        string body = await server.Authenticate();
+
+        Assert.Contains("succeeded=True", body, StringComparison.Ordinal);
+        Assert.Contains("refreshFailed=True", body, StringComparison.Ordinal);
+        Assert.Equal(1, server.TokenRequests);
+        Assert.Equal("success", Assert.Single(outcomes.GetMeasurementSnapshot()).Tags[BlueskyAuthenticationMetrics.AuthenticationResultTagName]);
+        Assert.Single(failures.GetMeasurementSnapshot());
+
+        // The stored credentials are unchanged, and the per-request marker is not persisted.
+        ClaimsIdentity? stored = await server.Host.IdentityStore.GetIdentity(server.RecordKey, TestContext.Current.CancellationToken);
+        Assert.NotNull(stored);
+        Assert.Equal(server.RefreshToken, stored.FindFirst(AtProtoClaims.RefreshToken)?.Value);
+        Assert.Null(stored.FindFirst(IdentityStoreClaims.CredentialRefreshFailed));
+
+        // The next request stays signed in and tries the refresh again.
+        string secondBody = await server.Authenticate();
+
+        Assert.Contains("succeeded=True", secondBody, StringComparison.Ordinal);
+        Assert.Contains("refreshFailed=True", secondBody, StringComparison.Ordinal);
+        Assert.Equal(2, server.TokenRequests);
+    }
+
+    [Fact]
+    public async Task AnInvalidGrantRejectionFailsAuthenticationAndRemovesTheSignInRecord()
+    {
+        await using FailingRefreshServer server = await FailingRefreshServer.Create(StatusCodes.Status400BadRequest, "invalid_grant");
+
+        string body = await server.Authenticate();
+
+        Assert.Contains("succeeded=False", body, StringComparison.Ordinal);
+        Assert.Contains("failure=Token refresh failed.", body, StringComparison.Ordinal);
+        Assert.Equal(1, server.TokenRequests);
+        Assert.Null(await server.Host.IdentityStore.GetIdentity(server.RecordKey, TestContext.Current.CancellationToken));
+
+        // The removed record is not restored by a later request carrying the same cookie.
+        Assert.Contains("succeeded=False", await server.Authenticate(), StringComparison.Ordinal);
+        Assert.Equal(1, server.TokenRequests);
+    }
+
+    [Fact]
+    public async Task AnExceptionDuringARefreshFailsAuthenticationButKeepsTheSignInRecord()
+    {
+        FailingDuringRefreshIdentityStore store = new();
+        await using FailingRefreshServer server = await FailingRefreshServer.Create(
+            StatusCodes.Status503ServiceUnavailable,
+            "temporarily_unavailable",
+            store);
+        store.Fail = true;
+
+        string body = await server.Authenticate();
+
+        Assert.Contains("succeeded=False", body, StringComparison.Ordinal);
+        Assert.Contains("failure=Token refresh failed.", body, StringComparison.Ordinal);
+        Assert.Contains(
+            server.Host.Logs.GetSnapshot(),
+            record => record.Id.Id == 263 && record.Exception is InvalidOperationException);
+
+        store.Fail = false;
+        ClaimsIdentity? stored = await store.GetIdentity(server.RecordKey, TestContext.Current.CancellationToken);
+        Assert.NotNull(stored);
+        Assert.Equal(server.RefreshToken, stored.FindFirst(AtProtoClaims.RefreshToken)?.Value);
+    }
+
+    [Fact]
+    public async Task CredentialsWhichCannotBeRefreshedFailAuthenticationAndRemoveTheSignInRecord()
+    {
+        FailingDuringRefreshIdentityStore store = new();
         FakeTimeProvider time = new(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
-        Uri service = new(app.Urls.Single());
-        OAuthOptions oAuthOptions = new("http://localhost", new Uri("http://localhost/callback"))
-        {
-            AllowInsecureProtocols = true,
-            AllowLoopback = true
-        };
-        await using AuthenticationTestHost host = await AuthenticationTestHost.Create(
-            configureOptions: options => options.TimeProvider = time,
-            httpClientFactory: new LoopbackHttpClientFactory(service),
-            oAuthOptions: oAuthOptions);
-
         Did did = TestData.NewDid();
-        DPoPAccessCredentials current = new(
-            service: service,
-            accessToken: "opaque-access-token",
-            refreshToken: "opaque-refresh-token",
-            dPoPProofKey: proofKeyJson,
-            dPoPNonce: "nonce",
-            did: did,
-            expiresOn: time.GetUtcNow().AddHours(1))
+
+        // OAuth credentials which are not DPoP bound cannot be refreshed, so the refresh throws a CredentialException.
+        await using AuthenticationTestHost host = await AuthenticationTestHost.Create(store, options =>
         {
-            GrantedScope = "atproto"
-        };
-        string cookie = await host.SignInAndCaptureCookie(IIdentityStore.BuildClaimsIdentity(current, AuthenticationTestHost.Scheme));
+            options.TimeProvider = time;
+            options.RefreshAgentFactory = (_, httpClientFactory, agentOptions) => new BlueskyAgent(httpClientFactory, agentOptions)
+            {
+                Credentials = new AccessCredentials(
+                    service: new Uri("https://pds.invalid"),
+                    authenticationType: AuthenticationType.OAuth,
+                    accessToken: "opaque-access-token",
+                    refreshToken: "opaque-refresh-token",
+                    did: did,
+                    expiresOn: time.GetUtcNow().AddMinutes(-30))
+            };
+        });
+
+        string cookie = await host.SignInAndCaptureCookie(TestData.AuthenticatedClaimsIdentity(did, timeProvider: time));
         Guid recordKey = host.RecordKeyFromCookie(cookie);
 
-        DPoPAccessCredentials expired = new(
-            service: service,
-            accessToken: current.AccessToken,
-            refreshToken: current.RefreshToken,
-            dPoPProofKey: proofKeyJson,
-            dPoPNonce: "nonce",
-            did: did,
-            expiresOn: time.GetUtcNow().AddMinutes(-30))
-        {
-            GrantedScope = "atproto"
-        };
-        ClaimsIdentity expiredIdentity = IdentityStoreClaims.ForNewRecord(
-            IIdentityStore.BuildClaimsIdentity(expired, AuthenticationTestHost.Scheme),
-            recordKey);
-        Assert.True(await host.IdentityStore.TryUpdate(recordKey, 0, expiredIdentity, TestContext.Current.CancellationToken));
-
         using HttpResponseMessage response = await host.GetWithCookie("/test/authenticate", cookie);
+        string body = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
 
-        Assert.Contains("succeeded=False", await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken), StringComparison.Ordinal);
-        Assert.Equal(1, tokenRequests);
-        ClaimsIdentity? stored = await host.IdentityStore.GetIdentity(recordKey, TestContext.Current.CancellationToken);
-        Assert.Equal(removed, stored is null);
-        if (stored is not null)
-        {
-            Assert.Equal(expired.RefreshToken, stored.FindFirst(AtProtoClaims.RefreshToken)?.Value);
-        }
+        Assert.Contains("succeeded=False", body, StringComparison.Ordinal);
+        Assert.Contains("failure=Stored identity carries no usable credentials", body, StringComparison.Ordinal);
+        Assert.Contains(host.Logs.GetSnapshot(), record => record.Id.Id == 276);
+        Assert.Null(await store.GetIdentity(recordKey, TestContext.Current.CancellationToken));
     }
 }

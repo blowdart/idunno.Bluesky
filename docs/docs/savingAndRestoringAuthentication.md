@@ -156,7 +156,7 @@ was definitely not sent. The delay starts at one minute, doubles after each fail
 After `CredentialRefreshMaximumAttempts` attempts (three by default), the next cycle uses the fallback interval.
 
 If you want to disable automatic authentication token refresh in an agent you can do that by setting the `EnableBackgroundTokenRefresh` property in options to `false`.
-Manual refresh and refresh triggered by an `ExpiredToken` response remain available. Inspect the returned
+Manual refresh and refresh triggered by an `ExpiredToken` or OAuth `invalid_token` response remain available. Inspect the returned
 `CredentialRefreshResult.Status`: a sent request with an unknown outcome must not be blindly repeated.
 
 ```c#

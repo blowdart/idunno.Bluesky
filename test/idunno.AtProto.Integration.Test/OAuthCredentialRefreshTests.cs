@@ -447,31 +447,65 @@ public class OAuthCredentialRefreshTests
         Assert.Equal(expectedRequests, server.RefreshCount);
     }
 
-    [Fact]
-    public async Task AnExpiredOAuthRequestRefreshesWithoutReplayingTheOriginalRequest()
+    [Theory]
+    [InlineData("ExpiredToken", null)]
+    [InlineData("invalid_token", "DPoP error=\"invalid_token\", error_description=\"\\\"exp\\\" claim timestamp check failed\"")]
+    [InlineData("invalid_token", "DPoP algs=\"ES256\", error=\"invalid_token\"")]
+    [InlineData("InvalidToken", "dpop error=invalid_token")]
+    public async Task AnExpiredOAuthRequestRefreshesWithoutReplayingTheOriginalRequest(string error, string? challenge)
     {
         OAuthTestServer server = new();
         using AtProtoAgent agent = CreateAgent(server);
         await Login(agent);
 
         AccessCredentials originalCredentials = agent.Credentials!;
-        server.GetSessionError = "ExpiredToken";
+        server.GetSessionError = error;
+        server.GetSessionChallenge = challenge;
 
         AtProtoHttpResult<Session> result = await agent.GetSession(TestContext.Current.CancellationToken);
 
         Assert.False(result.Succeeded);
         Assert.Equal(HttpStatusCode.Unauthorized, result.StatusCode);
-        Assert.Equal("ExpiredToken", result.AtErrorDetail?.Error);
+        Assert.Equal(error, result.AtErrorDetail?.Error);
         Assert.Equal(CredentialRefreshStatus.Succeeded, result.CredentialRefresh?.Status);
         Assert.Equal(2, server.GetSessionNonces.Count);
         Assert.Equal(1, server.RefreshCount);
         Assert.NotSame(originalCredentials, agent.Credentials);
     }
 
-    [Fact]
-    public async Task ADelayedExpiredOAuthResponseRecognizesTheCompletedRefresh()
+    [Theory]
+    [InlineData("invalid_token", null, 401)]
+    [InlineData("invalid_token", "Bearer error=\"invalid_token\"", 401)]
+    [InlineData("insufficient_scope", "DPoP error=\"insufficient_scope\"", 401)]
+    [InlineData("invalid_token", "DPoP error_description=\"invalid_token\"", 401)]
+    [InlineData("invalid_token", "DPoP error=\"invalid_token\"", 403)]
+    public async Task AnOAuthRejectionWithoutAnInvalidTokenChallengeDoesNotRefresh(string error, string? challenge, int statusCode)
     {
-        OAuthTestServer server = new() { GetSessionError = "ExpiredToken", GateGetSession = true };
+        OAuthTestServer server = new();
+        using AtProtoAgent agent = CreateAgent(server);
+        await Login(agent);
+
+        AccessCredentials originalCredentials = agent.Credentials!;
+        server.GetSessionError = error;
+        server.GetSessionChallenge = challenge;
+        server.GetSessionErrorStatus = statusCode;
+
+        AtProtoHttpResult<Session> result = await agent.GetSession(TestContext.Current.CancellationToken);
+
+        Assert.False(result.Succeeded);
+        Assert.Equal((HttpStatusCode)statusCode, result.StatusCode);
+        Assert.Equal(error, result.AtErrorDetail?.Error);
+        Assert.Null(result.CredentialRefresh);
+        Assert.Equal(0, server.RefreshCount);
+        Assert.Same(originalCredentials, agent.Credentials);
+    }
+
+    [Theory]
+    [InlineData("ExpiredToken", null)]
+    [InlineData("invalid_token", "DPoP error=\"invalid_token\"")]
+    public async Task ADelayedExpiredOAuthResponseRecognizesTheCompletedRefresh(string error, string? challenge)
+    {
+        OAuthTestServer server = new() { GetSessionError = error, GetSessionChallenge = challenge, GateGetSession = true };
         using AtProtoAgent agent = CreateAgent(server);
         await Login(agent);
 
@@ -483,7 +517,7 @@ public class OAuthCredentialRefreshTests
         AtProtoHttpResult<Session> result = await request.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
 
         Assert.False(result.Succeeded);
-        Assert.Equal("ExpiredToken", result.AtErrorDetail?.Error);
+        Assert.Equal(error, result.AtErrorDetail?.Error);
         Assert.Equal(CredentialRefreshStatus.Succeeded, result.CredentialRefresh?.Status);
         Assert.Equal(1, server.RefreshCount);
         Assert.Equal(2, server.GetSessionNonces.Count);
@@ -2266,6 +2300,10 @@ public class OAuthCredentialRefreshTests
 
         internal string? GetSessionError { get; set; }
 
+        internal string? GetSessionChallenge { get; set; }
+
+        internal int GetSessionErrorStatus { get; set; } = StatusCodes.Status401Unauthorized;
+
         internal bool GateGetSession { get; set; }
 
         internal TaskCompletionSource GetSessionEntered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -2527,7 +2565,12 @@ public class OAuthCredentialRefreshTests
                             await ReleaseGetSession.Task.WaitAsync(context.RequestAborted);
                         }
 
-                        response.StatusCode = StatusCodes.Status401Unauthorized;
+                        response.StatusCode = GetSessionErrorStatus;
+                        if (GetSessionChallenge is string challenge)
+                        {
+                            response.Headers.WWWAuthenticate = challenge;
+                        }
+
                         response.ContentType = "application/json";
                         await response.WriteAsync($$"""{"error":"{{getSessionError}}","message":"Original request failed."}""");
                         return;
