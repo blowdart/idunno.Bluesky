@@ -1,5 +1,20 @@
 # Version History
 
+## 9.1.0 - *Unreleased*
+
+### ⚠️ Breaking Changes
+
+#### idunno.Bluesky
+
+* Image, gallery image, and video alt-text properties are now writable after initialization. Recompile callers that used their `init` setters.
+
+### ➕ Added
+
+#### idunno.Bluesky
+
+* Edit published posts with `BlueskyAgent.EditPost`, preserving the original record URI and fields that Bluesky does not allow edits to change. Posts expose public setters for editing.
+* Use `BlueskyAgent.GetPostEditStatus` to check the AppView's edit deadline and whether it has already indexed an edit.
+
 ## 9.0.2 - 2026-12-11
 
 ### ⚠️ Breaking Changes

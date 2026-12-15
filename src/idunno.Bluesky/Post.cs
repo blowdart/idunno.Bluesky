@@ -975,13 +975,13 @@ public record class Post : BlueskyTimestampedRecord, IValidatableObject, IRecord
     }
 
     /// <summary>
-    /// Gets the text for the post. Embedded-only posts use an empty string.
+    /// Gets or sets the text for the post. Embedded-only posts use an empty string.
     /// </summary>
     [JsonIgnore]
     public string? Text
     {
         get => UnnormalizedText ?? string.Empty;
-        internal set => UnnormalizedText = value;
+        set => UnnormalizedText = value;
     }
 
     /// <summary>
@@ -1009,44 +1009,47 @@ public record class Post : BlueskyTimestampedRecord, IValidatableObject, IRecord
     internal string? UnnormalizedText { get; private set; }
 
     /// <summary>
-    /// Gets a list of <see cref="Facet"/>s for the post, if any.
+    /// Gets or sets the list of <see cref="Facet"/>s for the post, if any.
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public ICollection<Facet>? Facets { get; internal set; }
+    [SuppressMessage("Usage", "CA2227:Collection properties should be read only", Justification = "Post editing must support replacing or clearing facets.")]
+    public ICollection<Facet>? Facets { get; set; }
 
     /// <summary>
-    /// The <see cref="ReplyReferences"/>, if any, of the post this post is in reply to.
+    /// Gets or sets the references to the posts this post is in reply to, if any.
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public ReplyReferences? Reply { get; internal set; }
+    public ReplyReferences? Reply { get; set; }
 
     /// <summary>
-    /// Gets the embedded record for the post, if any.
+    /// Gets or sets the embedded record for the post, if any.
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     [JsonPropertyName("embed")]
-    public EmbeddedBase? EmbeddedRecord { get; internal set; }
+    public EmbeddedBase? EmbeddedRecord { get; set; }
 
     /// <summary>
-    /// Gets the collection of language strings, if any, that the post is written in.
+    /// Gets or sets the collection of language strings, if any, that the post is written in.
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public ICollection<string>? Langs { get; internal set; }
+    [SuppressMessage("Usage", "CA2227:Collection properties should be read only", Justification = "Post editing must support replacing or clearing languages.")]
+    public ICollection<string>? Langs { get; set; }
 
     /// <summary>
-    /// A collection of <see cref="SelfLabels"/> to apply to the post, if any.
+    /// Gets or sets the collection of <see cref="SelfLabels"/> to apply to the post, if any.
     /// </summary>
     /// <remarks>
     /// <para>Post self labels can only be one of the known <see href="https://docs.bsky.app/docs/advanced-guides/moderation#global-label-values">global values</see>.</para>
     /// </remarks>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public SelfLabels? Labels { get; internal set; }
+    public SelfLabels? Labels { get; set; }
 
     /// <summary>
-    /// Gets the collection of tags to apply to the post, if any.
+    /// Gets or sets the collection of tags to apply to the post, if any.
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public ICollection<string>? Tags { get; internal set; }
+    [SuppressMessage("Usage", "CA2227:Collection properties should be read only", Justification = "Post authoring must support replacing or clearing tags.")]
+    public ICollection<string>? Tags { get; set; }
 
     /// <summary>
     /// Gets the number of characters in the post.

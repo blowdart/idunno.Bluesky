@@ -78,7 +78,7 @@ public record EmbeddedGallery : EmbeddedMediaBase, IValidatableObject, IRecordVa
     {
         ArgumentNullException.ThrowIfNull(other);
 
-        _items = [.. other._items];
+        _items = [.. other._items.Select(item => item is GalleryImage image ? image with { } : item)];
     }
 
     /// <summary>

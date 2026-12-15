@@ -1,0 +1,151 @@
+// Copyright (c) Barry Dorrans. All rights reserved.
+// Licensed under the MIT License.
+
+using System.Text.Json;
+
+using idunno.AtProto;
+using idunno.AtProto.Authentication;
+using idunno.AtProto.Repo;
+using idunno.Bluesky.Feed;
+
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.TestHost;
+
+namespace idunno.Bluesky.Integration.Test;
+
+public class PostEditTests
+{
+    private const string DidValue = "did:plc:hfgp6pj3akhqxntgqwramlbg";
+    private const string PostUri = "at://" + DidValue + "/app.bsky.feed.post/3n4pxpswyck2d";
+    private const string OriginalCid = "bafyreic4cplxowqggpnbtkayqquhdqnti6yjzcqi477x6vviwvch76ajkq";
+    private const string EditedCid = "bafyreigvguekm4bxifiw7ftezw6fyrmhi74jlbldjxocultev6masnd3fi";
+    private const string OriginalTimestamp = "2026-12-15T17:23:43.563Z";
+    private const string OriginalRecord = """
+        {"$type":"app.bsky.feed.post","text":"Original","langs":["en"],"createdAt":"2026-12-15T17:23:43.563Z","futureField":{"keep":true}}
+        """;
+
+    [Fact]
+    public async Task EditPostPreservesWireValuesAndUsesOriginalCid()
+    {
+        int writes = 0;
+        using TestServer server = CreateServer(PostEditabilityState.Editable, async context =>
+        {
+            writes++;
+            Assert.Equal(HttpMethods.Post, context.Request.Method);
+            using JsonDocument body = await JsonDocument.ParseAsync(context.Request.Body, cancellationToken: context.RequestAborted);
+            Assert.Equal(OriginalCid, body.RootElement.GetProperty("swapRecord").GetString());
+            Assert.Equal("3n4pxpswyck2d", body.RootElement.GetProperty("rkey").GetString());
+            Assert.Equal(DidValue, body.RootElement.GetProperty("repo").GetString());
+            Assert.Equal("app.bsky.feed.post", body.RootElement.GetProperty("collection").GetString());
+            JsonElement record = body.RootElement.GetProperty("record");
+            Assert.Equal("app.bsky.feed.post", record.GetProperty("$type").GetString());
+            Assert.Equal(OriginalTimestamp, record.GetProperty("createdAt").GetString());
+            Assert.Equal("Corrected", record.GetProperty("text").GetString());
+            Assert.True(record.GetProperty("futureField").GetProperty("keep").GetBoolean());
+            await context.Response.WriteAsync($$"""{"uri":"{{PostUri}}","cid":"{{EditedCid}}","validationStatus":"valid"}""", context.RequestAborted);
+        });
+        using BlueskyAgent agent = CreateAgent(server);
+
+        AtProtoHttpResult<PutRecordResult> result = await agent.EditPost(
+            uri: new AtUri(PostUri),
+            text: "Corrected",
+            verifyWithAppView: true,
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.True(result.Succeeded, result.AtErrorDetail?.Message);
+        Assert.Equal(1, writes);
+        Assert.Equal(new Cid(EditedCid), result.Result.Cid);
+    }
+
+    [Theory]
+    [InlineData(PostEditabilityState.NotIndexed, "PostEditStateUnknown")]
+    [InlineData(PostEditabilityState.CidMismatch, "PostEditStateUnknown")]
+    [InlineData(PostEditabilityState.AlreadyEdited, "PostEditLimitReached")]
+    [InlineData(PostEditabilityState.WindowExpired, "PostEditWindowExpired")]
+    public async Task EditPostDoesNotWriteWhenAppViewCannotVerifyEditability(PostEditabilityState state, string error)
+    {
+        using TestServer server = CreateServer(state, _ => throw new InvalidOperationException("An ineligible post must not be written."));
+        using BlueskyAgent agent = CreateAgent(server);
+        AtUri uri = new(PostUri);
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+
+        AtProtoHttpResult<PostEditStatus> status = await agent.GetPostEditStatus(uri, cancellationToken);
+        Assert.True(status.Succeeded, status.AtErrorDetail?.Message);
+        Assert.Equal(state, status.Result.State);
+        AtProtoHttpResult<PutRecordResult> result = await agent.EditPost(
+            uri: uri,
+            text: "Corrected",
+            verifyWithAppView: true,
+            cancellationToken: cancellationToken);
+        Assert.False(result.Succeeded);
+        Assert.Equal(error, result.AtErrorDetail?.Error);
+        if (error == "PostEditStateUnknown")
+        {
+            Assert.Equal(state, Assert.IsType<PostEditStateUnknownError>(result.AtErrorDetail).State);
+        }
+    }
+
+    [Fact]
+    public async Task EditPostRejectsAStaleStrongReferenceBeforeWriting()
+    {
+        using TestServer server = CreateServer(PostEditabilityState.Editable, _ => throw new InvalidOperationException("A stale post must not be written."));
+        using BlueskyAgent agent = CreateAgent(server);
+        StrongReference stale = new(new AtUri(PostUri), new Cid(EditedCid));
+
+        AtProtoHttpResult<PutRecordResult> result = await agent.EditPost(
+            stale,
+            "Corrected",
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.False(result.Succeeded);
+        Assert.IsType<InvalidSwap>(result.AtErrorDetail);
+    }
+
+    /// <summary>Creates a mock authenticated agent that routes both lookups to the test server.</summary>
+    private static BlueskyAgent CreateAgent(TestServer server) =>
+        new(new TestHttpClientFactory(server))
+        {
+            Service = TestServerBuilder.DefaultUri,
+            Credentials = new(
+                service: TestServerBuilder.DefaultUri,
+                authenticationType: AuthenticationType.UsernamePassword,
+                accessJwt: JwtBuilder.CreateJwt(DidValue, TestServerBuilder.DefaultUri.ToString()),
+                refreshToken: "refreshToken")
+        };
+
+    /// <summary>Serves the original PDS record and a deterministic AppView snapshot.</summary>
+    private static TestServer CreateServer(PostEditabilityState state, Func<HttpContext, Task> put) =>
+        TestServerBuilder.CreateServer(TestServerBuilder.DefaultUri, async context =>
+        {
+            context.Response.ContentType = "application/json";
+            switch (context.Request.Path.Value)
+            {
+                case "/xrpc/com.atproto.repo.getRecord":
+                    Assert.Equal(DidValue, context.Request.Query["repo"]);
+                    Assert.Equal("app.bsky.feed.post", context.Request.Query["collection"]);
+                    Assert.Equal("3n4pxpswyck2d", context.Request.Query["rkey"]);
+                    await context.Response.WriteAsync(
+                        $$"""{"uri":"{{PostUri}}","cid":"{{OriginalCid}}","value":{{OriginalRecord}}}""",
+                        context.RequestAborted);
+                    break;
+                case "/xrpc/app.bsky.feed.getPosts":
+                    Assert.Equal(PostUri, context.Request.Query["uris"]);
+                    context.Response.Headers.Date = state == PostEditabilityState.WindowExpired
+                        ? "Tue, 15 Dec 2026 17:29:00 GMT"
+                        : "Tue, 15 Dec 2026 17:24:00 GMT";
+                    string cid = state == PostEditabilityState.CidMismatch ? EditedCid : OriginalCid;
+                    string edited = state == PostEditabilityState.AlreadyEdited ? ",\"editedAt\":\"2026-12-15T17:23:53Z\"" : "";
+                    string view = $$"""
+                        {"uri":"{{PostUri}}","cid":"{{cid}}","author":{"did":"{{DidValue}}","handle":"test.example"},
+                         "record":{{OriginalRecord}},"indexedAt":"2026-12-15T17:23:44Z"{{edited}}}
+                        """;
+                    await context.Response.WriteAsync(state == PostEditabilityState.NotIndexed ? """{"posts":[]}""" : $$"""{"posts":[{{view}}]}""", context.RequestAborted);
+                    break;
+                case "/xrpc/com.atproto.repo.putRecord":
+                    await put(context);
+                    break;
+                default:
+                    throw new InvalidOperationException($"Unexpected request: {context.Request.Path}");
+            }
+        });
+}

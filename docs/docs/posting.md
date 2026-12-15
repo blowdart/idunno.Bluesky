@@ -87,6 +87,20 @@ else
 }
 ```
 
+## Editing a post
+
+Bluesky's AppView allows the author to edit a post once, within five minutes of when the AppView first indexed it. Use the post's DID-based AT URI:
+
+```csharp
+var result = await agent.EditPost(postUri, "Corrected text", verifyWithAppView: true);
+```
+
+For changes other than text, pass a callback that edits the `Post`, or change the `Value` of a record returned by `GetPostRecord` and pass that record to `EditPost`. You can change languages, move the byte ranges of existing facets, correct image or video alt text (including images in galleries), and add self-labels. You cannot change facet targets or add or remove facets, swap media or quotes, change reply references, or remove self-labels.
+
+`GetPostEditStatus` reports what the repository and AppView currently agree on, including the deadline and whether an edit has been indexed. `verifyWithAppView` is off by default; without it, the SDK estimates the deadline using the post's creation time and cannot check whether a previous edit has been indexed. Verified writes also leave a small allowance for indexing delays before the deadline. If you supply facet byte ranges yourself, set `extractFacets: false` to prevent automatic extraction.
+
+A successful `EditPost` result means the PDS accepted the repository write, not that the AppView accepted or indexed it. Use `GetPostVersions` to confirm that the new CID appears first and the original version is retained in the history.
+
 ## <a name="deletingAPost">Deleting a post</a>
 
 "Hello world" isn't exactly the most engaging post, so now is a good time to look at how to delete posts.
