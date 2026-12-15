@@ -9,6 +9,8 @@ items:
         href: commonTerms.md
       - name: Connecting to Bluesky
         href: connecting.md
+      - name: Upgrading to version 10
+        href: upgrading10.md
 
   - name: Tutorials
     href: tutorials/toc.yml

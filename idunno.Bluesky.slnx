@@ -133,6 +133,7 @@
     <File Path="docs/docs/timeline.md" />
     <File Path="docs/docs/toc.yml" />
     <File Path="docs/docs/unspecced.md" />
+    <File Path="docs/docs/upgrading10.md" />
     <File Path="docs/docs/userPreferences.md" />
     <File Path="docs/docs/video.md" />
     <File Path="docs/docs/windowsOAuth.md" />
