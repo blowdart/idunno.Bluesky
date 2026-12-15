@@ -125,7 +125,7 @@ public class OAuthLoginResponseTests
         OAuthLoginState state = OAuthLoginState.FromJson(client.State!.ToJson())!;
         Assert.Equal(issuer, state.ExpectedAuthority);
         Assert.Equal(issuer, state.ExpectedIssuer);
-        Assert.Contains("oauth-authorization-server", server.AuthorizationMetadataPath);
+        Assert.Equal("/.well-known/oauth-authorization-server/tenant", server.AuthorizationMetadataPath);
 
         DPoPAccessCredentials? credentials = restoreState
             ? await CreateClient(server).ProcessOAuth2Response(
@@ -139,6 +139,15 @@ public class OAuthLoginResponseTests
         Assert.NotNull(credentials);
         Assert.Equal(new Did(AccountDid), credentials.Did);
         Assert.Equal(s_service, credentials.Service);
+
+        DPoPAccessCredentials? refreshed = await CreateClient(server).RefreshCredentials(
+            new DPoPRefreshCredential(credentials),
+            authority,
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.NotNull(refreshed);
+        Assert.Equal("opaque-access-token", refreshed.AccessToken);
+        Assert.Equal("/.well-known/oauth-authorization-server/tenant", server.AuthorizationMetadataPath);
     }
 
     [Fact]
@@ -1709,6 +1718,7 @@ public class OAuthLoginResponseTests
             HttpResponse response = context.Response;
             string authorityPath = new Uri(MetadataIssuer).AbsolutePath.TrimEnd('/');
             string authorityBase = $"https://{DomainName}{authorityPath}";
+            string metadataPath = $"/.well-known/oauth-authorization-server{authorityPath}";
             string Endpoint(string name) => $"{authorityPath}/{name}";
 
             if (request.Path.Value?.StartsWith("/did:plc:", StringComparison.Ordinal) == true ||
@@ -1744,7 +1754,7 @@ public class OAuthLoginResponseTests
                     await response.WriteAsync(ResourceMetadataBody ?? $$"""{"authorization_servers":["{{MetadataAuthority}}"]}""");
                     return;
 
-                case var _ when request.Path.Value?.Contains("/.well-known/oauth-authorization-server", StringComparison.Ordinal) == true:
+                case var _ when request.Path == metadataPath:
                     AuthorizationMetadataPath = request.Path.Value;
                     response.ContentType = "application/json";
                     await response.WriteAsync($$"""

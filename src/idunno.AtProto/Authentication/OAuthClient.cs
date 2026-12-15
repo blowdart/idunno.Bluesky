@@ -239,9 +239,8 @@ public class OAuthClient
         using HttpClient httpClient = new(_innerFactoryHandler());
         using HttpClient configuredClient = _clientConfigurationHandler(httpClient);
         DiscoveryPolicy policy = new OidcClientOptions().Policy.Discovery;
-        policy.DiscoveryDocumentPath = OAuthDiscoveryDocumentEndpoint;
 
-        return await GetAuthorizationMetadata(configuredClient, authority.ToString(), policy, cancellationToken).ConfigureAwait(false);
+        return await GetAuthorizationMetadata(configuredClient, authority, policy, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -249,13 +248,15 @@ public class OAuthClient
     /// </summary>
     private static async Task<DiscoveryDocumentResponse> GetAuthorizationMetadata(
         HttpClient httpClient,
-        string authority,
+        Uri authority,
         DiscoveryPolicy policy,
         CancellationToken cancellationToken)
     {
+        policy.Authority = OAuthIdentityValidator.GetIssuerIdentifier(authority);
+        policy.DiscoveryDocumentPath = GetAuthorizationMetadataPath(authority);
         using DiscoveryDocumentRequest request = new()
         {
-            Address = authority,
+            Address = authority.GetLeftPart(UriPartial.Authority),
             Policy = policy
         };
         DiscoveryDocumentResponse metadata = await httpClient.GetDiscoveryDocumentAsync(request, cancellationToken).ConfigureAwait(false);
@@ -278,6 +279,27 @@ public class OAuthClient
         }
 
         return metadata;
+    }
+
+    /// <summary>
+    /// Gets the RFC 8414 discovery path for an authorization-server issuer.
+    /// </summary>
+    private static string GetAuthorizationMetadataPath(Uri authority)
+    {
+        string issuerPath = authority.AbsolutePath.TrimStart('/');
+        return issuerPath.Length == 0
+            ? OAuthDiscoveryDocumentEndpoint
+            : $"{OAuthDiscoveryDocumentEndpoint}/{issuerPath}";
+    }
+
+    /// <summary>
+    /// Configures discovery to request metadata from the issuer's RFC 8414 location while validating its original issuer identifier.
+    /// </summary>
+    private static void ConfigureOidcDiscovery(OidcClientOptions oidcOptions, Uri authority)
+    {
+        oidcOptions.Authority = authority.GetLeftPart(UriPartial.Authority);
+        oidcOptions.Policy.Discovery.Authority = OAuthIdentityValidator.GetIssuerIdentifier(authority);
+        oidcOptions.Policy.Discovery.DiscoveryDocumentPath = GetAuthorizationMetadataPath(authority);
     }
 
     /// <summary>
@@ -1105,7 +1127,7 @@ public class OAuthClient
         OidcClientOptions oidcOptions = new()
         {
             ClientId = clientId,
-            Authority = authority.ToString(),
+            Authority = authority.GetLeftPart(UriPartial.Authority),
             Scope = scopeString,
             LoadProfile = false,
             DisablePushedAuthorization = false,
@@ -1124,7 +1146,7 @@ public class OAuthClient
             }
         };
 
-        oidcOptions.Policy.Discovery.DiscoveryDocumentPath = OAuthDiscoveryDocumentEndpoint;
+        ConfigureOidcDiscovery(oidcOptions, authority);
         oidcOptions.ConfigureDPoP(refreshCredential.DPoPProofKey);
         string? signingKeyId = ConfigureClientAssertion(oidcOptions, clientId, authority, refreshCredential.ClientSigningKeyId);
 
@@ -1138,7 +1160,7 @@ public class OAuthClient
             {
                 DiscoveryDocumentResponse metadata = await GetAuthorizationMetadata(
                     httpClient: discoveryClient,
-                    authority: oidcOptions.Authority,
+                    authority: authority,
                     policy: oidcOptions.Policy.Discovery,
                     cancellationToken: cancellationToken).ConfigureAwait(false);
                 oidcOptions.ProviderInformation = CreateProviderInformation(metadata);
@@ -1338,7 +1360,7 @@ public class OAuthClient
 
         OidcClientOptions oidcOptions = new()
         {
-            Authority = authority.ToString(),
+            Authority = authority.GetLeftPart(UriPartial.Authority),
             LoadProfile = false,
             DisablePushedAuthorization = false,
             LoggerFactory = _loggerFactory,
@@ -1379,7 +1401,7 @@ public class OAuthClient
             oidcOptions.Scope = scopeString;
         }
 
-        oidcOptions.Policy.Discovery.DiscoveryDocumentPath = OAuthDiscoveryDocumentEndpoint;
+        ConfigureOidcDiscovery(oidcOptions, authority);
         oidcOptions.ConfigureDPoP(proofKey);
 
         return oidcOptions;
