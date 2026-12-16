@@ -162,6 +162,7 @@ public sealed partial class LabelIssuanceService
     {
         if (request.Kind == LabelOperationKind.Negate &&
             request.Target.RecordUri is not null &&
+            request.Target.Cid is null &&
             _store is ILabelTableStore &&
             _store is ILabelDecisionBatchStore)
         {

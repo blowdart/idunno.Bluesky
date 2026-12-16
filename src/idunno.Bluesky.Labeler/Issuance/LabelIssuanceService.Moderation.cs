@@ -235,6 +235,15 @@ public sealed partial class LabelIssuanceService
                     .Where(label => label.SignedLabel.Label.Value == action.Value)
                     .OrderBy(label => label.SignedLabel.Label.Cid?.ToString() ?? string.Empty, StringComparer.Ordinal)
                     .ThenBy(label => label.Sequence)];
+                if (request.AppealIds.Count == 0 &&
+                    action.ExpectedLabelSequence is { } expectedSequence &&
+                    !activeVersions.Any(version => version.Sequence == expectedSequence))
+                {
+                    return Failure<LabelCaseDecisionReceipt>(
+                        LabelServiceErrorCode.StaleDecision,
+                        "The label changed since it was loaded. Reload the case before submitting the decision.");
+                }
+
                 long[]? expectedSequences = expectedLabelSequences?[index];
                 if (request.AppealIds.Count == 0 &&
                     expectedSequences is not null &&

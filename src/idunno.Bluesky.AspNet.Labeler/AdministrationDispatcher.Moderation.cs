@@ -728,7 +728,8 @@ internal sealed record ModerationLabelChoiceView(
     bool UriWide = false,
     DateTimeOffset? ExpiresAt = null,
     string[]? AppliedCids = null,
-    ModerationAppliedLabelView[]? AppliedVersions = null);
+    ModerationAppliedLabelView[]? AppliedVersions = null,
+    long? RequestedTargetSequence = null);
 
 /// <summary>Identifies one active label and the sequence captured by an appeal.</summary>
 internal sealed record ModerationAppliedLabelView(string? Cid, long Sequence);

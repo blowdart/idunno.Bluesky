@@ -649,6 +649,71 @@ public partial class LabelCaseDecisionTests
     }
 
     [Theory]
+    [InlineData("sqlite")]
+    [InlineData("postgresql")]
+    [InlineData("mysql")]
+    public async Task ReplacedRecordSequenceReturnsStaleDecisionWithoutThrowing(string engine)
+    {
+        await using StoreFixture fixture = await StoreFixture.CreateModerationAsync(engine);
+        CancellationToken token = TestContext.Current.CancellationToken;
+        LabelAdministrationCaller caller = await LabelPolicyStoreTests.BootstrapAsync(fixture);
+        LabelPolicyState policy = await LabelPolicyStoreTests.ActivateAsync(
+            (ILabelPolicyStore)fixture.Store,
+            caller,
+            token);
+        using LabelSigningKey key = LabelSigningKey.Generate(LabelSigningCurve.P256);
+        using HttpClient http = new(new TargetResolutionHandler());
+        LabelIssuanceService service = Service(fixture, caller, policy, key, http);
+        AtUri uri = new($"at://{s_subject.Repository}/app.bsky.feed.post/replaced-case-sequence");
+        Cid cid = new(TargetResolutionHandler.RecordCid);
+        DateTimeOffset created = policy.DatabaseTime.AddHours(-1);
+        await fixture.Store.AppendAsync(
+            operationId: "case-sequence-original",
+            labels: [new(key.CreateLabel(
+                source: StoreFixture.s_issuer,
+                uri: uri.ToString(),
+                value: "spam",
+                creationTimestamp: created,
+                cid: cid))],
+            cancellationToken: token);
+        long originalSequence = Success(await fixture.Store.ReadDecisionAsync(
+            LabelTarget.Record(uri, cid), "spam", token)).CurrentLabel!.Sequence;
+        LabelModerationCase moderationCase = Success(await ((ILabelModerationStore)fixture.Store).ChangeCaseAsync(
+            caller,
+            new(
+                operationId: "open-replaced-sequence-case",
+                subject: LabelReportSubject.Record(uri, cid),
+                action: LabelCaseAction.Open,
+                reason: "Review the reported version."),
+            token)).Case;
+        await fixture.Store.AppendAsync(
+            operationId: "case-sequence-replacement",
+            labels: [new(key.CreateLabel(
+                source: StoreFixture.s_issuer,
+                uri: uri.ToString(),
+                value: "spam",
+                creationTimestamp: created.AddMinutes(1),
+                cid: cid))],
+            cancellationToken: token);
+
+        LabelServiceResult<LabelCaseDecisionReceipt> result = await service.ExecuteCaseDecisionAsync(
+            caller,
+            Decision(
+                moderationCase,
+                [new(LabelOperationKind.Negate, "spam", expectedLabelSequence: originalSequence)],
+                "replaced-case-sequence"),
+            token);
+
+        Assert.False(result.Succeeded);
+        Assert.Equal(LabelServiceErrorCode.StaleDecision, result.Error!.Code);
+        LabelDecisionSnapshot snapshot = Success(await fixture.Store.ReadDecisionAsync(LabelTarget.Record(uri, cid), "spam", token));
+        Assert.True(snapshot.CurrentLabel!.Sequence > originalSequence);
+        Assert.False(snapshot.CurrentLabel.SignedLabel.Label.IsNegationLabel);
+        Assert.Equal(LabelCaseStatus.Open, Success(await ((ILabelModerationStore)fixture.Store)
+            .GetCaseAsync(caller, moderationCase.Id, token)).Status);
+    }
+
+    [Theory]
     [InlineData("sqlite", false)]
     [InlineData("sqlite", true)]
     [InlineData("postgresql", false)]

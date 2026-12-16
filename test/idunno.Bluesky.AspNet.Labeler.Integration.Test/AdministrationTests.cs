@@ -586,6 +586,10 @@ public partial class AdministrationTests
         Assert.Equal(kind == "other-version", choice.GetProperty("otherVersion").GetBoolean());
         Assert.Equal(kind == "uri-wide", choice.GetProperty("uriWide").GetBoolean());
         Assert.Equal(kind == "empty" ? 0 : kind == "negated" ? 2 : 1, choice.GetProperty("sequence").GetInt64());
+        if (record)
+        {
+            Assert.Equal(kind == "record" ? 1 : 0, choice.GetProperty("requestedTargetSequence").GetInt64());
+        }
 
         using HttpRequestMessage anonymous = new(HttpMethod.Get, "http://localhost/xrpc/" + method + query);
         AddTrustedProxyHeaders(anonymous);

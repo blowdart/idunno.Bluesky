@@ -165,7 +165,9 @@ public sealed class IndexModel : PageModel
                     Value: choice.Value,
                     Cid: choice.UriWide || Cid.Length == 0 ? null : Cid,
                     ExpiresAt: choice.Applied ? null : snapshot.ExpiresAt,
-                    ExpectedLabelSequence: choice.Sequence,
+                    ExpectedLabelSequence: choice.UriWide || Cid.Length == 0
+                        ? choice.Sequence
+                        : choice.RequestedTargetSequence ?? choice.Sequence,
                     ExpectedLabelSequences: choice.AppliedVersions?.Select(version => version.Sequence).ToArray())).ConfigureAwait(false);
             if (!response.Succeeded)
             {

@@ -179,7 +179,8 @@ internal sealed partial class AdministrationDispatcher
                         .Order(StringComparer.Ordinal)],
                     AppliedVersions: [.. activeVersions.Select(stored => new ModerationAppliedLabelView(
                         stored.SignedLabel.Label.Cid?.ToString(),
-                        stored.Sequence))]));
+                        stored.Sequence))],
+                    RequestedTargetSequence: target.Cid is null ? null : current?.Sequence ?? 0));
             }
         }
 
