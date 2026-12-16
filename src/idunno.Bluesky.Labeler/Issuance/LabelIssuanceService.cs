@@ -130,13 +130,24 @@ public sealed partial class LabelIssuanceService
         return Report(result, request.Kind.ToString());
     }
 
-    /// <summary>Executes a manual edit only if its observed label sequence remains current; receipt recovery still precedes this fence.</summary>
+    /// <summary>Executes an observed manual edit only while its label versions and sequence remain current.</summary>
+    /// <param name="request">The immutable decision and operation identity.</param>
+    /// <param name="expectedSequence">The exact observed sequence for this label value.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <param name="expectedLabelSequences">The observed active version sequences, when the caller captured a version-set baseline.</param>
+    /// <returns>The original or newly committed receipt, or a stale-decision failure.</returns>
+    /// <remarks><para>Receipt recovery precedes baseline checks. When supplied, the version set must match before a multi-version withdrawal is expanded.</para></remarks>
     internal async Task<LabelServiceResult<LabelOperationReceipt>> ExecuteObservedAsync(
         LabelOperationRequest request,
         long expectedSequence,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        IReadOnlyCollection<long>? expectedLabelSequences = null)
     {
-        LabelServiceResult<LabelOperationReceipt> result = await ExecuteCoreAsync(request, cancellationToken, expectedSequence).ConfigureAwait(false);
+        LabelServiceResult<LabelOperationReceipt> result = await ExecuteCoreAsync(
+            request,
+            cancellationToken,
+            expectedSequence,
+            expectedLabelSequences).ConfigureAwait(false);
         return Report(result, request.Kind.ToString());
     }
 
@@ -146,14 +157,19 @@ public sealed partial class LabelIssuanceService
     private async Task<LabelServiceResult<LabelOperationReceipt>> ExecuteCoreAsync(
         LabelOperationRequest request,
         CancellationToken token,
-        long? expectedSequence = null)
+        long? expectedSequence = null,
+        IReadOnlyCollection<long>? expectedLabelSequences = null)
     {
         if (request.Kind == LabelOperationKind.Negate &&
             request.Target.RecordUri is not null &&
             _store is ILabelTableStore &&
             _store is ILabelDecisionBatchStore)
         {
-            return await ExecuteRecordNegationAcrossVersionsAsync(request, expectedSequence, token).ConfigureAwait(false);
+            return await ExecuteRecordNegationAcrossVersionsAsync(
+                request,
+                expectedSequence,
+                expectedLabelSequences,
+                token).ConfigureAwait(false);
         }
 
         return await ExecuteSingleCoreAsync(request, token, expectedSequence).ConfigureAwait(false);
@@ -163,6 +179,7 @@ public sealed partial class LabelIssuanceService
     private async Task<LabelServiceResult<LabelOperationReceipt>> ExecuteRecordNegationAcrossVersionsAsync(
         LabelOperationRequest request,
         long? expectedSequence,
+        IReadOnlyCollection<long>? expectedLabelSequences,
         CancellationToken token)
     {
         LabelServiceResult<LabelAuthorizationGrant> admission = await AuthorizeAsync(
@@ -213,6 +230,14 @@ public sealed partial class LabelIssuanceService
             .Where(label => label.SignedLabel.Label.Value == request.Value)
             .OrderBy(label => label.SignedLabel.Label.Cid?.ToString() ?? string.Empty, StringComparer.Ordinal)
             .ThenBy(label => label.Sequence)];
+        if (expectedLabelSequences is not null &&
+            !active.Select(label => label.Sequence).Order().SequenceEqual(expectedLabelSequences.Order()))
+        {
+            return Failure<LabelOperationReceipt>(
+                LabelServiceErrorCode.StaleDecision,
+                "The active version labels changed. Reload them before withdrawing labels.");
+        }
+
         if (request.Target.Cid is { } requestedCid &&
             !observed.Result.LatestLabels.Any(label =>
                 label.SignedLabel.Label.Value == request.Value && label.SignedLabel.Label.Cid == requestedCid))

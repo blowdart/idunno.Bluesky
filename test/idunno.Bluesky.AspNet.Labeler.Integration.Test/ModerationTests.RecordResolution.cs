@@ -99,6 +99,7 @@ public class ModerationRecordResolutionTests : ModerationTestBase
             receipt.Succeeded));
         LabelOperationReceipt receipt = (await fixture.Store.GetOperationAsync(withdrawal.OperationId, token)).Result!;
         Assert.True(receipt.Changed);
+        Assert.Equal(receipt.Label!.SignedLabel.Label.Cid, receipt.ResolvedTarget.Cid);
         Assert.Equal(4, (await fixture.Store.GetStateAsync(token)).IssuedThrough);
         foreach (string cid in new[] { Cid, OlderPostCid })
         {

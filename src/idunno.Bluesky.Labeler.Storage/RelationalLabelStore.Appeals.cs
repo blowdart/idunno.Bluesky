@@ -5,6 +5,7 @@ using System.Data.Common;
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 
 using idunno.AtProto;
@@ -557,13 +558,19 @@ internal abstract partial class RelationalLabelStore
         while (true)
         {
             List<ModerationAppealData> page = [];
+            string subjectPredicate = subject.RecordUri is not null
+                ? "c.subject_key>=@subject AND c.subject_key<@end"
+                : "c.subject_hash=@subject";
             DbCommand command = Command(
                 connection: connection,
                 transaction: transaction,
                 sql: "SELECT a.payload FROM label_appeals a JOIN label_cases c ON c.case_id=a.case_id " +
-                    "WHERE c.subject_hash=@subject AND a.status=0 AND a.appeal_id>@after ORDER BY a.appeal_id LIMIT " +
+                    "WHERE " + subjectPredicate + " AND a.status=0 AND a.appeal_id>@after ORDER BY a.appeal_id LIMIT " +
                     ScanPageSize.ToString(CultureInfo.InvariantCulture),
-                ("@subject", SHA256.HashData(CaseSubjectKey(subject))),
+                ("@subject", subject.RecordUri is not null
+                    ? Encoding.UTF8.GetBytes(subject.Subject + "\n")
+                    : SHA256.HashData(CaseSubjectKey(subject))),
+                ("@end", subject.RecordUri is null ? null : Encoding.UTF8.GetBytes(subject.Subject + "\v")),
                 ("@after", after));
             await using (command.ConfigureAwait(false))
             {
@@ -580,7 +587,6 @@ internal abstract partial class RelationalLabelStore
             List<(ModerationAppealData Appeal, StoredLabel Challenge)> pendingChallenges = [];
             foreach (ModerationAppealData appeal in page.Where(appeal =>
                 appeal.Subject == subject.Subject &&
-                appeal.Cid == subject.Cid?.ToString() &&
                 appeal.Challenges.Length > 0))
             {
                 pendingChallenges.AddRange(appeal.ToAppeal().Challenges.Select(challenge => (appeal, challenge)));
@@ -622,7 +628,6 @@ internal abstract partial class RelationalLabelStore
             foreach (ModerationAppealData appeal in page)
             {
                 if (appeal.Subject != subject.Subject ||
-                    appeal.Cid != subject.Cid?.ToString() ||
                     appeal.Challenges.Length == 0 ||
                     currentAppeals.Contains(appeal.Id))
                 {

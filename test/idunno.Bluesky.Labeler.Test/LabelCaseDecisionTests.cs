@@ -572,6 +572,83 @@ public partial class LabelCaseDecisionTests
     }
 
     [Theory]
+    [InlineData("sqlite")]
+    [InlineData("postgresql")]
+    [InlineData("mysql")]
+    public async Task ObservedVersionBaselinePreventsManualAndCaseWithdrawalOfUnseenLabels(string engine)
+    {
+        await using StoreFixture fixture = await StoreFixture.CreateModerationAsync(engine);
+        CancellationToken token = TestContext.Current.CancellationToken;
+        using LabelSigningKey key = LabelSigningKey.Generate(LabelSigningCurve.P256);
+        using HttpClient http = new(new TargetResolutionHandler());
+        LabelAdministrationCaller caller = await LabelPolicyStoreTests.BootstrapAsync(fixture);
+        LabelPolicyState active = await LabelPolicyStoreTests.ActivateAsync((ILabelPolicyStore)fixture.Store, caller, token);
+        LabelIssuanceService service = Service(fixture, caller, active, key, http);
+        AtUri uri = new($"at://{s_subject.Repository}/app.bsky.feed.post/observed-baseline");
+        Cid cidA = new(TargetResolutionHandler.RecordCid);
+        Cid cidB = new("bafyreif2pall7yry6b3sh5rttgeczzmhnnemy6rtbwwsvxeceebzxtpfwu");
+        await fixture.Store.AppendAsync(
+            operationId: "observed-baseline-a",
+            labels: [new(key.CreateLabel(
+                source: StoreFixture.s_issuer,
+                uri: uri.ToString(),
+                value: "spam",
+                creationTimestamp: active.DatabaseTime,
+                cid: cidA))],
+            cancellationToken: token);
+        long observedSequence = (await fixture.Store.ReadDecisionAsync(
+            LabelTarget.Record(uri, cidA), "spam", token)).Result!.CurrentLabel!.Sequence;
+        await fixture.Store.AppendAsync(
+            operationId: "observed-baseline-b",
+            labels: [new(key.CreateLabel(
+                source: StoreFixture.s_issuer,
+                uri: uri.ToString(),
+                value: "spam",
+                creationTimestamp: active.DatabaseTime.AddMinutes(1),
+                cid: cidB))],
+            cancellationToken: token);
+
+        LabelServiceResult<LabelOperationReceipt> manual = await service.ExecuteObservedAsync(
+            LabelOperationRequest.Negate(
+                operationId: "stale-manual-version-set",
+                target: LabelTarget.Record(uri),
+                value: "spam",
+                context: new(caller.Actor, "Reject an unseen version.")),
+            observedSequence,
+            token,
+            [observedSequence]);
+        Assert.Equal(LabelServiceErrorCode.StaleDecision, manual.Error!.Code);
+
+        LabelModerationCase moderationCase = Success(await ((ILabelModerationStore)fixture.Store).ChangeCaseAsync(
+            caller,
+            new(
+                operationId: "open-observed-baseline-case",
+                subject: LabelReportSubject.Record(uri, cidA),
+                action: LabelCaseAction.Open,
+                reason: "Review the reported version."),
+            token)).Case;
+        LabelCaseDecision decision = Decision(
+            moderationCase,
+            [new(LabelOperationKind.Negate, "spam", expectedLabelSequence: observedSequence)],
+            "stale-case-version-set");
+        LabelServiceResult<LabelCaseDecisionReceipt> caseResult = await service.ExecuteObservedCaseDecisionAsync(
+            caller,
+            decision,
+            [[observedSequence]],
+            token);
+        Assert.Equal(LabelServiceErrorCode.StaleDecision, caseResult.Error!.Code);
+
+        foreach (Cid cid in new[] { cidA, cidB })
+        {
+            LabelDecisionSnapshot snapshot = Success(await fixture.Store.ReadDecisionAsync(LabelTarget.Record(uri, cid), "spam", token));
+            Assert.False(snapshot.CurrentLabel!.SignedLabel.Label.IsNegationLabel);
+        }
+
+        Assert.Equal(LabelCaseStatus.Open, Success(await ((ILabelModerationStore)fixture.Store)
+            .GetCaseAsync(caller, moderationCase.Id, token)).Status);
+    }
+
+    [Theory]
     [InlineData("sqlite", false)]
     [InlineData("sqlite", true)]
     [InlineData("postgresql", false)]

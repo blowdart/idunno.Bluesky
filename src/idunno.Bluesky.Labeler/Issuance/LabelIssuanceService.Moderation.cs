@@ -28,7 +28,37 @@ public sealed partial class LabelIssuanceService
         ArgumentNullException.ThrowIfNull(request);
         cancellationToken.ThrowIfCancellationRequested();
         LabelServiceResult<LabelCaseDecisionReceipt> result = await ExecuteCaseDecisionCoreAsync(
-            caller, request, cancellationToken).ConfigureAwait(false);
+            caller, request, expectedLabelSequences: null, cancellationToken).ConfigureAwait(false);
+        return Report(result, "case-decision");
+    }
+
+    /// <summary>Executes a protected UI decision fenced by each exact observed active-version set.</summary>
+    /// <param name="caller">The provider-issued moderator.</param>
+    /// <param name="request">The complete immutable case decision.</param>
+    /// <param name="expectedLabelSequences">The active version sequences observed for each ordered action.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The original or newly committed atomic receipt, or a stale-decision failure.</returns>
+    /// <remarks><para>Appeal withdrawals use immutable captured challenge versions instead of the current form baseline.</para></remarks>
+    internal async Task<LabelServiceResult<LabelCaseDecisionReceipt>> ExecuteObservedCaseDecisionAsync(
+        LabelAdministrationCaller caller,
+        LabelCaseDecision request,
+        IReadOnlyList<long[]?> expectedLabelSequences,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(caller);
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(expectedLabelSequences);
+        if (expectedLabelSequences.Count != request.Actions.Count)
+        {
+            throw new ArgumentException("Expected version baselines must match the requested actions.", nameof(expectedLabelSequences));
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        LabelServiceResult<LabelCaseDecisionReceipt> result = await ExecuteCaseDecisionCoreAsync(
+            caller,
+            request,
+            expectedLabelSequences,
+            cancellationToken).ConfigureAwait(false);
         return Report(result, "case-decision");
     }
 
@@ -36,6 +66,7 @@ public sealed partial class LabelIssuanceService
     private async Task<LabelServiceResult<LabelCaseDecisionReceipt>> ExecuteCaseDecisionCoreAsync(
         LabelAdministrationCaller caller,
         LabelCaseDecision request,
+        IReadOnlyList<long[]?>? expectedLabelSequences,
         CancellationToken token)
     {
         if (_store is not ILabelModerationStore cases || _store is not ILabelPolicyStore policies ||
@@ -137,6 +168,63 @@ public sealed partial class LabelIssuanceService
             versionLabels = allVersions.Result;
         }
 
+        Dictionary<string, StoredLabel[]> capturedAppealVersions = [];
+        if (request.AppealIds.Count > 0 && request.Actions.Any(action => action.Kind == LabelOperationKind.Negate))
+        {
+            if (_store is not ILabelAppealStore appealStore)
+            {
+                return Failure<LabelCaseDecisionReceipt>(
+                    LabelServiceErrorCode.PolicyUnavailable,
+                    "Shared appeal storage is required to resolve captured label versions.");
+            }
+
+            Dictionary<string, List<StoredLabel>> captured = [];
+            foreach (long appealId in request.AppealIds)
+            {
+                LabelServiceResult<LabelAppeal> appealResult = await appealStore.GetAppealAsync(
+                    caller,
+                    appealId,
+                    token).ConfigureAwait(false);
+                if (!appealResult.Succeeded)
+                {
+                    return LabelServiceResult<LabelCaseDecisionReceipt>.Failure(appealResult.Error);
+                }
+
+                LabelAppeal appeal = appealResult.Result;
+                if (appeal.CaseId != request.CaseId ||
+                    appeal.Status != LabelAppealStatus.Pending ||
+                    appeal.Subject.Subject != subject.Subject ||
+                    appeal.Subject.Cid != subject.Cid)
+                {
+                    return Failure<LabelCaseDecisionReceipt>(
+                        LabelServiceErrorCode.CaseConflict,
+                        "A selected appeal changed or no longer belongs to this exact case.");
+                }
+
+                foreach (StoredLabel challenge in appeal.Challenges)
+                {
+                    string value = challenge.SignedLabel.Label.Value;
+                    if (!captured.TryGetValue(value, out List<StoredLabel>? versions))
+                    {
+                        versions = [];
+                        captured.Add(value, versions);
+                    }
+
+                    if (!versions.Any(version =>
+                        version.Sequence == challenge.Sequence &&
+                        version.SignedLabel.Label.Cid == challenge.SignedLabel.Label.Cid))
+                    {
+                        versions.Add(challenge);
+                    }
+                }
+            }
+
+            capturedAppealVersions = captured.ToDictionary(
+                pair => pair.Key,
+                pair => pair.Value.ToArray(),
+                StringComparer.Ordinal);
+        }
+
         for (int index = 0; index < request.Actions.Count; index++)
         {
             LabelCaseLabelAction action = request.Actions[index];
@@ -147,21 +235,43 @@ public sealed partial class LabelIssuanceService
                     .Where(label => label.SignedLabel.Label.Value == action.Value)
                     .OrderBy(label => label.SignedLabel.Label.Cid?.ToString() ?? string.Empty, StringComparer.Ordinal)
                     .ThenBy(label => label.Sequence)];
-                if (activeVersions.Length > 0)
+                long[]? expectedSequences = expectedLabelSequences?[index];
+                if (request.AppealIds.Count == 0 &&
+                    expectedSequences is not null &&
+                    !activeVersions.Select(label => label.Sequence).Order().SequenceEqual(expectedSequences.Order()))
                 {
-                    StoredLabel? expectedVersion = action.ExpectedLabelSequence is { } expected
-                        ? activeVersions.FirstOrDefault(label => label.Sequence == expected)
-                        : null;
-                    if (action.ExpectedLabelSequence is not null && expectedVersion is null)
+                    return Failure<LabelCaseDecisionReceipt>(
+                        LabelServiceErrorCode.StaleDecision,
+                        "The active version labels changed. Reload the case before submitting the decision.");
+                }
+
+                StoredLabel[] selectedVersions = activeVersions;
+                if (request.AppealIds.Count > 0)
+                {
+                    if (!capturedAppealVersions.TryGetValue(action.Value, out StoredLabel[]? challenges) ||
+                        challenges.Length == 0)
+                    {
+                        return Failure<LabelCaseDecisionReceipt>(
+                            LabelServiceErrorCode.TargetNotAllowed,
+                            "Withdraw only label versions captured by the selected appeals.");
+                    }
+
+                    selectedVersions = [.. activeVersions.Where(active =>
+                        challenges.Any(challenge =>
+                            challenge.Sequence == active.Sequence &&
+                            challenge.SignedLabel.Label.Cid == active.SignedLabel.Label.Cid))];
+                    if (selectedVersions.Length != challenges.Length ||
+                        action.ExpectedLabelSequence is not { } expected ||
+                        !selectedVersions.Any(version => version.Sequence == expected))
                     {
                         return Failure<LabelCaseDecisionReceipt>(
                             LabelServiceErrorCode.StaleDecision,
-                            "The label changed since it was loaded. Reload the case before submitting the decision.");
+                            "The challenged label versions changed. Reload the case before resolving the appeal.");
                     }
+                }
 
-                    StoredLabel[] selectedVersions = request.AppealIds.Count > 0 && expectedVersion is { } capturedVersion
-                        ? [capturedVersion]
-                        : activeVersions;
+                if (selectedVersions.Length > 0)
+                {
                     for (int versionIndex = 0; versionIndex < selectedVersions.Length; versionIndex++)
                     {
                         StoredLabel version = selectedVersions[versionIndex];
@@ -189,7 +299,7 @@ public sealed partial class LabelIssuanceService
                                 "The active version labels changed. Reload the case before submitting the decision.");
                         }
 
-                        if (expectedVersion == version)
+                        if (action.ExpectedLabelSequence == version.Sequence)
                         {
                             expectedSequencePreparedActionIndices[index] = preparations.Count;
                         }

@@ -901,6 +901,120 @@ public abstract class LabelAppealStoreTests : LabelAppealStoreTestBase
             Success(await ((ILabelAppealStore)fixture.Store).GetAppealAsync(caller, appeal.Id, token)).Status);
     }
 
+    [Fact]
+    public async Task WithdrawnUriAppealRemovesEveryCapturedVersionAndPreservesUnchallengedVersions()
+    {
+        await using StoreFixture fixture = await StoreFixture.CreateModerationAsync(Engine);
+        CancellationToken token = TestContext.Current.CancellationToken;
+        (LabelAdministrationCaller caller, LabelPolicyState policy) = await ActivateAsync(fixture);
+        using LabelSigningKey key = LabelSigningKey.Generate(LabelSigningCurve.P256);
+        using HttpClient http = new(new TargetResolutionHandler());
+        LabelIssuanceService service = Service(fixture, caller, policy, key, http);
+        AtUri uri = new($"at://{s_owner}/app.bsky.feed.post/cidless-withdrawal");
+        Cid cidA = new(TargetResolutionHandler.RecordCid);
+        Cid cidB = new("bafyreif2pall7yry6b3sh5rttgeczzmhnnemy6rtbwwsvxeceebzxtpfwu");
+        Cid cidC = new("bafyreif2pall7dybz7vecqka3zo24irdwabwdi4wc5l5cbqwp2eeg33uu4");
+        DateTimeOffset created = policy.DatabaseTime.AddHours(-1);
+        await fixture.Store.AppendAsync(
+            operationId: "cidless-captured-labels",
+            labels:
+            [
+                new(key.CreateLabel(source: StoreFixture.s_issuer, uri: uri.ToString(), value: "spam", creationTimestamp: created, cid: cidA)),
+                new(key.CreateLabel(source: StoreFixture.s_issuer, uri: uri.ToString(), value: "spam", creationTimestamp: created.AddMinutes(1), cid: cidB))
+            ],
+            cancellationToken: token);
+
+        LabelReportSubject subject = LabelReportSubject.Record(uri);
+        LabelModerationReport report = await SubmitAsync(fixture.Store, policy, "cidless-withdrawal", subject);
+        ILabelAppealStore appeals = (ILabelAppealStore)fixture.Store;
+        LabelAppeal appeal = Assert.Single(Success(await appeals.GetAppealsAsync(caller, cancellationToken: token)));
+        Assert.Equal(2, appeal.Challenges.Count);
+        await fixture.Store.AppendAsync(
+            operationId: "uncaptured-third-version",
+            labels: [new(key.CreateLabel(
+                source: StoreFixture.s_issuer,
+                uri: uri.ToString(),
+                value: "spam",
+                creationTimestamp: created.AddMinutes(2),
+                cid: cidC))],
+            cancellationToken: token);
+
+        LabelModerationCase moderationCase = Success(await ((ILabelModerationStore)fixture.Store)
+            .GetCaseAsync(caller, report.CaseId, token));
+        LabelCaseDecision decision = Decision(
+            moderationCase,
+            [new(LabelOperationKind.Negate, "spam", expectedLabelSequence: appeal.Challenges[0].Sequence)],
+            "withdraw-captured-versions",
+            [appeal.Id],
+            LabelAppealStatus.Withdrawn);
+        LabelCaseDecisionReceipt receipt = Success(await service.ExecuteCaseDecisionAsync(caller, decision, token));
+        Assert.Equal(2, receipt.Labels.Count);
+        foreach (StoredLabel challenge in appeal.Challenges)
+        {
+            LabelDecisionSnapshot snapshot = Success(await fixture.Store.ReadDecisionAsync(
+                LabelTarget.Record(uri, challenge.SignedLabel.Label.Cid),
+                "spam",
+                token));
+            Assert.True(snapshot.CurrentLabel!.SignedLabel.Label.IsNegationLabel);
+        }
+
+        LabelDecisionSnapshot unchallenged = Success(await fixture.Store.ReadDecisionAsync(
+            LabelTarget.Record(uri, cidC),
+            "spam",
+            token));
+        Assert.False(unchallenged.CurrentLabel!.SignedLabel.Label.IsNegationLabel);
+        Assert.Equal(LabelAppealStatus.Withdrawn, Success(await appeals.GetAppealAsync(caller, appeal.Id, token)).Status);
+    }
+
+    [Fact]
+    public async Task SupersessionChecksCapturedVersionsAcrossCaseCids()
+    {
+        await using StoreFixture fixture = await StoreFixture.CreateModerationAsync(Engine);
+        CancellationToken token = TestContext.Current.CancellationToken;
+        (LabelAdministrationCaller caller, LabelPolicyState policy) = await ActivateAsync(fixture);
+        using LabelSigningKey key = LabelSigningKey.Generate(LabelSigningCurve.P256);
+        using HttpClient http = new(new TargetResolutionHandler());
+        LabelIssuanceService service = Service(fixture, caller, policy, key, http);
+        AtUri uri = new($"at://{s_owner}/app.bsky.feed.post/cross-cid-supersession");
+        Cid cidA = new(TargetResolutionHandler.RecordCid);
+        Cid cidB = new("bafyreif2pall7yry6b3sh5rttgeczzmhnnemy6rtbwwsvxeceebzxtpfwu");
+        DateTimeOffset created = policy.DatabaseTime.AddHours(-1);
+        await fixture.Store.AppendAsync(
+            operationId: "cross-cid-captured-labels",
+            labels:
+            [
+                new(key.CreateLabel(source: StoreFixture.s_issuer, uri: uri.ToString(), value: "spam", creationTimestamp: created, cid: cidA)),
+                new(key.CreateLabel(source: StoreFixture.s_issuer, uri: uri.ToString(), value: "spam", creationTimestamp: created.AddMinutes(1), cid: cidB))
+            ],
+            cancellationToken: token);
+        LabelModerationReport reportA = await SubmitAsync(
+            fixture.Store, policy, "cross-cid-report-a", LabelReportSubject.Record(uri, cidA));
+        LabelModerationReport reportB = await SubmitAsync(
+            fixture.Store, policy, "cross-cid-report-b", LabelReportSubject.Record(uri, cidB));
+        ILabelAppealStore appeals = (ILabelAppealStore)fixture.Store;
+        IReadOnlyList<LabelAppeal> pending = Success(await appeals.GetAppealsAsync(caller, cancellationToken: token));
+        LabelAppeal appealA = Assert.Single(pending, appeal => appeal.Subject.Cid == cidA);
+        LabelAppeal appealB = Assert.Single(pending, appeal => appeal.Subject.Cid == cidB);
+        await fixture.Store.AppendAsync(
+            operationId: "replace-both-challenged-versions",
+            labels:
+            [
+                new(key.CreateLabel(source: StoreFixture.s_issuer, uri: uri.ToString(), value: "spam", creationTimestamp: created.AddMinutes(2), cid: cidA)),
+                new(key.CreateLabel(source: StoreFixture.s_issuer, uri: uri.ToString(), value: "spam", creationTimestamp: created.AddMinutes(3), cid: cidB))
+            ],
+            cancellationToken: token);
+
+        LabelModerationCase caseA = Success(await ((ILabelModerationStore)fixture.Store)
+            .GetCaseAsync(caller, reportA.CaseId, token));
+        Success(await service.ExecuteCaseDecisionAsync(
+            caller,
+            Decision(caseA, [], "supersede-cross-cid-appeal", [appealA.Id], LabelAppealStatus.Superseded),
+            token));
+        Assert.Equal(LabelAppealStatus.Superseded, Success(await appeals.GetAppealAsync(caller, appealA.Id, token)).Status);
+        Assert.Equal(LabelAppealStatus.Superseded, Success(await appeals.GetAppealAsync(caller, appealB.Id, token)).Status);
+        Assert.NotEqual(reportA.CaseId, reportB.CaseId);
+    }
+
 
     [Theory]
     [InlineData(false)]

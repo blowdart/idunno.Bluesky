@@ -390,7 +390,14 @@ internal sealed partial class AdministrationDispatcher
                             loggerFactory: null,
                             historicalPostVersionExists: (uri, cid, cancellationToken) =>
                                 ModerationPostVersions.ExistsAsync(httpClient, uri, cid, cancellationToken));
-                        result = await issuance.ExecuteCaseDecisionAsync(caller, request, token).ConfigureAwait(false);
+                        long[]?[] expectedLabelSequences = [.. input.Actions.Select(action => action.ExpectedLabelSequences)];
+                        result = input.Actions.Any(action => action.ExpectedLabelSequences is not null)
+                            ? await issuance.ExecuteObservedCaseDecisionAsync(
+                                caller,
+                                request,
+                                expectedLabelSequences,
+                                token).ConfigureAwait(false)
+                            : await issuance.ExecuteCaseDecisionAsync(caller, request, token).ConfigureAwait(false);
                     }
 
                     return result.Succeeded ? new(true, Moderation: new(Decision: DecisionView(result.Result))) : Failure(result.Error);
@@ -664,7 +671,12 @@ internal sealed record ModerationCommand(
     long AfterMuteEventId = 0);
 
 /// <summary>Defines one bounded label-slot action without accepting target or actor overrides.</summary>
-internal sealed record ModerationLabelActionInput(LabelOperationKind Kind, string Value, DateTimeOffset? ExpiresAt = null, long? ExpectedLabelSequence = null);
+internal sealed record ModerationLabelActionInput(
+    LabelOperationKind Kind,
+    string Value,
+    DateTimeOffset? ExpiresAt = null,
+    long? ExpectedLabelSequence = null,
+    long[]? ExpectedLabelSequences = null);
 
 /// <summary>Defines protected moderation responses separately from public report protocol output.</summary>
 internal sealed record ModerationResponse(

@@ -140,6 +140,41 @@ internal abstract partial class RelationalLabelStore
                     actionOrdinals[sourceIndex] = actionOrdinal + 1;
                 }
 
+                if (request.AppealIds.Count > 0)
+                {
+                    for (int sourceIndex = 0; sourceIndex < request.Actions.Count; sourceIndex++)
+                    {
+                        LabelCaseLabelAction action = request.Actions[sourceIndex];
+                        if (action.Kind != LabelOperationKind.Negate)
+                        {
+                            continue;
+                        }
+
+                        HashSet<(Cid? Cid, long Sequence)> capturedVersions = [.. appeals.Result
+                            .SelectMany(appeal => appeal.ToAppeal().Challenges)
+                            .Where(challenge => challenge.SignedLabel.Label.Value == action.Value)
+                            .Select(challenge => (challenge.SignedLabel.Label.Cid, challenge.Sequence))];
+                        HashSet<(Cid? Cid, long Sequence)> preparedVersions = [];
+                        for (int index = 0; index < decision.PreparedActions.Count; index++)
+                        {
+                            if (decision.PreparedActionSourceIndices[index] == sourceIndex &&
+                                observations[index] is { } observed)
+                            {
+                                preparedVersions.Add((
+                                    decision.PreparedActions[index].Request.Target.Cid,
+                                    observed.Sequence));
+                            }
+                        }
+
+                        if (!capturedVersions.SetEquals(preparedVersions))
+                        {
+                            return CaseFailure<LabelCaseDecisionReceipt>(
+                                LabelServiceErrorCode.StaleDecision,
+                                "The decision must withdraw every matching version captured by the selected appeals, and no other version.");
+                        }
+                    }
+                }
+
                 List<byte[]> receipts = [];
                 for (int index = 0; index < decision.PreparedActions.Count; index++)
                 {

@@ -455,25 +455,11 @@ public sealed class DetailModel : PageModel
             return await OnGetAsync().ConfigureAwait(false);
         }
 
-        ModerationLabelActionInput[] actions = [.. snapshot.Choices
-            .Where(choice => choice.Applied != selectedLabels.Contains(choice.Value))
-            .Select(choice => new ModerationLabelActionInput(
-                Kind: selectedLabels.Contains(choice.Value) ? LabelOperationKind.Issue : LabelOperationKind.Negate,
-                Value: choice.Value,
-                ExpiresAt: selectedLabels.Contains(choice.Value) ? expiresAt : null,
-                ExpectedLabelSequence: choice.Sequence))];
-        if (actions.Length > 16)
-        {
-            ViewData["Error"] = "Change at most sixteen labels in one submission.";
-            return await OnGetAsync().ConfigureAwait(false);
-        }
-
-        string reason = await ReadOptionalReasonAsync().ConfigureAwait(false);
         string appealIdText = await UiPageHelpers.FormValueAsync(this, "appealId", 24).ConfigureAwait(false);
         string appealOutcomeText = await UiPageHelpers.FormValueAsync(this, "appealOutcome", 32).ConfigureAwait(false);
-
         long[]? appealIds = null;
         LabelAppealStatus? appealOutcome = null;
+        ModerationAppealView? selectedAppeal = null;
         if (appealIdText.Length > 0)
         {
             if (!long.TryParse(appealIdText, out long appealId) ||
@@ -484,9 +470,64 @@ public sealed class DetailModel : PageModel
                 return await ReloadDecisionAsync(snapshot, form).ConfigureAwait(false);
             }
 
+            AdministrationResponse appealResponse = await UiPageHelpers.DispatchAsync(
+                this,
+                new AdministrationCommand(
+                    Method: "getAppeal",
+                    Reason: "Xenon appeal decision.",
+                    Moderation: new(AppealId: appealId))).ConfigureAwait(false);
+            selectedAppeal = appealResponse.Moderation?.Appeals?.SingleOrDefault();
+            if (!appealResponse.Succeeded ||
+                selectedAppeal is null ||
+                selectedAppeal.CaseId != Id ||
+                selectedAppeal.Status != nameof(LabelAppealStatus.Pending))
+            {
+                ViewData["Error"] = "This appeal is unavailable or no longer pending.";
+                return await ReloadDecisionAsync(snapshot, form).ConfigureAwait(false);
+            }
+
             appealIds = [appealId];
             appealOutcome = outcome;
         }
+
+        ModerationLabelActionInput[] actions = [.. snapshot.Choices
+            .Where(choice => choice.Applied != selectedLabels.Contains(choice.Value))
+            .Select(choice =>
+            {
+                bool isIssue = selectedLabels.Contains(choice.Value);
+                long? expectedSequence = choice.Sequence;
+                if (!isIssue && selectedAppeal is not null)
+                {
+                    expectedSequence = selectedAppeal.Challenges
+                        .FirstOrDefault(challenge =>
+                            challenge.Label.TryGetProperty("val", out JsonElement labelValue) &&
+                            labelValue.ValueKind == JsonValueKind.String &&
+                            labelValue.GetString() == choice.Value)
+                        ?.Sequence;
+                }
+
+                return new ModerationLabelActionInput(
+                    Kind: isIssue ? LabelOperationKind.Issue : LabelOperationKind.Negate,
+                    Value: choice.Value,
+                    ExpiresAt: isIssue ? expiresAt : null,
+                    ExpectedLabelSequence: expectedSequence,
+                    ExpectedLabelSequences: !isIssue && selectedAppeal is null
+                        ? [.. choice.AppliedVersions?.Select(version => version.Sequence) ?? []]
+                        : null);
+            })];
+        if (actions.Any(action => action.Kind == LabelOperationKind.Negate && action.ExpectedLabelSequence is null))
+        {
+            ViewData["Error"] = "The selected appeal did not capture one of the labels being withdrawn. Reload the case and review the appeal again.";
+            return await ReloadDecisionAsync(snapshot, form).ConfigureAwait(false);
+        }
+
+        if (actions.Length > 16)
+        {
+            ViewData["Error"] = "Change at most sixteen labels in one submission.";
+            return await OnGetAsync().ConfigureAwait(false);
+        }
+
+        string reason = await ReadOptionalReasonAsync().ConfigureAwait(false);
 
         AdministrationResponse response = await UiPageHelpers.DispatchAsync(
             this,

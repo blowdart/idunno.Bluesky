@@ -395,13 +395,14 @@ internal abstract partial class RelationalLabelStore
                         }
 
                         LabelOperationReceipt? changedOutcome = outcomes.LastOrDefault(outcome => outcome.Changed);
+                        LabelOperationReceipt receiptOutcome = changedOutcome ?? outcomes[0];
                         LabelOperationReceipt receipt = new(
                             request: request,
-                            resolvedTarget: outcomes[0].ResolvedTarget,
+                            resolvedTarget: receiptOutcome.ResolvedTarget,
                             changed: changedOutcome is not null,
-                            label: changedOutcome?.Label ?? outcomes[0].Label,
+                            label: receiptOutcome.Label,
                             stateAtCommit: state,
-                            audit: outcomes[0].Audit);
+                            audit: receiptOutcome.Audit);
                         await ExecuteAsync(
                             connection: connection,
                             transaction: transaction,

@@ -24,6 +24,13 @@
 
 * Show the reported post version and indexed edit history in Xenon previews, with version-specific active-label details.
 
+### ✅ Fixed
+
+#### idunno.Bluesky.AspNet.Labeler
+
+* Fence manual and case withdrawals against the reviewed version set, withdraw only versions captured by selected appeals, and keep batch receipts scoped to the returned label.
+* Keep pending appeals open while any captured label version remains active, including CID-pinned labels on URI-wide cases.
+
 ## 9.0.2 - 2026-12-11
 
 ### ⚠️ Breaking Changes
