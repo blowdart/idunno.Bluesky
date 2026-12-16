@@ -130,7 +130,7 @@ public sealed class IndexModel : PageModel
             State: state,
             Selected: snapshot.Selected,
             Retrying: snapshot.Selected is not null);
-        if (selected.Any(value => !snapshot.Choices.Any(choice => choice.Value == value && !choice.OtherVersion)) ||
+        if (selected.Any(value => !snapshot.Choices.Any(choice => choice.Value == value)) ||
             string.IsNullOrWhiteSpace(Reason))
         {
             ViewData["Error"] = "Choose from the available labels and enter a reason for your changes.";
@@ -138,7 +138,7 @@ public sealed class IndexModel : PageModel
             return Page();
         }
 
-        ModerationLabelChoiceView[] changes = [.. snapshot.Choices.Where(choice => !choice.OtherVersion && choice.Applied != selected.Contains(choice.Value, StringComparer.Ordinal))];
+        ModerationLabelChoiceView[] changes = [.. snapshot.Choices.Where(choice => choice.Applied != selected.Contains(choice.Value, StringComparer.Ordinal))];
         if (changes.Length == 0)
         {
             ViewData["Error"] = "No label changes have been selected.";

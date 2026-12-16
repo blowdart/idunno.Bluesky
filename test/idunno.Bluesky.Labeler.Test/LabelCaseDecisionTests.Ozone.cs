@@ -144,6 +144,55 @@ public partial class LabelCaseDecisionTests
         Assert.Equal(active.Revision, (await ((ILabelPolicyStore)fixture.Store).ReadPolicyStateAsync(token))!.Revision);
     }
 
+    [Theory]
+    [InlineData("sqlite")]
+    [InlineData("postgresql")]
+    [InlineData("mysql")]
+    public async Task OzoneRecordNegationUsesTheActiveVersionSnapshot(string engine)
+    {
+        await using StoreFixture fixture = await StoreFixture.CreateModerationAsync(engine);
+        CancellationToken token = TestContext.Current.CancellationToken;
+        using LabelSigningKey key = LabelSigningKey.Generate(LabelSigningCurve.P256);
+        using HttpClient http = new(new TargetResolutionHandler());
+        LabelAdministrationCaller caller = await LabelPolicyStoreTests.BootstrapAsync(fixture);
+        LabelPolicyState active = await LabelPolicyStoreTests.ActivateAsync((ILabelPolicyStore)fixture.Store, caller, token);
+        LabelIssuanceService service = Service(
+            fixture: fixture,
+            caller: caller,
+            active: active,
+            key: key,
+            http: http);
+        AtUri uri = new($"at://{s_subject.Repository}/app.bsky.feed.post/ozone-edit");
+        LabelReportSubject subject = LabelReportSubject.Record(uri, new(TargetResolutionHandler.RecordCid));
+        LabelOzoneEventRequest issue = OzoneRequest(subject, []) with
+        {
+            OperationId = "ozone:record-issue",
+            ExternalId = "record-issue",
+            Actions = [new(LabelOperationKind.Issue, "spam")]
+        };
+        Success(await service.ExecuteOzoneEventAsync(caller, issue, token));
+        Assert.NotNull(Success(await fixture.Store.ReadDecisionAsync(
+            LabelTarget.Record(uri, subject.Cid),
+            "spam",
+            token)).CurrentLabel);
+
+        LabelOzoneEventRequest negate = issue with
+        {
+            OperationId = "ozone:record-negate",
+            ExternalId = "record-negate",
+            EventJson = """{"$type":"tools.ozone.moderation.defs#modEventLabel","createLabelVals":[],"negateLabelVals":["spam"]}""",
+            Actions = [new(LabelOperationKind.Negate, "spam")]
+        };
+
+        Success(await service.ExecuteOzoneEventAsync(caller, negate, token));
+
+        Assert.True(Success(await fixture.Store.ReadDecisionAsync(
+            LabelTarget.Record(uri, subject.Cid),
+            "spam",
+            token)).CurrentLabel!.SignedLabel.Label.IsNegationLabel);
+        Assert.Equal(2, (await fixture.Store.GetStateAsync(token)).IssuedThrough);
+    }
+
     /// <summary>Returns the unchanged public declaration while retaining normal subject identity lookups.</summary>
     private sealed class OzonePolicyRefreshHandler(string declaration) : DelegatingHandler(new TargetResolutionHandler())
     {

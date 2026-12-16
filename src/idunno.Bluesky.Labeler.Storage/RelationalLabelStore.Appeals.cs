@@ -150,7 +150,8 @@ internal abstract partial class RelationalLabelStore
         bool exactVersion,
         long now,
         CancellationToken token,
-        string? appealLabelValue = null)
+        string? appealLabelValue = null,
+        bool includeInactive = false)
     {
         byte[] key = s_strictUtf8.GetBytes(target.Subject);
         List<string> values = [];
@@ -184,30 +185,110 @@ internal abstract partial class RelationalLabelStore
             return LabelServiceResult<StoredLabel[]>.Success([]);
         }
 
-        IReadOnlyList<LabelServiceResult<LabelDecisionSnapshot>> snapshots = await DecisionSnapshotsAsync(
-            connection: connection,
-            transaction: transaction,
-            state: state,
-            queries: [.. values.Select(value => (target, value))],
-            token: token).ConfigureAwait(false);
-        List<StoredLabel> challenges = [];
-        foreach (LabelServiceResult<LabelDecisionSnapshot> snapshot in snapshots)
+        List<(LabelTarget Target, string Value)> queries = [];
+        foreach (string value in values)
         {
-            if (!snapshot.Succeeded)
+            if (target.RecordUri is { } recordUri && (!exactVersion || target.Cid is null))
             {
-                return LabelServiceResult<StoredLabel[]>.Failure(snapshot.Error);
-            }
+                IReadOnlyList<Cid?> versions = await ReadTargetVersionCidsAsync(
+                    connection: connection,
+                    transaction: transaction,
+                    subject: target.Subject,
+                    value: value,
+                    token: token).ConfigureAwait(false);
+                if (versions.Count > CaptureLimit - queries.Count)
+                {
+                    return CaseFailure<StoredLabel[]>(
+                        LabelServiceErrorCode.PolicyUnavailable,
+                        "This content has too many labeled versions for a bounded moderation decision.");
+                }
 
-            if (snapshot.Result.CurrentLabel is { } current &&
-                (!exactVersion || target.Cid is null || current.SignedLabel.Label.Cid == target.Cid ||
-                    current.SignedLabel.Label.Cid is null) &&
-                LabelDecisionRules.IsActive(current.SignedLabel, DateTimeOffset.FromUnixTimeMilliseconds(now)))
+                queries.AddRange(versions.Select(cid => (LabelTarget.Record(recordUri, cid), value)));
+            }
+            else if (target.RecordUri is { } exactRecordUri && target.Cid is { } cid)
             {
-                challenges.Add(current);
+                queries.Add((LabelTarget.Record(exactRecordUri, cid), value));
+                queries.Add((LabelTarget.Record(exactRecordUri, cid: null), value));
+            }
+            else
+            {
+                queries.Add((target, value));
+            }
+        }
+
+        if (queries.Count == 0)
+        {
+            return LabelServiceResult<StoredLabel[]>.Success([]);
+        }
+
+        List<StoredLabel> challenges = [];
+        foreach ((LabelTarget Target, string Value)[] batch in queries.Chunk(400))
+        {
+            IReadOnlyList<LabelServiceResult<LabelDecisionSnapshot>> snapshots = await DecisionSnapshotsAsync(
+                connection: connection,
+                transaction: transaction,
+                state: state,
+                queries: batch,
+                token: token).ConfigureAwait(false);
+            foreach (LabelServiceResult<LabelDecisionSnapshot> snapshot in snapshots)
+            {
+                if (!snapshot.Succeeded)
+                {
+                    return LabelServiceResult<StoredLabel[]>.Failure(snapshot.Error);
+                }
+
+                if (snapshot.Result.CurrentLabel is { } current &&
+                    (includeInactive || LabelDecisionRules.IsActive(current.SignedLabel, DateTimeOffset.FromUnixTimeMilliseconds(now))))
+                {
+                    challenges.Add(current);
+                }
             }
         }
 
         return LabelServiceResult<StoredLabel[]>.Success([.. challenges.OrderBy(challenge => challenge.Sequence)]);
+    }
+
+    /// <summary>Finds CID scopes with indexed history so manual reads can evaluate each version independently.</summary>
+    private async Task<IReadOnlyList<Cid?>> ReadTargetVersionCidsAsync(
+        DbConnection connection,
+        DbTransaction transaction,
+        string subject,
+        string value,
+        CancellationToken token)
+    {
+        byte[] key = s_strictUtf8.GetBytes(subject);
+        DbCommand command = Command(
+            connection: connection,
+            transaction: transaction,
+            sql: "SELECT e.seq,e.signed_json,e.payload,e.format_version " +
+                "FROM label_subject_index s JOIN label_entries e ON e.seq=s.seq " +
+                "WHERE s.subject_hash=@hash AND s.subject_key=@key AND s.value=@value ORDER BY e.seq DESC",
+            ("@hash", SHA256.HashData(key)),
+            ("@key", key),
+            ("@value", value));
+        HashSet<Cid?> versions = [];
+        await using (command.ConfigureAwait(false))
+        {
+            DbDataReader reader = await command.ExecuteReaderAsync(token).ConfigureAwait(false);
+            await using (reader.ConfigureAwait(false))
+            {
+                while (await reader.ReadAsync(token).ConfigureAwait(false))
+                {
+                    versions.Add(Restore(reader).Label.Cid);
+                    if (versions.Count > CaptureLimit)
+                    {
+                        break;
+                    }
+                }
+            }
+        }
+
+        if (versions.Count > CaptureLimit)
+        {
+            return new Cid?[CaptureLimit + 1];
+        }
+
+        return [.. versions];
     }
 
     /// <summary>Coalesces pending identical captured outcomes while preserving every separate reporter submission.</summary>
@@ -358,6 +439,7 @@ internal abstract partial class RelationalLabelStore
 
         List<ModerationAppealData> appeals = [];
         HashSet<string> challengedValues = [with(StringComparer.Ordinal)];
+        Dictionary<string, HashSet<long>> challengedSequences = [with(StringComparer.Ordinal)];
         DateTimeOffset now = DateTimeOffset.FromUnixTimeMilliseconds(
             await DatabaseTimeAsync(connection, transaction, token).ConfigureAwait(false));
         foreach (long id in request.AppealIds)
@@ -380,7 +462,7 @@ internal abstract partial class RelationalLabelStore
                     state: state,
                     queries: [.. captured.Select(challenge =>
                         (subject.RecordUri is { } uri
-                            ? LabelTarget.Record(uri, subject.Cid)
+                            ? LabelTarget.Record(uri, challenge.SignedLabel.Label.Cid)
                             : LabelTarget.Account(new Did(appeal.Subject)), challenge.SignedLabel.Label.Value))],
                     token: token).ConfigureAwait(false);
                 for (int index = 0; index < captured.Length; index++)
@@ -391,9 +473,55 @@ internal abstract partial class RelationalLabelStore
                         return LabelServiceResult<IReadOnlyList<ModerationAppealData>>.Failure(snapshot.Error);
                     }
 
-                    challengedValues.Add(captured[index].SignedLabel.Label.Value);
+                    string value = captured[index].SignedLabel.Label.Value;
+                    challengedValues.Add(value);
+                    if (!challengedSequences.TryGetValue(value, out HashSet<long>? sequences))
+                    {
+                        sequences = [];
+                        challengedSequences.Add(value, sequences);
+                    }
+                    sequences.Add(captured[index].Sequence);
                     changed |= snapshot.Result.CurrentLabel is not { } label ||
                         label.Sequence != captured[index].Sequence || !LabelDecisionRules.IsActive(label.SignedLabel, now);
+                }
+
+                if (subject.RecordUri is { } recordUri)
+                {
+                    List<(LabelTarget Target, string Value)> versionQueries = [];
+                    foreach (string value in captured.Select(challenge => challenge.SignedLabel.Label.Value).Distinct(StringComparer.Ordinal))
+                    {
+                        IReadOnlyList<Cid?> versions = await ReadTargetVersionCidsAsync(
+                            connection: connection,
+                            transaction: transaction,
+                            subject: subject.Subject,
+                            value: value,
+                            token: token).ConfigureAwait(false);
+                        versionQueries.AddRange(versions.Select(cid => (LabelTarget.Record(recordUri, cid), value)));
+                    }
+
+                    foreach ((LabelTarget Target, string Value)[] batch in versionQueries.Chunk(400))
+                    {
+                        IReadOnlyList<LabelServiceResult<LabelDecisionSnapshot>> versions = await DecisionSnapshotsAsync(
+                            connection: connection,
+                            transaction: transaction,
+                            state: state,
+                            queries: batch,
+                            token: token).ConfigureAwait(false);
+                        foreach (LabelServiceResult<LabelDecisionSnapshot> version in versions)
+                        {
+                            if (!version.Succeeded)
+                            {
+                                return LabelServiceResult<IReadOnlyList<ModerationAppealData>>.Failure(version.Error);
+                            }
+
+                            if (version.Result.CurrentLabel is { } currentVersion &&
+                                LabelDecisionRules.IsActive(currentVersion.SignedLabel, now) &&
+                                !captured.Any(challenge => challenge.Sequence == currentVersion.Sequence))
+                            {
+                                changed = true;
+                            }
+                        }
+                    }
                 }
             }
 
@@ -412,6 +540,16 @@ internal abstract partial class RelationalLabelStore
         {
             return CaseFailure<IReadOnlyList<ModerationAppealData>>(
                 LabelServiceErrorCode.TargetNotAllowed, "Withdraw only labels recorded as challenged in this appeal.");
+        }
+
+        if (request.AppealIds.Count > 0 && request.Actions.Any(action =>
+            action.Kind == LabelOperationKind.Negate &&
+            (action.ExpectedLabelSequence is not { } sequence ||
+                !challengedSequences.TryGetValue(action.Value, out HashSet<long>? capturedSequences) ||
+                !capturedSequences.Contains(sequence))))
+        {
+            return CaseFailure<IReadOnlyList<ModerationAppealData>>(
+                LabelServiceErrorCode.StaleDecision, "Select the exact challenged label version before withdrawing it.");
         }
 
         return LabelServiceResult<IReadOnlyList<ModerationAppealData>>.Success(appeals.AsReadOnly());

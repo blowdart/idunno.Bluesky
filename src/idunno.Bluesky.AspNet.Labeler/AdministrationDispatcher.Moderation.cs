@@ -4,12 +4,12 @@
 using System.Text.Json;
 
 using idunno.AtProto;
-using idunno.AtProto.Labels;
-using idunno.Bluesky.Labeler;
 using idunno.Bluesky.Labeler.Administration;
 using idunno.Bluesky.Labeler.Issuance;
 using idunno.Bluesky.Labeler.Moderation;
 using idunno.Bluesky.Labeler.Storage;
+
+using CoreLabeler = global::idunno.Bluesky.Labeler;
 
 namespace idunno.Bluesky.AspNet.Labeler;
 
@@ -40,7 +40,7 @@ internal sealed partial class AdministrationDispatcher
                         return new(false, "UnsupportedPolicy", "This provider does not support draft deletion.");
                     }
 
-                    LabelServiceResult<LabelPolicyDefinition> result = await tables.DeletePolicyDraftAsync(
+                    CoreLabeler.LabelServiceResult<LabelPolicyDefinition> result = await tables.DeletePolicyDraftAsync(
                         caller: caller,
                         operationId: command.OperationId,
                         version: input.PolicyVersion ?? throw new ArgumentException("A draft version is required."),
@@ -57,7 +57,7 @@ internal sealed partial class AdministrationDispatcher
                         return new(false, "UnsupportedSearch", "This database implementation does not support moderation search.");
                     }
 
-                    LabelServiceResult<LabelSearchPage> result = await search.SearchAsync(
+                    CoreLabeler.LabelServiceResult<LabelSearchPage> result = await search.SearchAsync(
                         caller: caller,
                         query: input.SearchQuery ?? throw new ArgumentException("Enter search text."),
                         page: input.HistoryPage,
@@ -82,7 +82,7 @@ internal sealed partial class AdministrationDispatcher
                         return new(false, "UnsupportedTable", "This database implementation does not support case history.");
                     }
 
-                    LabelServiceResult<LabelCaseActivityPage> activity = await activityStore.ReadCaseActivityAsync(
+                    CoreLabeler.LabelServiceResult<LabelCaseActivityPage> activity = await activityStore.ReadCaseActivityAsync(
                         caller: caller, caseId: input.CaseId, page: input.HistoryPage, cancellationToken: token).ConfigureAwait(false);
                     return activity.Succeeded
                         ? new(true, Moderation: new(Activity: new(
@@ -101,20 +101,20 @@ internal sealed partial class AdministrationDispatcher
                         return new(false, "UnsupportedTable", "This database implementation does not support moderation counts.");
                     }
 
-                    LabelServiceResult<LabelNavigationCounts> counts = await tables.ReadNavigationCountsAsync(caller, token).ConfigureAwait(false);
+                    CoreLabeler.LabelServiceResult<LabelNavigationCounts> counts = await tables.ReadNavigationCountsAsync(caller, token).ConfigureAwait(false);
                     return counts.Succeeded
                         ? new(true, Moderation: new(OpenCounts: new(counts.Result.Cases, counts.Result.Reports, counts.Result.Appeals)))
                         : Failure(counts.Error);
                 }
             case "getCaseLabels":
                 {
-                    LabelServiceResult<LabelModerationCase> result = await cases.GetCaseAsync(caller, input.CaseId, token).ConfigureAwait(false);
+                    CoreLabeler.LabelServiceResult<LabelModerationCase> result = await cases.GetCaseAsync(caller, input.CaseId, token).ConfigureAwait(false);
                     if (!result.Succeeded)
                     {
                         return Failure(result.Error);
                     }
 
-                    LabelServiceResult<LabelPolicyState> gate = await policies.GetPolicyStateAsync(caller, token).ConfigureAwait(false);
+                    CoreLabeler.LabelServiceResult<LabelPolicyState> gate = await policies.GetPolicyStateAsync(caller, token).ConfigureAwait(false);
                     if (!gate.Succeeded)
                     {
                         return Failure(gate.Error);
@@ -131,17 +131,32 @@ internal sealed partial class AdministrationDispatcher
                         return new(false, "UnsupportedTable", "This database implementation does not support current labels.");
                     }
 
-                    LabelServiceResult<StoredLabel[]> applied = await labelReader.ReadSubjectLabelsAsync(caller, subject, token).ConfigureAwait(false);
+                    CoreLabeler.LabelServiceResult<StoredLabel[]> applied = await labelReader.ReadSubjectLabelsAsync(caller, subject, token).ConfigureAwait(false);
                     if (!applied.Succeeded)
                     {
                         return Failure(applied.Error);
+                    }
+
+                    LabelTargetLabelsSnapshot? recordVersions = null;
+                    if (subject.RecordUri is { } versionedUri)
+                    {
+                        CoreLabeler.LabelServiceResult<LabelTargetLabelsSnapshot> versions = await labelReader.ReadTargetLabelsSnapshotAsync(
+                            caller,
+                            CoreLabeler.LabelTarget.Record(versionedUri, cid: null),
+                            token).ConfigureAwait(false);
+                        if (!versions.Succeeded)
+                        {
+                            return Failure(versions.Error);
+                        }
+
+                        recordVersions = versions.Result;
                     }
 
                     string[] accountLabels = [];
                     ModerationLabelChoiceView[] accountLabelChoices = [];
                     if (subject.RecordUri is not null)
                     {
-                        LabelServiceResult<StoredLabel[]> account = await labelReader.ReadSubjectLabelsAsync(
+                        CoreLabeler.LabelServiceResult<StoredLabel[]> account = await labelReader.ReadSubjectLabelsAsync(
                             caller, LabelReportSubject.Account(subject.Repository), token).ConfigureAwait(false);
                         if (!account.Succeeded)
                         {
@@ -157,35 +172,42 @@ internal sealed partial class AdministrationDispatcher
                             ExpiresAt: label.SignedLabel.Label.ExpiresAt))];
                     }
 
-                    LabelTarget target = subject.RecordUri is { } subjectUri
-                        ? LabelTarget.Record(subjectUri, subject.Cid)
-                        : LabelTarget.Account(subject.Repository);
+                    CoreLabeler.LabelTarget target = subject.RecordUri is { } subjectUri
+                        ? CoreLabeler.LabelTarget.Record(subjectUri, subject.Cid)
+                        : CoreLabeler.LabelTarget.Account(subject.Repository);
+                    StoredLabel[] choiceLabels = recordVersions?.Labels ?? applied.Result;
                     List<ModerationLabelChoiceView> choices = [];
                     foreach (string[] values in definition.Issuance.DeclaredValues
-                        .Concat(applied.Result.Select(label => label.SignedLabel.Label.Value))
+                        .Concat(choiceLabels.Select(label => label.SignedLabel.Label.Value))
                         .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).Chunk(400))
                     {
-                        IReadOnlyList<LabelServiceResult<LabelDecisionSnapshot>> snapshots = await store.ReadDecisionBatchAsync(
+                        IReadOnlyList<CoreLabeler.LabelServiceResult<LabelDecisionSnapshot>> snapshots = await store.ReadDecisionBatchAsync(
                             [.. values.Select(value => (target, value))], token).ConfigureAwait(false);
                         for (int index = 0; index < values.Length; index++)
                         {
-                            LabelServiceResult<LabelDecisionSnapshot> snapshot = snapshots[index];
+                            CoreLabeler.LabelServiceResult<LabelDecisionSnapshot> snapshot = snapshots[index];
                             if (!snapshot.Succeeded)
                             {
                                 return Failure(snapshot.Error);
                             }
 
                             StoredLabel? current = snapshot.Result.CurrentLabel;
-                            Label? label = current?.SignedLabel.Label;
-                            bool active = label is { IsNegationLabel: false } &&
-                                (label.ExpiresAt is null || label.ExpiresAt > gate.Result.DatabaseTime);
+                            StoredLabel[] activeVersions = [.. choiceLabels
+                                .Where(stored => stored.SignedLabel.Label.Value == values[index])];
+                            StoredLabel? latestActive = activeVersions.MaxBy(stored => stored.Sequence);
                             choices.Add(new(
                                 Value: values[index],
-                                Applied: active && (subject.Cid is null || label!.Cid is null || label.Cid == subject.Cid),
-                                Sequence: current?.Sequence ?? 0,
-                                OtherVersion: active && subject.Cid is not null && label!.Cid is not null && label.Cid != subject.Cid,
-                                UriWide: active && subject.RecordUri is not null && label!.Cid is null,
-                                ExpiresAt: active ? label!.ExpiresAt : null));
+                                Applied: activeVersions.Length > 0,
+                                Sequence: latestActive?.Sequence ?? current?.Sequence ?? 0,
+                                OtherVersion: subject.Cid is not null && activeVersions.Any(stored =>
+                                    stored.SignedLabel.Label.Cid is { } versionCid && versionCid != subject.Cid),
+                                UriWide: activeVersions.Any(stored => stored.SignedLabel.Label.Cid is null),
+                                ExpiresAt: latestActive?.SignedLabel.Label.ExpiresAt,
+                                AppliedCids: [.. activeVersions
+                                    .Select(stored => stored.SignedLabel.Label.Cid?.ToString())
+                                    .OfType<string>()
+                                    .Distinct(StringComparer.Ordinal)
+                                    .Order(StringComparer.Ordinal)]));
                         }
                     }
 
@@ -198,13 +220,13 @@ internal sealed partial class AdministrationDispatcher
                 }
             case "getPolicyVersion":
                 {
-                    LabelServiceResult<LabelPolicyDefinition> result = await policies.GetPolicyVersionAsync(
+                    CoreLabeler.LabelServiceResult<LabelPolicyDefinition> result = await policies.GetPolicyVersionAsync(
                         caller, input.PolicyVersion ?? throw new ArgumentException("A policy version is required."), token).ConfigureAwait(false);
                     return result.Succeeded ? new(true, Moderation: new(Definition: DefinitionView(result.Result))) : Failure(result.Error);
                 }
             case "getPolicyVersions":
                 {
-                    LabelServiceResult<IReadOnlyList<LabelPolicyDefinition>> result = await policies.GetPolicyVersionsAsync(
+                    CoreLabeler.LabelServiceResult<IReadOnlyList<LabelPolicyDefinition>> result = await policies.GetPolicyVersionsAsync(
                         caller: caller,
                         afterVersion: input.AfterVersion,
                         limit: command.Limit,
@@ -213,7 +235,7 @@ internal sealed partial class AdministrationDispatcher
                 }
             case "getPolicyHistory":
                 {
-                    LabelServiceResult<IReadOnlyList<LabelPolicyHistoryEntry>> result = await policies.GetPolicyHistoryAsync(
+                    CoreLabeler.LabelServiceResult<IReadOnlyList<LabelPolicyHistoryEntry>> result = await policies.GetPolicyHistoryAsync(
                         caller: caller,
                         afterSequence: command.AfterSequence,
                         limit: command.Limit,
@@ -222,7 +244,7 @@ internal sealed partial class AdministrationDispatcher
                 }
             case "getPolicyOperation":
                 {
-                    LabelServiceResult<LabelPolicyHistoryEntry> result = await policies.GetPolicyOperationAsync(caller, command.OperationId, token).ConfigureAwait(false);
+                    CoreLabeler.LabelServiceResult<LabelPolicyHistoryEntry> result = await policies.GetPolicyOperationAsync(caller, command.OperationId, token).ConfigureAwait(false);
                     return result.Succeeded ? new(true, Moderation: new(PolicyHistory: [PolicyHistoryView(result.Result)])) : Failure(result.Error);
                 }
             case "getCaseQueue":
@@ -232,7 +254,7 @@ internal sealed partial class AdministrationDispatcher
                         subject: input.Subject is { } subject ? ModerationWire.ParseSubject(subject, administrationView: true) : null,
                         reasonType: input.ReasonType,
                         assignee: input.Assignee is null ? null : new(input.Assignee));
-                    LabelServiceResult<LabelCasePage> result = await cases.GetCaseQueueAsync(
+                    CoreLabeler.LabelServiceResult<LabelCasePage> result = await cases.GetCaseQueueAsync(
                         caller: caller,
                         query: query,
                         cursor: input.Cursor,
@@ -244,40 +266,40 @@ internal sealed partial class AdministrationDispatcher
                 }
             case "getCase":
                 {
-                    LabelServiceResult<LabelModerationCase> result = await cases.GetCaseAsync(caller, input.CaseId, token).ConfigureAwait(false);
+                    CoreLabeler.LabelServiceResult<LabelModerationCase> result = await cases.GetCaseAsync(caller, input.CaseId, token).ConfigureAwait(false);
                     return result.Succeeded ? new(true, Moderation: new(Case: CaseView(result.Result))) : Failure(result.Error);
                 }
             case "getCases":
                 {
-                    LabelServiceResult<IReadOnlyList<LabelModerationCase>> result = await cases.GetCasesAsync(
+                    CoreLabeler.LabelServiceResult<IReadOnlyList<LabelModerationCase>> result = await cases.GetCasesAsync(
                         caller: caller, status: input.Status, afterId: command.AfterSequence, limit: command.Limit, cancellationToken: token).ConfigureAwait(false);
                     return result.Succeeded ? new(true, Moderation: new(Cases: [.. result.Result.Select(CaseView)])) : Failure(result.Error);
                 }
             case "getCaseHistory":
                 {
-                    LabelServiceResult<IReadOnlyList<LabelCaseReceipt>> result = await cases.GetCaseHistoryAsync(
+                    CoreLabeler.LabelServiceResult<IReadOnlyList<LabelCaseReceipt>> result = await cases.GetCaseHistoryAsync(
                         caller: caller, caseId: input.CaseId, afterSequence: command.AfterSequence, limit: command.Limit, cancellationToken: token).ConfigureAwait(false);
                     return result.Succeeded ? new(true, Moderation: new(History: [.. result.Result.Select(CaseEventView)])) : Failure(result.Error);
                 }
             case "getCaseOperation":
                 {
-                    LabelServiceResult<LabelCaseReceipt> result = await cases.GetCaseOperationAsync(caller, command.OperationId, token).ConfigureAwait(false);
+                    CoreLabeler.LabelServiceResult<LabelCaseReceipt> result = await cases.GetCaseOperationAsync(caller, command.OperationId, token).ConfigureAwait(false);
                     return result.Succeeded ? new(true, Moderation: new(Event: CaseEventView(result.Result))) : Failure(result.Error);
                 }
             case "getCaseDecision":
                 {
-                    LabelServiceResult<LabelCaseDecisionReceipt> result = await cases.GetCaseDecisionAsync(
+                    CoreLabeler.LabelServiceResult<LabelCaseDecisionReceipt> result = await cases.GetCaseDecisionAsync(
                         caller, command.OperationId, token).ConfigureAwait(false);
                     return result.Succeeded ? new(true, Moderation: new(Decision: DecisionView(result.Result))) : Failure(result.Error);
                 }
             case "getAppeal":
                 {
-                    LabelServiceResult<LabelAppeal> result = await appeals.GetAppealAsync(caller, input.AppealId, token).ConfigureAwait(false);
+                    CoreLabeler.LabelServiceResult<LabelAppeal> result = await appeals.GetAppealAsync(caller, input.AppealId, token).ConfigureAwait(false);
                     return result.Succeeded ? new(true, Moderation: new(Appeals: [AppealView(result.Result)])) : Failure(result.Error);
                 }
             case "getAppeals":
                 {
-                    LabelServiceResult<IReadOnlyList<LabelAppeal>> result = await appeals.GetAppealsAsync(
+                    CoreLabeler.LabelServiceResult<IReadOnlyList<LabelAppeal>> result = await appeals.GetAppealsAsync(
                         caller: caller,
                         caseId: input.CaseId == 0 ? null : input.CaseId,
                         status: input.AppealStatus,
@@ -288,7 +310,7 @@ internal sealed partial class AdministrationDispatcher
                 }
             case "getAppealReports":
                 {
-                    LabelServiceResult<IReadOnlyList<long>> result = await appeals.GetAppealReportsAsync(
+                    CoreLabeler.LabelServiceResult<IReadOnlyList<long>> result = await appeals.GetAppealReportsAsync(
                         caller: caller,
                         appealId: input.AppealId,
                         afterReportId: command.AfterSequence,
@@ -330,10 +352,10 @@ internal sealed partial class AdministrationDispatcher
                             ? "Your label choices do not match the appeal outcome. Keep the existing decision: leave the labels unchanged. Remove labels: remove applied labels without adding any. Replace labels: change the selection. Challenged labels changed: do not change labels."
                             : exception.Message);
                     }
-                    LabelServiceResult<LabelCaseDecisionReceipt> result;
+                    CoreLabeler.LabelServiceResult<LabelCaseDecisionReceipt> result;
                     if (request.Actions.Count == 0)
                     {
-                        LabelServiceResult<LabelPolicyState> gate = await policies.GetPolicyStateAsync(caller, token).ConfigureAwait(false);
+                        CoreLabeler.LabelServiceResult<LabelPolicyState> gate = await policies.GetPolicyStateAsync(caller, token).ConfigureAwait(false);
                         if (!gate.Succeeded)
                         {
                             return Failure(gate.Error);
@@ -361,7 +383,10 @@ internal sealed partial class AdministrationDispatcher
                             authorizer: new LabelTeamAuthorizer(administration, caller),
                             policyProvider: policy,
                             httpClient: httpClient,
-                            timeProvider: clock);
+                            timeProvider: clock,
+                            loggerFactory: null,
+                            historicalPostVersionExists: (uri, cid, cancellationToken) =>
+                                ModerationPostVersions.ExistsAsync(httpClient, uri, cid, cancellationToken));
                         result = await issuance.ExecuteCaseDecisionAsync(caller, request, token).ConfigureAwait(false);
                     }
 
@@ -374,7 +399,7 @@ internal sealed partial class AdministrationDispatcher
                         return new(false, "InvalidRequest", "An explicit subject and case action are required.");
                     }
 
-                    LabelServiceResult<LabelCaseReceipt> result = await cases.ChangeCaseAsync(
+                    CoreLabeler.LabelServiceResult<LabelCaseReceipt> result = await cases.ChangeCaseAsync(
                         caller: caller,
                         change: new(
                             operationId: command.OperationId, subject: ModerationWire.ParseSubject(subject, administrationView: true),
@@ -385,19 +410,19 @@ internal sealed partial class AdministrationDispatcher
                 }
             case "getReport":
                 {
-                    LabelServiceResult<LabelModerationReport> result = await reports.GetReportAsync(caller, input.ReportId, token).ConfigureAwait(false);
+                    CoreLabeler.LabelServiceResult<LabelModerationReport> result = await reports.GetReportAsync(caller, input.ReportId, token).ConfigureAwait(false);
                     return result.Succeeded ? new(true, Moderation: new(Reports: [ReportView(result.Result)])) : Failure(result.Error);
                 }
             case "getReports":
                 {
-                    LabelServiceResult<IReadOnlyList<LabelModerationReport>> result = await reports.GetReportsAsync(
+                    CoreLabeler.LabelServiceResult<IReadOnlyList<LabelModerationReport>> result = await reports.GetReportsAsync(
                         caller: caller, caseId: input.CaseId == 0 ? null : input.CaseId,
                         afterId: command.AfterSequence, limit: command.Limit, cancellationToken: token).ConfigureAwait(false);
                     return result.Succeeded ? new(true, Moderation: new(Reports: [.. result.Result.Select(ReportView)])) : Failure(result.Error);
                 }
             case "getPolicy":
                 {
-                    LabelServiceResult<LabelPolicyState> result = await policies.GetPolicyStateAsync(caller, token).ConfigureAwait(false);
+                    CoreLabeler.LabelServiceResult<LabelPolicyState> result = await policies.GetPolicyStateAsync(caller, token).ConfigureAwait(false);
                     return result.Succeeded ? new(true, Moderation: new(Policy: PolicyView(result.Result))) : Failure(result.Error);
                 }
             case "savePolicy":
@@ -420,7 +445,7 @@ internal sealed partial class AdministrationDispatcher
                         return new(false, "InvalidRequest", "The policy declaration, permissions or rules are invalid.");
                     }
 
-                    LabelServiceResult<LabelPolicyDefinition> result = await policies.SavePolicyAsync(
+                    CoreLabeler.LabelServiceResult<LabelPolicyDefinition> result = await policies.SavePolicyAsync(
                         caller: caller, operationId: command.OperationId, policy: draft, reason: command.Reason, cancellationToken: token).ConfigureAwait(false);
                     return result.Succeeded ? new(true, Moderation: new(Definition: DefinitionView(result.Result))) : Failure(result.Error);
                 }
@@ -431,7 +456,7 @@ internal sealed partial class AdministrationDispatcher
                         return new(false, "InvalidRequest", "A retained policy version is required.");
                     }
 
-                    LabelServiceResult<LabelPolicyState> result = await policies.BeginPolicyPublicationAsync(
+                    CoreLabeler.LabelServiceResult<LabelPolicyState> result = await policies.BeginPolicyPublicationAsync(
                         caller: caller, operationId: command.OperationId, version: input.PolicyVersion,
                         expectedRevision: input.ExpectedRevision, previousCid: input.PreviousCid is null ? null : new(input.PreviousCid),
                         reason: command.Reason, cancellationToken: token).ConfigureAwait(false);
@@ -443,7 +468,7 @@ internal sealed partial class AdministrationDispatcher
                     {
                         return new(false, "PolicyUnavailable", "This database implementation cannot resume policy label withdrawals.");
                     }
-                    LabelServiceResult<LabelPolicyState> result = await withdrawals.ResumePolicyWithdrawalAsync(
+                    CoreLabeler.LabelServiceResult<LabelPolicyState> result = await withdrawals.ResumePolicyWithdrawalAsync(
                         caller: caller,
                         operationId: command.OperationId,
                         reason: command.Reason,
@@ -452,16 +477,16 @@ internal sealed partial class AdministrationDispatcher
                 }
             case "verifyPolicy":
                 {
-                    LabelServiceResult<LabelAuthorizationGrant> admission = await administration.AuthorizeAsync(
+                    CoreLabeler.LabelServiceResult<LabelAuthorizationGrant> admission = await administration.AuthorizeAsync(
                         caller: caller, permission: LabelAdministrationPermission.ManagePolicy, reason: command.Reason, cancellationToken: token).ConfigureAwait(false);
                     if (!admission.Succeeded)
                     {
                         return Failure(admission.Error);
                     }
 
-                    LabelServiceResult<LabelPolicyState> observed = await verifier.GetVerifiedStateAsync(
+                    CoreLabeler.LabelServiceResult<LabelPolicyState> observed = await verifier.GetVerifiedStateAsync(
                         forceVerification: true, cancellationToken: token).ConfigureAwait(false);
-                    LabelServiceResult<LabelAuthorizationGrant> authorized = await administration.AuthorizeAsync(
+                    CoreLabeler.LabelServiceResult<LabelAuthorizationGrant> authorized = await administration.AuthorizeAsync(
                         caller: caller, permission: LabelAdministrationPermission.ManagePolicy, reason: command.Reason, cancellationToken: token).ConfigureAwait(false);
                     if (!authorized.Succeeded)
                     {
@@ -472,7 +497,7 @@ internal sealed partial class AdministrationDispatcher
                 }
             case "abandonPolicyPublication":
                 {
-                    LabelServiceResult<LabelPolicyState> result = await policies.AbandonPolicyPublicationAsync(
+                    CoreLabeler.LabelServiceResult<LabelPolicyState> result = await policies.AbandonPolicyPublicationAsync(
                         caller: caller,
                         operationId: command.OperationId,
                         expectedRevision: input.ExpectedRevision,
@@ -686,7 +711,8 @@ internal sealed record ModerationLabelChoiceView(
     long Sequence,
     bool OtherVersion,
     bool UriWide = false,
-    DateTimeOffset? ExpiresAt = null);
+    DateTimeOffset? ExpiresAt = null,
+    string[]? AppliedCids = null);
 
 /// <summary>Contains immutable policy publication and observation history for protected recovery.</summary>
 internal sealed record ModerationPolicyHistoryView(

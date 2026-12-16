@@ -15,6 +15,15 @@
 * Edit published posts with `BlueskyAgent.EditPost`, preserving the original record URI and fields that Bluesky does not allow edits to change. Posts expose public setters for editing.
 * Use `BlueskyAgent.GetPostEditStatus` to check the AppView's edit deadline and whether it has already indexed an edit.
 
+#### idunno.Bluesky.AspNet.Labeler
+
+* Verify historical post CIDs through AppView history for moderation and Ozone record inspection.
+* Withdraw manual and case labels atomically across every active version of a post.
+
+#### idunno.Bluesky.AspNet.Labeler.UI
+
+* Show the reported post version and indexed edit history in Xenon previews, with version-specific active-label details.
+
 ## 9.0.2 - 2026-12-11
 
 ### ⚠️ Breaking Changes
@@ -99,7 +108,7 @@
 * Host-neutral label issuance and signed negation for accounts or records, with optional CID scope and expiry, authorization and policy providers, durable retries and audited no-ops.
 * Rejects permissioned space URIs as label record targets; label record targets must identify records in public repositories.
 * Signed-label storage and distribution contracts with immutable snapshots, ordered replay, stable cursors, operation receipts and persistence metrics.
-* Xenon reports, exact-subject cases and appeals with retained evidence, assignment, escalation, temporary mutes and atomic label and report decisions. Intake never labels content automatically.
+* Xenon reports, exact-subject cases and appeals with retained evidence, post-version comparison, assignment, escalation, temporary mutes and atomic label and report decisions. Intake never labels content automatically.
 * Verified DID and handle enrollment, Administrator, Moderator and Viewer roles, local OS delegations, live revocation, last-administrator and owner protection with explicit ownership transfer, and administrative audit.
 * Editable unpublished policy drafts, publication history, independent declaration verification, scope enforcement and conditional publication with bounded withdrawal of removed labels.
 * Encrypted local signing-key files, identity publication and verification helpers, durable active-key selection and verified signature replacement.

@@ -6,6 +6,7 @@ using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 
+using idunno.AtProto;
 using idunno.Bluesky.Labeler.Administration;
 using idunno.Bluesky.Labeler.Issuance;
 using idunno.Bluesky.Labeler.Moderation;
@@ -92,10 +93,13 @@ internal abstract partial class RelationalLabelStore
                 }
 
                 StoredLabel?[] observations = new StoredLabel?[decision.PreparedActions.Count];
+                Dictionary<int, int> actionOrdinals = [];
                 for (int index = 0; index < decision.PreparedActions.Count; index++)
                 {
                     LabelDecisionCommit prepared = decision.PreparedActions[index];
-                    LabelCaseLabelAction action = request.Actions[index];
+                    int sourceIndex = decision.PreparedActionSourceIndices[index];
+                    LabelCaseLabelAction action = request.Actions[sourceIndex];
+                    int actionOrdinal = actionOrdinals.GetValueOrDefault(sourceIndex);
                     if (await DecisionReceiptAsync(
                         connection: connection,
                         transaction: transaction,
@@ -118,12 +122,22 @@ internal abstract partial class RelationalLabelStore
                     }
 
                     observations[index] = validated.Result.CurrentLabel;
-                    if (action.ExpectedLabelSequence is { } sequence && (observations[index]?.Sequence ?? 0) != sequence)
+                    if (decision.ExpectedSequencePreparedActionIndices[sourceIndex] == index &&
+                        action.ExpectedLabelSequence is { } sequence &&
+                        (observations[index]?.Sequence ?? 0) != sequence)
                     {
                         return CaseFailure<LabelCaseDecisionReceipt>(
                             LabelServiceErrorCode.StaleDecision, "The label challenged in this appeal has changed. Reload the case and review the current label.");
                     }
-                    ValidateCaseActionIntent(current, decision, index, observations[index]);
+
+                    ValidateCaseActionIntent(
+                        current: current,
+                        decision: decision,
+                        preparedIndex: index,
+                        sourceIndex: sourceIndex,
+                        actionOrdinal: actionOrdinal,
+                        observed: observations[index]);
+                    actionOrdinals[sourceIndex] = actionOrdinal + 1;
                 }
 
                 List<byte[]> receipts = [];
@@ -422,22 +436,38 @@ internal abstract partial class RelationalLabelStore
     private static void ValidateCaseActionIntent(
         ModerationCaseData current,
         LabelCaseDecisionCommit decision,
-        int index,
+        int preparedIndex,
+        int sourceIndex,
+        int actionOrdinal,
         StoredLabel? observed)
     {
-        LabelCaseLabelAction action = decision.Request.Actions[index];
-        LabelDecisionCommit prepared = decision.PreparedActions[index];
+        LabelCaseLabelAction action = decision.Request.Actions[sourceIndex];
+        LabelDecisionCommit prepared = decision.PreparedActions[preparedIndex];
         LabelOperationRequest request = prepared.Request;
-        string? cid = action.Kind == LabelOperationKind.Negate &&
-            observed is not null && action.ExpectedLabelSequence == observed.Sequence &&
-            (current.Cid is null || observed.SignedLabel.Label.Cid is null)
-                ? observed.SignedLabel.Label.Cid?.ToString()
-                : current.Cid;
-        if (request.OperationId != decision.Request.ActionOperationId(index) ||
+        Cid? targetCid;
+        if (action.Kind == LabelOperationKind.Negate && observed is not null)
+        {
+            targetCid = observed.SignedLabel.Label.Cid;
+        }
+        else if (current.Cid is { } currentCid)
+        {
+            targetCid = new Cid(currentCid);
+        }
+        else
+        {
+            targetCid = null;
+        }
+        string expectedOperationId = actionOrdinal == 0
+            ? decision.Request.ActionOperationId(sourceIndex)
+            : LabelDecisionOperationIds.ForVersion(
+                decision.Request.ActionOperationId(sourceIndex),
+                targetCid,
+                observed?.Sequence ?? 0);
+        if (request.OperationId != expectedOperationId ||
             request.Kind != action.Kind || request.Value != action.Value || request.ExpiresAt != action.ExpiresAt ||
             request.Context.Actor != decision.Caller.Actor || request.Context.Reason != decision.Request.Reason ||
-            request.Target.Subject != current.Subject || request.Target.Cid?.ToString() != cid ||
-            prepared.ResolvedTarget.Subject != current.Subject || prepared.ResolvedTarget.Cid?.ToString() != cid ||
+            request.Target.Subject != current.Subject || request.Target.Cid != targetCid ||
+            prepared.ResolvedTarget.Subject != current.Subject || prepared.ResolvedTarget.Cid != targetCid ||
             (request.Kind == LabelOperationKind.Issue && prepared.Audit.PolicyVersion != decision.Request.PolicyVersion))
         {
             throw new ArgumentException("A prepared action differs from the exact case decision intent.", nameof(decision));

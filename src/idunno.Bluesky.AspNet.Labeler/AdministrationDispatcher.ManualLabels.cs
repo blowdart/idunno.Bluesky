@@ -2,7 +2,6 @@
 // Licensed under the MIT License.
 
 using idunno.AtProto;
-using idunno.AtProto.Labels;
 using idunno.Bluesky.Labeler;
 using idunno.Bluesky.Labeler.Administration;
 using idunno.Bluesky.Labeler.Issuance;
@@ -142,7 +141,6 @@ internal sealed partial class AdministrationDispatcher
             return Failure(applied.Error);
         }
 
-        HashSet<long> activeSequences = [.. applied.Result.Select(label => label.Sequence)];
         List<ModerationLabelChoiceView> choices = [];
         foreach (string[] values in issuance.DeclaredValues
             .Concat(applied.Result.Select(label => label.SignedLabel.Label.Value))
@@ -159,15 +157,26 @@ internal sealed partial class AdministrationDispatcher
                 }
 
                 StoredLabel? current = snapshot.Result.CurrentLabel;
-                Label? label = current?.SignedLabel.Label;
-                bool active = current is not null && activeSequences.Contains(current.Sequence);
+                StoredLabel[] activeVersions = [.. applied.Result
+                    .Where(stored => stored.SignedLabel.Label.Value == values[index])];
+                StoredLabel? latestActive = activeVersions.MaxBy(stored => stored.Sequence);
                 choices.Add(new(
                     Value: values[index],
-                    Applied: active && (target.Cid is null || label!.Cid is null || label.Cid == target.Cid),
-                    Sequence: current?.Sequence ?? 0,
-                    OtherVersion: active && target.Cid is not null && label!.Cid is not null && label.Cid != target.Cid,
-                    UriWide: active && target.RecordUri is not null && label!.Cid is null,
-                    ExpiresAt: active ? label!.ExpiresAt : null));
+                    Applied: target.Cid is null
+                        ? activeVersions.Length > 0
+                        : activeVersions.Any(stored => stored.SignedLabel.Label.Cid is null ||
+                            stored.SignedLabel.Label.Cid == target.Cid),
+                    Sequence: latestActive?.Sequence ?? current?.Sequence ?? 0,
+                    OtherVersion: target.Cid is not null && activeVersions.Any(stored =>
+                        stored.SignedLabel.Label.Cid is { } versionCid && versionCid != target.Cid),
+                    UriWide: target.RecordUri is not null &&
+                        activeVersions.Any(stored => stored.SignedLabel.Label.Cid is null),
+                    ExpiresAt: latestActive?.SignedLabel.Label.ExpiresAt,
+                    AppliedCids: [.. activeVersions
+                        .Select(stored => stored.SignedLabel.Label.Cid?.ToString())
+                        .OfType<string>()
+                        .Distinct(StringComparer.Ordinal)
+                        .Order(StringComparer.Ordinal)]));
             }
         }
 

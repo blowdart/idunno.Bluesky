@@ -228,7 +228,10 @@ internal sealed partial class AdministrationDispatcher(
                         authorizer: new LabelTeamAuthorizer(administration, caller),
                         policyProvider: policy,
                         httpClient: httpClient,
-                        timeProvider: clock);
+                        timeProvider: clock,
+                        loggerFactory: null,
+                        historicalPostVersionExists: (uri, cid, cancellationToken) =>
+                            ModerationPostVersions.ExistsAsync(httpClient, uri, cid, cancellationToken));
                     Cid? cid = command.Cid is null ? null : new(command.Cid);
                     LabelTarget target;
                     if (command.Target.StartsWith("at://", StringComparison.Ordinal))

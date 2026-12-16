@@ -54,7 +54,15 @@ the operator's account of their checks, not independent verification by Xenon.
 Team and manual-label pages explain account permissions and account-versus-content
 labels in plain language. Content-version identifiers (CIDs) remain visible, with
 guidance distinguishing a specific version from labels applying across future edits.
-Case report choices and history use the same terminology. UI errors and
+Edited posts show **Post history** on report and case pages. Separate cards put
+the reported version first and keep each version's text and available media
+together. The cards sit side by side when space allows and stack on narrower
+screens. **Open current version of post on Bluesky** opens the live post.
+The reported and current CIDs are shown together under **Technical details**,
+along with AppView metadata.
+Labels pinned to multiple post versions display
+their CIDs; a withdrawal removes the selected value from every active version in
+one atomic decision. Case report choices and history use the same terminology. UI errors and
 confirmations explain the next action without changing confirmation requirements.
 Uncertain-result messages preserve instructions to retry unchanged requests with
 their original tracking IDs; completed account writes and withdrawals are not
@@ -416,6 +424,10 @@ added labels, starting at submission. Keeping an existing label selected preserv
 its original expiry; removing it is immediate. Applied timed labels display a clock,
 **Time limited** and their expiry timestamp, including labels created through Ozone.
 Retries retain the originally submitted absolute expiry rather than extending it.
+For record labels, the label summary on reports and cases (including closed
+cases) and the CID field in Manual labels explain that a CID records the version
+targeted by the label. Bluesky's AppView may still return that label with a newer
+edited post. This does not make the label URI-wide; apps decide how to display it.
 
 An eye button reveals filtered media in that preview only, then changes to
 a crossed-out eye to restore the saved filters. These buttons support keyboard activation

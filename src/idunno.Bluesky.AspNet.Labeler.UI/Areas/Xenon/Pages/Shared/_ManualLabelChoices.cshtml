@@ -16,15 +16,28 @@ else
     <legend>Labels</legend>
     @foreach (ModerationLabelChoiceView label in Model.Choices)
     {
-        string status = (label.OtherVersion, label.Applied, label.UriWide) switch
+        string versionList = label.AppliedCids is { Length: > 0 } cids ? string.Join(", ", cids) : string.Empty;
+        string status;
+        if (label.OtherVersion && !label.Applied)
         {
-            (true, _, _) => "Applied to a different version of this content",
-            (_, true, true) => "Applies across all versions of this content; withdrawing it affects all versions",
-            (_, true, _) => "Currently applied",
-            _ => "Not applied"
-        };
+            status = "Applied to a different version of this content";
+        }
+        else if (!label.Applied)
+        {
+            status = "Not applied";
+        }
+        else if (label.UriWide)
+        {
+            status = versionList.Length == 0
+                ? "Applies across all versions of this content"
+                : $"Applies across all versions; also pinned to {versionList}";
+        }
+        else
+        {
+            status = versionList.Length > 0 ? $"Applied to post version(s): {versionList}" : "Currently applied";
+        }
         <label class="label-chip" data-applied="@(label.Applied ? "true" : "false")">
-            <input type="checkbox" name="selectedLabels" value="@label.Value" checked="@(Model.Selected is { } selected ? selected.Contains(label.Value, StringComparer.Ordinal) : label.Applied)" disabled="@label.OtherVersion" />
+            <input type="checkbox" name="selectedLabels" value="@label.Value" checked="@(Model.Selected is { } selected ? selected.Contains(label.Value, StringComparer.Ordinal) : label.Applied)" disabled="@(label.OtherVersion && !label.Applied)" />
             <span>@label.Value <small class="label-baseline">@status</small>
                 @await Html.PartialAsync("_LabelExpiry", label.ExpiresAt)
                 <small class="label-add">Will be added</small><small class="label-remove">Will be removed</small></span>

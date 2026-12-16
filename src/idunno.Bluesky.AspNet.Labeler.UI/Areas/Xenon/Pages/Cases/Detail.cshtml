@@ -26,9 +26,16 @@ else
     <section class="panel">
         <h2>Subject</h2>
         <p>@await Html.PartialAsync("_Identity", new IdentityDisplayModel(target, Subject: true))</p>
-        <partial name="_SubjectIdentifiers" model="subject" />
+        @if (Model.Preview?.ShowPostHistory != true)
+        {
+            <partial name="_SubjectIdentifiers" model="(subject, (string?)null)" />
+        }
         @await Html.PartialAsync("_MuteControls", (target, LabelMuteKind.Subject))
-        @if (Model.Preview is { } preview)
+        @if (Model.Preview is { ShowPostHistory: true } history)
+        {
+            <partial name="_PostHistory" model="(history, subject)" />
+        }
+        else if (Model.Preview is { } preview)
         {
             @await Html.PartialAsync("_SubjectPreview", preview)
         }
@@ -147,17 +154,30 @@ else
                 {
                 <fieldset class="label-choices">
                     <legend><span class="subject-icon fa-@subjectIcon" aria-hidden="true"></span> Labels for this @subjectKind</legend>
+                    @if (subject.TryGetProperty("cid", out _))
+                    {
+                        <p class="label-context-help">New labels added here target the reported content version.</p>
+                    }
                     @foreach (ModerationLabelChoiceView label in Model.LabelChoices)
                     {
-                        string labelStatus = (label.OtherVersion, label.Applied, label.UriWide) switch
+                        string versionList = label.AppliedCids is { Length: > 0 } cids ? string.Join(", ", cids) : string.Empty;
+                        string labelStatus;
+                        if (!label.Applied)
                         {
-                            (true, _, _) => "Applied to a different version of this content",
-                            (_, true, true) => "Applies across all versions of this content; withdrawing it affects all versions",
-                            (_, true, _) => "Currently applied",
-                            _ => "Not applied"
-                        };
+                            labelStatus = "Not applied";
+                        }
+                        else if (label.UriWide)
+                        {
+                            labelStatus = versionList.Length == 0
+                                ? "Applies across all versions of this content"
+                                : $"Applies across all versions; also pinned to {versionList}";
+                        }
+                        else
+                        {
+                            labelStatus = versionList.Length > 0 ? $"Applied to post version(s): {versionList}" : "Currently applied";
+                        }
                         <label class="label-chip" data-applied="@(label.Applied ? "true" : "false")">
-                            <input type="checkbox" name="selectedLabels" value="@label.Value" checked="@(Model.SubmittedDecision is { } submitted ? submitted["selectedLabels"].Contains(label.Value) : label.Applied)" disabled="@label.OtherVersion" />
+                            <input type="checkbox" name="selectedLabels" value="@label.Value" checked="@(Model.PreserveSubmittedLabels && Model.SubmittedDecision is { } submitted ? submitted["selectedLabels"].Contains(label.Value) : label.Applied)" />
                             <span>@label.Value <small class="label-baseline">@labelStatus</small>
                                 @await Html.PartialAsync("_LabelExpiry", label.ExpiresAt)
                                 <small class="label-add">Will be added</small><small class="label-remove">Will be removed</small></span>

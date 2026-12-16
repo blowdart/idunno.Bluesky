@@ -37,10 +37,18 @@ internal abstract partial class RelationalLabelStore
         {
             throw new ArgumentException("A mute cannot change labels, report handling or review state.", nameof(request));
         }
-        if (request.Actions.Length != labels.Count ||
-            request.Actions.Select(action => action.Value).Distinct(StringComparer.Ordinal).Count() != labels.Count)
+        if (labels.Count > 1000 ||
+            request.Actions.Select(action => action.Value).Distinct(StringComparer.Ordinal).Count() != request.Actions.Length ||
+            request.Actions.Any(action => !labels.Any(prepared =>
+                prepared.Request.Kind == action.Kind &&
+                string.Equals(prepared.Request.Value, action.Value, StringComparison.Ordinal) &&
+                prepared.Request.ExpiresAt == action.ExpiresAt)) ||
+            labels.Any(prepared => !request.Actions.Any(action =>
+                prepared.Request.Kind == action.Kind &&
+                string.Equals(prepared.Request.Value, action.Value, StringComparison.Ordinal) &&
+                prepared.Request.ExpiresAt == action.ExpiresAt)))
         {
-            throw new ArgumentException("Every distinct action requires exactly one preparation.", nameof(labels));
+            throw new ArgumentException("Every action requires one or more matching preparations, and every preparation must match an action.", nameof(labels));
         }
         return ModerationAsync(
             caller: caller,
@@ -71,7 +79,10 @@ internal abstract partial class RelationalLabelStore
                 for (int index = 0; index < labels.Count; index++)
                 {
                     LabelDecisionCommit prepared = labels[index];
-                    LabelCaseLabelAction action = request.Actions[index];
+                    LabelCaseLabelAction action = request.Actions.Single(candidate =>
+                        candidate.Kind == prepared.Request.Kind &&
+                        string.Equals(candidate.Value, prepared.Request.Value, StringComparison.Ordinal) &&
+                        candidate.ExpiresAt == prepared.Request.ExpiresAt);
                     if (prepared.Request.Kind != action.Kind || prepared.Request.Value != action.Value ||
                         prepared.Request.ExpiresAt != action.ExpiresAt ||
                         prepared.ResolvedTarget.Subject != request.Subject.Subject)
@@ -90,8 +101,7 @@ internal abstract partial class RelationalLabelStore
                     }
                     observations[index] = validated.Result.CurrentLabel;
                     if (prepared.ResolvedTarget.Cid != request.Subject.Cid &&
-                        (action.Kind != LabelOperationKind.Negate || prepared.ResolvedTarget.Cid is not null ||
-                            observations[index]?.SignedLabel.Label.Cid is not null))
+                        (action.Kind != LabelOperationKind.Negate || request.Subject.RecordUri is null))
                     {
                         return CaseFailure<LabelOzoneEvent>(LabelServiceErrorCode.StaleDecision, "The label scope differs from the event subject.");
                     }
@@ -265,7 +275,8 @@ internal abstract partial class RelationalLabelStore
                     selected.Any(report => report.CaseId == current.Id) ||
                     request.ResolveSubject && (request.Subject.Cid is null ||
                         (current.Cid ?? current.RecordResolution?.Cid) == request.Subject.Cid.ToString()) ||
-                    labels.Count > 0 && (current.Cid ?? current.RecordResolution?.Cid) == request.Subject.Cid?.ToString() ||
+                    labels.Any(prepared => prepared.ResolvedTarget.Cid is null ||
+                        prepared.ResolvedTarget.Cid.ToString() == (current.Cid ?? current.RecordResolution?.Cid)) ||
                     request.EscalateSubject && current.Status != LabelCaseStatus.Resolved &&
                         (current.Cid ?? current.RecordResolution?.Cid) == request.Subject.Cid?.ToString()))
                 {

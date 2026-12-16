@@ -1670,7 +1670,9 @@ public class ModerationTests : ModerationTestBase
         Assert.Equal(recordUri, appeal.Subject.Uri);
         Assert.Equal(strongReference ? Cid : null, appeal.Subject.Cid);
         ILabelReportStore reports = fixture.Services.GetRequiredService<ILabelReportStore>();
-        LabelModerationReport saved = Assert.Single((await reports.GetReportsAsync(administrator, cancellationToken: token)).Result!);
+        LabelModerationReport saved = Assert.Single((await reports.GetReportsAsync(
+            administrator,
+            cancellationToken: token)).Result!);
         Assert.Equal(strongReference ? new Cid(Cid) : null, saved.Submission.Subject.Cid);
         Assert.Equal(new AtUri(recordUri), saved.Submission.Subject.RecordUri);
         ModerationChallengeView challenge = Assert.Single(appeal.Challenges);
@@ -1941,6 +1943,9 @@ public abstract partial class ModerationTestBase
         /// <summary>Gets or sets the result of the declaration lookup, independently of fixture verification.</summary>
         internal HttpStatusCode DeclarationStatus { get; set; } = HttpStatusCode.OK;
         internal int SubjectRecordReads { get; private set; }
+        internal int PostVersionReads { get; private set; }
+        /// <summary>Gets or sets the prior post CID exposed by the fake AppView history.</summary>
+        internal string? HistoricalPostCid { get; set; }
         /// <summary>Gets or sets whether the reported record is authoritatively absent.</summary>
         internal bool MissingSubjectRecord { get; set; }
         /// <summary>Gets or sets the independently controlled reported-record response.</summary>
@@ -1983,6 +1988,42 @@ public abstract partial class ModerationTestBase
                         "\"serviceEndpoint\":\"ftp://pds.example\"",
                         StringComparison.Ordinal);
                 }
+            }
+            else if (uri.Host == "public.api.bsky.app" &&
+                uri.AbsolutePath == "/xrpc/app.bsky.feed.getPostVersions")
+            {
+                PostVersionReads++;
+                if (HistoricalPostCid is null)
+                {
+                    return new HttpResponseMessage(HttpStatusCode.NotFound)
+                    {
+                        Content = new StringContent("""{"error":"NotFound"}""", Encoding.UTF8, "application/json")
+                    };
+                }
+
+                const string postUri = "at://did:plc:reporter/app.bsky.feed.post/3loqo3h6jbb2g";
+                json = $$"""
+                    {
+                      "uri":"{{postUri}}",
+                      "versions":[
+                        {
+                          "uri":"{{postUri}}",
+                          "cid":"{{HistoricalPostCid}}",
+                          "author":{"did":"did:plc:reporter","handle":"reporter.example"},
+                          "record":{"$type":"app.bsky.feed.post","text":"Reported text before editing","createdAt":"2026-01-02T03:04:05.000Z"},
+                          "indexedAt":"2026-01-02T03:04:06.000Z"
+                        },
+                        {
+                          "uri":"{{postUri}}",
+                          "cid":"{{SubjectRecordCid}}",
+                          "author":{"did":"did:plc:reporter","handle":"reporter.example"},
+                          "record":{"$type":"app.bsky.feed.post","text":"Current text after editing","createdAt":"2026-01-02T03:04:05.000Z"},
+                          "indexedAt":"2026-01-02T03:04:06.000Z",
+                          "editedAt":"2026-01-02T03:05:06.000Z"
+                        }
+                      ]
+                    }
+                    """;
             }
             else if (uri.Host == "pds.example" &&
                 uri.AbsolutePath == "/xrpc/com.atproto.repo.getRecord" &&

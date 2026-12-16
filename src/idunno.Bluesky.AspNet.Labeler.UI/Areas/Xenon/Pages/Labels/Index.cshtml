@@ -16,6 +16,7 @@
                 <input id="manual-label-cid" name="cid" value="@Model.Cid" maxlength="128" autocomplete="off" />
                 <button type="submit" asp-page-handler="CurrentCid" data-current-cid formnovalidate>Look up current CID</button>
             </div>
+            <partial name="_CidLabelScopeNotice" />
         </div>
         <p>For content, enter a CID to label only that version. Leave it blank to apply the label across all versions, including future edits. This field does not apply to account labels.</p>
         <p><button type="submit" asp-page-handler="Lookup" data-load-labels formnovalidate>Load labels</button></p>

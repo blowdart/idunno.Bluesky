@@ -205,7 +205,9 @@ internal static class SeedData
         for (int index = 1; index <= FixtureHandler.SubjectCount; index++)
         {
             LabelReportSubject subject = index % 2 == 0
-                ? LabelReportSubject.Record(new($"at://{FixtureHandler.Subject(index)}/app.bsky.feed.post/example"), new(FixtureHandler.Cid))
+                ? LabelReportSubject.Record(
+                    new($"at://{FixtureHandler.Subject(index)}/app.bsky.feed.post/example"),
+                    new(index == 8 ? FixtureHandler.PreviousPostCid : FixtureHandler.Cid))
                 : LabelReportSubject.Account(FixtureHandler.Subject(index));
             int reportCount = index switch { 1 => 2, 2 => 3, 4 => 4, _ => 1 };
             for (int reportIndex = 0; reportIndex < reportCount; reportIndex++)

@@ -20,7 +20,10 @@
     <section class="panel">
         <h2>Reported subject</h2>
         <p>@await Html.PartialAsync("_Identity", new IdentityDisplayModel(target, Subject: true))</p>
-        <partial name="_SubjectIdentifiers" model="subject" />
+        @if (Model.Preview?.ShowPostHistory != true)
+        {
+            <partial name="_SubjectIdentifiers" model="(subject, (string?)null)" />
+        }
         @if (target.StartsWith("at://", StringComparison.Ordinal) && !subject.TryGetProperty("cid", out _))
         {
             <p role="status">The submitted evidence has no CID. Its original URI and native label scope remain unchanged.</p>
@@ -38,7 +41,11 @@
                 <p>Record resolution has not been recorded. Unresolved references remain available here even when Ozone cannot represent them.</p>
             }
         }
-        @if (Model.Preview is { } preview)
+        @if (Model.Preview is { ShowPostHistory: true } history)
+        {
+            <partial name="_PostHistory" model="(history, subject)" />
+        }
+        else if (Model.Preview is { } preview)
         {
             @await Html.PartialAsync("_SubjectPreview", preview)
         }

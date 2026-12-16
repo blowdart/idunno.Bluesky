@@ -83,6 +83,9 @@ public sealed class DetailModel : PageModel
     /// <summary>Retains submitted selections after a rejected decision only while the observed case and labels remain unchanged.</summary>
     internal Microsoft.AspNetCore.Http.IFormCollection? SubmittedDecision { get; private set; }
 
+    /// <summary>Indicates that submitted label choices still use the current captured label baseline.</summary>
+    internal bool PreserveSubmittedLabels { get; private set; }
+
     /// <summary>Gets a read-only public preview without replacing the case's exact subject or CID.</summary>
     internal SubjectPreview? Preview { get; private set; }
 
@@ -408,14 +411,14 @@ public sealed class DetailModel : PageModel
         }
 
         HashSet<string> selectedLabels = form["selectedLabels"].Select(value => value ?? string.Empty).ToHashSet(StringComparer.Ordinal);
-        if (selectedLabels.Any(value => !snapshot.Choices.Any(choice => choice.Value == value && !choice.OtherVersion)))
+        if (selectedLabels.Any(value => !snapshot.Choices.Any(choice => choice.Value == value)))
         {
-            ViewData["Error"] = "Select only the displayed labels for this record version.";
+            ViewData["Error"] = "Select only the displayed labels.";
             return await OnGetAsync().ConfigureAwait(false);
         }
 
         ModerationLabelActionInput[] actions = [.. snapshot.Choices
-            .Where(choice => !choice.OtherVersion && choice.Applied != selectedLabels.Contains(choice.Value))
+            .Where(choice => choice.Applied != selectedLabels.Contains(choice.Value))
             .Select(choice => new ModerationLabelActionInput(
                 Kind: selectedLabels.Contains(choice.Value) ? LabelOperationKind.Issue : LabelOperationKind.Negate,
                 Value: choice.Value,
@@ -501,19 +504,18 @@ public sealed class DetailModel : PageModel
         Microsoft.AspNetCore.Http.IFormCollection form)
     {
         IActionResult page = await OnGetAsync().ConfigureAwait(false);
-        if (Data.ValueKind == JsonValueKind.Object &&
+        bool unchangedBaseline = Data.ValueKind == JsonValueKind.Object &&
             Data.TryGetProperty("moderation", out JsonElement currentModeration) &&
             currentModeration.ValueKind == JsonValueKind.Object &&
             currentModeration.TryGetProperty("case", out JsonElement currentCase) &&
             currentCase.ValueKind == JsonValueKind.Object &&
             currentCase.GetProperty("revision").GetInt64() == snapshot.Revision &&
-            LabelChoices.SequenceEqual(snapshot.Choices) && PolicyVersion == snapshot.PolicyVersion)
+            LabelChoices.SequenceEqual(snapshot.Choices) && PolicyVersion == snapshot.PolicyVersion;
+        SubmittedDecision = form;
+        PreserveSubmittedLabels = unchangedBaseline;
+        if (unchangedBaseline && LabelDuration.TryRead(form, out int hours))
         {
-            SubmittedDecision = form;
-            if (LabelDuration.TryRead(form, out int hours))
-            {
-                Duration = new(hours, snapshot.DurationFrozen);
-            }
+            Duration = new(hours, snapshot.DurationFrozen);
         }
 
         return page;

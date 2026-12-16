@@ -145,7 +145,7 @@ public abstract class LabelAppealStoreTests : LabelAppealStoreTestBase
 
 
     [Fact]
-    public async Task RecordAppealsCaptureOnlyTheExactCurrentCidAndAccountRemainsSeparate()
+    public async Task RecordAppealsCaptureOnlyTheExactCidAndAccountRemainsSeparate()
     {
         string engine = Engine;
         await using StoreFixture fixture = await StoreFixture.CreateModerationAsync(engine);
@@ -170,9 +170,15 @@ public abstract class LabelAppealStoreTests : LabelAppealStoreTestBase
         await SubmitAsync(fixture.Store, policy, "account", s_account);
         IReadOnlyList<LabelAppeal> appeals = Success(await ((ILabelAppealStore)fixture.Store).GetAppealsAsync(caller, cancellationToken: token));
         Assert.Equal(3, appeals.Count);
-        Assert.Empty(appeals[0].Challenges);
-        Assert.Equal(2, Assert.Single(appeals[1].Challenges).Sequence);
-        Assert.Equal(3, Assert.Single(appeals[2].Challenges).Sequence);
+        StoredLabel oldChallenge = Assert.Single(appeals[0].Challenges);
+        Assert.Equal(1, oldChallenge.Sequence);
+        Assert.Equal<Cid?>(oldCid, oldChallenge.SignedLabel.Label.Cid);
+        StoredLabel newChallenge = Assert.Single(appeals[1].Challenges);
+        Assert.Equal(2, newChallenge.Sequence);
+        Assert.Equal<Cid?>(newCid, newChallenge.SignedLabel.Label.Cid);
+        StoredLabel accountChallenge = Assert.Single(appeals[2].Challenges);
+        Assert.Equal(3, accountChallenge.Sequence);
+        Assert.Null(accountChallenge.SignedLabel.Label.Cid);
         Assert.Equal(3, appeals.Select(appeal => appeal.CaseId).Distinct().Count());
     }
 
@@ -270,6 +276,7 @@ public abstract class LabelAppealStoreTests : LabelAppealStoreTestBase
         LabelOperationReceipt manual = Success(await service.ExecuteAsync(LabelOperationRequest.Issue(
             operationId: "manual", target: LabelTarget.Account(s_owner), value: "spam",
             context: new(caller.Actor, "Case-independent labeling.")), token));
+        StoredLabel manualLabel = Assert.IsType<StoredLabel>(manual.Label);
         LabelModerationReport report = await SubmitAsync(fixture.Store, policy, "appeal", s_account);
         ILabelAppealStore appeals = (ILabelAppealStore)fixture.Store;
         ILabelModerationStore cases = (ILabelModerationStore)fixture.Store;
@@ -289,8 +296,12 @@ public abstract class LabelAppealStoreTests : LabelAppealStoreTestBase
         moderationCase = acknowledgment.CaseEvent.Case;
         LabelCaseLabelAction[] actions = outcome switch
         {
-            LabelAppealStatus.Withdrawn => [new(LabelOperationKind.Negate, "spam")],
-            LabelAppealStatus.Replaced => [new(LabelOperationKind.Negate, "spam"), new(LabelOperationKind.Issue, "scam")],
+            LabelAppealStatus.Withdrawn => [new(LabelOperationKind.Negate, "spam", expectedLabelSequence: manualLabel.Sequence)],
+            LabelAppealStatus.Replaced =>
+            [
+                new(LabelOperationKind.Negate, "spam", expectedLabelSequence: manualLabel.Sequence),
+                new(LabelOperationKind.Issue, "scam")
+            ],
             _ => []
         };
         LabelCaseDecision decision = Decision(moderationCase, actions, "review", [appeal.Id], outcome);
@@ -298,7 +309,7 @@ public abstract class LabelAppealStoreTests : LabelAppealStoreTestBase
         LabelAppeal resolved = Success(await ((ILabelAppealStore)fixture.NewStore()).GetAppealAsync(caller, appeal.Id, token));
         Assert.Equal(outcome, resolved.Status);
         Assert.Equal("review", resolved.DecisionOperationId);
-        Assert.Equal(manual.Label!.SignedLabel.GetJsonBytes(), Assert.Single(resolved.Challenges).SignedLabel.GetJsonBytes());
+        Assert.Equal(manualLabel.SignedLabel.GetJsonBytes(), Assert.Single(resolved.Challenges).SignedLabel.GetJsonBytes());
         Assert.Equal(LabelCaseStatus.Resolved, receipt.CaseEvent.Case.Status);
         Assert.Equal(actions.Length, receipt.Labels.Count);
         LabelCaseDecisionReceipt replay = Success(await service.ExecuteCaseDecisionAsync(caller, decision, token));
@@ -637,11 +648,19 @@ public abstract class LabelAppealStoreTests : LabelAppealStoreTestBase
         ILabelModerationStore cases = (ILabelModerationStore)fixture.Store;
         IReadOnlyList<LabelAppeal> original = Success(await appeals.GetAppealsAsync(caller, cancellationToken: token));
         Assert.Equal(4, original.Count);
+        long spamSequence = Assert.Single(original[3].Challenges, challenge =>
+            challenge.SignedLabel.Label.Value == "spam").Sequence;
+        long scamSequence = Assert.Single(original[3].Challenges, challenge =>
+            challenge.SignedLabel.Label.Value == "scam").Sequence;
         LabelModerationCase moderationCase = Success(await cases.GetCaseAsync(caller, report.CaseId, token));
         LabelCaseLabelAction[] actions = removals switch
         {
-            1 => [new(LabelOperationKind.Negate, "spam")],
-            2 => [new(LabelOperationKind.Negate, "spam"), new(LabelOperationKind.Negate, "scam")],
+            1 => [new(LabelOperationKind.Negate, "spam", expectedLabelSequence: spamSequence)],
+            2 =>
+            [
+                new(LabelOperationKind.Negate, "spam", expectedLabelSequence: spamSequence),
+                new(LabelOperationKind.Negate, "scam", expectedLabelSequence: scamSequence)
+            ],
             _ => []
         };
         LabelAppealStatus outcome = removals switch
@@ -826,13 +845,18 @@ public abstract class LabelAppealStoreTests : LabelAppealStoreTestBase
         await SubmitAsync(fixture.Store, policy, "new-appeal", s_account);
         LabelAppeal obsolete = appeal;
         appeal = Success(await ((ILabelAppealStore)fixture.Store).GetAppealsAsync(caller, cancellationToken: token))[^1];
+        long challengedSequence = Assert.Single(appeal.Challenges).Sequence;
         ILabelModerationStore cases = (ILabelModerationStore)fixture.Store;
         LabelModerationCase moderationCase = Success(await cases.GetCaseAsync(caller, report.CaseId, token));
         LabelCaseDecision request = Decision(
-            moderationCase, [new(LabelOperationKind.Negate, "spam")], "withdraw", [appeal.Id], LabelAppealStatus.Withdrawn);
+            moderationCase,
+            [new(LabelOperationKind.Negate, "spam", expectedLabelSequence: challengedSequence)],
+            "withdraw",
+            [appeal.Id],
+            LabelAppealStatus.Withdrawn);
         LabelDecisionCommit prepared = Success(await service.PrepareDecisionAsync(LabelOperationRequest.Negate(
             operationId: request.ActionOperationId(0), target: LabelTarget.Account(s_owner), value: "spam",
-            context: new(caller.Actor, request.Reason)), token));
+            context: new(caller.Actor, request.Reason)), token, expectedSequence: challengedSequence));
         ILabelAdministrationStore team = (ILabelAdministrationStore)fixture.Store;
         int auditCount = Success(await team.GetAdministrationAuditAsync(caller, cancellationToken: token)).Count;
         if (afterCommit)
