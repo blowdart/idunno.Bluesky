@@ -10,11 +10,14 @@
 * `ServiceCredential` treats service-auth tokens as opaque strings and no longer parses them as JWTs. Its `Did` and `ExpiresOn` properties are removed, it no longer implements `IAccessCredential`, and a token without an audience is no longer rejected.
 * `Agent.IsAuthenticated` is replaced by `HasCredentials`, which reports locally held credentials rather than server acceptance. Credential DIDs may be unknown, and an unknown expiry is represented by `DateTimeOffset.MaxValue`. Constructing an `AccessTokenCredential` requires its service and accepts a separately supplied DID.
 * `AtProtoAgent.RefreshCredentials()` returns `CredentialRefreshResult` rather than `bool`. OAuth responses must supply the account DID and granted scope, and refresh responses must specify a DPoP token type; saved OAuth access credentials without a granted scope are refreshed when explicitly restored.
+* `AtProtoAgent.RefreshCredentials(AtProtoCredential, CancellationToken)` is replaced by `RefreshCredentials(AtProtoCredential, Did?, CancellationToken)`. Calls that pass a cancellation token positionally after the credential must name it, for example `RefreshCredentials(credential, cancellationToken: cancellationToken)`.
 * Service-auth requests reject account credentials bound to a different issuing service.
+* In-flight OAuth logins saved without identity-binding state must be restarted. The direct OAuth login overload pins its supplied PDS, and restored login state allows an unknown PDS for authority-only logins.
 
 #### idunno.Bluesky.AspNet.Authentication
 
 * Identity stores use per-sign-in record keys and revision-checked updates, so custom `IIdentityStore` implementations must update; the `IIdentityStore` remarks describe the record key and revision claims they must maintain. Authentication cookies contain only protected record-key references; existing cookies require users to sign in again. SQLite, PostgreSQL and MySQL databases need two new tables, which the stores add automatically, through versioned schema migrations, when their database account is allowed to create tables; otherwise run the upgraded package's `schema.sql` against the existing database, as described in [Upgrading an existing SQL authentication database](https://bluesky.idunno.dev/docs/asp.net.html#upgrading-an-existing-sql-authentication-database). Existing DID-keyed rows are not migrated and are removed when they expire.
+* Nonterminal token refresh failures no longer fail authentication when the stored identity still exists. `ClaimsPrincipal.HasCredentialRefreshFailed()` marks requests that authenticate with credentials that still need refreshing, including when a request stops waiting for another refresh. An `invalid_grant` rejection with no usable replacement credentials, or stored credentials that cannot be refreshed, still fails authentication and removes the sign-in record. Other refresh exceptions can fail authentication for the request without removing the record. The `token_refresh_wait_expired` authentication result is removed. See [Token refresh failures](https://bluesky.idunno.dev/docs/asp.net.html#token-refresh-failures) for details, including how to restore the previous behaviour.
 
 ### ➕ Added
 
@@ -33,9 +36,16 @@
 #### idunno.AtProto
 
 * Treat OAuth and password-session access tokens as opaque. The agent uses authentication-response metadata for identity, expiry and granted scope, and supports a configurable fallback refresh interval and safe pre-send retry attempts.
-* An `ExpiredToken` response can trigger a credential refresh. The original request is not replayed; its result includes the refresh outcome. Credential persistence can be awaited through `CredentialsUpdatedAsync`.
+* An `ExpiredToken` response, or an OAuth `401 Unauthorized` response carrying a `WWW-Authenticate: DPoP error="invalid_token"` challenge, can trigger a credential refresh. The original request is not replayed; its result includes the refresh outcome. Credential persistence can be awaited through `CredentialsUpdatedAsync`.
+* `AtProtoAgent.RefreshCredentials(AtProtoCredential, Did?, CancellationToken)` accepts the DID saved alongside a `RefreshCredential` or `DPoPRefreshCredential`. When it is supplied, credentials the server issues for a different account, or without identifying the account, are rejected before the agent's credentials are replaced or `CredentialsUpdatedAsync` is invoked.
+* OAuth login verifies the authorized DID against the account or the DID document's PDS and authorization server. Authorization-server issuers are restricted to origins, as required by the [AT Protocol OAuth specification](https://atproto.com/specs/oauth#server-metadata).
+* Confidential-client assertions use the complete authorization-server issuer as their audience, and token/revocation metadata discovery preserves issuer ports.
 
 ### 🟢 Changed
+
+#### idunno.Bluesky.BotSdk
+
+* Restoring saved credentials requires the refresh to be issued for `Bot:Did`. A refresh for another account fails with `InvalidResponse` before the agent holds that account's credentials.
 
 #### Samples
 

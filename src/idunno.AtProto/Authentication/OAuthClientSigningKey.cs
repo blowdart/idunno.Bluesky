@@ -266,7 +266,7 @@ public sealed class OAuthClientSigningKey
     /// <returns>The compact serialized client assertion.</returns>
     /// <remarks>
     /// <para>
-    ///   AT Protocol authorization server issuers are origins, so the audience is the origin of <paramref name="authority"/>.
+    ///   The audience is the authorization-server issuer identifier, which the AT Protocol OAuth specification defines as an origin.
     ///   Every assertion carries a new random <c>jti</c>, because authorization servers reject a replayed one.
     ///   The issued-at timestamp is backdated by <paramref name="clockSkew"/> to accommodate small clock differences,
     ///   while the assertion expires one minute after <paramref name="now"/>.
@@ -343,8 +343,8 @@ public sealed class OAuthClientSigningKey
     /// Gets the client assertion audience for an authorization server.
     /// </summary>
     /// <param name="authority">The authorization server.</param>
-    /// <returns>The origin of <paramref name="authority"/>, which is its AT Protocol issuer identifier.</returns>
-    internal static string GetAudience(Uri authority) => authority.GetLeftPart(UriPartial.Authority);
+    /// <returns>The full issuer identifier of <paramref name="authority"/>.</returns>
+    internal static string GetAudience(Uri authority) => OAuthIdentityValidator.GetIssuerIdentifier(authority);
 
     private static bool IsP256(ECCurve curve)
     {

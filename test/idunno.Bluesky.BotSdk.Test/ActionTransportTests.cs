@@ -308,6 +308,64 @@ public sealed class ActionTransportTests
         Assert.Equal(invalidToken && !liveSession ? 1 : 0, loginRequests);
     }
 
+    /// <summary>Rejects a restored refresh which the server issues for an account other than Bot:Did before the agent holds that account's credentials.</summary>
+    [Fact]
+    public async Task RestoredBotRefreshForAnotherAccountIsRejectedBeforeTheAgentHoldsIt()
+    {
+        BotOptions options = TestRecords.Options();
+        options.Handle = "bot.example.test";
+        options.AppPassword = "test-password";
+        FakeTimeProvider time = new(TestRecords.Start);
+        InMemoryDatabaseProvider database = new(options, time, NullLogger<InMemoryDatabaseProvider>.Instance);
+        await database.InitializeAsync(CancellationToken.None);
+        await database.AcquireOrRenewAsync(CancellationToken.None);
+        time.Advance(TimeSpan.FromSeconds(40));
+        CredentialVault vault = new(options);
+        AccessCredentials credentials = new(
+            service: new Uri("https://pds.example.test"),
+            authenticationType: AuthenticationType.UsernamePassword,
+            accessToken: "opaque-access-token",
+            refreshToken: "saved-refresh-token",
+            did: new Did(TestRecords.BotDid),
+            expiresOn: DateTimeOffset.UnixEpoch);
+        byte[] saved = vault.Encrypt(credentials);
+        await database.SaveCredentialsAsync(saved, CancellationToken.None);
+        int refreshRequests = 0;
+        int loginRequests = 0;
+        using Handler handler = new(request =>
+        {
+            if (request.RequestUri!.AbsolutePath == "/xrpc/com.atproto.server.refreshSession")
+            {
+                refreshRequests++;
+                return Task.FromResult(Json(new
+                {
+                    accessJwt = "other-opaque-access",
+                    refreshJwt = "other-refresh",
+                    handle = "other.example.test",
+                    did = TestRecords.AuthorDid
+                }));
+            }
+
+            loginRequests++;
+            return Task.FromResult(Json(new { error = "InvalidRequest" }, HttpStatusCode.BadRequest));
+        });
+        BlueskyAgent agent = new(new FixtureClientFactory(handler), new BlueskyAgentOptions { EnableBackgroundTokenRefresh = false });
+        using BlueskySession session = new(
+            agent: agent,
+            database: database,
+            vault: vault,
+            options: options,
+            logger: NullLogger<BlueskySession>.Instance);
+
+        InvalidOperationException failure = await Assert.ThrowsAsync<InvalidOperationException>(() => session.AuthenticateAsync(CancellationToken.None));
+
+        Assert.False(agent.HasCredentials);
+        Assert.Contains(nameof(CredentialRefreshStatus.InvalidResponse), failure.Message, StringComparison.Ordinal);
+        Assert.Equal(saved, await database.LoadCredentialsAsync(CancellationToken.None));
+        Assert.Equal(1, refreshRequests);
+        Assert.Equal(0, loginRequests);
+    }
+
     /// <summary>Finds manual author membership on a later page of an owned curation list.</summary>
     [Fact]
     public async Task ScansListMembershipPages()

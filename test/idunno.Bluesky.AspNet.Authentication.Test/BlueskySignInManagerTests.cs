@@ -17,7 +17,7 @@ namespace idunno.Bluesky.AspNet.Authentication.Test;
 ///   accept an authorization code an attacker chose, so every one of these paths has to fail closed.
 /// </para>
 /// <para>
-///   These tests stop at <c>LoadState</c>. Going further would need an authorization server to exchange a code with.
+///   Most tests stop at <c>LoadState</c>; the legacy-state callback test verifies rejection before a token exchange.
 /// </para>
 /// </remarks>
 public class BlueskySignInManagerTests
@@ -64,6 +64,32 @@ public class BlueskySignInManagerTests
             correlationCookie);
 
         return await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task LegacyLoginStateCannotSignInOrCreateAnAuthenticationCookie()
+    {
+        await using AuthenticationTestHost host = await AuthenticationTestHost.Create();
+        (string cookieName, string cookie) = await CreateCorrelationCookie(host);
+        MetricCollector<double> storeOperations = new(
+            host.MeterFactory,
+            BlueskyAuthenticationMetrics.MeterName,
+            "idunno.bluesky.aspnet.authentication.identitystore.operations.duration");
+
+        using HttpResponseMessage response = await host.GetWithCorrelationCookie(
+            $"/test/callback?code=authorizationCode&state={Uri.EscapeDataString(TestData.OAuthState)}",
+            cookieName,
+            cookie);
+
+        Assert.Contains("succeeded=False", await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken), StringComparison.Ordinal);
+        Assert.DoesNotContain(
+            response.Headers.TryGetValues("Set-Cookie", out IEnumerable<string>? cookies) ? cookies : [],
+            value => value.StartsWith(AuthenticationTestHost.CookieName + "=", StringComparison.Ordinal));
+        Assert.DoesNotContain(
+            storeOperations.GetMeasurementSnapshot(),
+            measurement => Equals(
+                measurement.Tags[BlueskyAuthenticationMetrics.IdentityStoreOperationTagName],
+                BlueskyAuthenticationMetrics.IdentityStoreOperationAdd));
     }
 
     [Fact]

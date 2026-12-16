@@ -493,7 +493,7 @@ public partial class AtProtoAgent
     /// </para>
     /// <para>
     ///   Prefer <see cref="Login(string, string, string?, Uri?, CancellationToken)"/>, <see cref="Logout(CancellationToken)"/>
-    ///   and <see cref="RefreshCredentials(AtProtoCredential, CancellationToken)"/>, which raise the matching events and
+    ///   and <see cref="RefreshCredentials(AtProtoCredential, Did, CancellationToken)"/>, which raise the matching events and
     ///   order them behind any notification in flight. Credentials assigned here are still published under the same lock,
     ///   so an in flight refresh which started before the assignment is discarded rather than allowed to overwrite it.
     /// </para>
@@ -2154,7 +2154,9 @@ public partial class AtProtoAgent
     {
         return new OAuthClient(ConfigureHttpClient, OAuthProxyHttpMessageHandlerBuilder, LoggerFactory, Options?.OAuthOptions, Clock)
         {
-            MaximumResponseSize = MaximumResponseSize
+            MaximumResponseSize = MaximumResponseSize,
+            MaximumWellKnownResponseSize = Options?.MaximumWellKnownResponseSize ?? AtProtoServer.DefaultMaximumWellKnownResponseSize,
+            PlcDirectory = Options?.PlcDirectoryServer ?? idunno.DidPlcDirectory.DirectoryAgent.s_defaultDirectoryServer
         };
     }
 
@@ -2171,7 +2173,9 @@ public partial class AtProtoAgent
         var oAuthClient = new OAuthClient(ConfigureHttpClient, OAuthProxyHttpMessageHandlerBuilder, LoggerFactory, Options?.OAuthOptions, Clock)
         {
             State = state,
-            MaximumResponseSize = MaximumResponseSize
+            MaximumResponseSize = MaximumResponseSize,
+            MaximumWellKnownResponseSize = Options?.MaximumWellKnownResponseSize ?? AtProtoServer.DefaultMaximumWellKnownResponseSize,
+            PlcDirectory = Options?.PlcDirectoryServer ?? idunno.DidPlcDirectory.DirectoryAgent.s_defaultDirectoryServer
         };
 
         return oAuthClient;
@@ -2316,29 +2320,21 @@ public partial class AtProtoAgent
         allowInsecureProtocols = allowInsecureProtocols || Options.OAuthOptions.AllowInsecureProtocols;
         allowLoopback = allowLoopback || Options.OAuthOptions.AllowLoopback;
 
-        Did? did = await ResolveHandle(handle, cancellationToken).ConfigureAwait(false) ?? throw new OAuthException("Could not resolve DID");
-        Uri? pds = await ResolvePds(did, cancellationToken).ConfigureAwait(false) ?? throw new OAuthException($"Could not resolve PDS for {did}.");
+        (Did did, Uri pds, Uri authorizationServer) = await oAuthClient.ResolveIdentifier(
+            identifier: handle,
+            cancellationToken: cancellationToken,
+            validatePds: validatePds,
+            validateAuthorizationServer: validateAuthorizationServer,
+            allowInsecureProtocolsForDiscovery: allowInsecureProtocols,
+            allowLoopback: allowLoopback).ConfigureAwait(false);
 
-        if (validatePds is not null &&
-            !await validatePds.Invoke(pds, allowInsecureProtocols, allowLoopback, LoggerFactory, cancellationToken).ConfigureAwait(false))
-        {
-            throw new OAuthException($"The discovered PDS {pds} did not pass validation.");
-        }
-
-        Uri? authorizationServer = await ResolveAuthorizationServer(pds, cancellationToken).ConfigureAwait(false) ?? throw new OAuthException($"Could not discover authorization server for {handle}.");
-
-        if (validateAuthorizationServer is not null &&
-            !await validateAuthorizationServer.Invoke(authorizationServer, allowInsecureProtocols, allowLoopback, LoggerFactory, cancellationToken).ConfigureAwait(false))
-        {
-            throw new OAuthException($"The discovered authorization server {authorizationServer} did not pass validation.");
-        }
-
-        return await oAuthClient.BuildOAuth2LoginUri(
+        return await oAuthClient.BuildOAuth2LoginUriForResolvedIdentity(
             service: pds,
-            returnUri: returnUri,
             authority: authorizationServer,
-            scopes: scopes,
+            returnUri: returnUri,
             handle: handle,
+            resolvedIdentity: (did, pds, authorizationServer),
+            scopes: scopes,
             uriExtraParameters: uriExtraParameters,
             stateExtraProperties: stateExtraProperties,
             cancellationToken: cancellationToken).ConfigureAwait(false);
@@ -2646,19 +2642,22 @@ public partial class AtProtoAgent
     /// <summary>
     /// Resolves the token endpoint <see cref="Uri"/> for the specified <paramref name="authorizationServer"/>.
     /// </summary>
-    /// <param name="authorizationServer">The <see cref="Uri"/> of the the authorization server whose token endpoint uri should be retrieved.</param>
+    /// <param name="authorizationServer">The <see cref="Uri"/> of the authorization server whose token endpoint URI should be retrieved.</param>
     /// <param name="cancellationToken">A cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
     /// <returns>The task object representing the asynchronous operation.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="authorizationServer"/> is <see langword="null"/>.</exception>
+    /// <exception cref="OAuthException">The authorization-server issuer is not permitted by the configured transport policy.</exception>
     public async Task<Uri?> GetTokenEndpoint(Uri authorizationServer, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(authorizationServer);
+        OAuthIdentityValidator.ValidateIssuer(authorizationServer, Options?.OAuthOptions?.AllowInsecureProtocolsOnTheWire == true);
 
         Uri? tokenEndpoint = null;
 
         if (!cancellationToken.IsCancellationRequested)
         {
-            using (Stream responseStream = await HttpClient.GetStreamAsync(new Uri($"https://{authorizationServer.Host}/.well-known/oauth-authorization-server"), cancellationToken).ConfigureAwait(false))
+            Uri metadataUri = OAuthIdentityValidator.GetAuthorizationMetadataUri(authorizationServer);
+            using (Stream responseStream = await HttpClient.GetStreamAsync(metadataUri, cancellationToken).ConfigureAwait(false))
             using (JsonDocument protectedResultMetadata = await JsonDocument.ParseAsync(responseStream, cancellationToken: cancellationToken).ConfigureAwait(false))
             {
                 if (!cancellationToken.IsCancellationRequested && protectedResultMetadata is not null)
@@ -2679,34 +2678,37 @@ public partial class AtProtoAgent
     /// <summary>
     /// Resolves the revocation endpoint <see cref="Uri"/> for the specified <paramref name="authorizationServer"/>.
     /// </summary>
-    /// <param name="authorizationServer">The <see cref="Uri"/> of the the authorization server whose token endpoint uri should be retrieved.</param>
+    /// <param name="authorizationServer">The <see cref="Uri"/> of the authorization server whose revocation endpoint URI should be retrieved.</param>
     /// <param name="cancellationToken">A cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
     /// <returns>The task object representing the asynchronous operation.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="authorizationServer"/> is <see langword="null"/>.</exception>
+    /// <exception cref="OAuthException">The authorization-server issuer is not permitted by the configured transport policy.</exception>
     public async Task<Uri?> GetRevocationEndpoint(Uri authorizationServer, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(authorizationServer);
+        OAuthIdentityValidator.ValidateIssuer(authorizationServer, Options?.OAuthOptions?.AllowInsecureProtocolsOnTheWire == true);
 
-        Uri? tokenEndpoint = null;
+        Uri? revocationEndpoint = null;
 
         if (!cancellationToken.IsCancellationRequested)
         {
-            using (Stream responseStream = await HttpClient.GetStreamAsync(new Uri($"https://{authorizationServer.Host}/.well-known/oauth-authorization-server"), cancellationToken).ConfigureAwait(false))
+            Uri metadataUri = OAuthIdentityValidator.GetAuthorizationMetadataUri(authorizationServer);
+            using (Stream responseStream = await HttpClient.GetStreamAsync(metadataUri, cancellationToken).ConfigureAwait(false))
             using (JsonDocument protectedResultMetadata = await JsonDocument.ParseAsync(responseStream, cancellationToken: cancellationToken).ConfigureAwait(false))
             {
                 if (!cancellationToken.IsCancellationRequested && protectedResultMetadata is not null)
                 {
-                    string? tokenEndpointValue = protectedResultMetadata.RootElement.GetProperty("revocation_endpoint").GetString();
+                    string? revocationEndpointValue = protectedResultMetadata.RootElement.GetProperty("revocation_endpoint").GetString();
 
-                    if (!cancellationToken.IsCancellationRequested && !string.IsNullOrWhiteSpace(tokenEndpointValue))
+                    if (!cancellationToken.IsCancellationRequested && !string.IsNullOrWhiteSpace(revocationEndpointValue))
                     {
-                        tokenEndpoint = new Uri(tokenEndpointValue);
+                        revocationEndpoint = new Uri(revocationEndpointValue);
                     }
                 }
             }
         }
 
-        return tokenEndpoint;
+        return revocationEndpoint;
     }
 
     /// <summary>
@@ -3422,26 +3424,55 @@ public partial class AtProtoAgent
     /// Acquires a new access and refresh token for the specified <paramref name="credential"/>, and updates the agent <see cref="Credentials"/>.
     /// </summary>
     /// <param name="credential">The credential to refresh.</param>
+    /// <param name="expectedDid">
+    ///   The DID of the account the credential was issued to, as saved alongside it, or <see langword="null"/> to use the DID carried by
+    ///   <paramref name="credential"/>, if any.
+    /// </param>
     /// <param name="cancellationToken">An optional cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
     /// <returns>The outcome and any available failure details.</returns>
     /// <exception cref="AuthenticationRequiredException">Thrown when agent is not authenticated.</exception>
     /// <exception cref="CredentialException">Thrown when agent credentials are not valid for refreshing.</exception>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="credential"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException">
+    ///   Thrown when <paramref name="credential"/> is an <see cref="AccessCredentials"/> whose <see cref="AccessCredentials.Did"/> is
+    ///   a DID other than <paramref name="expectedDid"/>.
+    /// </exception>
     /// <remarks>
     /// <para>
     ///   Built-in refresh credentials are captured for the exchange. A custom <see cref="RefreshCredential"/> subclass
     ///   retains its authentication-header behavior and must not be changed while a refresh is in progress.
     /// </para>
+    /// <para>
+    ///   A <see cref="RefreshCredential"/> or <see cref="DPoPRefreshCredential"/> does not carry a DID, and its tokens are opaque, so when
+    ///   restoring one without <paramref name="expectedDid"/> the refresh accepts whichever account the server identifies. Save the DID
+    ///   returned with the credentials, for example <see cref="AccessCredentials.Did"/> when <see cref="CredentialsUpdatedAsync"/> is invoked,
+    ///   and supply it as <paramref name="expectedDid"/> when restoring.
+    /// </para>
+    /// <para>
+    ///   When the expected DID is known and the agent already holds credentials for a different DID, the refresh is declined before the
+    ///   refresh token is sent and the result is <see cref="CredentialRefreshStatus.Superseded"/>. If the server issues credentials for a
+    ///   different DID, or does not identify the account, the result is <see cref="CredentialRefreshStatus.InvalidResponse"/>. In either
+    ///   case the agent <see cref="Credentials"/> are not replaced and <see cref="CredentialsUpdatedAsync"/> is not invoked.
+    /// </para>
     /// </remarks>
     [SuppressMessage("ApiDesign", "RS0026:Do not add multiple public overloads with optional parameters", Justification = "The overloads preserve the existing refresh entry points.")]
-    public async Task<CredentialRefreshResult> RefreshCredentials(AtProtoCredential credential, CancellationToken cancellationToken = default)
+    public async Task<CredentialRefreshResult> RefreshCredentials(
+        AtProtoCredential credential,
+        Did? expectedDid = null,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(credential);
 
-        // The DID the credential was issued for, where the caller supplied something which carries one, so that the tokens
-        // the refresh token is exchanged for can be checked to belong to the same actor.
-        Did? expectedDid = (credential as AccessCredentials)?.Did;
+        if (credential is AccessCredentials { Did: Did suppliedDid })
+        {
+            if (expectedDid is not null && suppliedDid != expectedDid)
+            {
+                throw new ArgumentException($"The credential was issued to {suppliedDid}, not {expectedDid}.", nameof(expectedDid));
+            }
 
+            // The tokens the refresh token is exchanged for must belong to the actor the access credentials were issued to.
+            expectedDid = suppliedDid;
+        }
         // Create refresh credentials if passed access credentials.
         if (credential is DPoPAccessCredentials dPoPAccessCredentials)
         {

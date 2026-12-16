@@ -77,7 +77,7 @@ public sealed class Program
                     // The agent awaits this handler before completing the refresh, and exceptions surface to the caller.
                     // There is nothing to await in this sample, so it returns a completed task.
                     //
-                    // When your app restarts you can then use the RefreshCredentials(AtProtoCredential, CancellationToken) method on the Agent
+                    // When your app restarts you can then use the RefreshCredentials(AtProtoCredential, Did?, CancellationToken) method on the Agent
                     // to try to restore the session you had.
                     persistedLoginState = new StoredAuthenticationState(e.Did, e.AccessCredentials);
 
@@ -199,7 +199,7 @@ public sealed class Program
                     // The agent awaits this handler before completing the refresh, and exceptions surface to the caller.
                     // There is nothing to await in this sample, so it returns a completed task.
                     //
-                    // When your app restarts you can then use the RefreshCredentials(AtProtoCredential, CancellationToken) method on the Agent
+                    // When your app restarts you can then use the RefreshCredentials(AtProtoCredential, Did?, CancellationToken) method on the Agent
                     // to try to restore the session you had.
                     persistedLoginState = new StoredAuthenticationState(e.Did, e.AccessCredentials);
 
@@ -247,7 +247,7 @@ public sealed class Program
                     did: persistedLoginState.Did,
                     expiresOn: persistedLoginState.ExpiresOn);
 
-                if (!(await agent.RefreshCredentials(restoredCredential, cancellationToken)).Succeeded || !agent.HasCredentials)
+                if (!(await agent.RefreshCredentials(restoredCredential, cancellationToken: cancellationToken)).Succeeded || !agent.HasCredentials)
                 {
                     Console.WriteLine("❌\tRestore failed for access/refresh pair");
                     return -1;
@@ -265,7 +265,7 @@ public sealed class Program
                     authenticationType: persistedLoginState.AuthenticationType,
                     refreshToken: persistedLoginState.RefreshToken);
 
-                var refreshCredentialsResult = await agent.RefreshCredentials(refreshOnlyCredential, cancellationToken);
+                var refreshCredentialsResult = await agent.RefreshCredentials(refreshOnlyCredential, expectedDid: persistedLoginState.Did, cancellationToken: cancellationToken);
 
                 if (!refreshCredentialsResult.Succeeded || !agent.HasCredentials)
                 {
@@ -317,7 +317,7 @@ public sealed class Program
                     // The agent awaits this handler before completing the refresh, and exceptions surface to the caller.
                     // There is nothing to await in this sample, so it returns a completed task.
                     //
-                    // When your app restarts you can then use the RefreshCredentials(AtProtoCredential, CancellationToken) method on the Agent
+                    // When your app restarts you can then use the RefreshCredentials(AtProtoCredential, Did?, CancellationToken) method on the Agent
                     // to try to restore the session you had.
                     persistedLoginState = new StoredAuthenticationState(e.Did, e.AccessCredentials);
 
@@ -520,7 +520,7 @@ public sealed class Program
                     // The agent awaits this handler before completing the refresh, and exceptions surface to the caller.
                     // There is nothing to await in this sample, so it returns a completed task.
                     //
-                    // When your app restarts you can then use the RefreshCredentials(AtProtoCredential, CancellationToken) method on the Agent
+                    // When your app restarts you can then use the RefreshCredentials(AtProtoCredential, Did?, CancellationToken) method on the Agent
                     // to try to restore the session you had.
                     persistedLoginState = new StoredAuthenticationState(e.Did, e.AccessCredentials);
 
@@ -574,7 +574,7 @@ public sealed class Program
                     DPoPNonces = persistedLoginState.DPoPNonces
                 };
 
-                if (!(await agent.RefreshCredentials(restoredCredential, cancellationToken)).Succeeded || !agent.HasCredentials)
+                if (!(await agent.RefreshCredentials(restoredCredential, cancellationToken: cancellationToken)).Succeeded || !agent.HasCredentials)
                 {
                     Console.WriteLine("❌\tRestore failed for access/refresh pair");
                     return -1;
@@ -600,7 +600,7 @@ public sealed class Program
                     DPoPNonces = persistedLoginState.DPoPNonces
                 };
 
-                if (!(await agent.RefreshCredentials(refreshOnlyCredential, cancellationToken)).Succeeded || !agent.HasCredentials)
+                if (!(await agent.RefreshCredentials(refreshOnlyCredential, expectedDid: persistedLoginState.Did, cancellationToken: cancellationToken)).Succeeded || !agent.HasCredentials)
                 {
                     Console.WriteLine("❌\tRestore failed for refresh only");
                     return -1;

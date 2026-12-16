@@ -124,4 +124,34 @@ public static class ClaimsExtensions
     /// <returns>The banner if present; otherwise, <see langword="null"/>.</returns>
     public static Uri? GetBanner(this ClaimsPrincipal? principal) =>
         GetSafeWebUriClaimValue(principal, Bluesky.ClaimTypes.Banner);
+
+    /// <summary>
+    /// Indicates whether authentication continued with the specified <paramref name="principal"/> while its Bluesky credentials
+    /// still needed refreshing.
+    /// </summary>
+    /// <param name="principal">The <see cref="ClaimsPrincipal"/> to check.</param>
+    /// <returns>
+    ///   <see langword="true"/> if the principal carries the request's credential refresh failure marker; otherwise, <see langword="false"/>.
+    /// </returns>
+    /// <remarks>
+    /// <para>
+    ///   Authentication can continue with the stored identity after a nonterminal refresh failure or when the request stops waiting for
+    ///   another refresh. The marker is set if the stored credentials still need refreshing. Calls to the user's PDS may fail until a
+    ///   later refresh succeeds.
+    /// </para>
+    /// <para>
+    ///   Authentication fails and the sign-in record is removed if the stored credentials cannot be refreshed, or if the authorization
+    ///   server rejects the refresh token with <c>invalid_grant</c> and no usable replacement credentials are in the store. Unexpected
+    ///   exceptions during refresh, such as an identity store failure, can fail authentication for the request without removing the record.
+    ///   In either case there is no authenticated principal carrying the marker.
+    /// </para>
+    /// <para>
+    ///   Applications can use this to tell the user that their connection to Bluesky is degraded. To fail authentication for the request instead, call
+    ///   <see cref="Events.BlueskyValidatePrincipalContext.RejectPrincipal"/> from
+    ///   <see cref="Events.BlueskyAuthenticationEvents.OnValidatePrincipal"/> when this returns <see langword="true"/>.
+    /// </para>
+    /// <para>The value describes only the request being processed, and is not persisted.</para>
+    /// </remarks>
+    public static bool HasCredentialRefreshFailed(this ClaimsPrincipal? principal) =>
+        principal?.HasClaim(claim => claim.Type == IdentityStoreClaims.CredentialRefreshFailed) ?? false;
 }

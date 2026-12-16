@@ -124,11 +124,12 @@ DPoPRefreshCredential restoredCredential = new(
 };
 ```
 
-Pass the restored credential to `RefreshCredentials()`:
+Pass the restored credential, and the DID you saved with it, to `RefreshCredentials()`:
 
 ```c#
 CredentialRefreshResult resumeResult = await agent.RefreshCredentials(
-    credential: restoredCredential);
+    credential: restoredCredential,
+    expectedDid: persistedLoginState.Did);
 
 if (!resumeResult.Succeeded)
 {
@@ -137,6 +138,13 @@ if (!resumeResult.Succeeded)
 ```
 
 On success the agent holds the new access and refresh tokens, and `CredentialsUpdatedAsync` receives them for storage.
+
+A refresh credential does not carry a DID and its tokens are opaque, so supplying `expectedDid` is how the agent knows which
+account the refresh must return. If the server issues credentials for a different account, or does not identify the account,
+the result status is `InvalidResponse`; the agent's existing credentials are kept and `CredentialsUpdatedAsync` is not invoked.
+If you omit `expectedDid`, the refresh accepts whichever account the server identifies. To pass a cancellation token, name it,
+for example `RefreshCredentials(restoredCredential, expectedDid: did, cancellationToken: cancellationToken)`.
+
 Restoring saved OAuth access credentials through `Login` also refreshes them if their granted scope was not saved.
 
 ## <a name="disablingTokenRefresh">Automatic and manual token refresh</a>
@@ -148,7 +156,7 @@ was definitely not sent. The delay starts at one minute, doubles after each fail
 After `CredentialRefreshMaximumAttempts` attempts (three by default), the next cycle uses the fallback interval.
 
 If you want to disable automatic authentication token refresh in an agent you can do that by setting the `EnableBackgroundTokenRefresh` property in options to `false`.
-Manual refresh and refresh triggered by an `ExpiredToken` response remain available. Inspect the returned
+Manual refresh and refresh triggered by an `ExpiredToken` or OAuth `invalid_token` response remain available. Inspect the returned
 `CredentialRefreshResult.Status`: a sent request with an unknown outcome must not be blindly repeated.
 
 ```c#

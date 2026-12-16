@@ -106,7 +106,7 @@ These limitations are intentional sample boundaries, not a production-ready sess
 
 Each session serializes API operations, refresh, logout and expiry cleanup. Background token refresh is disabled.
 Before timeline retrieval or writes, an access token with a known expiry within one minute is refreshed using the SDK.
-When expiry is unknown, the SDK can refresh after an `ExpiredToken` response; it returns the original failure without
+When expiry is unknown, the SDK can refresh after an `ExpiredToken` or OAuth `invalid_token` response; it returns the original failure without
 replaying the request. The same agent retains rotated credentials and DPoP nonces between requests.
 
 An unsent refresh leaves the session available for a later request. An explicit OAuth `invalid_grant` or the loss of local

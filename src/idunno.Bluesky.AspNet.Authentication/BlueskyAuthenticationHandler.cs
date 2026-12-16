@@ -142,6 +142,21 @@ public class BlueskyAuthenticationHandler : SignInAuthenticationHandler<BlueskyA
         BlueskyAgentOptionsWithTimeProvider.Create(BlueskyAgentOptions, ConfiguredTimeProvider);
 
     /// <summary>
+    /// Creates the agent which checks, and if necessary refreshes, the credentials carried by a hydrated principal.
+    /// </summary>
+    /// <param name="principal">The principal hydrated from the identity store.</param>
+    /// <returns>The agent built by <see cref="BlueskyAuthenticationOptions.RefreshAgentFactory"/> if one is configured; otherwise, an agent built from <paramref name="principal"/>.</returns>
+    private BlueskyAgent CreateRefreshAgent(ClaimsPrincipal principal)
+    {
+        if (Options.RefreshAgentFactory is { } factory)
+        {
+            return factory(principal, HttpClientFactory, CreateAgentOptions());
+        }
+
+        return new BlueskyAgent(principal, HttpClientFactory, CreateAgentOptions());
+    }
+
+    /// <summary>
     /// Gets or sets the <see cref="Did"/> for the current user.
     /// This is typically set during the authentication process from a claim in the authentication cookie.
     /// </summary>
@@ -823,10 +838,13 @@ public class BlueskyAuthenticationHandler : SignInAuthenticationHandler<BlueskyA
         }
 
         // Rehydrate the full identity from the identity store
-        var hydratedTicket = new AuthenticationTicket(new ClaimsPrincipal(storedIdentity), ticket.Properties, ticket.AuthenticationScheme);
+        var hydratedTicket = new AuthenticationTicket(
+            IdentityStoreClaims.ToRequestPrincipal(storedIdentity, credentialRefreshFailed: false),
+            ticket.Properties,
+            ticket.AuthenticationScheme);
 
         // Now check the actual token from the store, and spin up an agent to check if the token is still valid
-        using (BlueskyAgent agent = new(hydratedTicket.Principal, HttpClientFactory, CreateAgentOptions()))
+        using (BlueskyAgent agent = CreateRefreshAgent(hydratedTicket.Principal))
         {
             if (!agent.HasCredentials)
             {
@@ -885,20 +903,43 @@ public class BlueskyAuthenticationHandler : SignInAuthenticationHandler<BlueskyA
                                             BlueskyAuthenticationMetrics.TokenRefreshOutcomeTagName,
                                             BlueskyAuthenticationMetrics.TokenRefreshOutcomeConcurrent));
                                     hydratedTicket = new AuthenticationTicket(
-                                        new ClaimsPrincipal(concurrentlyRefreshedIdentity), ticket.Properties, ticket.AuthenticationScheme);
+                                        IdentityStoreClaims.ToRequestPrincipal(concurrentlyRefreshedIdentity, credentialRefreshFailed: false),
+                                        ticket.Properties,
+                                        ticket.AuthenticationScheme);
                                     return AuthenticateResult.Success(hydratedTicket);
                                 }
+
+                                _metrics.AccessTokensRefreshFailures.Add(1);
 
                                 if (refreshCredentialsResult.Status == CredentialRefreshStatus.Rejected &&
                                     string.Equals(refreshCredentialsResult.Error?.Error, "invalid_grant", StringComparison.Ordinal))
                                 {
+                                    // The authorization server has said the grant is no longer valid, so the stored credentials can never be
+                                    // used again and the sign-in is over.
+                                    Logger.TokenRefreshRejectedSignInRemoved(refreshingFor);
                                     CurrentUserDid = null;
                                     CurrentRecordKey = null;
                                     await IdentityStore.Remove(recordKey).ConfigureAwait(false);
+                                    return AuthenticateResults.s_tokenRefreshFailed;
                                 }
-                                _metrics.AccessTokensRefreshFailures.Add(1);
 
-                                return AuthenticateResults.s_tokenRefreshFailed;
+                                if (concurrentlyRefreshedIdentity is null)
+                                {
+                                    // The sign-in record was removed while the refresh ran, for example by a sign out in another request,
+                                    // and must not be resurrected from the copy read before the refresh.
+                                    RecordIdentityStoreMissAfterRefresh();
+                                    return AuthenticateResults.s_identityStoreRefreshMissing;
+                                }
+
+                                // Any other failure says nothing about whether the grant is still valid, and an unreachable or failing
+                                // PDS must not sign the user out of the application. Keep the sign-in and its stored credentials, and
+                                // mark the request so the application can tell PDS calls may fail until a later refresh succeeds.
+                                Logger.TokenRefreshFailedSignInRetained(refreshingFor, refreshCredentialsResult.Status);
+                                hydratedTicket = new AuthenticationTicket(
+                                    IdentityStoreClaims.ToRequestPrincipal(concurrentlyRefreshedIdentity, credentialRefreshFailed: true),
+                                    ticket.Properties,
+                                    ticket.AuthenticationScheme);
+                                return AuthenticateResult.Success(hydratedTicket);
                             }
                             else
                             {
@@ -931,7 +972,10 @@ public class BlueskyAuthenticationHandler : SignInAuthenticationHandler<BlueskyA
                                         BlueskyAuthenticationMetrics.TokenRefreshOutcomeTagName,
                                         BlueskyAuthenticationMetrics.TokenRefreshOutcomeSelf));
 
-                                hydratedTicket = new AuthenticationTicket(new ClaimsPrincipal(updatedIdentity), ticket.Properties, ticket.AuthenticationScheme);
+                                hydratedTicket = new AuthenticationTicket(
+                                    IdentityStoreClaims.ToRequestPrincipal(updatedIdentity, credentialRefreshFailed: false),
+                                    ticket.Properties,
+                                    ticket.AuthenticationScheme);
                                 return AuthenticateResult.Success(hydratedTicket);
                             }
                         }
@@ -939,6 +983,20 @@ public class BlueskyAuthenticationHandler : SignInAuthenticationHandler<BlueskyA
                         {
                             _metrics.AccessTokensRefreshFailures.Add(1);
                             Logger.TokenRefreshThrew(refreshingFor, ex);
+
+                            // Network and authorization server failures are reported through the refresh result, not thrown. An exception
+                            // is either a local fault in the stored credentials or an identity store failure, neither of which says anything
+                            // about the health of the PDS, so authentication fails. Credentials which cannot be refreshed never will be, so
+                            // their sign-in record is removed, matching a stored identity which carries no usable credentials.
+                            if (ex is AuthenticationRequiredException or CredentialException)
+                            {
+                                Logger.UnrefreshableCredentialsSignInRemoved(refreshingFor);
+                                CurrentUserDid = null;
+                                CurrentRecordKey = null;
+                                await IdentityStore.Remove(recordKey).ConfigureAwait(false);
+                                return AuthenticateResults.s_noCredentialsInStoredIdentity;
+                            }
+
                             return AuthenticateResults.s_tokenRefreshFailed;
                         }
                         finally
@@ -979,7 +1037,8 @@ public class BlueskyAuthenticationHandler : SignInAuthenticationHandler<BlueskyA
 
                         if (!await IdentityStore.IsRefreshing(recordKey, cancellationToken: CancellationToken.None).ConfigureAwait(false))
                         {
-                            // The refresh has finished, so pick up the identity it stored.
+                            // The refresh has finished, so pick up the identity it stored. If that refresh failed, the stored credentials
+                            // still need refreshing, and the request is marked in the same way as the request which attempted it.
                             ClaimsIdentity? refreshedIdentity = await IdentityStore.GetIdentity(recordKey, cancellationToken: CancellationToken.None).ConfigureAwait(false);
 
                             if (refreshedIdentity is null)
@@ -988,7 +1047,12 @@ public class BlueskyAuthenticationHandler : SignInAuthenticationHandler<BlueskyA
                                 return AuthenticateResults.s_identityStoreRefreshMissing;
                             }
 
-                            hydratedTicket = new AuthenticationTicket(new ClaimsPrincipal(refreshedIdentity), ticket.Properties, ticket.AuthenticationScheme);
+                            hydratedTicket = new AuthenticationTicket(
+                                IdentityStoreClaims.ToRequestPrincipal(
+                                    refreshedIdentity,
+                                    credentialRefreshFailed: !HasUnexpiredCredentials(refreshedIdentity, currentUtc)),
+                                ticket.Properties,
+                                ticket.AuthenticationScheme);
                             return AuthenticateResult.Success(hydratedTicket);
                         }
 
@@ -1012,7 +1076,27 @@ public class BlueskyAuthenticationHandler : SignInAuthenticationHandler<BlueskyA
                     return AuthenticateResults.s_cancellationRequested;
                 }
 
-                return AuthenticateResults.s_awaitTokenRefreshLoopExpired;
+                // Another request is still refreshing, most likely because the authorization server is slow. That is not a reason to sign
+                // the user out, so continue with whatever the store now holds, marked if its credentials still need refreshing.
+                ClaimsIdentity? currentIdentity = await IdentityStore.GetIdentity(recordKey, cancellationToken: CancellationToken.None).ConfigureAwait(false);
+
+                if (currentIdentity is null)
+                {
+                    RecordIdentityStoreMissAfterRefresh();
+                    return AuthenticateResults.s_identityStoreRefreshMissing;
+                }
+
+                bool stillNeedsRefresh = !HasUnexpiredCredentials(currentIdentity, currentUtc);
+                if (stillNeedsRefresh)
+                {
+                    Logger.TokenRefreshWaitExpiredSignInRetained(did);
+                }
+
+                hydratedTicket = new AuthenticationTicket(
+                    IdentityStoreClaims.ToRequestPrincipal(currentIdentity, credentialRefreshFailed: stillNeedsRefresh),
+                    ticket.Properties,
+                    ticket.AuthenticationScheme);
+                return AuthenticateResult.Success(hydratedTicket);
             }
 
             // Ticket from store has not expired, so use it.

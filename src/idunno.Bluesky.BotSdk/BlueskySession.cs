@@ -82,7 +82,12 @@ internal sealed class BlueskySession(
 
         if (encrypted is not null)
         {
-            CredentialRefreshResult refresh = await Agent.RefreshCredentials(vault.Decrypt(encrypted), cancellationToken).ConfigureAwait(false);
+            // Saved refresh tokens are opaque and do not identify the account, so require the refresh to be issued for
+            // Bot:Did. A refresh for another account is then rejected before the agent holds that account's credentials.
+            CredentialRefreshResult refresh = await Agent.RefreshCredentials(
+                vault.Decrypt(encrypted),
+                new Did(options.Did),
+                cancellationToken).ConfigureAwait(false);
             restored = refresh.Succeeded;
 
             if (!restored)

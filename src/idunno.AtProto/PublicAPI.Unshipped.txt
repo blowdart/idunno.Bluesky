@@ -1,4 +1,20 @@
 #nullable enable
+*REMOVED*idunno.AtProto.Authentication.OAuthLoginState.ExpectedService.get -> string!
+*REMOVED*idunno.AtProto.Authentication.OAuthLoginState.OAuthLoginState(Duende.IdentityModel.OidcClient.AuthorizeState! state, string! expectedAuthority, string! expectedService, string! proofKey, System.Guid correlationId, System.Collections.Generic.IDictionary<string!, string!>? extraProperties = null) -> void
+*REMOVED*idunno.AtProto.Authentication.OAuthLoginState.OAuthLoginState(string! startUrl, string! state, string! codeVerifier, string! redirectUri, string! error, string! errorDescription, string! expectedAuthority, string! expectedService, string! proofKey, System.Guid correlationId, System.Collections.Generic.IDictionary<string!, string!>? extraProperties = null) -> void
+idunno.AtProto.Authentication.OAuthClient.BuildOAuth2LoginUriFromAuthority(System.Uri! authority, System.Uri! returnUri, string? clientId = null, System.Collections.Generic.IEnumerable<string!>? scopes = null, System.Collections.Generic.IEnumerable<System.Collections.Generic.KeyValuePair<string!, string!>>? uriExtraParameters = null, System.Collections.Generic.IDictionary<string!, string!>? stateExtraProperties = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Uri!>!
+idunno.AtProto.Authentication.OAuthClient.BuildOAuth2LoginUriForDid(idunno.AtProto.Did! did, System.Uri! returnUri, string? clientId = null, System.Collections.Generic.IEnumerable<string!>? scopes = null, System.Collections.Generic.IEnumerable<System.Collections.Generic.KeyValuePair<string!, string!>>? uriExtraParameters = null, System.Collections.Generic.IDictionary<string!, string!>? stateExtraProperties = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Uri!>!
+idunno.AtProto.Authentication.OAuthLoginState.ExpectedDid.get -> string?
+idunno.AtProto.Authentication.OAuthLoginState.ExpectedDid.init -> void
+idunno.AtProto.Authentication.OAuthLoginState.ExpectedIssuer.get -> string?
+idunno.AtProto.Authentication.OAuthLoginState.ExpectedIssuer.init -> void
+idunno.AtProto.Authentication.OAuthLoginState.ExpectedService.get -> string?
+idunno.AtProto.Authentication.OAuthLoginState.IdentityBindingVersion.get -> int
+idunno.AtProto.Authentication.OAuthLoginState.IdentityBindingVersion.init -> void
+idunno.AtProto.Authentication.OAuthLoginState.IdentityBindingKind.get -> string?
+idunno.AtProto.Authentication.OAuthLoginState.IdentityBindingKind.init -> void
+idunno.AtProto.Authentication.OAuthLoginState.OAuthLoginState(Duende.IdentityModel.OidcClient.AuthorizeState! state, string! expectedAuthority, string? expectedService, string! proofKey, System.Guid correlationId, System.Collections.Generic.IDictionary<string!, string!>? extraProperties = null) -> void
+idunno.AtProto.Authentication.OAuthLoginState.OAuthLoginState(string! startUrl, string! state, string! codeVerifier, string! redirectUri, string! error, string! errorDescription, string! expectedAuthority, string? expectedService, string! proofKey, System.Guid correlationId, System.Collections.Generic.IDictionary<string!, string!>? extraProperties = null) -> void
 const idunno.AtProto.Authentication.AtProtoClaims.AccessTokenExpiresOn = "urn:atproto:token:access-expires-on" -> string!
 const idunno.AtProto.Authentication.AtProtoClaims.OAuthGrantedScope = "urn:atproto:oauth:granted-scope" -> string!
 *REMOVED*idunno.AtProto.AtProtoAgent.HasCredentials.get -> bool
@@ -32,7 +48,7 @@ idunno.AtProto.AtProtoAgentOptions.CredentialRefreshMaximumAttempts.get -> int
 idunno.AtProto.AtProtoAgentOptions.CredentialRefreshMaximumAttempts.set -> void
 idunno.AtProto.AtErrorDetail.CredentialRefresh.get -> idunno.AtProto.CredentialRefreshResult?
 idunno.AtProto.AtProtoHttpResult<TResult>.CredentialRefresh.get -> idunno.AtProto.CredentialRefreshResult?
-idunno.AtProto.AtProtoAgent.RefreshCredentials(idunno.AtProto.Authentication.AtProtoCredential! credential, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.CredentialRefreshResult!>!
+idunno.AtProto.AtProtoAgent.RefreshCredentials(idunno.AtProto.Authentication.AtProtoCredential! credential, idunno.AtProto.Did? expectedDid = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.CredentialRefreshResult!>!
 idunno.AtProto.AtProtoAgent.RefreshCredentials(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.CredentialRefreshResult!>!
 idunno.AtProto.CredentialRefreshResult
 idunno.AtProto.CredentialRefreshResult.Error.get -> idunno.AtProto.AtErrorDetail?

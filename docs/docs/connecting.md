@@ -149,6 +149,15 @@ Please consult the documentation for your application architecture. The `Uri` re
 contain a `state` query parameter, which can use as a primary key as needed for persisting the client state. You can extract this using
 `string stateKey = QueryHelpers.ParseQuery(startUri.Query)["state"]!;`.
 
+The SDK binds handle and DID logins to the resolved account before returning credentials. For a login started with an
+authorization server rather than an account, use `OAuthClient.BuildOAuth2LoginUriFromAuthority`; the SDK resolves the
+returned DID to its PDS and confirms that the PDS delegates to that authorization server. The existing direct
+`BuildOAuth2LoginUri(service, authority, ...)` overload pins the supplied PDS and rejects a different one. To start
+with a DID, use `OAuthClient.BuildOAuth2LoginUriForDid`.
+
+Protect saved login state against disclosure and tampering. In-flight login state saved by older versions lacks the
+identity binding and cannot be resumed; restart those logins. This does not invalidate already established sessions.
+
 For ASP.NET applications, the [ASP.NET authentication package](asp.net.md) manages the login flow and can
 generate and serve the client metadata document.
 

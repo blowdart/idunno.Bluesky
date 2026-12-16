@@ -16,7 +16,10 @@ public class OAuthClientLoginStateTests
 
     private static OAuthLoginState CreateLoginState(
         string expectedAuthority = "https://authority.test/",
-        string expectedService = "https://service.test/") =>
+        string expectedService = "https://service.test/",
+        int bindingVersion = 1,
+        string? bindingKind = "server",
+        string? expectedDid = null) =>
         new(startUrl: "https://authority.test/authorize",
             state: "state",
             codeVerifier: "codeVerifier",
@@ -26,7 +29,28 @@ public class OAuthClientLoginStateTests
             expectedAuthority: expectedAuthority,
             expectedService: expectedService,
             proofKey: "proofKey",
-            correlationId: Guid.NewGuid());
+            correlationId: Guid.NewGuid())
+        {
+            IdentityBindingVersion = bindingVersion,
+            IdentityBindingKind = bindingKind,
+            ExpectedDid = expectedDid,
+            ExpectedIssuer = "https://authority.test"
+        };
+
+    [Theory]
+    [InlineData(0, null, null)]
+    [InlineData(1, null, null)]
+    [InlineData(1, "identifier", null)]
+    [InlineData(1, "server", "did:plc:someone")]
+    public void RestoringStateWithoutCompleteIdentityBindingIsRejected(int version, string? kind, string? did)
+    {
+        OAuthClient client = CreateOAuthClient();
+        Assert.Throws<OAuthException>(() => client.State = CreateLoginState(
+            bindingVersion: version,
+            bindingKind: kind,
+            expectedDid: did));
+        Assert.Null(client.State);
+    }
 
     [Fact]
     public void AFreshClientHasNoState()

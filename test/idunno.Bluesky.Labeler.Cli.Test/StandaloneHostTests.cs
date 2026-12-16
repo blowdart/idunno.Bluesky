@@ -9,8 +9,6 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 
-using Duende.IdentityModel.OidcClient.DPoP;
-
 using idunno.AtProto;
 using idunno.AtProto.Authentication;
 using idunno.Bluesky.AspNet.Authentication;
@@ -58,6 +56,8 @@ public class StandaloneHostTests
             second: 0,
             offset: TimeSpan.Zero));
         Did did = new($"did:plc:{Guid.NewGuid():N}");
+        const string requestUri = "urn:ietf:params:oauth:request_uri:test";
+        string? pushedState = null;
         int tokenRequests = 0;
         using RSA rsa = RSA.Create(2048);
         RSAParameters publicKey = rsa.ExportParameters(false);
@@ -70,14 +70,12 @@ public class StandaloneHostTests
         HostProgram.AddWebsiteAuthentication(builder.Services, new Uri("https://labeler.example"));
         builder.Services.AddOptions<BlueskyAuthenticationOptions>(BlueskyAuthenticationDefaults.AuthenticationScheme)
             .Configure(options => options.TimeProvider = clock);
-        builder.Services.PostConfigure<BlueskyAgentOptions>(options =>
+        OAuthOptions oauthOptions = new("http://localhost", new Uri("http://localhost/Bluesky/Callback"))
         {
-            options.OAuthOptions = new OAuthOptions("http://localhost", new Uri("http://localhost/Bluesky/Callback"))
-            {
-                AllowInsecureProtocols = true,
-                AllowLoopback = true
-            };
-        });
+            AllowInsecureProtocols = true,
+            AllowLoopback = true
+        };
+        builder.Services.PostConfigure<BlueskyAgentOptions>(options => options.OAuthOptions = oauthOptions);
 
         await using WebApplication app = builder.Build();
         app.UseAuthentication();
@@ -85,27 +83,42 @@ public class StandaloneHostTests
         app.MapRazorPages();
         app.MapGet("/test/oauth/start", async context =>
         {
-            string authority = $"{context.Request.Scheme}://{context.Request.Host}";
-            OAuthLoginState state = new(
-                startUrl: $"{authority}/authorize",
-                state: Guid.NewGuid().ToString("N"),
-                codeVerifier: "test-code-verifier",
-                redirectUri: $"{authority}/Bluesky/Callback",
-                error: string.Empty,
-                errorDescription: string.Empty,
-                expectedAuthority: authority,
-                expectedService: authority,
-                proofKey: JsonWebKeys.CreateRsaJson(),
-                correlationId: Guid.NewGuid())
+            Uri authority = new($"{context.Request.Scheme}://{context.Request.Host}");
+            using AtProtoAgent agent = new(new AtProtoAgentOptions
             {
-                OAuthClientId = "http://localhost",
-                RequestedScope = "atproto"
+                OAuthOptions = oauthOptions
+            });
+            OAuthClient oauthClient = new(
+                httpClientConfigurator: client => client,
+                innerHandlerFactory: agent.OAuthProxyHttpMessageHandlerBuilder,
+                options: oauthOptions,
+                timeProvider: clock)
+            {
+                // The fixture hosts its PLC directory on the same plain HTTP loopback server.
+                PlcDirectory = authority
             };
+            Uri startUri = await oauthClient.BuildOAuth2LoginUriForDid(
+                did: did,
+                returnUri: new Uri(authority, "/Bluesky/Callback"),
+                cancellationToken: context.RequestAborted);
+
             BlueskySignInManager manager = context.RequestServices.GetRequiredService<BlueskySignInManager>();
-            await manager.SaveStateAndCreateCorrelationCookie(state, markCookieAsSecure: false);
-            context.Response.Redirect(
-                $"/Bluesky/Callback?code=test-code&state={state.State}&iss={Uri.EscapeDataString(authority)}");
+            await manager.SaveStateAndCreateCorrelationCookie(oauthClient.State!, markCookieAsSecure: false);
+            context.Response.Redirect(startUri.AbsoluteUri);
         });
+        app.MapGet($"/{did}", (HttpContext context) => Results.Content(
+            $$"""
+            {
+              "id": "{{did}}",
+              "service": [
+                { "id": "#atproto_pds", "type": "AtprotoPersonalDataServer", "serviceEndpoint": "{{context.Request.Scheme}}://{{context.Request.Host}}" }
+              ]
+            }
+            """,
+            "application/json"));
+        app.MapGet("/.well-known/oauth-protected-resource", (HttpContext context) => Results.Content(
+            $$"""{"authorization_servers":["{{context.Request.Scheme}}://{{context.Request.Host}}"]}""",
+            "application/json"));
         app.MapGet("/.well-known/oauth-authorization-server", (HttpContext context) =>
         {
             string authority = $"{context.Request.Scheme}://{context.Request.Host}";
@@ -120,7 +133,9 @@ public class StandaloneHostTests
                   "jwks_uri": "{{authority}}/jwks",
                   "response_types_supported": ["code"],
                   "grant_types_supported": ["authorization_code", "refresh_token"],
-                  "code_challenge_methods_supported": ["S256"]
+                  "code_challenge_methods_supported": ["S256"],
+                  "dpop_signing_alg_values_supported": ["ES256"],
+                  "require_pushed_authorization_requests": true
                 }
                 """,
                 "application/json");
@@ -128,6 +143,24 @@ public class StandaloneHostTests
         app.MapGet("/jwks", () => Results.Content(
             $$"""{"keys":[{"kty":"RSA","use":"sig","alg":"RS256","kid":"test","n":"{{modulus}}","e":"{{exponent}}"}]}""",
             "application/json"));
+        app.MapPost("/par", async context =>
+        {
+            IFormCollection form = await context.Request.ReadFormAsync(context.RequestAborted);
+            Assert.Equal(did.ToString(), form["login_hint"].ToString());
+            pushedState = Assert.Single(form["state"]);
+            context.Response.StatusCode = StatusCodes.Status201Created;
+            context.Response.Headers["DPoP-Nonce"] = "par-issued-nonce";
+            context.Response.ContentType = "application/json";
+            await context.Response.WriteAsync($$"""{"request_uri":"{{requestUri}}","expires_in":90}""", context.RequestAborted);
+        });
+        app.MapGet("/authorize", (HttpContext context) =>
+        {
+            Assert.Equal(requestUri, context.Request.Query["request_uri"].ToString());
+            Assert.NotNull(pushedState);
+            string authority = $"{context.Request.Scheme}://{context.Request.Host}";
+            return Results.Redirect(
+                $"/Bluesky/Callback?code=test-code&state={Uri.EscapeDataString(pushedState)}&iss={Uri.EscapeDataString(authority)}");
+        });
         app.MapPost("/token", async context =>
         {
             Interlocked.Increment(ref tokenRequests);
@@ -163,7 +196,10 @@ public class StandaloneHostTests
         Assert.Equal(HttpStatusCode.Redirect, start.StatusCode);
         Assert.NotNull(start.Headers.Location);
         string correlationCookie = Assert.Single(start.Headers.GetValues("Set-Cookie")).Split(';', 2)[0];
-        using HttpRequestMessage callbackRequest = new(HttpMethod.Get, start.Headers.Location);
+        using HttpResponseMessage authorize = await client.GetAsync(start.Headers.Location, cancellationToken);
+        Assert.Equal(HttpStatusCode.Redirect, authorize.StatusCode);
+        Assert.NotNull(authorize.Headers.Location);
+        using HttpRequestMessage callbackRequest = new(HttpMethod.Get, authorize.Headers.Location);
         callbackRequest.Headers.Add("Cookie", correlationCookie);
         using HttpResponseMessage callback = await client.SendAsync(callbackRequest, cancellationToken);
 

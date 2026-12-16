@@ -167,6 +167,18 @@ internal static partial class Logger
     [LoggerMessage(272, LogLevel.Debug, "Refreshed credentials for {did} were not stored because the identity store already held credentials which expire later.")]
     public static partial void RefreshedCredentialsSupersededByStore(this ILogger logger, Did did);
 
+    [LoggerMessage(273, LogLevel.Warning, "Token refresh for {did} failed with status {status}. The user remains signed in with their stored credentials, and the refresh will be attempted again on the next request.")]
+    public static partial void TokenRefreshFailedSignInRetained(this ILogger logger, Did did, CredentialRefreshStatus status);
+
+    [LoggerMessage(274, LogLevel.Warning, "Token refresh for {did} was rejected with invalid_grant, so the sign-in record has been removed.")]
+    public static partial void TokenRefreshRejectedSignInRemoved(this ILogger logger, Did did);
+
+    [LoggerMessage(275, LogLevel.Warning, "Stopped waiting for another request to refresh the credentials for {did}. The user remains signed in with their stored credentials.")]
+    public static partial void TokenRefreshWaitExpiredSignInRetained(this ILogger logger, Did did);
+
+    [LoggerMessage(276, LogLevel.Warning, "The stored credentials for {did} cannot be refreshed, so the sign-in record has been removed.")]
+    public static partial void UnrefreshableCredentialsSignInRemoved(this ILogger logger, Did did);
+
     [LoggerMessage(280, LogLevel.Information, "Upgraded the {provider} authentication database from schema version {fromVersion} to {toVersion}.")]
     public static partial void AuthenticationStoreSchemaMigrated(this ILogger logger, string provider, int fromVersion, int toVersion);
 

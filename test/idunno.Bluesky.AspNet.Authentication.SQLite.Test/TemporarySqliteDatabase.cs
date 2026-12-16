@@ -162,7 +162,13 @@ public sealed class TemporarySqliteDatabase : IDisposable
 
     public void Dispose()
     {
-        SqliteConnection.ClearAllPools();
+        // Clear only this database's pools. Tests run in parallel, and clearing every pool in the process can dispose a
+        // native connection handle another test is about to use.
+        foreach (string connectionString in (string[])[ConnectionString, ReadOnlyConnectionString])
+        {
+            using SqliteConnection connection = new(connectionString);
+            SqliteConnection.ClearPool(connection);
+        }
 
         try
         {
