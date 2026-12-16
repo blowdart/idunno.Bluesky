@@ -387,7 +387,7 @@ internal abstract partial class RelationalLabelStore
                                 state: state,
                                 decision: decisions[index],
                                 current: observations[index],
-                                administration: null,
+                                administration: administration,
                                 token: cancellationToken,
                                 persistDecisionReceipt: false).ConfigureAwait(false);
                             outcomes.Add(outcome);

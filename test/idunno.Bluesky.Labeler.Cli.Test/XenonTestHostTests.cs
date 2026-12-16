@@ -71,6 +71,65 @@ public partial class XenonTestHostTests
         Assert.Equal(expected, idunno.Bluesky.AspNet.Labeler.UI.Areas.Xenon.Pages.Cases.DetailModel.HasReplacementLabels(policy.RootElement));
     }
 
+    [Fact]
+    public void AppealChallengeAndReloadComparisonsUseCidAndSequenceValues()
+    {
+        const string cidA = "bafyreif2pall7dybz7vecqka3zo24irdwabwdi4wc5l5cbqwp2eeg33uu4";
+        const string cidB = "bafyreievgu2ty7qbiaaom5zhmkznsnajuzideek3lo7e65dwqlrvrxnmo4";
+        ModerationLabelChoiceView original = new(
+            "spam",
+            true,
+            12,
+            false,
+            AppliedCids: [cidA, cidB],
+            AppliedVersions: [new(cidA, 11), new(cidB, 12)]);
+        ModerationLabelChoiceView reloaded = original with
+        {
+            AppliedCids = [cidA, cidB],
+            AppliedVersions = [new(cidA, 11), new(cidB, 12)]
+        };
+        Assert.True(idunno.Bluesky.AspNet.Labeler.UI.Areas.Xenon.Pages.Cases.DetailModel.LabelChoicesHaveSameBaseline(
+            [original],
+            [reloaded]));
+        ModerationLabelChoiceView reordered = reloaded with
+        {
+            AppliedCids = [cidB, cidA],
+            AppliedVersions = [new(cidB, 12), new(cidA, 11)]
+        };
+        Assert.True(idunno.Bluesky.AspNet.Labeler.UI.Areas.Xenon.Pages.Cases.DetailModel.LabelChoicesHaveSameBaseline(
+            [original],
+            [reordered]));
+
+        using JsonDocument labelA = JsonDocument.Parse($$"""{"val":"spam","cid":"{{cidA}}"}""");
+        using JsonDocument labelB = JsonDocument.Parse($$"""{"val":"spam","cid":"{{cidB}}"}""");
+        ModerationAppealView appeal = new(
+            1,
+            1,
+            "did:plc:reporter",
+            new("record", Uri: "at://did:plc:reporter/app.bsky.feed.post/post"),
+            [new(11, labelA.RootElement.Clone()), new(12, labelB.RootElement.Clone())],
+            "Pending",
+            DateTimeOffset.UnixEpoch,
+            DateTimeOffset.UnixEpoch,
+            null);
+        Assert.False(idunno.Bluesky.AspNet.Labeler.UI.Areas.Xenon.Pages.Cases.DetailModel.HasChangedChallenges(
+            appeal,
+            [reloaded]));
+
+        ModerationAppealView mismatched = appeal with
+        {
+            Challenges = [new(12, labelA.RootElement.Clone()), new(12, labelB.RootElement.Clone())]
+        };
+        Assert.True(idunno.Bluesky.AspNet.Labeler.UI.Areas.Xenon.Pages.Cases.DetailModel.HasChangedChallenges(
+            mismatched,
+            [reloaded]));
+
+        ModerationLabelChoiceView changed = reloaded with { AppliedCids = [cidA] };
+        Assert.False(idunno.Bluesky.AspNet.Labeler.UI.Areas.Xenon.Pages.Cases.DetailModel.LabelChoicesHaveSameBaseline(
+            [original],
+            [changed]));
+    }
+
     [Theory]
     [InlineData(RemoteAdministrationMode.Disabled, true)]
     [InlineData(RemoteAdministrationMode.Disabled, false)]
@@ -2903,7 +2962,8 @@ public partial class XenonTestHostTests
             html = await rejected.Content.ReadAsStringAsync(token);
             Assert.True(rejected.StatusCode == HttpStatusCode.OK, html);
             Assert.Contains(selectAppeal ? "Your label choices do not match the appeal outcome" : "Choose an outcome for each pending appeal", html, StringComparison.Ordinal);
-            Assert.Matches("""name="selectedLabels" value="spam"[^>]*checked""", html);
+            Assert.Contains("""name="selectedLabels" value="spam""", html, StringComparison.Ordinal);
+            Assert.DoesNotMatch("""name="selectedLabels" value="spam"[^>]*checked""", html);
             Assert.Contains("data-applied=\"true\"", html, StringComparison.Ordinal);
             Assert.Contains(form["reason"], html, StringComparison.Ordinal);
             Assert.Contains($"value=\"{form["appealOutcome"]}\" selected=\"selected\"", html, StringComparison.Ordinal);

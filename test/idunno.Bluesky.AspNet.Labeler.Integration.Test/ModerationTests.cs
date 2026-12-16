@@ -1995,7 +1995,7 @@ public abstract partial class ModerationTestBase
                 PostVersionReads++;
                 if (HistoricalPostCid is null)
                 {
-                    return new HttpResponseMessage(HttpStatusCode.NotFound)
+                    return new HttpResponseMessage(HttpStatusCode.BadRequest)
                     {
                         Content = new StringContent("""{"error":"NotFound"}""", Encoding.UTF8, "application/json")
                     };
@@ -2010,7 +2010,7 @@ public abstract partial class ModerationTestBase
                           "uri":"{{postUri}}",
                           "cid":"{{HistoricalPostCid}}",
                           "author":{"did":"did:plc:reporter","handle":"reporter.example"},
-                          "record":{"$type":"app.bsky.feed.post","text":"Reported text before editing","createdAt":"2026-01-02T03:04:05.000Z"},
+                          "record":{"$type":"app.bsky.feed.post","text":"Reported text before editing","createdAt":"2026-01-02T03:04:05.000+01:00"},
                           "indexedAt":"2026-01-02T03:04:06.000Z"
                         },
                         {

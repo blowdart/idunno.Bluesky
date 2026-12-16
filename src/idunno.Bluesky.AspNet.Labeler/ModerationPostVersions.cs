@@ -3,9 +3,9 @@
 
 using System.Net;
 using System.Text.Json;
+using System.Text.Json.Serialization.Metadata;
 
 using idunno.AtProto;
-using idunno.Bluesky.Feed;
 
 namespace idunno.Bluesky.AspNet.Labeler;
 
@@ -15,8 +15,11 @@ internal static class ModerationPostVersions
     /// <summary>Gets the fixed public read-only AppView origin.</summary>
     private static readonly Uri s_appView = new("https://public.api.bsky.app");
 
+    /// <summary>Bounds the untrusted post-history response before parsing it.</summary>
+    private const int MaximumResponseSize = 4 * 1024 * 1024;
+
     /// <summary>Finds a requested post version without allowing caller data to select the AppView service.</summary>
-    internal static async Task<PostView?> FindAsync(
+    internal static async Task<HistoricalPostVersion?> FindAsync(
         HttpClient httpClient,
         AtUri uri,
         Cid cid,
@@ -31,16 +34,26 @@ internal static class ModerationPostVersions
             return null;
         }
 
-        AtProtoHttpResult<PostVersions> response = await BlueskyServer.GetPostVersions(
-            uri: uri,
-            service: s_appView,
-            accessCredentials: null,
-            httpClient: httpClient,
-            maximumResponseSize: 4 * 1024 * 1024,
-            cancellationToken: cancellationToken).ConfigureAwait(false);
-        if (!response.Succeeded)
+        Uri requestUri = new(
+            s_appView,
+            $"/xrpc/app.bsky.feed.getPostVersions?uri={Uri.EscapeDataString(uri.ToString())}");
+        using HttpRequestMessage request = new(HttpMethod.Get, requestUri);
+        using HttpResponseMessage response = await httpClient.SendAsync(
+            request,
+            HttpCompletionOption.ResponseHeadersRead,
+            cancellationToken).ConfigureAwait(false);
+        if (response.StatusCode == HttpStatusCode.NotFound)
         {
-            if (response.StatusCode == HttpStatusCode.NotFound)
+            return null;
+        }
+
+        byte[] body = await ReadBoundedAsync(response.Content, cancellationToken).ConfigureAwait(false);
+        if (!response.IsSuccessStatusCode)
+        {
+            using JsonDocument error = JsonDocument.Parse(body);
+            if (error.RootElement.TryGetProperty("error", out JsonElement errorCode) &&
+                errorCode.ValueKind == JsonValueKind.String &&
+                errorCode.GetString() is "NotFound" or "RecordNotFound")
             {
                 return null;
             }
@@ -51,19 +64,37 @@ internal static class ModerationPostVersions
                 response.StatusCode);
         }
 
-        if (response.Result.Uri != uri)
+        using JsonDocument document = JsonDocument.Parse(body);
+        JsonElement root = document.RootElement;
+        if (root.GetProperty("uri").GetString() != uri.ToString() ||
+            !root.TryGetProperty("versions", out JsonElement versions) ||
+            versions.ValueKind != JsonValueKind.Array)
         {
-            throw new JsonException("The AppView returned a different post identity.");
+            throw new JsonException("The AppView returned an invalid post-version history.");
         }
 
-        PostView? version = response.Result.Versions.FirstOrDefault(candidate =>
-            candidate.Uri == uri && candidate.Cid == cid);
-        if (version is not null && !version.TryGetPost(out _))
+        JsonTypeInfo<Post> postType = (JsonTypeInfo<Post>)BlueskyServer.BlueskyJsonSerializerOptions.GetTypeInfo(typeof(Post));
+        foreach (JsonElement version in versions.EnumerateArray())
         {
-            throw new JsonException("The AppView returned a post version with an invalid record type.");
+            if (version.GetProperty("uri").GetString() != uri.ToString() ||
+                version.GetProperty("cid").GetString() != cid.ToString())
+            {
+                continue;
+            }
+
+            JsonElement value = version.GetProperty("record");
+            if (value.ValueKind != JsonValueKind.Object || value.Deserialize(postType) is null)
+            {
+                throw new JsonException("The AppView returned a post version with an invalid record type.");
+            }
+
+            return new(
+                cid,
+                value.Clone(),
+                version.GetProperty("indexedAt").GetDateTimeOffset());
         }
 
-        return version;
+        return null;
     }
 
     /// <summary>Reports whether the AppView history contains the requested version.</summary>
@@ -73,4 +104,30 @@ internal static class ModerationPostVersions
         Cid cid,
         CancellationToken cancellationToken) =>
         await FindAsync(httpClient, uri, cid, cancellationToken).ConfigureAwait(false) is not null;
+
+    /// <summary>Reads an untrusted response body while enforcing the post-history size limit.</summary>
+    private static async Task<byte[]> ReadBoundedAsync(HttpContent content, CancellationToken cancellationToken)
+    {
+        using Stream source = await content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+        using MemoryStream buffer = new();
+        byte[] chunk = new byte[81920];
+        while (true)
+        {
+            int read = await source.ReadAsync(chunk, cancellationToken).ConfigureAwait(false);
+            if (read == 0)
+            {
+                return buffer.ToArray();
+            }
+
+            if (buffer.Length + read > MaximumResponseSize)
+            {
+                throw new JsonException("The AppView post-version response exceeded the size limit.");
+            }
+
+            await buffer.WriteAsync(chunk.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
+        }
+    }
 }
+
+/// <summary>Pairs a verified post record with its exact JSON value and AppView indexing time.</summary>
+internal sealed record HistoricalPostVersion(Cid Cid, JsonElement Value, DateTimeOffset IndexedAt);

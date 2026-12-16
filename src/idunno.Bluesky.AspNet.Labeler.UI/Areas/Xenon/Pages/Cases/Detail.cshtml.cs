@@ -103,9 +103,47 @@ public sealed class DetailModel : PageModel
 
     /// <summary>Compares captured appeal sequences with the active exact-subject label observations.</summary>
     internal static bool HasChangedChallenges(ModerationAppealView appeal, ModerationLabelChoiceView[] choices) =>
-        appeal.Challenges.Any(challenge => !choices.Any(choice =>
-            choice.Value == challenge.Label.GetProperty("val").GetString() &&
-            choice.Sequence == challenge.Sequence && choice.Applied));
+        appeal.Challenges.Any(challenge =>
+        {
+            string value = challenge.Label.GetProperty("val").GetString() ?? string.Empty;
+            string? cid = challenge.Label.TryGetProperty("cid", out JsonElement labelCid) &&
+                labelCid.ValueKind == JsonValueKind.String
+                    ? labelCid.GetString()
+                    : null;
+            return !HasCapturedLabelVersion(value, cid, challenge.Sequence, choices);
+        });
+
+    /// <summary>Matches an appeal sequence to its exact CID slot instead of another version's sequence.</summary>
+    internal static bool HasCapturedLabelVersion(
+        string value,
+        string? cid,
+        long sequence,
+        ModerationLabelChoiceView[] choices) =>
+        choices.Any(choice =>
+            choice.Value == value &&
+            choice.AppliedVersions?.Any(version => version.Sequence == sequence && version.Cid == cid) == true);
+
+    /// <summary>Compares choice snapshots by value so newly allocated CID arrays do not discard unchanged form intent.</summary>
+    internal static bool LabelChoicesHaveSameBaseline(
+        ModerationLabelChoiceView[] current,
+        ModerationLabelChoiceView[] captured) =>
+        current.Length == captured.Length &&
+        current.Zip(captured).All(pair =>
+            pair.First.Value == pair.Second.Value &&
+            pair.First.Applied == pair.Second.Applied &&
+            pair.First.Sequence == pair.Second.Sequence &&
+            pair.First.OtherVersion == pair.Second.OtherVersion &&
+            pair.First.UriWide == pair.Second.UriWide &&
+            pair.First.ExpiresAt == pair.Second.ExpiresAt &&
+            (pair.First.AppliedCids ?? [])
+                .Order(StringComparer.Ordinal)
+                .SequenceEqual((pair.Second.AppliedCids ?? []).Order(StringComparer.Ordinal), StringComparer.Ordinal) &&
+            (pair.First.AppliedVersions ?? [])
+                .OrderBy(version => version.Cid, StringComparer.Ordinal)
+                .ThenBy(version => version.Sequence)
+                .SequenceEqual((pair.Second.AppliedVersions ?? [])
+                    .OrderBy(version => version.Cid, StringComparer.Ordinal)
+                    .ThenBy(version => version.Sequence)));
 
     /// <summary>Determines replacement availability from declared policy values rather than retained applied labels.</summary>
     internal static bool HasReplacementLabels(JsonElement declaration) =>
@@ -510,7 +548,7 @@ public sealed class DetailModel : PageModel
             currentModeration.TryGetProperty("case", out JsonElement currentCase) &&
             currentCase.ValueKind == JsonValueKind.Object &&
             currentCase.GetProperty("revision").GetInt64() == snapshot.Revision &&
-            LabelChoices.SequenceEqual(snapshot.Choices) && PolicyVersion == snapshot.PolicyVersion;
+            LabelChoicesHaveSameBaseline(LabelChoices, snapshot.Choices) && PolicyVersion == snapshot.PolicyVersion;
         SubmittedDecision = form;
         PreserveSubmittedLabels = unchangedBaseline;
         if (unchangedBaseline && LabelDuration.TryRead(form, out int hours))

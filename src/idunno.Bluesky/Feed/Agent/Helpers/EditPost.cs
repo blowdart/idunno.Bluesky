@@ -361,6 +361,16 @@ public partial class BlueskyAgent
         }
 
         JsonObject after = ProjectPost(replacement, postType);
+        if (!JsonNode.DeepEquals(before["text"], after["text"]) &&
+            replacement.Text is { } updatedText &&
+            (updatedText.GetUtf8Length() > Maximum.PostLengthInBytes ||
+                updatedText.GetGraphemeLength() > Maximum.PostLengthInGraphemes))
+        {
+            return RejectPostEdit(
+                InvalidPostEditError.ErrorTitle,
+                $"Text must not exceed {Maximum.PostLengthInBytes} UTF-8 bytes or {Maximum.PostLengthInGraphemes} graphemes.");
+        }
+
         if (extractFacets && !JsonNode.DeepEquals(before["text"], after["text"]) && JsonNode.DeepEquals(before["facets"], after["facets"]))
         {
             IList<Facet> facets = await FacetExtractor.ExtractFacets(replacement.Text ?? string.Empty, cancellationToken: cancellationToken).ConfigureAwait(false);

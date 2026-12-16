@@ -8,11 +8,9 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using System.Text.Json.Serialization.Metadata;
 
 using idunno.AtProto;
 using idunno.AtProto.Repo;
-using idunno.Bluesky.Feed;
 using idunno.Bluesky.Labeler;
 using idunno.Bluesky.Labeler.Administration;
 using idunno.Bluesky.Labeler.Issuance;
@@ -750,7 +748,8 @@ internal sealed partial class OzoneModerationAdapter(
             httpClient: identity,
             cancellationToken: token).ConfigureAwait(false);
 
-        JsonNode value;
+        JsonNode? value = null;
+        JsonElement? rawValue = null;
         Cid recordCid;
         DateTimeOffset indexedAt;
         if (result.Succeeded &&
@@ -769,7 +768,7 @@ internal sealed partial class OzoneModerationAdapter(
                 result.AtErrorDetail?.Error == "RecordNotFound" ||
                 result.Succeeded && result.Result.Uri == uri && result.Result.HasCid && result.Result.Cid != cid))
         {
-            PostView? version;
+            HistoricalPostVersion? version;
             try
             {
                 version = await ModerationPostVersions.FindAsync(identity, uri, cid, token).ConfigureAwait(false);
@@ -779,17 +778,12 @@ internal sealed partial class OzoneModerationAdapter(
                 throw new OzoneOperationException("ServiceUnavailable", "The AppView post-version history could not be loaded.");
             }
 
-            if (version is null || !version.TryGetPost(out Post? post))
+            if (version is null)
             {
                 throw new OzoneOperationException("RecordNotFound", "The requested post version was not found.");
             }
 
-            JsonTypeInfo postTypeInfo = BlueskyJsonSerializerOptions.TypeInfoResolver.GetTypeInfo(
-                typeof(Post),
-                BlueskyJsonSerializerOptions.Default)
-                ?? throw new JsonException("The historical post serializer metadata is unavailable.");
-            value = JsonSerializer.SerializeToNode(post, postTypeInfo)
-                ?? throw new JsonException("The historical post version could not be serialized.");
+            rawValue = version.Value;
             recordCid = version.Cid;
             indexedAt = version.IndexedAt;
         }
@@ -822,7 +816,18 @@ internal sealed partial class OzoneModerationAdapter(
             writer.WriteString("uri", uri.ToString());
             writer.WriteString("cid", recordCid.ToString());
             writer.WritePropertyName("value");
-            value.WriteTo(writer);
+            if (rawValue is { } historicalValue)
+            {
+                historicalValue.WriteTo(writer);
+            }
+            else if (value is not null)
+            {
+                value.WriteTo(writer);
+            }
+            else
+            {
+                throw new JsonException("The requested record value is unavailable.");
+            }
             writer.WriteStartArray("blobs");
             writer.WriteEndArray();
             writer.WriteString("indexedAt", indexedAt);

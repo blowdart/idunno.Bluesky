@@ -207,7 +207,10 @@ internal sealed partial class AdministrationDispatcher
                                     .Select(stored => stored.SignedLabel.Label.Cid?.ToString())
                                     .OfType<string>()
                                     .Distinct(StringComparer.Ordinal)
-                                    .Order(StringComparer.Ordinal)]));
+                                    .Order(StringComparer.Ordinal)],
+                                AppliedVersions: [.. activeVersions.Select(stored => new ModerationAppliedLabelView(
+                                    stored.SignedLabel.Label.Cid?.ToString(),
+                                    stored.Sequence))]));
                         }
                     }
 
@@ -712,7 +715,11 @@ internal sealed record ModerationLabelChoiceView(
     bool OtherVersion,
     bool UriWide = false,
     DateTimeOffset? ExpiresAt = null,
-    string[]? AppliedCids = null);
+    string[]? AppliedCids = null,
+    ModerationAppliedLabelView[]? AppliedVersions = null);
+
+/// <summary>Identifies one active label and the sequence captured by an appeal.</summary>
+internal sealed record ModerationAppliedLabelView(string? Cid, long Sequence);
 
 /// <summary>Contains immutable policy publication and observation history for protected recovery.</summary>
 internal sealed record ModerationPolicyHistoryView(

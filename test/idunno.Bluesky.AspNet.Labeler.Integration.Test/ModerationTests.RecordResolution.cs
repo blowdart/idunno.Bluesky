@@ -90,6 +90,13 @@ public class ModerationRecordResolutionTests : ModerationTestBase
             Value: "spam");
         AdministrationResponse negated = await dispatcher.DispatchAsync(caller, withdrawal, token);
         Assert.True(negated.Succeeded, negated.Message);
+        IReadOnlyList<LabelAdministrationReceipt> audit = (await fixture.Services
+            .GetRequiredService<ILabelAdministrationStore>()
+            .GetAdministrationAuditAsync(caller, cancellationToken: token)).Result!;
+        Assert.Equal(2, audit.Count(receipt =>
+            receipt.Action == nameof(LabelOperationKind.Negate) &&
+            receipt.Actor == caller.Actor &&
+            receipt.Succeeded));
         LabelOperationReceipt receipt = (await fixture.Store.GetOperationAsync(withdrawal.OperationId, token)).Result!;
         Assert.True(receipt.Changed);
         Assert.Equal(4, (await fixture.Store.GetStateAsync(token)).IssuedThrough);
@@ -241,6 +248,9 @@ public class ModerationRecordResolutionTests : ModerationTestBase
         using JsonDocument record = JsonDocument.Parse(await historical.Content.ReadAsByteArrayAsync(token));
         Assert.Equal(OlderPostCid, record.RootElement.GetProperty("cid").GetString());
         Assert.Equal("Reported text before editing", record.RootElement.GetProperty("value").GetProperty("text").GetString());
+        Assert.Equal(
+            "2026-01-02T03:04:05.000+01:00",
+            record.RootElement.GetProperty("value").GetProperty("createdAt").GetString());
         Assert.Equal(
             DateTimeOffset.Parse("2026-01-02T03:04:06Z", System.Globalization.CultureInfo.InvariantCulture),
             record.RootElement.GetProperty("indexedAt").GetDateTimeOffset());

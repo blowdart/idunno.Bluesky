@@ -86,6 +86,25 @@ public class PostEditTests
     }
 
     [Fact]
+    public async Task EditPostRejectsOversizedTextBeforeExtractingFacets()
+    {
+        using TestServer server = CreateServer(
+            PostEditabilityState.Editable,
+            _ => throw new InvalidOperationException("An invalid edit must not be written."));
+        using BlueskyAgent agent = CreateAgent(server);
+        string text = string.Join(' ', Enumerable.Range(0, 60).Select(index => $"@user{index}.example.com"));
+
+        AtProtoHttpResult<PutRecordResult> result = await agent.EditPost(
+            uri: new AtUri(PostUri),
+            text: text,
+            verifyWithAppView: true,
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.False(result.Succeeded);
+        Assert.Equal("InvalidPostEdit", result.AtErrorDetail?.Error);
+    }
+
+    [Fact]
     public async Task EditPostRejectsAStaleStrongReferenceBeforeWriting()
     {
         using TestServer server = CreateServer(PostEditabilityState.Editable, _ => throw new InvalidOperationException("A stale post must not be written."));

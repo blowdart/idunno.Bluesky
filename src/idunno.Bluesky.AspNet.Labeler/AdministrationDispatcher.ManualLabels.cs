@@ -176,7 +176,10 @@ internal sealed partial class AdministrationDispatcher
                         .Select(stored => stored.SignedLabel.Label.Cid?.ToString())
                         .OfType<string>()
                         .Distinct(StringComparer.Ordinal)
-                        .Order(StringComparer.Ordinal)]));
+                        .Order(StringComparer.Ordinal)],
+                    AppliedVersions: [.. activeVersions.Select(stored => new ModerationAppliedLabelView(
+                        stored.SignedLabel.Label.Cid?.ToString(),
+                        stored.Sequence))]));
             }
         }
 

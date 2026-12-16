@@ -159,9 +159,12 @@ public sealed partial class LabelIssuanceService
                             "The label changed since it was loaded. Reload the case before submitting the decision.");
                     }
 
-                    for (int versionIndex = 0; versionIndex < activeVersions.Length; versionIndex++)
+                    StoredLabel[] selectedVersions = request.AppealIds.Count > 0 && expectedVersion is { } capturedVersion
+                        ? [capturedVersion]
+                        : activeVersions;
+                    for (int versionIndex = 0; versionIndex < selectedVersions.Length; versionIndex++)
                     {
-                        StoredLabel version = activeVersions[versionIndex];
+                        StoredLabel version = selectedVersions[versionIndex];
                         string versionOperationId = versionIndex == 0
                             ? request.ActionOperationId(index)
                             : LabelDecisionOperationIds.ForVersion(request.ActionOperationId(index), version.SignedLabel.Label.Cid, version.Sequence);
