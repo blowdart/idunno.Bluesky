@@ -166,11 +166,12 @@ public partial class BlueskyAgent
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(record);
-        if (record.Cid is not Cid cid)
+        if (!record.HasCid)
         {
             throw new ArgumentException("The original post CID is required.", nameof(record));
         }
 
+        Cid cid = record.Cid;
         return EditPostCore(
             uri: record.Uri,
             expectedCid: cid,
@@ -254,7 +255,7 @@ public partial class BlueskyAgent
         }
 
         PostView? view = views.Result.FirstOrDefault(post => post.Uri == uri);
-        Cid? cid = record.Result?.Cid;
+        Cid? cid = record.Result is { HasCid: true } currentRecord ? currentRecord.Cid : null;
         PostEditabilityState state = (record.AtErrorDetail, cid, view) switch
         {
             (RecordNotFound, _, _) => PostEditabilityState.NotFound,
@@ -294,7 +295,9 @@ public partial class BlueskyAgent
         {
             (record, AtProtoHttpResult<IReadOnlyCollection<PostView>> views, DateTimeOffset serverTime) =
                 await FetchPostEditState(uri, key, cancellationToken).ConfigureAwait(false);
-            if (expectedCid is not null && record.Result?.Cid is Cid current && current != expectedCid)
+            if (expectedCid is not null &&
+                record.Result is { HasCid: true } currentRecord &&
+                currentRecord.Cid != expectedCid)
             {
                 return StalePostEditResult<PutRecordResult>();
             }
@@ -332,11 +335,12 @@ public partial class BlueskyAgent
             return CopyPostEditFailure<PutRecordResult, AtProtoRepositoryRecord>(record);
         }
 
-        if (record.Result.Cid is not Cid cid || record.Result.Value is not JsonObject original || record.Result.Uri != uri)
+        if (!record.Result.HasCid || record.Result.Value is not JsonObject original || record.Result.Uri != uri)
         {
             return new(null, HttpStatusCode.BadGateway, record.HttpResponseHeaders, new("InvalidResponse", "The repository did not return the requested post and CID."), record.RateLimit);
         }
 
+        Cid cid = record.Result.Cid;
         if (expectedCid is not null && expectedCid != cid)
         {
             return StalePostEditResult<PutRecordResult>();

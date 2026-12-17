@@ -135,29 +135,28 @@ internal sealed partial class AdministrationDispatcher
             target = target.WithRepository((Did)resolved.Result.Repository);
         }
 
-        LabelServiceResult<StoredLabel[]> applied = await labels.ReadTargetLabelsAsync(caller, target, token).ConfigureAwait(false);
+        LabelServiceResult<LabelTargetLabelsSnapshot> applied = await labels.ReadTargetLabelsSnapshotAsync(
+            caller,
+            target,
+            token).ConfigureAwait(false);
         if (!applied.Succeeded)
         {
             return Failure(applied.Error);
         }
 
+        StoredLabel[] activeLabels = applied.Result.Labels;
         List<ModerationLabelChoiceView> choices = [];
         foreach (string[] values in issuance.DeclaredValues
-            .Concat(applied.Result.Select(label => label.SignedLabel.Label.Value))
+            .Concat(activeLabels.Select(label => label.SignedLabel.Label.Value))
             .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).Chunk(400))
         {
-            IReadOnlyList<LabelServiceResult<LabelDecisionSnapshot>> snapshots = await store.ReadDecisionBatchAsync(
-                [.. values.Select(value => (target, value))], token).ConfigureAwait(false);
             for (int index = 0; index < values.Length; index++)
             {
-                LabelServiceResult<LabelDecisionSnapshot> snapshot = snapshots[index];
-                if (!snapshot.Succeeded)
-                {
-                    return Failure(snapshot.Error);
-                }
-
-                StoredLabel? current = snapshot.Result.CurrentLabel;
-                StoredLabel[] activeVersions = [.. applied.Result
+                StoredLabel? current = applied.Result.LatestLabels
+                    .Where(stored => stored.SignedLabel.Label.Value == values[index] &&
+                        stored.SignedLabel.Label.Cid == target.Cid)
+                    .MaxBy(stored => stored.Sequence);
+                StoredLabel[] activeVersions = [.. activeLabels
                     .Where(stored => stored.SignedLabel.Label.Value == values[index])];
                 StoredLabel? latestActive = activeVersions.MaxBy(stored => stored.Sequence);
                 choices.Add(new(

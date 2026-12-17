@@ -86,6 +86,57 @@ public class PostEditTests
     }
 
     [Fact]
+    public async Task GetPostEditStatusReturnsUnknownWhenRepositoryOmitsCid()
+    {
+        using TestServer server = CreateServer(
+            PostEditabilityState.Editable,
+            _ => throw new InvalidOperationException("A post without a CID must not be written."),
+            includeCid: false);
+        using BlueskyAgent agent = CreateAgent(server);
+
+        AtProtoHttpResult<PostEditStatus> status = await agent.GetPostEditStatus(
+            new AtUri(PostUri),
+            TestContext.Current.CancellationToken);
+
+        Assert.True(status.Succeeded, status.AtErrorDetail?.Message);
+        Assert.Equal(PostEditabilityState.Unknown, status.Result.State);
+        Assert.Null(status.Result.RecordCid);
+    }
+
+    [Theory]
+    [InlineData(true, "PostEditStateUnknown")]
+    [InlineData(false, "InvalidResponse")]
+    public async Task EditPostReturnsExpectedErrorWithoutCidAndDoesNotWrite(bool verifyWithAppView, string expectedError)
+    {
+        int writes = 0;
+        using TestServer server = CreateServer(
+            PostEditabilityState.Editable,
+            _ =>
+            {
+                writes++;
+                throw new InvalidOperationException("A post without a CID must not be written.");
+            },
+            includeCid: false);
+        using BlueskyAgent agent = CreateAgent(server);
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+
+        AtProtoHttpResult<PutRecordResult> result = verifyWithAppView
+            ? await agent.EditPost(
+                new StrongReference(new AtUri(PostUri), new Cid(OriginalCid)),
+                "Corrected",
+                verifyWithAppView: true,
+                cancellationToken: cancellationToken)
+            : await agent.EditPost(
+                uri: new AtUri(PostUri),
+                text: "Corrected",
+                cancellationToken: cancellationToken);
+
+        Assert.False(result.Succeeded);
+        Assert.Equal(expectedError, result.AtErrorDetail?.Error);
+        Assert.Equal(0, writes);
+    }
+
+    [Fact]
     public async Task EditPostRejectsOversizedTextBeforeExtractingFacets()
     {
         using TestServer server = CreateServer(
@@ -133,7 +184,10 @@ public class PostEditTests
         };
 
     /// <summary>Serves the original PDS record and a deterministic AppView snapshot.</summary>
-    private static TestServer CreateServer(PostEditabilityState state, Func<HttpContext, Task> put) =>
+    private static TestServer CreateServer(
+        PostEditabilityState state,
+        Func<HttpContext, Task> put,
+        bool includeCid = true) =>
         TestServerBuilder.CreateServer(TestServerBuilder.DefaultUri, async context =>
         {
             context.Response.ContentType = "application/json";
@@ -143,8 +197,9 @@ public class PostEditTests
                     Assert.Equal(DidValue, context.Request.Query["repo"]);
                     Assert.Equal("app.bsky.feed.post", context.Request.Query["collection"]);
                     Assert.Equal("3n4pxpswyck2d", context.Request.Query["rkey"]);
+                    string recordCidProperty = includeCid ? $",\"cid\":\"{OriginalCid}\"" : string.Empty;
                     await context.Response.WriteAsync(
-                        $$"""{"uri":"{{PostUri}}","cid":"{{OriginalCid}}","value":{{OriginalRecord}}}""",
+                        $$"""{"uri":"{{PostUri}}"{{recordCidProperty}},"value":{{OriginalRecord}}}""",
                         context.RequestAborted);
                     break;
                 case "/xrpc/app.bsky.feed.getPosts":
