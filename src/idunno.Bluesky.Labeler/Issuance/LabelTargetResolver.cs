@@ -157,6 +157,14 @@ internal sealed class LabelTargetResolver(
                     message: "The account or content lookup returned an invalid response.",
                     exception: exception));
         }
+        catch (ArgumentException exception)
+        {
+            return LabelServiceResult<LabelTarget>.Failure(
+                new(
+                    code: LabelServiceErrorCode.TargetResolutionFailed,
+                    message: "The account or content lookup returned invalid values.",
+                    exception: exception));
+        }
         catch (OperationCanceledException exception) when (!token.IsCancellationRequested)
         {
             return LabelServiceResult<LabelTarget>.Failure(

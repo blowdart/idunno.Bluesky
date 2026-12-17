@@ -167,7 +167,7 @@ public record class Post : BlueskyTimestampedRecord, IValidatableObject, IRecord
         {
             UnnormalizedText = post.UnnormalizedText;
             CreatedAt = post.CreatedAt;
-            EmbeddedRecord = post.EmbeddedRecord;
+            EmbeddedRecord = CopyEmbeddedRecord(post.EmbeddedRecord);
             Reply = post.Reply;
 
             if (post.Facets is not null)
@@ -604,6 +604,53 @@ public record class Post : BlueskyTimestampedRecord, IValidatableObject, IRecord
             Tags = tagList;
         }
     }
+
+    /// <summary>
+    /// Creates an independent copy of the known mutable embed variants.
+    /// </summary>
+    /// <param name="embeddedRecord">The embed to copy.</param>
+    /// <returns>A copy of the embed, or the original value when it has no mutable state.</returns>
+    private static EmbeddedBase? CopyEmbeddedRecord(EmbeddedBase? embeddedRecord) =>
+        embeddedRecord switch
+        {
+            EmbeddedImages images => CopyEmbeddedImages(images),
+            EmbeddedGallery gallery => gallery with { },
+            EmbeddedVideo video => video with { Captions = video.Captions },
+            EmbeddedRecordWithMedia recordWithMedia => recordWithMedia with
+            {
+                Media = CopyEmbeddedMedia(recordWithMedia.Media)
+            },
+            _ => embeddedRecord
+        };
+
+    /// <summary>
+    /// Copies mutable media nested in an embedded record.
+    /// </summary>
+    /// <param name="media">The media to copy.</param>
+    /// <returns>A copy of the media, or the original value when it has no mutable state.</returns>
+    private static EmbeddedMediaBase CopyEmbeddedMedia(EmbeddedMediaBase media) =>
+        media switch
+        {
+            EmbeddedImages images => CopyEmbeddedImages(images),
+            EmbeddedGallery gallery => gallery with { },
+            EmbeddedVideo video => video with { Captions = video.Captions },
+            EmbeddedRecordWithMedia recordWithMedia => recordWithMedia with
+            {
+                Media = CopyEmbeddedMedia(recordWithMedia.Media)
+            },
+            _ => media
+        };
+
+    /// <summary>
+    /// Copies the image collection and each mutable image value.
+    /// </summary>
+    /// <param name="images">The image embed to copy.</param>
+    /// <returns>An image embed with independent image values.</returns>
+    private static EmbeddedImages CopyEmbeddedImages(EmbeddedImages images) =>
+        images with
+        {
+            Images = [.. images.Images.Select(image => image with { })]
+        };
 
     /// <summary>
     /// Parses a JSON document into a <see cref="Post"/>.

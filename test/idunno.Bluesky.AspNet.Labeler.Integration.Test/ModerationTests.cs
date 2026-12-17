@@ -2053,6 +2053,8 @@ public abstract partial class ModerationTestBase
         internal string? HistoricalPostCid { get; set; }
         /// <summary>Gets or sets whether the AppView returns a malformed post-version entry.</summary>
         internal bool MalformedPostVersionResponse { get; set; }
+        /// <summary>Gets or sets whether the AppView returns a valid history envelope with invalid post values.</summary>
+        internal bool InvalidPostVersionRecord { get; set; }
         /// <summary>Gets or sets whether the reported record is authoritatively absent.</summary>
         internal bool MissingSubjectRecord { get; set; }
         /// <summary>Gets or sets the independently controlled reported-record response.</summary>
@@ -2106,6 +2108,18 @@ public abstract partial class ModerationTestBase
                     {
                         Content = new StringContent(
                             """{"uri":"at://did:plc:reporter/app.bsky.feed.post/3loqo3h6jbb2g","versions":[{}]}""",
+                            Encoding.UTF8,
+                            "application/json")
+                    };
+                }
+
+                if (InvalidPostVersionRecord)
+                {
+                    string invalidText = new('x', 301);
+                    return new HttpResponseMessage(HttpStatusCode.OK)
+                    {
+                        Content = new StringContent(
+                            $$"""{"uri":"at://did:plc:reporter/app.bsky.feed.post/3loqo3h6jbb2g","versions":[{"uri":"at://did:plc:reporter/app.bsky.feed.post/3loqo3h6jbb2g","cid":"{{HistoricalPostCid}}","record":{"$type":"app.bsky.feed.post","text":"{{invalidText}}","createdAt":"2026-01-02T03:04:05.000Z"},"indexedAt":"2026-01-02T03:04:06.000Z"}]}""",
                             Encoding.UTF8,
                             "application/json")
                     };

@@ -413,11 +413,20 @@ public sealed partial class LabelIssuanceService
         if (committed.Succeeded)
         {
             CheckIssuer(committed.Result.StateAtCommit);
-            return await AuthorizeReceiptAsync(
-                request: request,
-                action: LabelAuthorizationAction.Negate,
-                receipt: committed,
-                token: token).ConfigureAwait(false);
+            try
+            {
+                return await AuthorizeReceiptAsync(
+                    request: request,
+                    action: LabelAuthorizationAction.Negate,
+                    receipt: committed,
+                    token: token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
+            {
+                return Failure<LabelOperationReceipt>(
+                    LabelServiceErrorCode.OutcomeUnknown,
+                    "The change was saved, but access to its result could not be confirmed because the request was cancelled. Recover the result using the original tracking ID.");
+            }
         }
 
         if (committed.Error.Code is LabelServiceErrorCode.OutcomeUnknown or LabelServiceErrorCode.StaleDecision &&

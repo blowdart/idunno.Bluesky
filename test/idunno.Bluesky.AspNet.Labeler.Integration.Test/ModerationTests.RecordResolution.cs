@@ -346,6 +346,43 @@ public class ModerationRecordResolutionTests : ModerationTestBase
         Assert.Equal(0, (await fixture.Store.GetStateAsync(token)).IssuedThrough);
     }
 
+    [Fact]
+    public async Task InvalidPostValuesInAppViewHistoryReturnTargetResolutionFailure()
+    {
+        CancellationToken token = TestContext.Current.CancellationToken;
+        using LabelSigningKey key = LabelSigningKey.Generate(LabelSigningCurve.P256);
+        DeclarationHandler handler = new(key.ExportPublicKeyMultibase())
+        {
+            HistoricalPostCid = OlderPostCid,
+            InvalidPostVersionRecord = true
+        };
+        using HttpClient identity = new(handler);
+        await using TestServerBuilder fixture = await CreateAsync(
+            key: key,
+            identity: identity,
+            remoteEnabled: true,
+            ozone: true);
+        await fixture.Clock.PolicyVerificationRegistrations.Reader.ReadAsync(token);
+        await VerifyPolicyAsync(fixture);
+
+        LabelAdministrationCaller caller = (await fixture.Services.GetRequiredService<ILabelAdministrationStore>()
+            .AuthenticateLocalAsync("uid:0", token)).Result!;
+        AdministrationResponse response = await fixture.Services.GetRequiredService<AdministrationDispatcher>().DispatchAsync(
+            caller: caller,
+            command: new(
+                Method: "issueLabel",
+                OperationId: "invalid-appview-post-record",
+                Reason: "Reject invalid upstream post values.",
+                Target: ResolutionRecordUri,
+                Value: "spam",
+                Cid: OlderPostCid),
+            token: token);
+
+        Assert.False(response.Succeeded);
+        Assert.Equal("TargetResolutionFailed", response.Error);
+        Assert.Equal(0, (await fixture.Store.GetStateAsync(token)).IssuedThrough);
+    }
+
     [Theory]
     [InlineData("resolved")]
     [InlineData("record-not-found")]

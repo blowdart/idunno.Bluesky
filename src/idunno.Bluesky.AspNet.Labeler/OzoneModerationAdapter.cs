@@ -773,7 +773,7 @@ internal sealed partial class OzoneModerationAdapter(
             {
                 version = await ModerationPostVersions.FindAsync(identity, uri, cid, token).ConfigureAwait(false);
             }
-            catch (Exception exception) when (exception is HttpRequestException or JsonException)
+            catch (Exception exception) when (exception is HttpRequestException or JsonException or ArgumentException)
             {
                 throw new OzoneOperationException("ServiceUnavailable", "The AppView post-version history could not be loaded.");
             }

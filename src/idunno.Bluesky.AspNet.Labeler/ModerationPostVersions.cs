@@ -92,7 +92,17 @@ internal static class ModerationPostVersions
                 continue;
             }
 
-            if (value.Deserialize(postType) is null)
+            Post? post;
+            try
+            {
+                post = value.Deserialize(postType);
+            }
+            catch (ArgumentException exception)
+            {
+                throw new JsonException("The AppView returned a post version with invalid record values.", exception);
+            }
+
+            if (post is null)
             {
                 throw new JsonException("The AppView returned a post version with an invalid record type.");
             }

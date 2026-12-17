@@ -26,6 +26,10 @@
 
 ### ✅ Fixed
 
+#### idunno.Bluesky
+
+* Keep mutable image, gallery, and video embed data independent when copying posts.
+
 #### idunno.Bluesky.AspNet.Labeler
 
 * Preserve explicit-CID withdrawal scope, fence URI-wide and case withdrawals against reviewed versions, withdraw only versions captured by selected appeals, and keep batch receipts scoped to the returned label.
