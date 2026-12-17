@@ -134,6 +134,7 @@ public class ModerationTests : ModerationTestBase
         Assert.True(choice.Applied);
         Assert.Equal(1, choice.Sequence);
         Assert.Equal(1, Assert.Single(choice.AppliedVersions!).Sequence);
+        Assert.False(choice.UriWide);
         if (!recordSubject)
         {
             Assert.Empty(response.Moderation.AccountLabels!);
@@ -2050,6 +2051,8 @@ public abstract partial class ModerationTestBase
         internal int PostVersionReads { get; private set; }
         /// <summary>Gets or sets the prior post CID exposed by the fake AppView history.</summary>
         internal string? HistoricalPostCid { get; set; }
+        /// <summary>Gets or sets whether the AppView returns a malformed post-version entry.</summary>
+        internal bool MalformedPostVersionResponse { get; set; }
         /// <summary>Gets or sets whether the reported record is authoritatively absent.</summary>
         internal bool MissingSubjectRecord { get; set; }
         /// <summary>Gets or sets the independently controlled reported-record response.</summary>
@@ -2097,6 +2100,17 @@ public abstract partial class ModerationTestBase
                 uri.AbsolutePath == "/xrpc/app.bsky.feed.getPostVersions")
             {
                 PostVersionReads++;
+                if (MalformedPostVersionResponse)
+                {
+                    return new HttpResponseMessage(HttpStatusCode.OK)
+                    {
+                        Content = new StringContent(
+                            """{"uri":"at://did:plc:reporter/app.bsky.feed.post/3loqo3h6jbb2g","versions":[{}]}""",
+                            Encoding.UTF8,
+                            "application/json")
+                    };
+                }
+
                 if (HistoricalPostCid is null)
                 {
                     return new HttpResponseMessage(HttpStatusCode.BadRequest)

@@ -63,7 +63,9 @@ internal static class ModerationPostVersions
 
         using JsonDocument document = JsonDocument.Parse(body);
         JsonElement root = document.RootElement;
-        if (root.GetProperty("uri").GetString() != uri.ToString() ||
+        if (root.ValueKind != JsonValueKind.Object ||
+            !TryGetStringProperty(root, "uri", out string? responseUri) ||
+            responseUri != uri.ToString() ||
             !root.TryGetProperty("versions", out JsonElement versions) ||
             versions.ValueKind != JsonValueKind.Array)
         {
@@ -73,14 +75,24 @@ internal static class ModerationPostVersions
         JsonTypeInfo<Post> postType = (JsonTypeInfo<Post>)BlueskyServer.BlueskyJsonSerializerOptions.GetTypeInfo(typeof(Post));
         foreach (JsonElement version in versions.EnumerateArray())
         {
-            if (version.GetProperty("uri").GetString() != uri.ToString() ||
-                version.GetProperty("cid").GetString() != cid.ToString())
+            if (version.ValueKind != JsonValueKind.Object ||
+                !TryGetStringProperty(version, "uri", out string? versionUri) ||
+                !TryGetStringProperty(version, "cid", out string? versionCid) ||
+                !version.TryGetProperty("record", out JsonElement value) ||
+                value.ValueKind != JsonValueKind.Object ||
+                !version.TryGetProperty("indexedAt", out JsonElement indexedAt) ||
+                indexedAt.ValueKind != JsonValueKind.String ||
+                !indexedAt.TryGetDateTimeOffset(out DateTimeOffset indexedAtValue))
+            {
+                throw new JsonException("The AppView returned an invalid post version.");
+            }
+
+            if (versionUri != uri.ToString() || versionCid != cid.ToString())
             {
                 continue;
             }
 
-            JsonElement value = version.GetProperty("record");
-            if (value.ValueKind != JsonValueKind.Object || value.Deserialize(postType) is null)
+            if (value.Deserialize(postType) is null)
             {
                 throw new JsonException("The AppView returned a post version with an invalid record type.");
             }
@@ -88,10 +100,27 @@ internal static class ModerationPostVersions
             return new(
                 cid,
                 value.Clone(),
-                version.GetProperty("indexedAt").GetDateTimeOffset());
+                indexedAtValue);
         }
 
         return null;
+    }
+
+    /// <summary>Reads a string property only when the JSON object contains a string value.</summary>
+    private static bool TryGetStringProperty(JsonElement element, string propertyName, out string? value)
+    {
+        if (element.ValueKind == JsonValueKind.Object &&
+            element.TryGetProperty(propertyName, out JsonElement property) &&
+            property.ValueKind == JsonValueKind.String)
+        {
+            value = property.GetString();
+
+            return value is not null;
+        }
+
+        value = null;
+
+        return false;
     }
 
     /// <summary>Reports whether the AppView history contains the requested version.</summary>

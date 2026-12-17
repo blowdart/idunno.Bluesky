@@ -62,6 +62,7 @@ public partial class BlueskyAgent
     /// <param name="cancellationToken">A token that can cancel the edit.</param>
     /// <returns>The repository write result, which does not guarantee AppView acceptance.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="uri"/> or <paramref name="text"/> is <see langword="null"/>.</exception>
+    /// <remarks><para>When <paramref name="verifyWithAppView"/> is <see langword="false" />, the five-minute deadline is estimated locally from the post's <c>createdAt</c>. This best-effort check cannot guarantee that the request reaches the repository before its edit deadline.</para></remarks>
     [SuppressMessage("ApiDesign", "RS0026:Do not add multiple public overloads with optional parameters", Justification = "The overloads have distinct required argument types.")]
     public Task<AtProtoHttpResult<PutRecordResult>> EditPost(
         AtUri uri,
@@ -82,6 +83,7 @@ public partial class BlueskyAgent
     /// <param name="cancellationToken">A token that can cancel the edit.</param>
     /// <returns>The repository write result, which does not guarantee AppView acceptance.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="uri"/> or <paramref name="edit"/> is <see langword="null"/>.</exception>
+    /// <remarks><para>When <paramref name="verifyWithAppView"/> is <see langword="false" />, the five-minute deadline is estimated locally from the post's <c>createdAt</c>. This best-effort check cannot guarantee that the request reaches the repository before its edit deadline.</para></remarks>
     [SuppressMessage("ApiDesign", "RS0026:Do not add multiple public overloads with optional parameters", Justification = "The overloads have distinct required argument types.")]
     public Task<AtProtoHttpResult<PutRecordResult>> EditPost(
         AtUri uri,
@@ -109,6 +111,7 @@ public partial class BlueskyAgent
     /// <param name="cancellationToken">A token that can cancel the edit.</param>
     /// <returns>The repository write result, which does not guarantee AppView acceptance.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="post"/> or <paramref name="text"/> is <see langword="null"/>.</exception>
+    /// <remarks><para>When <paramref name="verifyWithAppView"/> is <see langword="false" />, the five-minute deadline is estimated locally from the post's <c>createdAt</c>. This best-effort check cannot guarantee that the request reaches the repository before its edit deadline.</para></remarks>
     [SuppressMessage("ApiDesign", "RS0026:Do not add multiple public overloads with optional parameters", Justification = "The overloads have distinct required argument types.")]
     public Task<AtProtoHttpResult<PutRecordResult>> EditPost(
         StrongReference post,
@@ -129,6 +132,7 @@ public partial class BlueskyAgent
     /// <param name="cancellationToken">A token that can cancel the edit.</param>
     /// <returns>The repository write result, which does not guarantee AppView acceptance.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="post"/> or <paramref name="edit"/> is <see langword="null"/>.</exception>
+    /// <remarks><para>When <paramref name="verifyWithAppView"/> is <see langword="false" />, the five-minute deadline is estimated locally from the post's <c>createdAt</c>. This best-effort check cannot guarantee that the request reaches the repository before its edit deadline.</para></remarks>
     [SuppressMessage("ApiDesign", "RS0026:Do not add multiple public overloads with optional parameters", Justification = "The overloads have distinct required argument types.")]
     public Task<AtProtoHttpResult<PutRecordResult>> EditPost(
         StrongReference post,
@@ -158,6 +162,7 @@ public partial class BlueskyAgent
     /// <returns>The repository write result, which does not guarantee AppView acceptance.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="record"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException"><paramref name="record"/> does not carry its original CID.</exception>
+    /// <remarks><para>When <paramref name="verifyWithAppView"/> is <see langword="false" />, the five-minute deadline is estimated locally from the post's <c>createdAt</c>. This best-effort check cannot guarantee that the request reaches the repository before its edit deadline.</para></remarks>
     [SuppressMessage("ApiDesign", "RS0026:Do not add multiple public overloads with optional parameters", Justification = "The overloads have distinct required argument types.")]
     public Task<AtProtoHttpResult<PutRecordResult>> EditPost(
         AtProtoRepositoryRecord<Post> record,

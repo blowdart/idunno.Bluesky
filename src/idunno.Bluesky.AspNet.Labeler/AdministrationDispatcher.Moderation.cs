@@ -184,7 +184,8 @@ internal sealed partial class AdministrationDispatcher
                                 Sequence: latestActive?.Sequence ?? current?.Sequence ?? 0,
                                 OtherVersion: subject.Cid is not null && activeVersions.Any(stored =>
                                     stored.SignedLabel.Label.Cid is { } versionCid && versionCid != subject.Cid),
-                                UriWide: activeVersions.Any(stored => stored.SignedLabel.Label.Cid is null),
+                                UriWide: subject.RecordUri is not null &&
+                                    activeVersions.Any(stored => stored.SignedLabel.Label.Cid is null),
                                 ExpiresAt: latestActive?.SignedLabel.Label.ExpiresAt,
                                 AppliedCids: [.. activeVersions
                                     .Select(stored => stored.SignedLabel.Label.Cid?.ToString())

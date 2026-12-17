@@ -2,6 +2,7 @@
 // Licensed under the MIT License.
 
 using System.Net;
+using System.Text.Json;
 
 using idunno.AtProto;
 using idunno.AtProto.Repo;
@@ -146,6 +147,14 @@ internal sealed class LabelTargetResolver(
                     code: LabelServiceErrorCode.TargetResolutionFailed,
                     message: "The account or content lookup failed. Check the HTTP error details and retry the same request.",
                     statusCode: exception.StatusCode,
+                    exception: exception));
+        }
+        catch (JsonException exception)
+        {
+            return LabelServiceResult<LabelTarget>.Failure(
+                new(
+                    code: LabelServiceErrorCode.TargetResolutionFailed,
+                    message: "The account or content lookup returned an invalid response.",
                     exception: exception));
         }
         catch (OperationCanceledException exception) when (!token.IsCancellationRequested)

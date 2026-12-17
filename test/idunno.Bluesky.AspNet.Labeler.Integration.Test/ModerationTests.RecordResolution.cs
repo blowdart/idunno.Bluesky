@@ -309,6 +309,43 @@ public class ModerationRecordResolutionTests : ModerationTestBase
         Assert.True(handler.PostVersionReads >= 2);
     }
 
+    [Fact]
+    public async Task MalformedAppViewPostVersionResponseReturnsTargetResolutionFailure()
+    {
+        CancellationToken token = TestContext.Current.CancellationToken;
+        using LabelSigningKey key = LabelSigningKey.Generate(LabelSigningCurve.P256);
+        DeclarationHandler handler = new(key.ExportPublicKeyMultibase())
+        {
+            HistoricalPostCid = OlderPostCid,
+            MalformedPostVersionResponse = true
+        };
+        using HttpClient identity = new(handler);
+        await using TestServerBuilder fixture = await CreateAsync(
+            key: key,
+            identity: identity,
+            remoteEnabled: true,
+            ozone: true);
+        await fixture.Clock.PolicyVerificationRegistrations.Reader.ReadAsync(token);
+        await VerifyPolicyAsync(fixture);
+
+        LabelAdministrationCaller caller = (await fixture.Services.GetRequiredService<ILabelAdministrationStore>()
+            .AuthenticateLocalAsync("uid:0", token)).Result!;
+        AdministrationResponse response = await fixture.Services.GetRequiredService<AdministrationDispatcher>().DispatchAsync(
+            caller: caller,
+            command: new(
+                Method: "issueLabel",
+                OperationId: "malformed-appview-post-version",
+                Reason: "Do not classify malformed upstream data as a missing post.",
+                Target: ResolutionRecordUri,
+                Value: "spam",
+                Cid: OlderPostCid),
+            token: token);
+
+        Assert.False(response.Succeeded);
+        Assert.Equal("TargetResolutionFailed", response.Error);
+        Assert.Equal(0, (await fixture.Store.GetStateAsync(token)).IssuedThrough);
+    }
+
     [Theory]
     [InlineData("resolved")]
     [InlineData("record-not-found")]
