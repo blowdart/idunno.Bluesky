@@ -111,12 +111,13 @@ function Find-ContainerEngine
     param([string] $Selection)
 
     $candidates = if ($Selection -eq 'auto') { 'docker', 'wslc', 'podman' } else { $Selection.ToLowerInvariant() }
-    $failures = foreach ($candidate in $candidates)
+    $failures = [System.Collections.Generic.List[string]]::new()
+    foreach ($candidate in $candidates)
     {
         $command = Get-Command -Name $candidate -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
         if ($null -eq $command)
         {
-            "$candidate CLI was not found"
+            $failures.Add("$candidate CLI was not found")
             continue
         }
 
@@ -129,11 +130,11 @@ function Find-ContainerEngine
         $info = & $command.Source @infoArguments 2>&1
         if ($LASTEXITCODE -ne 0)
         {
-            "$candidate info failed: $($info -join ' ')"
+            $failures.Add("$candidate info failed: $($info -join ' ')")
         }
         elseif ($candidate -ne 'wslc' -and $info -cnotcontains 'linux')
         {
-            "$candidate did not report a Linux engine"
+            $failures.Add("$candidate did not report a Linux engine")
         }
         else
         {
