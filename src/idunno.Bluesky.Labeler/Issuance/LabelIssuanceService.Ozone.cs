@@ -82,7 +82,8 @@ public sealed partial class LabelIssuanceService
             ? LabelTarget.Record(uri, request.Subject.Cid)
             : LabelTarget.Account(request.Subject.Repository);
         LabelTargetLabelsSnapshot? versionLabels = null;
-        if (request.Subject.RecordUri is { } recordUri &&
+        if (request.Subject.Cid is null &&
+            request.Subject.RecordUri is { } recordUri &&
             request.Actions.Any(action => action.Kind == LabelOperationKind.Negate))
         {
             if (_store is not ILabelTableStore tableStore)

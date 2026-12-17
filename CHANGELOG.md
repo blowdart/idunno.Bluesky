@@ -29,6 +29,7 @@
 #### idunno.Bluesky.AspNet.Labeler
 
 * Preserve explicit-CID withdrawal scope, fence URI-wide and case withdrawals against reviewed versions, withdraw only versions captured by selected appeals, and keep batch receipts scoped to the returned label.
+* Keep CID-pinned Ozone negations on the selected version and reject URI-wide withdrawals if label history changes after an empty snapshot.
 * Keep pending appeals open while any captured label version remains active, including CID-pinned labels on URI-wide cases.
 
 ## 9.0.2 - 2026-12-11

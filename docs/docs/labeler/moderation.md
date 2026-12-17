@@ -116,10 +116,10 @@ Post labels are scoped to their signed CID, so multiple versions can have active
 labels with the same value. Xenon shows the active versions. A manual withdrawal
 without a CID and a case withdrawal remove the value across all active versions;
 a CID-pinned manual withdrawal affects only that version. Multi-version
-withdrawals validate every version against one captured store revision and
-commit atomically; a retry recovers the original receipt rather than applying a
-partial second withdrawal. Ozone-compatible negation also records an explicit
-CID-scoped negation when no active label exists.
+withdrawals use one captured store revision even when no label history exists,
+and commit atomically. A retry recovers the original receipt rather than applying
+a partial second withdrawal. A CID-pinned Ozone negation affects only the label
+on the selected version, not URI-wide labels or labels on other versions.
 
 Reason identifiers are open strings, including granular `tools.ozone.report.defs`
 reasons; recognizing those identifiers does not implement the broader Ozone APIs.

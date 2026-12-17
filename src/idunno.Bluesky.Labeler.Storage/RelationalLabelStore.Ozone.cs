@@ -101,7 +101,8 @@ internal abstract partial class RelationalLabelStore
                     }
                     observations[index] = validated.Result.CurrentLabel;
                     if (prepared.ResolvedTarget.Cid != request.Subject.Cid &&
-                        (action.Kind != LabelOperationKind.Negate || request.Subject.RecordUri is null))
+                        (action.Kind != LabelOperationKind.Negate || request.Subject.RecordUri is null ||
+                            request.Subject.Cid is not null))
                     {
                         return CaseFailure<LabelOzoneEvent>(LabelServiceErrorCode.StaleDecision, "The label scope differs from the event subject.");
                     }

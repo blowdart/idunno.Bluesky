@@ -83,8 +83,11 @@ public partial class LabelCaseDecisionTests
         Assert.Equal(2, (await fixture.Store.GetStateAsync(token)).IssuedThrough);
     }
 
-    /// <summary>Changes the policy revision once, during the first authorization, to simulate concurrent verification.</summary>
-    private sealed class RevisionBumpingAuthorizer(ILabelIssuanceAuthorizer inner, Func<Task> bump) : ILabelIssuanceAuthorizer
+    /// <summary>Runs a concurrent write once when an authorization check reaches the selected phase.</summary>
+    private sealed class RevisionBumpingAuthorizer(
+        ILabelIssuanceAuthorizer inner,
+        Func<Task> bump,
+        Func<LabelAuthorizationRequest, bool>? matches = null) : ILabelIssuanceAuthorizer
     {
         /// <summary>Gets a value indicating whether the revision change has been applied.</summary>
         public bool Bumped { get; private set; }
@@ -94,7 +97,7 @@ public partial class LabelCaseDecisionTests
             LabelAuthorizationRequest request,
             CancellationToken cancellationToken = default)
         {
-            if (!Bumped)
+            if (!Bumped && (matches?.Invoke(request) ?? true))
             {
                 Bumped = true;
                 await bump().ConfigureAwait(false);
@@ -148,7 +151,7 @@ public partial class LabelCaseDecisionTests
     [InlineData("sqlite")]
     [InlineData("postgresql")]
     [InlineData("mysql")]
-    public async Task OzoneRecordNegationUsesTheActiveVersionSnapshot(string engine)
+    public async Task OzoneRecordNegationHonorsPinnedAndUriWideScopes(string engine)
     {
         await using StoreFixture fixture = await StoreFixture.CreateModerationAsync(engine);
         CancellationToken token = TestContext.Current.CancellationToken;
@@ -164,6 +167,7 @@ public partial class LabelCaseDecisionTests
             http: http);
         AtUri uri = new($"at://{s_subject.Repository}/app.bsky.feed.post/ozone-edit");
         LabelReportSubject subject = LabelReportSubject.Record(uri, new(TargetResolutionHandler.RecordCid));
+        Cid otherCid = new("bafyreif2pall7yry6b3sh5rttgeczzmhnnemy6rtbwwsvxeceebzxtpfwu");
         LabelOzoneEventRequest issue = OzoneRequest(subject, []) with
         {
             OperationId = "ozone:record-issue",
@@ -171,10 +175,15 @@ public partial class LabelCaseDecisionTests
             Actions = [new(LabelOperationKind.Issue, "spam")]
         };
         Success(await service.ExecuteOzoneEventAsync(caller, issue, token));
-        Assert.NotNull(Success(await fixture.Store.ReadDecisionAsync(
-            LabelTarget.Record(uri, subject.Cid),
-            "spam",
-            token)).CurrentLabel);
+        await fixture.Store.AppendAsync(
+            operationId: "seed-other-ozone-version",
+            labels: [new(key.CreateLabel(
+                source: StoreFixture.s_issuer,
+                uri: uri.ToString(),
+                value: "spam",
+                creationTimestamp: active.DatabaseTime,
+                cid: otherCid))],
+            cancellationToken: token);
 
         LabelOzoneEventRequest negate = issue with
         {
@@ -190,7 +199,68 @@ public partial class LabelCaseDecisionTests
             LabelTarget.Record(uri, subject.Cid),
             "spam",
             token)).CurrentLabel!.SignedLabel.Label.IsNegationLabel);
-        Assert.Equal(2, (await fixture.Store.GetStateAsync(token)).IssuedThrough);
+        LabelTarget otherVersion = LabelTarget.Record(uri, otherCid);
+        Assert.False(Success(await fixture.Store.ReadDecisionAsync(
+            otherVersion, "spam", token)).CurrentLabel!.SignedLabel.Label.IsNegationLabel);
+
+        Success(await service.ExecuteOzoneEventAsync(caller, negate with
+        {
+            OperationId = "ozone:record-negate-all",
+            ExternalId = "record-negate-all",
+            Subject = LabelReportSubject.Record(uri)
+        }, token));
+        Assert.True(Success(await fixture.Store.ReadDecisionAsync(
+            otherVersion, "spam", token)).CurrentLabel!.SignedLabel.Label.IsNegationLabel);
+        Assert.Equal(4, (await fixture.Store.GetStateAsync(token)).IssuedThrough);
+    }
+
+    [Fact]
+    public async Task EmptyWithdrawalRejectsALabelAddedAfterTheVersionSnapshot()
+    {
+        await using StoreFixture fixture = await StoreFixture.CreateModerationAsync("sqlite");
+        CancellationToken token = TestContext.Current.CancellationToken;
+        using LabelSigningKey key = LabelSigningKey.Generate(LabelSigningCurve.P256);
+        using HttpClient http = new(new TargetResolutionHandler());
+        AtUri uri = new($"at://{s_subject.Repository}/app.bsky.feed.post/empty-withdrawal");
+        Cid cid = new(TargetResolutionHandler.RecordCid);
+        RevisionBumpingAuthorizer authorizer = new(
+            inner: new TestLabelIssuanceAuthorizer(),
+            bump: async () => await fixture.Store.AppendAsync(
+                operationId: "concurrent-pinned-label",
+                labels: [new(key.CreateLabel(
+                    source: StoreFixture.s_issuer,
+                    uri: uri.ToString(),
+                    value: "spam",
+                    creationTimestamp: fixture.DatabaseClock!.GetUtcNow(),
+                    cid: cid))],
+                cancellationToken: token),
+            matches: request => !request.IsAdmissionCheck);
+        LabelIssuanceService service = new(
+            issuer: StoreFixture.s_issuer,
+            signingKey: key,
+            store: fixture.Store,
+            authorizer: authorizer,
+            policyProvider: new TestLabelIssuancePolicyProvider(new(
+                version: "unused",
+                declaredValues: ["spam"],
+                allowAccounts: false,
+                allowRecords: false)),
+            httpClient: http,
+            timeProvider: fixture.DatabaseClock);
+        LabelOperationRequest withdrawal = LabelOperationRequest.Negate(
+            operationId: "withdraw-empty-record",
+            target: LabelTarget.Record(uri),
+            value: "spam",
+            context: new(s_subject.Repository, "Withdraw record labels."));
+
+        LabelServiceResult<LabelOperationReceipt> result = await service.ExecuteAsync(withdrawal, token);
+
+        Assert.True(authorizer.Bumped);
+        Assert.Equal(LabelServiceErrorCode.StaleDecision, result.Error!.Code);
+        Assert.Equal(LabelServiceErrorCode.OperationNotFound,
+            (await fixture.Store.GetOperationAsync(withdrawal.OperationId, token)).Error!.Code);
+        Assert.False(Success(await fixture.Store.ReadDecisionAsync(
+            LabelTarget.Record(uri, cid), "spam", token)).CurrentLabel!.SignedLabel.Label.IsNegationLabel);
     }
 
     /// <summary>Returns the unchanged public declaration while retaining normal subject identity lookups.</summary>

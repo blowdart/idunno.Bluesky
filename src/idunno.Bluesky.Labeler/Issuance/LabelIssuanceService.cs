@@ -282,44 +282,42 @@ public sealed partial class LabelIssuanceService
             StoredLabel? latest = observed.Result.LatestLabels
                 .Where(label => label.SignedLabel.Label.Value == request.Value)
                 .MaxBy(label => label.Sequence);
-            if (latest is not null)
+            if (expectedSequence is { } expected && expected != (latest?.Sequence ?? 0))
             {
-                if (expectedSequence is { } expected && expected != latest.Sequence)
-                {
-                    return Failure<LabelOperationReceipt>(
-                        LabelServiceErrorCode.StaleDecision,
-                        "The label changed since it was loaded. Load the target's labels again before submitting new changes.");
-                }
-
-                LabelOperationRequest noOp = LabelOperationRequest.Negate(
-                    operationId: request.OperationId,
-                    target: LabelTarget.Record(request.Target.RecordUri!, latest.SignedLabel.Label.Cid),
-                    value: request.Value,
-                    context: request.Context);
-                LabelServiceResult<LabelDecisionCommit> preparedNoOp = await PrepareDecisionAsync(
-                    noOp,
-                    token,
-                    expectedSequence).ConfigureAwait(false);
-                if (!preparedNoOp.Succeeded)
-                {
-                    return LabelServiceResult<LabelOperationReceipt>.Failure(preparedNoOp.Error);
-                }
-
-                if (preparedNoOp.Result.ExpectedRevision != observed.Result.Revision)
-                {
-                    return Failure<LabelOperationReceipt>(
-                        LabelServiceErrorCode.StaleDecision,
-                        "The target's label history changed. Reload it before submitting new changes.");
-                }
-
-                return await batchStore.CommitDecisionBatchAsync(
-                    request: request,
-                    expectedRevision: observed.Result.Revision,
-                    decisions: [preparedNoOp.Result],
-                    cancellationToken: token).ConfigureAwait(false);
+                return Failure<LabelOperationReceipt>(
+                    LabelServiceErrorCode.StaleDecision,
+                    "The label changed since it was loaded. Load the target's labels again before submitting new changes.");
             }
 
-            return await ExecuteSingleCoreAsync(request, token, expectedSequence).ConfigureAwait(false);
+            LabelOperationRequest noOp = latest?.SignedLabel.Label.Cid is { } cid
+                ? LabelOperationRequest.Negate(
+                    operationId: request.OperationId,
+                    target: LabelTarget.Record(request.Target.RecordUri!, cid),
+                    value: request.Value,
+                    context: request.Context)
+                : request;
+            LabelServiceResult<LabelDecisionCommit> preparedNoOp = await PrepareDecisionAsync(
+                noOp,
+                token,
+                expectedSequence).ConfigureAwait(false);
+            if (!preparedNoOp.Succeeded)
+            {
+                return LabelServiceResult<LabelOperationReceipt>.Failure(preparedNoOp.Error);
+            }
+
+            if (preparedNoOp.Result.ExpectedRevision != observed.Result.Revision)
+            {
+                return Failure<LabelOperationReceipt>(
+                    LabelServiceErrorCode.StaleDecision,
+                    "The target's label history changed. Reload it before submitting new changes.");
+            }
+
+            return await CommitRecordNegationBatchAsync(
+                store: batchStore,
+                request: request,
+                expectedRevision: observed.Result.Revision,
+                decisions: [preparedNoOp.Result],
+                token: token).ConfigureAwait(false);
         }
 
         if (expectedSequence is { } sequence && !active.Any(label => label.Sequence == sequence))
@@ -376,9 +374,25 @@ public sealed partial class LabelIssuanceService
             decisions.Add(prepared.Result);
         }
 
-        LabelServiceResult<LabelOperationReceipt> committed = await batchStore.CommitDecisionBatchAsync(
+        return await CommitRecordNegationBatchAsync(
+            store: batchStore,
             request: request,
             expectedRevision: observed.Result.Revision,
+            decisions: decisions,
+            token: token).ConfigureAwait(false);
+    }
+
+    /// <summary>Commits the fenced withdrawal and authorizes its receipt, including after an uncertain submission.</summary>
+    private async Task<LabelServiceResult<LabelOperationReceipt>> CommitRecordNegationBatchAsync(
+        ILabelDecisionBatchStore store,
+        LabelOperationRequest request,
+        long expectedRevision,
+        IReadOnlyList<LabelDecisionCommit> decisions,
+        CancellationToken token)
+    {
+        LabelServiceResult<LabelOperationReceipt> committed = await store.CommitDecisionBatchAsync(
+            request: request,
+            expectedRevision: expectedRevision,
             decisions: decisions,
             cancellationToken: token).ConfigureAwait(false);
         if (committed.Succeeded)
