@@ -113,6 +113,7 @@
 #### idunno.Bluesky.Labeler
 
 * Host-neutral label issuance and signed negation for accounts or records, with optional CID scope and expiry, authorization and policy providers, durable retries and audited no-ops.
+* Public `ILabelDecisionBatchStore` capability for custom storage providers to implement atomic URI-wide withdrawals across record versions.
 * Rejects permissioned space URIs as label record targets; label record targets must identify records in public repositories.
 * Signed-label storage and distribution contracts with immutable snapshots, ordered replay, stable cursors, operation receipts and persistence metrics.
 * Xenon reports, exact-subject cases and appeals with retained evidence, post-version comparison, assignment, escalation, temporary mutes and atomic label and report decisions. Intake never labels content automatically.

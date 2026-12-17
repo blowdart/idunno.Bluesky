@@ -144,7 +144,7 @@ internal sealed partial class AdministrationDispatcher
             return Failure(applied.Error);
         }
 
-        StoredLabel[] activeLabels = applied.Result.Labels;
+        IReadOnlyList<StoredLabel> activeLabels = applied.Result.Labels;
         List<ModerationLabelChoiceView> choices = [];
         foreach (string[] values in issuance.DeclaredValues
             .Concat(activeLabels.Select(label => label.SignedLabel.Label.Value))

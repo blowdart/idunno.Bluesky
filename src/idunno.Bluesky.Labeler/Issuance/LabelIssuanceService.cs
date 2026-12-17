@@ -212,6 +212,13 @@ public sealed partial class LabelIssuanceService
             return recovered;
         }
 
+        if (request.Target.Repository is not Did)
+        {
+            return Failure<LabelOperationReceipt>(
+                LabelServiceErrorCode.InvalidTarget,
+                "Use the account ID (DID), not a handle, when withdrawing a label.");
+        }
+
         if (_store is not ILabelDecisionBatchStore batchStore)
         {
             return Failure<LabelOperationReceipt>(
@@ -336,6 +343,20 @@ public sealed partial class LabelIssuanceService
                 target: target,
                 value: request.Value,
                 context: request.Context);
+            LabelServiceResult<LabelAuthorizationGrant> versionAdmission = await AuthorizeAsync(
+                action: LabelAuthorizationAction.Negate,
+                context: request.Context,
+                operationId: operationId,
+                requested: target,
+                resolved: null,
+                value: request.Value,
+                admission: true,
+                token: token).ConfigureAwait(false);
+            if (!versionAdmission.Succeeded)
+            {
+                return LabelServiceResult<LabelOperationReceipt>.Failure(versionAdmission.Error);
+            }
+
             LabelServiceResult<LabelDecisionCommit> prepared = await PrepareDecisionAsync(
                 action,
                 token,

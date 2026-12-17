@@ -332,6 +332,99 @@ public class LabelIssuanceServiceConformanceTests
         Assert.True((await fixture.Store.ReadDecisionAsync(targetB, "spam", token)).Result!.CurrentLabel!.SignedLabel.Label.IsNegationLabel);
     }
 
+    [Fact(Timeout = 120_000)]
+    public async Task UriWideWithdrawalChecksAdmissionForEveryExpandedVersion()
+    {
+        await using StoreFixture fixture = await StoreFixture.CreateAsync("sqlite");
+        using LabelSigningKey key = LabelSigningKey.Generate(LabelSigningCurve.P256);
+        using HttpClient httpClient = new(new TargetResolutionHandler());
+        TestLabelIssuanceAuthorizer authorizer = new();
+        LabelIssuanceService service = CreateService(
+            store: fixture.Store,
+            key: key,
+            httpClient: httpClient,
+            authorizer: authorizer,
+            policy: new TestLabelIssuancePolicyProvider(Policy()));
+        AtUri uri = new("at://did:plc:label-test-subject/app.bsky.feed.post/authorized-version-withdrawal");
+        Cid cidA = new(TargetResolutionHandler.RecordCid);
+        Cid cidB = new("bafyreif2pall7yry6b3sh5rttgeczzmhnnemy6rtbwwsvxeceebzxtpfwu");
+        CancellationToken token = TestContext.Current.CancellationToken;
+        await fixture.Store.AppendAsync(
+            operationId: "issue-authorized-cid-versions",
+            labels:
+            [
+                new(key.CreateLabel(
+                    source: StoreFixture.s_issuer,
+                    uri: uri.ToString(),
+                    value: "spam",
+                    creationTimestamp: s_instant,
+                    cid: cidA)),
+                new(key.CreateLabel(
+                    source: StoreFixture.s_issuer,
+                    uri: uri.ToString(),
+                    value: "spam",
+                    creationTimestamp: s_instant.AddMinutes(1),
+                    cid: cidB))
+            ],
+            cancellationToken: token);
+        LabelStoreState before = await fixture.Store.GetStateAsync(token);
+        LabelOperationRequest withdrawal = LabelOperationRequest.Negate(
+            operationId: "withdraw-authorized-cid-versions",
+            target: LabelTarget.Record(uri),
+            value: "spam",
+            context: Context("withdraw all versions"));
+        authorizer.Deny = request => request.Action == LabelAuthorizationAction.Negate &&
+            request.IsAdmissionCheck &&
+            request.RequestedTarget?.Cid == cidB;
+
+        LabelServiceResult<LabelOperationReceipt> result = await service.ExecuteAsync(withdrawal, token);
+
+        Assert.False(result.Succeeded);
+        Assert.Equal(LabelServiceErrorCode.Unauthorized, result.Error!.Code);
+        Assert.Contains(authorizer.Requests, request =>
+            request.IsAdmissionCheck && request.RequestedTarget?.Cid == cidB);
+        Assert.Equal(before, await fixture.Store.GetStateAsync(token));
+        foreach (Cid cid in new[] { cidA, cidB })
+        {
+            LabelDecisionSnapshot snapshot = (await fixture.Store.ReadDecisionAsync(LabelTarget.Record(uri, cid), "spam", token)).Result!;
+            Assert.False(snapshot.CurrentLabel!.SignedLabel.Label.IsNegationLabel);
+        }
+
+        authorizer.Deny = null;
+        LabelServiceResult<LabelOperationReceipt> committed = await service.ExecuteAsync(withdrawal, token);
+        Assert.True(committed.Succeeded, committed.Error?.Message);
+        foreach (Cid cid in new[] { cidA, cidB })
+        {
+            LabelDecisionSnapshot snapshot = (await fixture.Store.ReadDecisionAsync(LabelTarget.Record(uri, cid), "spam", token)).Result!;
+            Assert.True(snapshot.CurrentLabel!.SignedLabel.Label.IsNegationLabel);
+        }
+    }
+
+    [Fact(Timeout = 120_000)]
+    public async Task HandleBasedUriWideWithdrawalReturnsInvalidTargetBeforeReadingSnapshot()
+    {
+        await using StoreFixture fixture = await StoreFixture.CreateAsync("sqlite");
+        using LabelSigningKey key = LabelSigningKey.Generate(LabelSigningCurve.P256);
+        using HttpClient httpClient = new(new TargetResolutionHandler());
+        LabelIssuanceService service = CreateService(
+            store: fixture.Store,
+            key: key,
+            httpClient: httpClient,
+            authorizer: new TestLabelIssuanceAuthorizer(),
+            policy: new TestLabelIssuancePolicyProvider(Policy()));
+
+        LabelServiceResult<LabelOperationReceipt> result = await service.ExecuteAsync(
+            LabelOperationRequest.Negate(
+                operationId: "withdraw-handle-uri",
+                target: LabelTarget.Record(new AtUri("at://alice.test/app.bsky.feed.post/post-key")),
+                value: "spam",
+                context: Context("withdraw handle URI")),
+            TestContext.Current.CancellationToken);
+
+        Assert.False(result.Succeeded);
+        Assert.Equal(LabelServiceErrorCode.InvalidTarget, result.Error!.Code);
+    }
+
     [Theory(Timeout = 120_000)]
     [InlineData("sqlite")]
     [InlineData("postgresql")]

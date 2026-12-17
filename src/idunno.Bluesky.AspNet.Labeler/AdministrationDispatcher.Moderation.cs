@@ -162,7 +162,7 @@ internal sealed partial class AdministrationDispatcher
                             OtherVersion: false,
                             ExpiresAt: label.SignedLabel.Label.ExpiresAt))];
                     }
-                    StoredLabel[] choiceLabels = targetLabels.Result.Labels;
+                    IReadOnlyList<StoredLabel> choiceLabels = targetLabels.Result.Labels;
                     List<ModerationLabelChoiceView> choices = [];
                     foreach (string[] values in definition.Issuance.DeclaredValues
                         .Concat(choiceLabels.Select(label => label.SignedLabel.Label.Value))
