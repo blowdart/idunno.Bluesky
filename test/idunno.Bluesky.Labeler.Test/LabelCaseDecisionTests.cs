@@ -575,6 +575,72 @@ public partial class LabelCaseDecisionTests
     [InlineData("sqlite")]
     [InlineData("postgresql")]
     [InlineData("mysql")]
+    public async Task ExpandedRecordWithdrawalChecksAdmissionBeforePreparingEveryVersion(string engine)
+    {
+        await using StoreFixture fixture = await StoreFixture.CreateModerationAsync(engine);
+        CancellationToken token = TestContext.Current.CancellationToken;
+        using LabelSigningKey key = LabelSigningKey.Generate(LabelSigningCurve.P256);
+        using HttpClient http = new(new TargetResolutionHandler());
+        LabelAdministrationCaller caller = await LabelPolicyStoreTests.BootstrapAsync(fixture);
+        LabelPolicyState active = await LabelPolicyStoreTests.ActivateAsync((ILabelPolicyStore)fixture.Store, caller, token);
+        int admissionChecks = 0;
+        TestLabelIssuanceAuthorizer authorizer = new()
+        {
+            Deny = request => request.IsAdmissionCheck && ++admissionChecks == 2
+        };
+        LabelIssuanceService service = Service(fixture, caller, active, key, http, authorizer: authorizer);
+        AtUri uri = new($"at://{s_subject.Repository}/app.bsky.feed.post/denied-case-withdrawal");
+        Cid firstCid = new(TargetResolutionHandler.RecordCid);
+        Cid secondCid = new("bafyreif2pall7yry6b3sh5rttgeczzmhnnemy6rtbwwsvxeceebzxtpfwu");
+        LabelTarget target = LabelTarget.Record(uri, firstCid);
+        await fixture.Store.AppendAsync(
+            operationId: "denied-case-withdrawal-label",
+            labels:
+            [
+                new(key.CreateLabel(
+                    source: StoreFixture.s_issuer,
+                    uri: uri.ToString(),
+                    value: "spam",
+                    creationTimestamp: active.DatabaseTime,
+                    cid: firstCid)),
+                new(key.CreateLabel(
+                    source: StoreFixture.s_issuer,
+                    uri: uri.ToString(),
+                    value: "spam",
+                    creationTimestamp: active.DatabaseTime.AddSeconds(1),
+                    cid: secondCid))
+            ],
+            cancellationToken: token);
+        long sequence = Success(await fixture.Store.ReadDecisionAsync(target, "spam", token)).CurrentLabel!.Sequence;
+        LabelModerationCase moderationCase = Success(await ((ILabelModerationStore)fixture.Store).ChangeCaseAsync(
+            caller,
+            new(
+                operationId: "open-denied-case-withdrawal",
+                subject: LabelReportSubject.Record(uri, firstCid),
+                action: LabelCaseAction.Open,
+                reason: "Review the reported version."),
+            token)).Case;
+        LabelCaseDecision decision = Decision(
+            moderationCase,
+            [new(LabelOperationKind.Negate, "spam", expectedLabelSequence: sequence)],
+            operation: "denied-expanded-case-withdrawal");
+        LabelStoreState before = await fixture.Store.GetStateAsync(token);
+
+        LabelServiceResult<LabelCaseDecisionReceipt> result = await service.ExecuteCaseDecisionAsync(caller, decision, token);
+
+        Assert.False(result.Succeeded);
+        Assert.Equal(LabelServiceErrorCode.Unauthorized, result.Error!.Code);
+        Assert.Equal(2, authorizer.Requests.Count(request => request.IsAdmissionCheck));
+        Assert.Equal(before, await fixture.Store.GetStateAsync(token));
+        Assert.Equal(LabelCaseStatus.Open, Success(await ((ILabelModerationStore)fixture.Store)
+            .GetCaseAsync(caller, moderationCase.Id, token)).Status);
+        Assert.False(Success(await fixture.Store.ReadDecisionAsync(target, "spam", token)).CurrentLabel!.SignedLabel.Label.IsNegationLabel);
+    }
+
+    [Theory]
+    [InlineData("sqlite")]
+    [InlineData("postgresql")]
+    [InlineData("mysql")]
     public async Task ObservedVersionBaselinePreventsManualAndCaseWithdrawalOfUnseenLabels(string engine)
     {
         await using StoreFixture fixture = await StoreFixture.CreateModerationAsync(engine);
@@ -846,11 +912,12 @@ public partial class LabelCaseDecisionTests
         LabelPolicyState active,
         LabelSigningKey key,
         HttpClient http,
-        TestLabelIssuancePolicyProvider? policy = null) => new(
+        TestLabelIssuancePolicyProvider? policy = null,
+        ILabelIssuanceAuthorizer? authorizer = null) => new(
             issuer: StoreFixture.s_issuer,
             signingKey: key,
             store: fixture.Store,
-            authorizer: new LabelTeamAuthorizer((ILabelAdministrationStore)fixture.Store, caller),
+            authorizer: authorizer ?? new LabelTeamAuthorizer((ILabelAdministrationStore)fixture.Store, caller),
             policyProvider: policy ?? new(active.Policy!.Issuance),
             httpClient: http,
             timeProvider: fixture.DatabaseClock!);

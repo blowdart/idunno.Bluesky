@@ -131,29 +131,20 @@ internal sealed partial class AdministrationDispatcher
                         return new(false, "UnsupportedTable", "This database implementation does not support current labels.");
                     }
 
-                    CoreLabeler.LabelServiceResult<StoredLabel[]> applied = await labelReader.ReadSubjectLabelsAsync(caller, subject, token).ConfigureAwait(false);
-                    if (!applied.Succeeded)
+                    CoreLabeler.LabelTarget target = subject.RecordUri is { } subjectUri
+                        ? CoreLabeler.LabelTarget.Record(subjectUri, subject.Cid)
+                        : CoreLabeler.LabelTarget.Account(subject.Repository);
+                    CoreLabeler.LabelServiceResult<LabelTargetLabelsSnapshot> targetLabels = await labelReader.ReadTargetLabelsSnapshotAsync(
+                        caller,
+                        target,
+                        token).ConfigureAwait(false);
+                    if (!targetLabels.Succeeded)
                     {
-                        return Failure(applied.Error);
+                        return Failure(targetLabels.Error);
                     }
 
-                    LabelTargetLabelsSnapshot? recordVersions = null;
-                    if (subject.RecordUri is { } versionedUri)
-                    {
-                        CoreLabeler.LabelServiceResult<LabelTargetLabelsSnapshot> versions = await labelReader.ReadTargetLabelsSnapshotAsync(
-                            caller,
-                            CoreLabeler.LabelTarget.Record(versionedUri, cid: null),
-                            token).ConfigureAwait(false);
-                        if (!versions.Succeeded)
-                        {
-                            return Failure(versions.Error);
-                        }
-
-                        recordVersions = versions.Result;
-                    }
-
-                    string[] accountLabels = [];
-                    ModerationLabelChoiceView[] accountLabelChoices = [];
+                    string[] accountLabels;
+                    ModerationLabelChoiceView[] accountLabelChoices;
                     if (subject.RecordUri is not null)
                     {
                         CoreLabeler.LabelServiceResult<StoredLabel[]> account = await labelReader.ReadSubjectLabelsAsync(
@@ -171,32 +162,37 @@ internal sealed partial class AdministrationDispatcher
                             OtherVersion: false,
                             ExpiresAt: label.SignedLabel.Label.ExpiresAt))];
                     }
+                    else
+                    {
+                        accountLabels = [.. targetLabels.Result.Labels
+                            .Select(label => label.SignedLabel.Label.Value)
+                            .Order(StringComparer.Ordinal)];
+                        accountLabelChoices = [.. targetLabels.Result.Labels.Select(label => new ModerationLabelChoiceView(
+                            Value: label.SignedLabel.Label.Value,
+                            Applied: true,
+                            Sequence: label.Sequence,
+                            OtherVersion: false,
+                            ExpiresAt: label.SignedLabel.Label.ExpiresAt))];
+                    }
 
-                    CoreLabeler.LabelTarget target = subject.RecordUri is { } subjectUri
-                        ? CoreLabeler.LabelTarget.Record(subjectUri, subject.Cid)
-                        : CoreLabeler.LabelTarget.Account(subject.Repository);
-                    StoredLabel[] choiceLabels = recordVersions?.Labels ?? applied.Result;
+                    StoredLabel[] choiceLabels = targetLabels.Result.Labels;
                     List<ModerationLabelChoiceView> choices = [];
                     foreach (string[] values in definition.Issuance.DeclaredValues
                         .Concat(choiceLabels.Select(label => label.SignedLabel.Label.Value))
                         .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).Chunk(400))
                     {
-                        IReadOnlyList<CoreLabeler.LabelServiceResult<LabelDecisionSnapshot>> snapshots = await store.ReadDecisionBatchAsync(
-                            [.. values.Select(value => (target, value))], token).ConfigureAwait(false);
                         for (int index = 0; index < values.Length; index++)
                         {
-                            CoreLabeler.LabelServiceResult<LabelDecisionSnapshot> snapshot = snapshots[index];
-                            if (!snapshot.Succeeded)
-                            {
-                                return Failure(snapshot.Error);
-                            }
-
-                            StoredLabel? current = snapshot.Result.CurrentLabel;
+                            string value = values[index];
+                            StoredLabel? current = targetLabels.Result.LatestLabels
+                                .Where(label => label.SignedLabel.Label.Value == value &&
+                                    label.SignedLabel.Label.Cid == target.Cid)
+                                .MaxBy(label => label.Sequence);
                             StoredLabel[] activeVersions = [.. choiceLabels
-                                .Where(stored => stored.SignedLabel.Label.Value == values[index])];
+                                .Where(stored => stored.SignedLabel.Label.Value == value)];
                             StoredLabel? latestActive = activeVersions.MaxBy(stored => stored.Sequence);
                             choices.Add(new(
-                                Value: values[index],
+                                Value: value,
                                 Applied: activeVersions.Length > 0,
                                 Sequence: latestActive?.Sequence ?? current?.Sequence ?? 0,
                                 OtherVersion: subject.Cid is not null && activeVersions.Any(stored =>

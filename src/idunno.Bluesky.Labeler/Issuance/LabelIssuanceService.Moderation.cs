@@ -287,9 +287,24 @@ public sealed partial class LabelIssuanceService
                         string versionOperationId = versionIndex == 0
                             ? request.ActionOperationId(index)
                             : LabelDecisionOperationIds.ForVersion(request.ActionOperationId(index), version.SignedLabel.Label.Cid, version.Sequence);
+                        LabelTarget versionTarget = LabelTarget.Record(recordUri, version.SignedLabel.Label.Cid);
+                        LabelServiceResult<LabelAuthorizationGrant> versionAdmission = await AuthorizeAsync(
+                            action: LabelAuthorizationAction.Negate,
+                            context: context,
+                            operationId: versionOperationId,
+                            requested: versionTarget,
+                            resolved: null,
+                            value: action.Value,
+                            admission: true,
+                            token: token).ConfigureAwait(false);
+                        if (!versionAdmission.Succeeded)
+                        {
+                            return LabelServiceResult<LabelCaseDecisionReceipt>.Failure(versionAdmission.Error);
+                        }
+
                         LabelOperationRequest versionRequest = LabelOperationRequest.Negate(
                             operationId: versionOperationId,
-                            target: LabelTarget.Record(recordUri, version.SignedLabel.Label.Cid),
+                            target: versionTarget,
                             value: action.Value,
                             context: context);
                         LabelServiceResult<LabelDecisionCommit> versionPrepared = await PrepareDecisionAsync(

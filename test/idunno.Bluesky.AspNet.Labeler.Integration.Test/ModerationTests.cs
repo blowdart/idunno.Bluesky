@@ -44,6 +44,101 @@ public abstract partial class ModerationTestBase
 public class ModerationTests : ModerationTestBase
 {
     [Theory]
+    [InlineData("account", 3)]
+    [InlineData("record", 4)]
+    public async Task CaseLabelChoicesUseOneSnapshotForDisplayedAndRequestedSequence(string kind, int replacementCommit)
+    {
+        CancellationToken token = TestContext.Current.CancellationToken;
+        using LabelSigningKey key = LabelSigningKey.Generate(LabelSigningCurve.P256);
+        using HttpClient identity = new(new DeclarationHandler(key.ExportPublicKeyMultibase()));
+        await using TestServerBuilder fixture = await CreateAsync(
+            key: key,
+            identity: identity,
+            controlDatabaseTime: true);
+        await VerifyPolicyAsync(fixture);
+        ILabelAdministrationStore team = fixture.Services.GetRequiredService<ILabelAdministrationStore>();
+        LabelAdministrationCaller caller = (await team.AuthenticateLocalAsync("uid:0", token)).Result!;
+        ILabelModerationStore cases = fixture.Services.GetRequiredService<ILabelModerationStore>();
+        Did did = new("did:plc:subject");
+        AtUri record = new("at://did:plc:subject/app.bsky.feed.post/case-label-snapshot");
+        Cid cid = new(Cid);
+        bool recordSubject = kind == "record";
+        LabelReportSubject subject = recordSubject
+            ? LabelReportSubject.Record(record, cid)
+            : LabelReportSubject.Account(did);
+        LabelTarget target = recordSubject ? LabelTarget.Record(record, cid) : LabelTarget.Account(did);
+        string uri = recordSubject ? record.ToString() : did.Value;
+        Cid? labelCid = recordSubject ? cid : null;
+        DateTimeOffset now = fixture.DatabaseClock.GetUtcNow();
+        await fixture.Store.AppendAsync(
+            operationId: "case-label-snapshot-original",
+            labels: [new(key.CreateLabel(
+                source: TestServerBuilder.s_issuer,
+                uri: uri,
+                value: "spam",
+                creationTimestamp: now,
+                cid: labelCid))],
+            cancellationToken: token);
+        LabelCaseReceipt opened = Assert.IsType<LabelCaseReceipt>((
+            await cases.ChangeCaseAsync(
+                caller: caller,
+                change: new(
+                    operationId: "open-case-label-snapshot",
+                    subject: subject,
+                    action: LabelCaseAction.Open,
+                    reason: "Inspect the reported record."),
+                cancellationToken: token)).Result);
+        SqliteLabelStore store = (SqliteLabelStore)fixture.Store;
+        int transactions = 0;
+        bool replacementWritten = false;
+        store.AfterCommitAsync = async (_, _) =>
+        {
+            if (++transactions == replacementCommit)
+            {
+                store.AfterCommitAsync = null;
+                await fixture.Store.AppendAsync(
+                    operationId: "case-label-snapshot-replacement",
+                    labels: [new(key.CreateLabel(
+                        source: TestServerBuilder.s_issuer,
+                        uri: uri,
+                        value: "spam",
+                        creationTimestamp: now.AddSeconds(1),
+                        cid: labelCid))],
+                    cancellationToken: token);
+                replacementWritten = true;
+            }
+        };
+
+        AdministrationResponse response;
+        try
+        {
+            response = await fixture.Services.GetRequiredService<AdministrationDispatcher>().DispatchAsync(
+                caller,
+                new(
+                    Method: "getCaseLabels",
+                    Reason: "Inspect the case label snapshot.",
+                    Moderation: new(CaseId: opened.Case.Id)),
+                token);
+        }
+        finally
+        {
+            store.AfterCommitAsync = null;
+        }
+
+        Assert.True(replacementWritten);
+        Assert.True(response.Succeeded, response.Message);
+        ModerationLabelChoiceView choice = Assert.Single(response.Moderation!.LabelChoices!);
+        Assert.True(choice.Applied);
+        Assert.Equal(1, choice.Sequence);
+        Assert.Equal(1, Assert.Single(choice.AppliedVersions!).Sequence);
+        LabelDecisionSnapshot latest = (await fixture.Store.ReadDecisionAsync(
+            target,
+            "spam",
+            token)).Result!;
+        Assert.Equal(2, latest.CurrentLabel!.Sequence);
+    }
+
+    [Theory]
     [InlineData("at://not a did/app.bsky.feed.post/1")]
     [InlineData("at://did:plc:x/bad..nsid/1")]
     [InlineData("at://did:plc:x/app.bsky.feed.post/bad key!")]
