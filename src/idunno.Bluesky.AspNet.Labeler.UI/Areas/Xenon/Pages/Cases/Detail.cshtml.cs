@@ -479,10 +479,9 @@ public sealed class DetailModel : PageModel
             selectedAppeal = appealResponse.Moderation?.Appeals?.SingleOrDefault();
             if (!appealResponse.Succeeded ||
                 selectedAppeal is null ||
-                selectedAppeal.CaseId != Id ||
-                selectedAppeal.Status != nameof(LabelAppealStatus.Pending))
+                selectedAppeal.CaseId != Id)
             {
-                ViewData["Error"] = "This appeal is unavailable or no longer pending.";
+                ViewData["Error"] = "This appeal is unavailable for this case.";
                 return await ReloadDecisionAsync(snapshot, form).ConfigureAwait(false);
             }
 

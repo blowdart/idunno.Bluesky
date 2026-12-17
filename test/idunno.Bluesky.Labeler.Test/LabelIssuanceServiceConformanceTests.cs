@@ -5,6 +5,7 @@ using System.Text.Json;
 
 using idunno.AtProto;
 using idunno.AtProto.Labels;
+using idunno.Bluesky.Labeler.Administration;
 using idunno.Bluesky.Labeler.Issuance;
 using idunno.Bluesky.Labeler.Storage;
 
@@ -398,6 +399,20 @@ public class LabelIssuanceServiceConformanceTests
             LabelDecisionSnapshot snapshot = (await fixture.Store.ReadDecisionAsync(LabelTarget.Record(uri, cid), "spam", token)).Result!;
             Assert.True(snapshot.CurrentLabel!.SignedLabel.Label.IsNegationLabel);
         }
+
+        LabelTargetLabelsSnapshot snapshotAfterWithdrawal = (await ((ILabelDecisionBatchStore)fixture.Store)
+            .ReadTargetLabelsSnapshotAsync(withdrawal.Target, token)).Result!;
+        Cid latestCid = Assert.IsType<Cid>(snapshotAfterWithdrawal.LatestLabels.MaxBy(label => label.Sequence)!.SignedLabel.Label.Cid);
+        LabelOperationRequest noOp = LabelOperationRequest.Negate(
+            operationId: "withdraw-inactive-cid-versions",
+            target: withdrawal.Target,
+            value: withdrawal.Value,
+            context: withdrawal.Context);
+        authorizer.Deny = request => request.IsAdmissionCheck && request.RequestedTarget?.Cid == latestCid;
+
+        Assert.Equal(LabelServiceErrorCode.Unauthorized, (await service.ExecuteAsync(noOp, token)).Error!.Code);
+        Assert.Equal(LabelServiceErrorCode.OperationNotFound,
+            (await fixture.Store.GetOperationAsync(noOp.OperationId, token)).Error!.Code);
     }
 
     [Fact(Timeout = 120_000)]

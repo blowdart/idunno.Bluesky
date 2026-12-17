@@ -30,7 +30,12 @@
 
 * Preserve explicit-CID withdrawal scope, fence URI-wide and case withdrawals against reviewed versions, withdraw only versions captured by selected appeals, and keep batch receipts scoped to the returned label.
 * Keep CID-pinned Ozone negations on the selected version and reject URI-wide withdrawals if label history changes after an empty snapshot.
+* Require CID admission checks for URI-wide withdrawal no-ops that use a stored version.
 * Keep pending appeals open while any captured label version remains active, including CID-pinned labels on URI-wide cases.
+
+#### idunno.Bluesky.AspNet.Labeler.UI
+
+* Recover the saved decision when a moderator retries an unchanged Xenon appeal submission after it was resolved.
 
 ## 9.0.2 - 2026-12-11
 

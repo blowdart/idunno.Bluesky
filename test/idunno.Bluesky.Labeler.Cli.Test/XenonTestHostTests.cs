@@ -2985,6 +2985,11 @@ public partial class XenonTestHostTests
         LabelAppeal resolvedAppeal = Xenon.TestHost.SeedData.Require(await appeals.GetAppealAsync(caller, appeal.Id, token));
         Assert.Equal(LabelAppealStatus.Withdrawn, resolvedAppeal.Status);
         Assert.Equal("No reason provided.", resolvedAppeal.ResolutionReason);
+        using HttpRequestMessage retry = new(HttpMethod.Post, "/Xenon/Cases/Detail/1?handler=Decide");
+        retry.Headers.Add("X-Test-Authenticated", "true");
+        retry.Content = new FormUrlEncodedContent(form);
+        using HttpResponseMessage recovered = await client.SendAsync(retry, token);
+        Assert.True(recovered.StatusCode == HttpStatusCode.Redirect, await recovered.Content.ReadAsStringAsync(token));
         Assert.Equal(sequence + 1, (await store.GetStateAsync(token)).IssuedThrough);
         ILabelModerationStore cases = services.GetRequiredService<ILabelModerationStore>();
         LabelModerationCase closedCase = Xenon.TestHost.SeedData.Require(await cases.GetCaseAsync(caller, 1, token));

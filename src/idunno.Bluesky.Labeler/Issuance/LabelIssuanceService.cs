@@ -296,6 +296,15 @@ public sealed partial class LabelIssuanceService
                     value: request.Value,
                     context: request.Context)
                 : request;
+            if (noOp.Target.Cid is not null)
+            {
+                LabelServiceResult<LabelAuthorizationGrant> versionAdmission = await AuthorizeWithdrawalVersionAsync(noOp, token).ConfigureAwait(false);
+                if (!versionAdmission.Succeeded)
+                {
+                    return LabelServiceResult<LabelOperationReceipt>.Failure(versionAdmission.Error);
+                }
+            }
+
             LabelServiceResult<LabelDecisionCommit> preparedNoOp = await PrepareDecisionAsync(
                 noOp,
                 token,
@@ -341,15 +350,7 @@ public sealed partial class LabelIssuanceService
                 target: target,
                 value: request.Value,
                 context: request.Context);
-            LabelServiceResult<LabelAuthorizationGrant> versionAdmission = await AuthorizeAsync(
-                action: LabelAuthorizationAction.Negate,
-                context: request.Context,
-                operationId: operationId,
-                requested: target,
-                resolved: null,
-                value: request.Value,
-                admission: true,
-                token: token).ConfigureAwait(false);
+            LabelServiceResult<LabelAuthorizationGrant> versionAdmission = await AuthorizeWithdrawalVersionAsync(action, token).ConfigureAwait(false);
             if (!versionAdmission.Succeeded)
             {
                 return LabelServiceResult<LabelOperationReceipt>.Failure(versionAdmission.Error);
@@ -381,6 +382,20 @@ public sealed partial class LabelIssuanceService
             decisions: decisions,
             token: token).ConfigureAwait(false);
     }
+
+    /// <summary>Checks admission for a withdrawal action derived from the version snapshot.</summary>
+    private Task<LabelServiceResult<LabelAuthorizationGrant>> AuthorizeWithdrawalVersionAsync(
+        LabelOperationRequest request,
+        CancellationToken token) =>
+        AuthorizeAsync(
+            action: LabelAuthorizationAction.Negate,
+            context: request.Context,
+            operationId: request.OperationId,
+            requested: request.Target,
+            resolved: null,
+            value: request.Value,
+            admission: true,
+            token: token);
 
     /// <summary>Commits the fenced withdrawal and authorizes its receipt, including after an uncertain submission.</summary>
     private async Task<LabelServiceResult<LabelOperationReceipt>> CommitRecordNegationBatchAsync(
