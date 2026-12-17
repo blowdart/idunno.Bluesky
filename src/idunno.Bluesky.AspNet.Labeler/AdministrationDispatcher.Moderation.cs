@@ -143,8 +143,8 @@ internal sealed partial class AdministrationDispatcher
                         return Failure(targetLabels.Error);
                     }
 
-                    string[] accountLabels;
-                    ModerationLabelChoiceView[] accountLabelChoices;
+                    string[] accountLabels = [];
+                    ModerationLabelChoiceView[] accountLabelChoices = [];
                     if (subject.RecordUri is not null)
                     {
                         CoreLabeler.LabelServiceResult<StoredLabel[]> account = await labelReader.ReadSubjectLabelsAsync(
@@ -162,19 +162,6 @@ internal sealed partial class AdministrationDispatcher
                             OtherVersion: false,
                             ExpiresAt: label.SignedLabel.Label.ExpiresAt))];
                     }
-                    else
-                    {
-                        accountLabels = [.. targetLabels.Result.Labels
-                            .Select(label => label.SignedLabel.Label.Value)
-                            .Order(StringComparer.Ordinal)];
-                        accountLabelChoices = [.. targetLabels.Result.Labels.Select(label => new ModerationLabelChoiceView(
-                            Value: label.SignedLabel.Label.Value,
-                            Applied: true,
-                            Sequence: label.Sequence,
-                            OtherVersion: false,
-                            ExpiresAt: label.SignedLabel.Label.ExpiresAt))];
-                    }
-
                     StoredLabel[] choiceLabels = targetLabels.Result.Labels;
                     List<ModerationLabelChoiceView> choices = [];
                     foreach (string[] values in definition.Issuance.DeclaredValues

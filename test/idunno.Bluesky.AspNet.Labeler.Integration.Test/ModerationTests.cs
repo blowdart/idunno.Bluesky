@@ -44,7 +44,7 @@ public abstract partial class ModerationTestBase
 public class ModerationTests : ModerationTestBase
 {
     [Theory]
-    [InlineData("account", 3)]
+    [InlineData("account", 0)]
     [InlineData("record", 4)]
     public async Task CaseLabelChoicesUseOneSnapshotForDisplayedAndRequestedSequence(string kind, int replacementCommit)
     {
@@ -91,23 +91,26 @@ public class ModerationTests : ModerationTestBase
         SqliteLabelStore store = (SqliteLabelStore)fixture.Store;
         int transactions = 0;
         bool replacementWritten = false;
-        store.AfterCommitAsync = async (_, _) =>
+        if (replacementCommit > 0)
         {
-            if (++transactions == replacementCommit)
+            store.AfterCommitAsync = async (_, _) =>
             {
-                store.AfterCommitAsync = null;
-                await fixture.Store.AppendAsync(
-                    operationId: "case-label-snapshot-replacement",
-                    labels: [new(key.CreateLabel(
-                        source: TestServerBuilder.s_issuer,
-                        uri: uri,
-                        value: "spam",
-                        creationTimestamp: now.AddSeconds(1),
-                        cid: labelCid))],
-                    cancellationToken: token);
-                replacementWritten = true;
-            }
-        };
+                if (++transactions == replacementCommit)
+                {
+                    store.AfterCommitAsync = null;
+                    await fixture.Store.AppendAsync(
+                        operationId: "case-label-snapshot-replacement",
+                        labels: [new(key.CreateLabel(
+                            source: TestServerBuilder.s_issuer,
+                            uri: uri,
+                            value: "spam",
+                            creationTimestamp: now.AddSeconds(1),
+                            cid: labelCid))],
+                        cancellationToken: token);
+                    replacementWritten = true;
+                }
+            };
+        }
 
         AdministrationResponse response;
         try
@@ -125,17 +128,23 @@ public class ModerationTests : ModerationTestBase
             store.AfterCommitAsync = null;
         }
 
-        Assert.True(replacementWritten);
+        Assert.Equal(replacementCommit > 0, replacementWritten);
         Assert.True(response.Succeeded, response.Message);
         ModerationLabelChoiceView choice = Assert.Single(response.Moderation!.LabelChoices!);
         Assert.True(choice.Applied);
         Assert.Equal(1, choice.Sequence);
         Assert.Equal(1, Assert.Single(choice.AppliedVersions!).Sequence);
+        if (!recordSubject)
+        {
+            Assert.Empty(response.Moderation.AccountLabels!);
+            Assert.Empty(response.Moderation.AccountLabelChoices!);
+        }
+
         LabelDecisionSnapshot latest = (await fixture.Store.ReadDecisionAsync(
             target,
             "spam",
             token)).Result!;
-        Assert.Equal(2, latest.CurrentLabel!.Sequence);
+        Assert.Equal(replacementWritten ? 2 : 1, latest.CurrentLabel!.Sequence);
     }
 
     [Theory]

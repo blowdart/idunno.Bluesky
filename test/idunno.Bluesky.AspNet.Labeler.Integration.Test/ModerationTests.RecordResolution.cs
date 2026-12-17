@@ -26,6 +26,43 @@ public class ModerationRecordResolutionTests : ModerationTestBase
          "subject":{"$type":"com.atproto.admin.defs#repoRef","did":"at://did:plc:reporter/app.bsky.feed.post/3loqo3h6jbb2g"}}
         """;
 
+    [Theory]
+    [InlineData("{")]
+    [InlineData("[]")]
+    public async Task InvalidAppViewErrorBodiesReturnAnHttpFailure(string body)
+    {
+        CancellationToken token = TestContext.Current.CancellationToken;
+        using HttpClient httpClient = new(new FixedResponseHandler(HttpStatusCode.BadGateway, body));
+
+        HttpRequestException exception = await Assert.ThrowsAsync<HttpRequestException>(() =>
+            idunno.Bluesky.AspNet.Labeler.ModerationPostVersions.FindAsync(
+                httpClient,
+                new AtUri(ResolutionRecordUri),
+                new Cid(OlderPostCid),
+                token));
+
+        Assert.Equal(HttpStatusCode.BadGateway, exception.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("NotFound")]
+    [InlineData("RecordNotFound")]
+    public async Task AppViewMissingRecordErrorCodesRemainMappedToNoHistory(string errorCode)
+    {
+        CancellationToken token = TestContext.Current.CancellationToken;
+        using HttpClient httpClient = new(new FixedResponseHandler(
+            HttpStatusCode.BadRequest,
+            $$"""{"error":"{{errorCode}}"}"""));
+
+        HistoricalPostVersion? result = await idunno.Bluesky.AspNet.Labeler.ModerationPostVersions.FindAsync(
+            httpClient,
+            new AtUri(ResolutionRecordUri),
+            new Cid(OlderPostCid),
+            token);
+
+        Assert.Null(result);
+    }
+
     [Fact]
     public async Task ManualWithdrawalNegatesEveryActivePostVersionAndRecoversOneReceipt()
     {
@@ -589,5 +626,21 @@ public class ModerationRecordResolutionTests : ModerationTestBase
             .GetCaseAsync(caller, firstReport.CaseId, token)).Result!;
         Assert.Null(moderationCase.Subject.Cid);
         Assert.Equal(LabelCaseStatus.Resolved, moderationCase.Status);
+    }
+
+    /// <summary>Returns a fixed response body for direct AppView lookup tests.</summary>
+    private sealed class FixedResponseHandler(HttpStatusCode statusCode, string body) : HttpMessageHandler
+    {
+        /// <summary>Creates the configured response for the requested history lookup.</summary>
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult(new HttpResponseMessage(statusCode)
+            {
+                Content = new StringContent(body)
+            });
+        }
     }
 }

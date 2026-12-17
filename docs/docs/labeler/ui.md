@@ -61,8 +61,9 @@ screens. **Open current version of post on Bluesky** opens the live post.
 The reported and current CIDs are shown together under **Technical details**,
 along with AppView metadata.
 Labels pinned to multiple post versions display
-their CIDs; a withdrawal removes the selected value from every active version in
-one atomic decision. Case report choices and history use the same terminology. UI errors and
+their CIDs; a URI-wide manual withdrawal or case withdrawal removes the selected
+value from every active version in one atomic decision, while a CID-pinned manual
+withdrawal affects only that version. Case report choices and history use the same terminology. UI errors and
 confirmations explain the next action without changing confirmation requirements.
 Uncertain-result messages preserve instructions to retry unchanged requests with
 their original tracking IDs; completed account writes and withdrawals are not

@@ -18,7 +18,7 @@
 #### idunno.Bluesky.AspNet.Labeler
 
 * Verify historical post CIDs through AppView history for moderation and Ozone record inspection.
-* Withdraw manual and case labels atomically across every active version of a post.
+* Support atomic URI-wide and case withdrawals across post versions while preserving explicit-CID scope.
 
 #### idunno.Bluesky.AspNet.Labeler.UI
 

@@ -134,9 +134,11 @@ public sealed partial class LabelIssuanceService
     /// <param name="request">The immutable decision and operation identity.</param>
     /// <param name="expectedSequence">The exact observed sequence for this label value.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
-    /// <param name="expectedLabelSequences">The observed active version sequences, when the caller captured a version-set baseline.</param>
+    /// <param name="expectedLabelSequences">The active version sequences captured for a URI-wide record withdrawal.</param>
     /// <returns>The original or newly committed receipt, or a stale-decision failure.</returns>
-    /// <remarks><para>Receipt recovery precedes baseline checks. When supplied, the version set must match before a multi-version withdrawal is expanded.</para></remarks>
+    /// <remarks><para>Receipt recovery precedes baseline checks. A URI-wide record withdrawal requires this
+    /// baseline and rejects it if the active version set changed. An unobserved request reads the current
+    /// version set before preparing the withdrawal.</para></remarks>
     internal async Task<LabelServiceResult<LabelOperationReceipt>> ExecuteObservedAsync(
         LabelOperationRequest request,
         long expectedSequence,
@@ -162,9 +164,7 @@ public sealed partial class LabelIssuanceService
     {
         if (request.Kind == LabelOperationKind.Negate &&
             request.Target.RecordUri is not null &&
-            request.Target.Cid is null &&
-            _store is ILabelTableStore &&
-            _store is ILabelDecisionBatchStore)
+            request.Target.Cid is null)
         {
             return await ExecuteRecordNegationAcrossVersionsAsync(
                 request,
@@ -214,14 +214,29 @@ public sealed partial class LabelIssuanceService
 
         if (_store is not ILabelDecisionBatchStore batchStore)
         {
-            return await ExecuteSingleCoreAsync(request, token, expectedSequence).ConfigureAwait(false);
+            return Failure<LabelOperationReceipt>(
+                LabelServiceErrorCode.StorageUnavailable,
+                "URI-wide record withdrawals require version-aware batch storage.");
         }
 
         LabelTarget allVersions = LabelTarget.Record(request.Target.RecordUri!, cid: null);
-        LabelServiceResult<LabelTargetLabelsSnapshot> observed = admission.Result.AdministrationCaller is { } caller &&
-            _store is ILabelTableStore labels
-            ? await labels.ReadTargetLabelsSnapshotAsync(caller, allVersions, token).ConfigureAwait(false)
-            : await batchStore.ReadTargetLabelsSnapshotAsync(allVersions, token).ConfigureAwait(false);
+        LabelServiceResult<LabelTargetLabelsSnapshot> observed;
+        if (admission.Result.AdministrationCaller is { } caller)
+        {
+            if (_store is not ILabelTableStore labels)
+            {
+                return Failure<LabelOperationReceipt>(
+                    LabelServiceErrorCode.StorageUnavailable,
+                    "Authorized URI-wide record withdrawals require shared version-label storage.");
+            }
+
+            observed = await labels.ReadTargetLabelsSnapshotAsync(caller, allVersions, token).ConfigureAwait(false);
+        }
+        else
+        {
+            observed = await batchStore.ReadTargetLabelsSnapshotAsync(allVersions, token).ConfigureAwait(false);
+        }
+
         if (!observed.Succeeded)
         {
             return LabelServiceResult<LabelOperationReceipt>.Failure(observed.Error);
@@ -231,6 +246,13 @@ public sealed partial class LabelIssuanceService
             .Where(label => label.SignedLabel.Label.Value == request.Value)
             .OrderBy(label => label.SignedLabel.Label.Cid?.ToString() ?? string.Empty, StringComparer.Ordinal)
             .ThenBy(label => label.Sequence)];
+        if (expectedSequence is not null && expectedLabelSequences is null)
+        {
+            return Failure<LabelOperationReceipt>(
+                LabelServiceErrorCode.StaleDecision,
+                "The active version labels could not be verified against the loaded version set. Reload them before withdrawing labels.");
+        }
+
         if (expectedLabelSequences is not null &&
             !active.Select(label => label.Sequence).Order().SequenceEqual(expectedLabelSequences.Order()))
         {

@@ -50,10 +50,7 @@ internal static class ModerationPostVersions
         byte[] body = await ReadBoundedAsync(response.Content, cancellationToken).ConfigureAwait(false);
         if (!response.IsSuccessStatusCode)
         {
-            using JsonDocument error = JsonDocument.Parse(body);
-            if (error.RootElement.TryGetProperty("error", out JsonElement errorCode) &&
-                errorCode.ValueKind == JsonValueKind.String &&
-                errorCode.GetString() is "NotFound" or "RecordNotFound")
+            if (IsNotFoundError(body))
             {
                 return null;
             }
@@ -104,6 +101,24 @@ internal static class ModerationPostVersions
         Cid cid,
         CancellationToken cancellationToken) =>
         await FindAsync(httpClient, uri, cid, cancellationToken).ConfigureAwait(false) is not null;
+
+    /// <summary>Identifies an AppView error payload that explicitly reports a missing record.</summary>
+    private static bool IsNotFoundError(ReadOnlyMemory<byte> body)
+    {
+        try
+        {
+            using JsonDocument error = JsonDocument.Parse(body);
+            JsonElement root = error.RootElement;
+            return root.ValueKind == JsonValueKind.Object &&
+                root.TryGetProperty("error", out JsonElement errorCode) &&
+                errorCode.ValueKind == JsonValueKind.String &&
+                errorCode.GetString() is "NotFound" or "RecordNotFound";
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
 
     /// <summary>Reads an untrusted response body while enforcing the post-history size limit.</summary>
     private static async Task<byte[]> ReadBoundedAsync(HttpContent content, CancellationToken cancellationToken)

@@ -674,15 +674,25 @@ public partial class LabelCaseDecisionTests
                 cid: cidB))],
             cancellationToken: token);
 
+        LabelServiceResult<LabelOperationReceipt> manualWithoutVersionBaseline = await service.ExecuteObservedAsync(
+            request: LabelOperationRequest.Negate(
+                operationId: "stale-manual-missing-version-set",
+                target: LabelTarget.Record(uri),
+                value: "spam",
+                context: new(caller.Actor, "Reject an unseen version.")),
+            expectedSequence: observedSequence,
+            cancellationToken: token);
+        Assert.Equal(LabelServiceErrorCode.StaleDecision, manualWithoutVersionBaseline.Error!.Code);
+
         LabelServiceResult<LabelOperationReceipt> manual = await service.ExecuteObservedAsync(
-            LabelOperationRequest.Negate(
+            request: LabelOperationRequest.Negate(
                 operationId: "stale-manual-version-set",
                 target: LabelTarget.Record(uri),
                 value: "spam",
                 context: new(caller.Actor, "Reject an unseen version.")),
-            observedSequence,
-            token,
-            [observedSequence]);
+            expectedSequence: observedSequence,
+            cancellationToken: token,
+            expectedLabelSequences: [observedSequence]);
         Assert.Equal(LabelServiceErrorCode.StaleDecision, manual.Error!.Code);
 
         LabelModerationCase moderationCase = Success(await ((ILabelModerationStore)fixture.Store).ChangeCaseAsync(
