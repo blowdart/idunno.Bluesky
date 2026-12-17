@@ -48,18 +48,23 @@ Tests use the new MTP runner. If you attempt to `dotnet test --nologo` it will r
 
 ### Full local validation
 
-Run `pwsh -File ./test.ps1` from the repository root with Docker running Linux containers. This runs a fast
-incremental Debug solution build without analyzers, then all test projects on net10.0 only. Pass `-AllFrameworks` to
-test every framework, or `-Full` for the clean, analyzer-enabled build on every framework that matches CI; use `-Full` before committing. The script creates disposable PostgreSQL 17
-and MySQL 8.4 containers with random credentials, temporary storage and loopback-only ports; verifies database access
-from the test runner; and removes only its own containers in `finally`. Logs, a uniquely named build binary log,
+Run `pwsh -File ./test.ps1` from the repository root with a Linux container engine available. The script uses the
+first available engine in this order: Docker, WSL Containers (`wslc`), Podman. Pass `-ContainerEngine docker`,
+`-ContainerEngine wslc`, or `-ContainerEngine podman` to select one without fallback. Set up the engine first
+(on Windows, start the Podman machine before selecting Podman).
+
+By default the script runs a fast incremental Debug solution build without analyzers, then all test projects on
+net10.0 only. Pass `-AllFrameworks` to test every framework, or `-Full` for the clean, analyzer-enabled build on every
+framework that matches CI; use `-Full` before committing. The script creates disposable PostgreSQL 17, MySQL 8.4,
+and standalone and clustered Redis 7.4 containers with random credentials, temporary storage and loopback-only
+ports; verifies database access from the test runner; and removes only its own containers in `finally`. Logs, a uniquely named build binary log,
 JUnit results, and separate build, test and total timings are retained under `.artifacts/test-runs/`. Existing database connection
 environment variables are restored afterward.
 
 The build uses default MSBuild parallelism and shared compilation, and the tests use default parallelism.
-PostgreSQL is capped at two CPUs and MySQL at six,
-4 GiB of memory with no additional swap, and a 2 GiB tmpfs data directory. Container limits and OOM status
-are retained with the diagnostics. These limits do not apply to existing or production containers.
+PostgreSQL and MySQL each get a 4 GiB memory limit and a 2 GiB tmpfs data directory. Docker and Podman also cap
+combined memory and swap at the memory limit; WSLC does not expose a per-container swap limit. Container limits
+and OOM status, where available, are retained with the diagnostics. These limits do not apply to existing or production containers.
 
 Before every commit, also run both informational checks from the repository root after `test.ps1`:
 
