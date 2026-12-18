@@ -60,28 +60,34 @@ public class PostEditTests
         Assert.Equal(new Cid(EditedCid), result.Result.Cid);
     }
 
-    [Fact]
-    public async Task EditPostPreservesCustomLinkDestinationWhenDisplayTextMoves()
+    [Theory]
+    [InlineData("my site", 13, 26)]
+    [InlineData("my https://example.com", 28, 41)]
+    public async Task EditPostPreservesCustomLinkDestinationWhenDisplayTextMoves(string displayText, int originalEnd, int updatedEnd)
     {
+        string originalRecord = $$"""
+            {"$type":"app.bsky.feed.post","text":"Visit {{displayText}}","facets":[{"index":{"byteStart":6,"byteEnd":{{originalEnd}}},"features":[{"$type":"app.bsky.richtext.facet#link","uri":"https://destination.example/path"}]}],"createdAt":"2026-12-15T17:23:43.563Z"}
+            """;
+        string updatedText = $"✨ Updated: Visit {displayText}";
         using TestServer server = CreateServer(
             PostEditabilityState.Editable,
             async context =>
             {
                 using JsonDocument body = await JsonDocument.ParseAsync(context.Request.Body, cancellationToken: context.RequestAborted);
                 JsonElement record = body.RootElement.GetProperty("record");
-                Assert.Equal("✨ Updated: Visit my site", record.GetProperty("text").GetString());
+                Assert.Equal(updatedText, record.GetProperty("text").GetString());
                 JsonElement facet = Assert.Single(record.GetProperty("facets").EnumerateArray());
                 Assert.Equal(19, facet.GetProperty("index").GetProperty("byteStart").GetInt32());
-                Assert.Equal(26, facet.GetProperty("index").GetProperty("byteEnd").GetInt32());
+                Assert.Equal(updatedEnd, facet.GetProperty("index").GetProperty("byteEnd").GetInt32());
                 Assert.Equal("https://destination.example/path", facet.GetProperty("features")[0].GetProperty("uri").GetString());
                 await context.Response.WriteAsync($$"""{"uri":"{{PostUri}}","cid":"{{EditedCid}}","validationStatus":"valid"}""", context.RequestAborted);
             },
-            originalRecord: LinkedRecord);
+            originalRecord: originalRecord);
         using BlueskyAgent agent = CreateAgent(server);
 
         AtProtoHttpResult<PutRecordResult> result = await agent.EditPost(
             uri: new AtUri(PostUri),
-            text: "✨ Updated: Visit my site",
+            text: updatedText,
             verifyWithAppView: true,
             cancellationToken: TestContext.Current.CancellationToken);
 

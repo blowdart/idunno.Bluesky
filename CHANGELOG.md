@@ -29,7 +29,7 @@
 #### idunno.Bluesky
 
 * Keep mutable image, gallery, and video embed data independent when copying posts.
-* Preserve existing link destinations when moving hyperlink facets during post text edits.
+* Preserve existing link destinations when moving hyperlink facets during post text edits, even when automatic extraction detects a URL inside the linked text.
 * Report the verified-write safety interval separately from an expired post-edit deadline.
 
 #### idunno.Bluesky.AspNet.Labeler

@@ -463,6 +463,7 @@ public partial class BlueskyAgent
 
         byte[] originalTextBytes = Encoding.UTF8.GetBytes(originalText);
         List<Facet> facets = [.. extractedFacets];
+        List<Facet> preservedLinks = [];
         foreach (Facet originalFacet in baseline.Facets.Where(facet => facet.Features.Any(feature => feature is LinkFacetFeature)))
         {
             if (originalFacet.Index.ByteStart < 0 ||
@@ -490,18 +491,11 @@ public partial class BlueskyAgent
             ByteSlice index = new(
                 updatedText.GetUtf8BytePosition(characterStart),
                 updatedText.GetUtf8BytePosition(characterStart + displayText.Length));
-            Facet movedFacet = originalFacet with { Index = index };
-            int extractedIndex = facets.FindIndex(facet => facet.Index == index);
-            if (extractedIndex >= 0)
-            {
-                facets[extractedIndex] = movedFacet;
-            }
-            else
-            {
-                facets.Add(movedFacet);
-            }
+            facets.RemoveAll(facet => facet.Index.ByteStart < index.ByteEnd && index.ByteStart < facet.Index.ByteEnd);
+            preservedLinks.Add(originalFacet with { Index = index });
         }
 
+        facets.AddRange(preservedLinks);
         return [.. facets.OrderBy(facet => facet.Index.ByteStart)];
     }
 
