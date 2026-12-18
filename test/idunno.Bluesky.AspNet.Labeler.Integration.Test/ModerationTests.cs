@@ -44,6 +44,111 @@ public abstract partial class ModerationTestBase
 public class ModerationTests : ModerationTestBase
 {
     [Theory]
+    [InlineData("account", 0)]
+    [InlineData("record", 4)]
+    public async Task CaseLabelChoicesUseOneSnapshotForDisplayedAndRequestedSequence(string kind, int replacementCommit)
+    {
+        CancellationToken token = TestContext.Current.CancellationToken;
+        using LabelSigningKey key = LabelSigningKey.Generate(LabelSigningCurve.P256);
+        using HttpClient identity = new(new DeclarationHandler(key.ExportPublicKeyMultibase()));
+        await using TestServerBuilder fixture = await CreateAsync(
+            key: key,
+            identity: identity,
+            controlDatabaseTime: true);
+        await VerifyPolicyAsync(fixture);
+        ILabelAdministrationStore team = fixture.Services.GetRequiredService<ILabelAdministrationStore>();
+        LabelAdministrationCaller caller = (await team.AuthenticateLocalAsync("uid:0", token)).Result!;
+        ILabelModerationStore cases = fixture.Services.GetRequiredService<ILabelModerationStore>();
+        Did did = new("did:plc:subject");
+        AtUri record = new("at://did:plc:subject/app.bsky.feed.post/case-label-snapshot");
+        Cid cid = new(Cid);
+        bool recordSubject = kind == "record";
+        LabelReportSubject subject = recordSubject
+            ? LabelReportSubject.Record(record, cid)
+            : LabelReportSubject.Account(did);
+        LabelTarget target = recordSubject ? LabelTarget.Record(record, cid) : LabelTarget.Account(did);
+        string uri = recordSubject ? record.ToString() : did.Value;
+        Cid? labelCid = recordSubject ? cid : null;
+        DateTimeOffset now = fixture.DatabaseClock.GetUtcNow();
+        await fixture.Store.AppendAsync(
+            operationId: "case-label-snapshot-original",
+            labels: [new(key.CreateLabel(
+                source: TestServerBuilder.s_issuer,
+                uri: uri,
+                value: "spam",
+                creationTimestamp: now,
+                cid: labelCid))],
+            cancellationToken: token);
+        LabelCaseReceipt opened = Assert.IsType<LabelCaseReceipt>((
+            await cases.ChangeCaseAsync(
+                caller: caller,
+                change: new(
+                    operationId: "open-case-label-snapshot",
+                    subject: subject,
+                    action: LabelCaseAction.Open,
+                    reason: "Inspect the reported record."),
+                cancellationToken: token)).Result);
+        SqliteLabelStore store = (SqliteLabelStore)fixture.Store;
+        int transactions = 0;
+        bool replacementWritten = false;
+        if (replacementCommit > 0)
+        {
+            store.AfterCommitAsync = async (_, _) =>
+            {
+                if (++transactions == replacementCommit)
+                {
+                    store.AfterCommitAsync = null;
+                    await fixture.Store.AppendAsync(
+                        operationId: "case-label-snapshot-replacement",
+                        labels: [new(key.CreateLabel(
+                            source: TestServerBuilder.s_issuer,
+                            uri: uri,
+                            value: "spam",
+                            creationTimestamp: now.AddSeconds(1),
+                            cid: labelCid))],
+                        cancellationToken: token);
+                    replacementWritten = true;
+                }
+            };
+        }
+
+        AdministrationResponse response;
+        try
+        {
+            response = await fixture.Services.GetRequiredService<AdministrationDispatcher>().DispatchAsync(
+                caller,
+                new(
+                    Method: "getCaseLabels",
+                    Reason: "Inspect the case label snapshot.",
+                    Moderation: new(CaseId: opened.Case.Id)),
+                token);
+        }
+        finally
+        {
+            store.AfterCommitAsync = null;
+        }
+
+        Assert.Equal(replacementCommit > 0, replacementWritten);
+        Assert.True(response.Succeeded, response.Message);
+        ModerationLabelChoiceView choice = Assert.Single(response.Moderation!.LabelChoices!);
+        Assert.True(choice.Applied);
+        Assert.Equal(1, choice.Sequence);
+        Assert.Equal(1, Assert.Single(choice.AppliedVersions!).Sequence);
+        Assert.False(choice.UriWide);
+        if (!recordSubject)
+        {
+            Assert.Empty(response.Moderation.AccountLabels!);
+            Assert.Empty(response.Moderation.AccountLabelChoices!);
+        }
+
+        LabelDecisionSnapshot latest = (await fixture.Store.ReadDecisionAsync(
+            target,
+            "spam",
+            token)).Result!;
+        Assert.Equal(replacementWritten ? 2 : 1, latest.CurrentLabel!.Sequence);
+    }
+
+    [Theory]
     [InlineData("at://not a did/app.bsky.feed.post/1")]
     [InlineData("at://did:plc:x/bad..nsid/1")]
     [InlineData("at://did:plc:x/app.bsky.feed.post/bad key!")]
@@ -1670,7 +1775,9 @@ public class ModerationTests : ModerationTestBase
         Assert.Equal(recordUri, appeal.Subject.Uri);
         Assert.Equal(strongReference ? Cid : null, appeal.Subject.Cid);
         ILabelReportStore reports = fixture.Services.GetRequiredService<ILabelReportStore>();
-        LabelModerationReport saved = Assert.Single((await reports.GetReportsAsync(administrator, cancellationToken: token)).Result!);
+        LabelModerationReport saved = Assert.Single((await reports.GetReportsAsync(
+            administrator,
+            cancellationToken: token)).Result!);
         Assert.Equal(strongReference ? new Cid(Cid) : null, saved.Submission.Subject.Cid);
         Assert.Equal(new AtUri(recordUri), saved.Submission.Subject.RecordUri);
         ModerationChallengeView challenge = Assert.Single(appeal.Challenges);
@@ -1941,6 +2048,13 @@ public abstract partial class ModerationTestBase
         /// <summary>Gets or sets the result of the declaration lookup, independently of fixture verification.</summary>
         internal HttpStatusCode DeclarationStatus { get; set; } = HttpStatusCode.OK;
         internal int SubjectRecordReads { get; private set; }
+        internal int PostVersionReads { get; private set; }
+        /// <summary>Gets or sets the prior post CID exposed by the fake AppView history.</summary>
+        internal string? HistoricalPostCid { get; set; }
+        /// <summary>Gets or sets whether the AppView returns a malformed post-version entry.</summary>
+        internal bool MalformedPostVersionResponse { get; set; }
+        /// <summary>Gets or sets whether the AppView returns a valid history envelope with invalid post values.</summary>
+        internal bool InvalidPostVersionRecord { get; set; }
         /// <summary>Gets or sets whether the reported record is authoritatively absent.</summary>
         internal bool MissingSubjectRecord { get; set; }
         /// <summary>Gets or sets the independently controlled reported-record response.</summary>
@@ -1983,6 +2097,65 @@ public abstract partial class ModerationTestBase
                         "\"serviceEndpoint\":\"ftp://pds.example\"",
                         StringComparison.Ordinal);
                 }
+            }
+            else if (uri.Host == "public.api.bsky.app" &&
+                uri.AbsolutePath == "/xrpc/app.bsky.feed.getPostVersions")
+            {
+                PostVersionReads++;
+                if (MalformedPostVersionResponse)
+                {
+                    return new HttpResponseMessage(HttpStatusCode.OK)
+                    {
+                        Content = new StringContent(
+                            """{"uri":"at://did:plc:reporter/app.bsky.feed.post/3loqo3h6jbb2g","versions":[{}]}""",
+                            Encoding.UTF8,
+                            "application/json")
+                    };
+                }
+
+                if (InvalidPostVersionRecord)
+                {
+                    string invalidText = new('x', 301);
+                    return new HttpResponseMessage(HttpStatusCode.OK)
+                    {
+                        Content = new StringContent(
+                            $$"""{"uri":"at://did:plc:reporter/app.bsky.feed.post/3loqo3h6jbb2g","versions":[{"uri":"at://did:plc:reporter/app.bsky.feed.post/3loqo3h6jbb2g","cid":"{{HistoricalPostCid}}","record":{"$type":"app.bsky.feed.post","text":"{{invalidText}}","createdAt":"2026-01-02T03:04:05.000Z"},"indexedAt":"2026-01-02T03:04:06.000Z"}]}""",
+                            Encoding.UTF8,
+                            "application/json")
+                    };
+                }
+
+                if (HistoricalPostCid is null)
+                {
+                    return new HttpResponseMessage(HttpStatusCode.BadRequest)
+                    {
+                        Content = new StringContent("""{"error":"NotFound"}""", Encoding.UTF8, "application/json")
+                    };
+                }
+
+                const string postUri = "at://did:plc:reporter/app.bsky.feed.post/3loqo3h6jbb2g";
+                json = $$"""
+                    {
+                      "uri":"{{postUri}}",
+                      "versions":[
+                        {
+                          "uri":"{{postUri}}",
+                          "cid":"{{HistoricalPostCid}}",
+                          "author":{"did":"did:plc:reporter","handle":"reporter.example"},
+                          "record":{"$type":"app.bsky.feed.post","text":"Reported text before editing","createdAt":"2026-01-02T03:04:05.000+01:00"},
+                          "indexedAt":"2026-01-02T03:04:06.000Z"
+                        },
+                        {
+                          "uri":"{{postUri}}",
+                          "cid":"{{SubjectRecordCid}}",
+                          "author":{"did":"did:plc:reporter","handle":"reporter.example"},
+                          "record":{"$type":"app.bsky.feed.post","text":"Current text after editing","createdAt":"2026-01-02T03:04:05.000Z"},
+                          "indexedAt":"2026-01-02T03:04:06.000Z",
+                          "editedAt":"2026-01-02T03:05:06.000Z"
+                        }
+                      ]
+                    }
+                    """;
             }
             else if (uri.Host == "pds.example" &&
                 uri.AbsolutePath == "/xrpc/com.atproto.repo.getRecord" &&

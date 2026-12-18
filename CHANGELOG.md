@@ -1,5 +1,53 @@
 # Version History
 
+## 9.1.0 - *Unreleased*
+
+### ⚠️ Breaking Changes
+
+#### idunno.Bluesky
+
+* Image, gallery image, and video alt-text properties are now writable after initialization. Recompile callers that used their `init` setters.
+
+### ➕ Added
+
+#### idunno.Bluesky
+
+* Edit published posts with `BlueskyAgent.EditPost`, preserving the original record URI and fields that Bluesky does not allow edits to change. Posts expose public setters for editing.
+* Use `BlueskyAgent.GetPostEditStatus` to check the AppView's edit deadline and whether it has already indexed an edit.
+
+#### idunno.Bluesky.AspNet.Labeler
+
+* Verify historical post CIDs through AppView history for moderation and Ozone record inspection.
+* Support atomic URI-wide and case withdrawals across post versions while preserving explicit-CID scope.
+
+#### idunno.Bluesky.AspNet.Labeler.UI
+
+* Show the reported post version and indexed edit history in Xenon previews, with version-specific active-label details.
+
+### ✅ Fixed
+
+#### idunno.Bluesky
+
+* Keep mutable image, gallery, and video embed data independent when copying posts.
+* Preserve existing link destinations when moving hyperlink facets during post text edits, even when automatic extraction detects a URL inside the linked text.
+* Preserve existing mention targets when automatic facet extraction re-resolves handles during post text edits.
+* Recheck the locally estimated post-edit deadline immediately before the repository write.
+* Report the verified-write safety interval separately from an expired post-edit deadline.
+
+#### idunno.Bluesky.AspNet.Labeler
+
+* Preserve explicit-CID withdrawal scope, fence URI-wide and case withdrawals against reviewed versions, withdraw only versions captured by selected appeals, and keep batch receipts scoped to the returned label.
+* Keep CID-pinned Ozone negations on the selected version and reject URI-wide withdrawals if label history changes after an empty snapshot.
+* Require CID admission checks for URI-wide withdrawal no-ops that use a stored version.
+* Keep pending appeals open while any captured label version remains active, including CID-pinned labels on URI-wide cases.
+* Classify malformed AppView post-version history as a target-resolution failure instead of allowing an unhandled parsing exception.
+* Batch appeal history lookups across label values.
+
+#### idunno.Bluesky.AspNet.Labeler.UI
+
+* Recover the saved decision when a moderator retries an unchanged Xenon appeal submission after it was resolved.
+* Avoid presenting account labels as applying across all versions of reported content.
+
 ## 9.0.2 - 2026-12-11
 
 ### ⚠️ Breaking Changes
@@ -82,9 +130,10 @@
 #### idunno.Bluesky.Labeler
 
 * Host-neutral label issuance and signed negation for accounts or records, with optional CID scope and expiry, authorization and policy providers, durable retries and audited no-ops.
+* Public `ILabelDecisionBatchStore` capability for custom storage providers to implement atomic URI-wide withdrawals across record versions.
 * Rejects permissioned space URIs as label record targets; label record targets must identify records in public repositories.
 * Signed-label storage and distribution contracts with immutable snapshots, ordered replay, stable cursors, operation receipts and persistence metrics.
-* Xenon reports, exact-subject cases and appeals with retained evidence, assignment, escalation, temporary mutes and atomic label and report decisions. Intake never labels content automatically.
+* Xenon reports, exact-subject cases and appeals with retained evidence, post-version comparison, assignment, escalation, temporary mutes and atomic label and report decisions. Intake never labels content automatically.
 * Verified DID and handle enrollment, Administrator, Moderator and Viewer roles, local OS delegations, live revocation, last-administrator and owner protection with explicit ownership transfer, and administrative audit.
 * Editable unpublished policy drafts, publication history, independent declaration verification, scope enforcement and conditional publication with bounded withdrawal of removed labels.
 * Encrypted local signing-key files, identity publication and verification helpers, durable active-key selection and verified signature replacement.

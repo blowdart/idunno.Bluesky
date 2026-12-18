@@ -7,6 +7,7 @@ using idunno.AtProto;
 using idunno.AtProto.Labels;
 using idunno.AtProto.Repo;
 using idunno.Bluesky.Embed;
+using idunno.Bluesky.Embed.Gallery;
 using idunno.Bluesky.RichText;
 
 namespace idunno.Bluesky.Test;
@@ -268,6 +269,52 @@ public class PostTests
         Assert.NotNull(post.Labels);
         Assert.Equal(expectedLabels.Values, post.Labels.Values);
         Assert.Equal(expectedTags, post.Tags);
+    }
+
+    [Fact]
+    public void CopyConstructorDoesNotShareMutableEmbedValues()
+    {
+        Blob imageBlob = new(new CidLink("bafkreia3ww67kqsgkxy6bfgu4dxxyp52b3e2ghqbpoj7qt4iuupfx6c45a"), "image/jpg", 1);
+        EmbeddedImage embeddedImage = new(imageBlob, "original image alt");
+        Post imagePost = new("post", embeddedRecord: new EmbeddedImages([embeddedImage]));
+        Post imageCopy = new(imagePost);
+        EmbeddedImages copiedImages = Assert.IsType<EmbeddedImages>(imageCopy.EmbeddedRecord);
+        Assert.NotSame(embeddedImage, Assert.Single(copiedImages.Images));
+        copiedImages.Images.Single().AltText = "edited image alt";
+        Assert.Equal("original image alt", embeddedImage.AltText);
+
+        GalleryImage galleryImage = new(imageBlob, "original gallery alt", new AspectRatio(100, 100));
+        Post galleryPost = new("post", embeddedRecord: new EmbeddedGallery([galleryImage]));
+        Post galleryCopy = new(galleryPost);
+        EmbeddedGallery copiedGallery = Assert.IsType<EmbeddedGallery>(galleryCopy.EmbeddedRecord);
+        Assert.NotSame(galleryImage, Assert.Single(copiedGallery.Items));
+        copiedGallery.Items.OfType<GalleryImage>().Single().AltText = "edited gallery alt";
+        Assert.Equal("original gallery alt", galleryImage.AltText);
+
+        Caption caption = new("en", new Blob(new CidLink("bafkreia3ww67kqsgkxy6bfgu4dxxyp52b3e2ghqbpoj7qt4iuupfx6c45a"), "text/vtt", 1));
+        EmbeddedVideo video = new(imageBlob, captions: [caption], altText: "original video alt");
+        Post videoPost = new("post", embeddedRecord: video);
+        Post videoCopy = new(videoPost);
+        EmbeddedVideo copiedVideo = Assert.IsType<EmbeddedVideo>(videoCopy.EmbeddedRecord);
+        Assert.NotSame(video, copiedVideo);
+        copiedVideo.AltText = "edited video alt";
+        copiedVideo.Captions!.Clear();
+        Assert.Equal("original video alt", video.AltText);
+        Assert.Single(video.Captions!);
+
+        EmbeddedImages nestedImages = new([new(imageBlob, "original nested alt")]);
+        Post nestedPost = new(
+            "post",
+            embeddedRecord: new EmbeddedRecordWithMedia(
+                new EmbeddedRecord(new StrongReference(
+                    new AtUri("at://foo.com/com.example.foo/123"),
+                    new Cid("bafyreievgu2ty7qbiaaom5zhmkznsnajuzideek3lo7e65dwqlrvrxnmo4"))),
+                nestedImages));
+        Post nestedCopy = new(nestedPost);
+        EmbeddedRecordWithMedia copiedWrapper = Assert.IsType<EmbeddedRecordWithMedia>(nestedCopy.EmbeddedRecord);
+        EmbeddedImages copiedNestedImages = Assert.IsType<EmbeddedImages>(copiedWrapper.Media);
+        copiedNestedImages.Images.Single().AltText = "edited nested alt";
+        Assert.Equal("original nested alt", nestedImages.Images.Single().AltText);
     }
 
     [Fact]

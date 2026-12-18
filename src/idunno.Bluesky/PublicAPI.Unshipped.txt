@@ -1,1 +1,49 @@
 #nullable enable
+*REMOVED*idunno.Bluesky.Embed.EmbeddedImage.AltText.init -> void
+*REMOVED*idunno.Bluesky.Embed.EmbeddedVideo.AltText.init -> void
+*REMOVED*idunno.Bluesky.Embed.Gallery.GalleryImage.AltText.init -> void
+idunno.Bluesky.BlueskyAgent.EditPost(idunno.AtProto.AtUri! uri, string! text, bool verifyWithAppView = false, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Repo.PutRecordResult!>!>!
+idunno.Bluesky.BlueskyAgent.EditPost(idunno.AtProto.AtUri! uri, System.Action<idunno.Bluesky.Post!>! edit, bool verifyWithAppView = false, bool extractFacets = true, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Repo.PutRecordResult!>!>!
+idunno.Bluesky.BlueskyAgent.EditPost(idunno.AtProto.Repo.AtProtoRepositoryRecord<idunno.Bluesky.Post!>! record, bool verifyWithAppView = false, bool extractFacets = true, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Repo.PutRecordResult!>!>!
+idunno.Bluesky.BlueskyAgent.EditPost(idunno.AtProto.Repo.StrongReference! post, string! text, bool verifyWithAppView = false, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Repo.PutRecordResult!>!>!
+idunno.Bluesky.BlueskyAgent.EditPost(idunno.AtProto.Repo.StrongReference! post, System.Action<idunno.Bluesky.Post!>! edit, bool verifyWithAppView = false, bool extractFacets = true, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Repo.PutRecordResult!>!>!
+idunno.Bluesky.BlueskyAgent.GetPostEditStatus(idunno.AtProto.AtUri! uri, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.Bluesky.Feed.PostEditStatus!>!>!
+idunno.Bluesky.BlueskyAgent.GetPostEditStatus(idunno.AtProto.Repo.StrongReference! post, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.Bluesky.Feed.PostEditStatus!>!>!
+idunno.Bluesky.Embed.EmbeddedImage.AltText.set -> void
+idunno.Bluesky.Embed.EmbeddedVideo.AltText.set -> void
+idunno.Bluesky.Embed.Gallery.GalleryImage.AltText.set -> void
+idunno.Bluesky.Feed.PostEditabilityState
+idunno.Bluesky.Feed.PostEditabilityState.AlreadyEdited = 1 -> idunno.Bluesky.Feed.PostEditabilityState
+idunno.Bluesky.Feed.PostEditabilityState.CidMismatch = 4 -> idunno.Bluesky.Feed.PostEditabilityState
+idunno.Bluesky.Feed.PostEditabilityState.Editable = 0 -> idunno.Bluesky.Feed.PostEditabilityState
+idunno.Bluesky.Feed.PostEditabilityState.InsufficientTime = 7 -> idunno.Bluesky.Feed.PostEditabilityState
+idunno.Bluesky.Feed.PostEditabilityState.NotFound = 5 -> idunno.Bluesky.Feed.PostEditabilityState
+idunno.Bluesky.Feed.PostEditabilityState.NotIndexed = 3 -> idunno.Bluesky.Feed.PostEditabilityState
+idunno.Bluesky.Feed.PostEditabilityState.Unknown = 6 -> idunno.Bluesky.Feed.PostEditabilityState
+idunno.Bluesky.Feed.PostEditabilityState.WindowExpired = 2 -> idunno.Bluesky.Feed.PostEditabilityState
+idunno.Bluesky.Feed.PostEditStatus
+idunno.Bluesky.Feed.PostEditStatus.AppViewCid.get -> idunno.AtProto.Cid?
+idunno.Bluesky.Feed.PostEditStatus.EditDeadline.get -> System.DateTimeOffset?
+idunno.Bluesky.Feed.PostEditStatus.EditedAt.get -> System.DateTimeOffset?
+idunno.Bluesky.Feed.PostEditStatus.IndexedAt.get -> System.DateTimeOffset?
+idunno.Bluesky.Feed.PostEditStatus.RecordCid.get -> idunno.AtProto.Cid?
+idunno.Bluesky.Feed.PostEditStatus.ServerTime.get -> System.DateTimeOffset
+idunno.Bluesky.Feed.PostEditStatus.State.get -> idunno.Bluesky.Feed.PostEditabilityState
+idunno.Bluesky.Feed.PostEditStatus.TimeRemaining.get -> System.TimeSpan?
+idunno.Bluesky.Feed.PostEditStatus.Uri.get -> idunno.AtProto.AtUri!
+idunno.Bluesky.InvalidPostEditError
+idunno.Bluesky.InvalidPostEditError.InvalidPostEditError(idunno.AtProto.AtErrorDetail! detail) -> void
+idunno.Bluesky.Post.EmbeddedRecord.set -> void
+idunno.Bluesky.Post.Facets.set -> void
+idunno.Bluesky.Post.Labels.set -> void
+idunno.Bluesky.Post.Langs.set -> void
+idunno.Bluesky.Post.Reply.set -> void
+idunno.Bluesky.Post.Tags.set -> void
+idunno.Bluesky.Post.Text.set -> void
+idunno.Bluesky.PostEditLimitReachedError
+idunno.Bluesky.PostEditLimitReachedError.PostEditLimitReachedError(idunno.AtProto.AtErrorDetail! detail) -> void
+idunno.Bluesky.PostEditStateUnknownError
+idunno.Bluesky.PostEditStateUnknownError.PostEditStateUnknownError(idunno.AtProto.AtErrorDetail! detail) -> void
+idunno.Bluesky.PostEditStateUnknownError.State.get -> idunno.Bluesky.Feed.PostEditabilityState
+idunno.Bluesky.PostEditWindowExpiredError
+idunno.Bluesky.PostEditWindowExpiredError.PostEditWindowExpiredError(idunno.AtProto.AtErrorDetail! detail) -> void

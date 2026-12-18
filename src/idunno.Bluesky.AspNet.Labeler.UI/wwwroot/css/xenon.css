@@ -324,6 +324,19 @@ th a { white-space: nowrap; }
 .date-time-controls[hidden] { display: none; }
 .subject-preview { border-top: 1px solid var(--separator); margin-top: 1rem; overflow-wrap: anywhere; }
 .subject-preview.standalone-preview { border-top: 0; margin-top: 0; }
+.post-history { container-type: inline-size; margin-block: 1.25rem; overflow-wrap: anywhere; }
+.post-history-cards { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; }
+.post-history-card { min-width: 0; border: 1px solid var(--border); border-radius: .4rem; background: var(--surface); }
+.post-history-reported { border: 2px solid var(--link); }
+.post-history-card-header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .25rem .75rem; background: var(--background); border-bottom: 1px solid var(--border); border-radius: .35rem .35rem 0 0; }
+.post-history-card-header, .post-history-card-body { padding: .75rem 1rem; }
+.post-history-card-header h4, .post-history-card-body > :first-child { margin-top: 0; }
+.post-history-card-header h4, .post-history-card-body > :last-child { margin-bottom: 0; }
+.post-history-details { margin-top: .75rem; }
+.post-history-details details { margin-top: .5rem; }
+@container (min-width: 36rem) {
+    .post-history-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 .record-details { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.5rem 2rem; }
 .record-details dt { font-weight: 600; margin-bottom: .35rem; }
 .record-details dd { margin: 0; overflow-wrap: anywhere; }

@@ -93,11 +93,11 @@ public record EmbeddedVideo : EmbeddedMediaBase, IValidatableObject, IRecordVali
     }
 
     /// <summary>
-    /// Gets the alternative text for the video, if any.
+    /// Gets or sets the alternative text for the video, if any.
     /// </summary>
     [JsonInclude]
     [JsonPropertyName("alt")]
-    public string? AltText { get; init; }
+    public string? AltText { get; set; }
 
     /// <summary>
     /// Gets the <see cref="AspectRatio"/> of the video, if any.

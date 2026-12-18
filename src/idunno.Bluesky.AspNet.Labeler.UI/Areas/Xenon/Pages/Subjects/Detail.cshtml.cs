@@ -68,6 +68,6 @@ public sealed class DetailModel : PageModel
                 Target: target,
                 Cid: IsAccount ? null : Preview.Cid)).ConfigureAwait(false);
         LabelsAvailable = labels.Succeeded && (IsAccount || Preview.Cid is not null);
-        Labels = labels.Moderation?.LabelChoices?.Where(label => label.Applied && !label.OtherVersion).ToArray() ?? [];
+        Labels = labels.Moderation?.LabelChoices?.Where(label => label.Applied).ToArray() ?? [];
     }
 }

@@ -54,7 +54,7 @@ internal static class LabelDecisionRules
     {
         if (request.Kind == LabelOperationKind.Negate)
         {
-            return current is not null && !current.SignedLabel.Label.IsNegationLabel;
+            return current is not null && IsActive(current.SignedLabel, now);
         }
 
         return current is null || !IsActive(current.SignedLabel, now) ||

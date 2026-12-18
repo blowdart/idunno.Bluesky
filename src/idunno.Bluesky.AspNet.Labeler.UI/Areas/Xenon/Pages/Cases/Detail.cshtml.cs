@@ -83,6 +83,9 @@ public sealed class DetailModel : PageModel
     /// <summary>Retains submitted selections after a rejected decision only while the observed case and labels remain unchanged.</summary>
     internal Microsoft.AspNetCore.Http.IFormCollection? SubmittedDecision { get; private set; }
 
+    /// <summary>Indicates that submitted label choices still use the current captured label baseline.</summary>
+    internal bool PreserveSubmittedLabels { get; private set; }
+
     /// <summary>Gets a read-only public preview without replacing the case's exact subject or CID.</summary>
     internal SubjectPreview? Preview { get; private set; }
 
@@ -100,9 +103,47 @@ public sealed class DetailModel : PageModel
 
     /// <summary>Compares captured appeal sequences with the active exact-subject label observations.</summary>
     internal static bool HasChangedChallenges(ModerationAppealView appeal, ModerationLabelChoiceView[] choices) =>
-        appeal.Challenges.Any(challenge => !choices.Any(choice =>
-            choice.Value == challenge.Label.GetProperty("val").GetString() &&
-            choice.Sequence == challenge.Sequence && choice.Applied));
+        appeal.Challenges.Any(challenge =>
+        {
+            string value = challenge.Label.GetProperty("val").GetString() ?? string.Empty;
+            string? cid = challenge.Label.TryGetProperty("cid", out JsonElement labelCid) &&
+                labelCid.ValueKind == JsonValueKind.String
+                    ? labelCid.GetString()
+                    : null;
+            return !HasCapturedLabelVersion(value, cid, challenge.Sequence, choices);
+        });
+
+    /// <summary>Matches an appeal sequence to its exact CID slot instead of another version's sequence.</summary>
+    internal static bool HasCapturedLabelVersion(
+        string value,
+        string? cid,
+        long sequence,
+        ModerationLabelChoiceView[] choices) =>
+        choices.Any(choice =>
+            choice.Value == value &&
+            choice.AppliedVersions?.Any(version => version.Sequence == sequence && version.Cid == cid) == true);
+
+    /// <summary>Compares choice snapshots by value so newly allocated CID arrays do not discard unchanged form intent.</summary>
+    internal static bool LabelChoicesHaveSameBaseline(
+        ModerationLabelChoiceView[] current,
+        ModerationLabelChoiceView[] captured) =>
+        current.Length == captured.Length &&
+        current.Zip(captured).All(pair =>
+            pair.First.Value == pair.Second.Value &&
+            pair.First.Applied == pair.Second.Applied &&
+            pair.First.Sequence == pair.Second.Sequence &&
+            pair.First.OtherVersion == pair.Second.OtherVersion &&
+            pair.First.UriWide == pair.Second.UriWide &&
+            pair.First.ExpiresAt == pair.Second.ExpiresAt &&
+            (pair.First.AppliedCids ?? [])
+                .Order(StringComparer.Ordinal)
+                .SequenceEqual((pair.Second.AppliedCids ?? []).Order(StringComparer.Ordinal), StringComparer.Ordinal) &&
+            (pair.First.AppliedVersions ?? [])
+                .OrderBy(version => version.Cid, StringComparer.Ordinal)
+                .ThenBy(version => version.Sequence)
+                .SequenceEqual((pair.Second.AppliedVersions ?? [])
+                    .OrderBy(version => version.Cid, StringComparer.Ordinal)
+                    .ThenBy(version => version.Sequence)));
 
     /// <summary>Determines replacement availability from declared policy values rather than retained applied labels.</summary>
     internal static bool HasReplacementLabels(JsonElement declaration) =>
@@ -408,31 +449,17 @@ public sealed class DetailModel : PageModel
         }
 
         HashSet<string> selectedLabels = form["selectedLabels"].Select(value => value ?? string.Empty).ToHashSet(StringComparer.Ordinal);
-        if (selectedLabels.Any(value => !snapshot.Choices.Any(choice => choice.Value == value && !choice.OtherVersion)))
+        if (selectedLabels.Any(value => !snapshot.Choices.Any(choice => choice.Value == value)))
         {
-            ViewData["Error"] = "Select only the displayed labels for this record version.";
+            ViewData["Error"] = "Select only the displayed labels.";
             return await OnGetAsync().ConfigureAwait(false);
         }
 
-        ModerationLabelActionInput[] actions = [.. snapshot.Choices
-            .Where(choice => !choice.OtherVersion && choice.Applied != selectedLabels.Contains(choice.Value))
-            .Select(choice => new ModerationLabelActionInput(
-                Kind: selectedLabels.Contains(choice.Value) ? LabelOperationKind.Issue : LabelOperationKind.Negate,
-                Value: choice.Value,
-                ExpiresAt: selectedLabels.Contains(choice.Value) ? expiresAt : null,
-                ExpectedLabelSequence: choice.Sequence))];
-        if (actions.Length > 16)
-        {
-            ViewData["Error"] = "Change at most sixteen labels in one submission.";
-            return await OnGetAsync().ConfigureAwait(false);
-        }
-
-        string reason = await ReadOptionalReasonAsync().ConfigureAwait(false);
         string appealIdText = await UiPageHelpers.FormValueAsync(this, "appealId", 24).ConfigureAwait(false);
         string appealOutcomeText = await UiPageHelpers.FormValueAsync(this, "appealOutcome", 32).ConfigureAwait(false);
-
         long[]? appealIds = null;
         LabelAppealStatus? appealOutcome = null;
+        ModerationAppealView? selectedAppeal = null;
         if (appealIdText.Length > 0)
         {
             if (!long.TryParse(appealIdText, out long appealId) ||
@@ -443,9 +470,63 @@ public sealed class DetailModel : PageModel
                 return await ReloadDecisionAsync(snapshot, form).ConfigureAwait(false);
             }
 
+            AdministrationResponse appealResponse = await UiPageHelpers.DispatchAsync(
+                this,
+                new AdministrationCommand(
+                    Method: "getAppeal",
+                    Reason: "Xenon appeal decision.",
+                    Moderation: new(AppealId: appealId))).ConfigureAwait(false);
+            selectedAppeal = appealResponse.Moderation?.Appeals?.SingleOrDefault();
+            if (!appealResponse.Succeeded ||
+                selectedAppeal is null ||
+                selectedAppeal.CaseId != Id)
+            {
+                ViewData["Error"] = "This appeal is unavailable for this case.";
+                return await ReloadDecisionAsync(snapshot, form).ConfigureAwait(false);
+            }
+
             appealIds = [appealId];
             appealOutcome = outcome;
         }
+
+        ModerationLabelActionInput[] actions = [.. snapshot.Choices
+            .Where(choice => choice.Applied != selectedLabels.Contains(choice.Value))
+            .Select(choice =>
+            {
+                bool isIssue = selectedLabels.Contains(choice.Value);
+                long? expectedSequence = choice.Sequence;
+                if (!isIssue && selectedAppeal is not null)
+                {
+                    expectedSequence = selectedAppeal.Challenges
+                        .FirstOrDefault(challenge =>
+                            challenge.Label.TryGetProperty("val", out JsonElement labelValue) &&
+                            labelValue.ValueKind == JsonValueKind.String &&
+                            labelValue.GetString() == choice.Value)
+                        ?.Sequence;
+                }
+
+                return new ModerationLabelActionInput(
+                    Kind: isIssue ? LabelOperationKind.Issue : LabelOperationKind.Negate,
+                    Value: choice.Value,
+                    ExpiresAt: isIssue ? expiresAt : null,
+                    ExpectedLabelSequence: expectedSequence,
+                    ExpectedLabelSequences: !isIssue && selectedAppeal is null
+                        ? [.. choice.AppliedVersions?.Select(version => version.Sequence) ?? []]
+                        : null);
+            })];
+        if (actions.Any(action => action.Kind == LabelOperationKind.Negate && action.ExpectedLabelSequence is null))
+        {
+            ViewData["Error"] = "The selected appeal did not capture one of the labels being withdrawn. Reload the case and review the appeal again.";
+            return await ReloadDecisionAsync(snapshot, form).ConfigureAwait(false);
+        }
+
+        if (actions.Length > 16)
+        {
+            ViewData["Error"] = "Change at most sixteen labels in one submission.";
+            return await OnGetAsync().ConfigureAwait(false);
+        }
+
+        string reason = await ReadOptionalReasonAsync().ConfigureAwait(false);
 
         AdministrationResponse response = await UiPageHelpers.DispatchAsync(
             this,
@@ -501,19 +582,18 @@ public sealed class DetailModel : PageModel
         Microsoft.AspNetCore.Http.IFormCollection form)
     {
         IActionResult page = await OnGetAsync().ConfigureAwait(false);
-        if (Data.ValueKind == JsonValueKind.Object &&
+        bool unchangedBaseline = Data.ValueKind == JsonValueKind.Object &&
             Data.TryGetProperty("moderation", out JsonElement currentModeration) &&
             currentModeration.ValueKind == JsonValueKind.Object &&
             currentModeration.TryGetProperty("case", out JsonElement currentCase) &&
             currentCase.ValueKind == JsonValueKind.Object &&
             currentCase.GetProperty("revision").GetInt64() == snapshot.Revision &&
-            LabelChoices.SequenceEqual(snapshot.Choices) && PolicyVersion == snapshot.PolicyVersion)
+            LabelChoicesHaveSameBaseline(LabelChoices, snapshot.Choices) && PolicyVersion == snapshot.PolicyVersion;
+        SubmittedDecision = form;
+        PreserveSubmittedLabels = unchangedBaseline;
+        if (unchangedBaseline && LabelDuration.TryRead(form, out int hours))
         {
-            SubmittedDecision = form;
-            if (LabelDuration.TryRead(form, out int hours))
-            {
-                Duration = new(hours, snapshot.DurationFrozen);
-            }
+            Duration = new(hours, snapshot.DurationFrozen);
         }
 
         return page;
