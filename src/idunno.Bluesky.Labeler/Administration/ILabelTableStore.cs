@@ -45,6 +45,11 @@ internal interface ILabelTableStore
         LabelAdministrationCaller caller,
         LabelTarget target,
         CancellationToken cancellationToken);
+    /// <summary>Reads all active version labels and their common store revision under live inspection authority.</summary>
+    Task<LabelServiceResult<LabelTargetLabelsSnapshot>> ReadTargetLabelsSnapshotAsync(
+        LabelAdministrationCaller caller,
+        LabelTarget target,
+        CancellationToken cancellationToken);
     /// <summary>Reads a newest-first, bounded page of case events and its original report submissions.</summary>
     Task<LabelServiceResult<LabelCaseActivityPage>> ReadCaseActivityAsync(
         LabelAdministrationCaller caller,

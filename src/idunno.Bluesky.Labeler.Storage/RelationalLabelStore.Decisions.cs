@@ -5,6 +5,7 @@ using System.Data.Common;
 
 using idunno.AtProto;
 using idunno.AtProto.Labels;
+using idunno.Bluesky.Labeler.Administration;
 using idunno.Bluesky.Labeler.Issuance;
 using idunno.Bluesky.Labeler.Maintenance;
 
@@ -97,7 +98,9 @@ internal abstract partial class RelationalLabelStore
         if (decision.SignedLabel is { } signed)
         {
             Label label = signed.Label;
-            Cid? expectedCid = request.Kind == LabelOperationKind.Issue ? request.Target.Cid : current!.SignedLabel.Label.Cid;
+            Cid? expectedCid = request.Kind == LabelOperationKind.Issue
+                ? request.Target.Cid
+                : current?.SignedLabel.Label.Cid;
             if (label.Source.Value != state.Issuer || label.Uri != decision.ResolvedTarget.Subject ||
                 label.Value != request.Value || label.Cid != expectedCid ||
                 label.IsNegationLabel != (request.Kind == LabelOperationKind.Negate) ||
@@ -123,7 +126,8 @@ internal abstract partial class RelationalLabelStore
         LabelDecisionCommit decision,
         StoredLabel? current,
         AdministrationState? administration,
-        CancellationToken token)
+        CancellationToken token,
+        bool persistDecisionReceipt = true)
     {
         LabelOperationRequest request = decision.Request;
         bool changed = decision.SignedLabel is not null;
@@ -180,15 +184,18 @@ internal abstract partial class RelationalLabelStore
             stateAtCommit: next,
             audit: decision.Audit);
         await SaveAsync(connection: connection, transaction: transaction, state: next, token: token).ConfigureAwait(false);
-        await ExecuteAsync(
-            connection: connection,
-            transaction: transaction,
-            sql: "INSERT INTO label_decisions(operation_hash,operation_id,revision,receipt) VALUES(@hash,@id,@revision,@receipt)",
-            token: token,
-            ("@hash", OperationHash(request.OperationId)),
-            ("@id", request.OperationId),
-            ("@revision", next.Revision),
-            ("@receipt", DecisionReceiptEncoding.Encode(receipt))).ConfigureAwait(false);
+        if (persistDecisionReceipt)
+        {
+            await ExecuteAsync(
+                connection: connection,
+                transaction: transaction,
+                sql: "INSERT INTO label_decisions(operation_hash,operation_id,revision,receipt) VALUES(@hash,@id,@revision,@receipt)",
+                token: token,
+                ("@hash", OperationHash(request.OperationId)),
+                ("@id", request.OperationId),
+                ("@revision", next.Revision),
+                ("@receipt", DecisionReceiptEncoding.Encode(receipt))).ConfigureAwait(false);
+        }
         if (administration is not null && decision.AdministrationCaller is { } caller)
         {
             await AuditAdministrationAsync(
@@ -205,5 +212,218 @@ internal abstract partial class RelationalLabelStore
         }
 
         return receipt;
+    }
+
+    /// <summary>Reads all active record-version labels and their common revision for an authorized issuance workflow.</summary>
+    Task<LabelServiceResult<LabelTargetLabelsSnapshot>> ILabelDecisionBatchStore.ReadTargetLabelsSnapshotAsync(
+        LabelTarget target,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        if (target.RecordUri is null || target.Repository is not Did)
+        {
+            throw new ArgumentException("Version label snapshots require a record target with a stable DID.", nameof(target));
+        }
+
+        return RunAsync(
+            operation: "decision-batch-label-snapshot",
+            action: async (connection, transaction, state) =>
+            {
+                long now = await DatabaseTimeAsync(connection, transaction, cancellationToken).ConfigureAwait(false);
+                LabelServiceResult<StoredLabel[]> labels = await ReadTargetLabelsAsync(
+                    connection: connection,
+                    transaction: transaction,
+                    state: state,
+                    target: target,
+                    exactVersion: false,
+                    now: now,
+                    token: cancellationToken,
+                    includeInactive: true).ConfigureAwait(false);
+                return labels.Succeeded
+                    ? LabelServiceResult<LabelTargetLabelsSnapshot>.Success(new(
+                        state.Revision,
+                        [.. labels.Result.Where(label => LabelDecisionRules.IsActive(
+                            label.SignedLabel, DateTimeOffset.FromUnixTimeMilliseconds(now)))],
+                        labels.Result))
+                    : LabelServiceResult<LabelTargetLabelsSnapshot>.Failure(labels.Error);
+            },
+            token: cancellationToken);
+    }
+
+    /// <summary>Commits multiple version-specific negations and one parent receipt atomically.</summary>
+    async Task<LabelServiceResult<LabelOperationReceipt>> ILabelDecisionBatchStore.CommitDecisionBatchAsync(
+        LabelOperationRequest request,
+        long expectedRevision,
+        IReadOnlyList<LabelDecisionCommit> decisions,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(decisions);
+        ArgumentOutOfRangeException.ThrowIfNegative(expectedRevision);
+        if (request.Kind != LabelOperationKind.Negate || request.Target.RecordUri is null ||
+            request.Target.Repository is not Did || decisions.Count is < 1 or > 1000)
+        {
+            throw new ArgumentException("A version decision batch requires a record withdrawal and between one and 1,000 actions.", nameof(decisions));
+        }
+
+        HashSet<string> operationIds = [with(StringComparer.Ordinal)];
+        HashSet<string> versionScopes = [with(StringComparer.Ordinal)];
+        foreach (int index in Enumerable.Range(0, decisions.Count))
+        {
+            LabelDecisionCommit decision = decisions[index]
+                ?? throw new ArgumentException("A prepared action is null.", nameof(decisions));
+            LabelOperationRequest action = decision.Request;
+            if (action.Kind != LabelOperationKind.Negate ||
+                action.Value != request.Value ||
+                action.Context.Actor != request.Context.Actor ||
+                action.Context.Reason != request.Context.Reason ||
+                action.Target.RecordUri?.ToString() != request.Target.RecordUri.ToString() ||
+                decision.ResolvedTarget.Subject != request.Target.Subject ||
+                decision.ExpectedRevision != expectedRevision ||
+                (index == 0 ? action.OperationId != request.OperationId : action.OperationId == request.OperationId) ||
+                !operationIds.Add(action.OperationId) ||
+                !versionScopes.Add(action.Target.Cid?.ToString() ?? string.Empty))
+            {
+                throw new ArgumentException("The prepared actions do not match one distinct, version-specific withdrawal intent.", nameof(decisions));
+            }
+        }
+
+        try
+        {
+            return await DecisionReadAsync(
+                () => RunAsync(
+                    operation: "decision-batch-commit",
+                    action: async (connection, transaction, state) =>
+                    {
+                        LabelDecisionCommit first = decisions[0];
+                        AdministrationState? administration = null;
+                        if (first.AdministrationCaller is { } caller)
+                        {
+                            administration = await ReadAdministrationAsync(connection, transaction, cancellationToken).ConfigureAwait(false);
+                            if (!await HasPermissionAsync(
+                                connection: connection,
+                                transaction: transaction,
+                                state: state,
+                                administration: administration,
+                                caller: caller,
+                                permission: LabelAdministrationPermission.Moderate,
+                                token: cancellationToken).ConfigureAwait(false))
+                            {
+                                await AuditAdministrationAsync(
+                                    connection: connection,
+                                    transaction: transaction,
+                                    administration: administration,
+                                    actor: caller.Actor,
+                                    localIdentity: caller.LocalIdentity,
+                                    operationId: request.OperationId,
+                                    action: "Negate",
+                                    reason: request.Context.Reason,
+                                    succeeded: false,
+                                    token: cancellationToken).ConfigureAwait(false);
+                                return AdminFailure<LabelOperationReceipt>("The team or credential grant is no longer valid.");
+                            }
+                        }
+                        else if ((await ReadAdministrationAsync(connection, transaction, cancellationToken).ConfigureAwait(false)).Bootstrapped)
+                        {
+                            return AdminFailure<LabelOperationReceipt>("Administrative stores require a transaction-valid caller.");
+                        }
+
+                        LabelOperationReceipt? existing = await DecisionReceiptAsync(
+                            connection: connection,
+                            transaction: transaction,
+                            operationId: request.OperationId,
+                            token: cancellationToken).ConfigureAwait(false);
+                        if (existing is not null)
+                        {
+                            return existing.Request.SemanticallyEquals(request)
+                                ? LabelServiceResult<LabelOperationReceipt>.Success(existing)
+                                : LabelServiceResult<LabelOperationReceipt>.Failure(new(
+                                    code: LabelServiceErrorCode.IdempotencyConflict,
+                                    message: "This operation ID already identifies different intent; recover the original receipt."));
+                        }
+
+                        if (state.Revision != expectedRevision)
+                        {
+                            return CaseFailure<LabelOperationReceipt>(
+                                LabelServiceErrorCode.StaleDecision,
+                                "The active version labels changed. Reload them before withdrawing labels.");
+                        }
+
+                        StoredLabel?[] observations = new StoredLabel?[decisions.Count];
+                        for (int index = 0; index < decisions.Count; index++)
+                        {
+                            LabelDecisionCommit decision = decisions[index];
+                            if (index > 0 && await DecisionReceiptAsync(
+                                connection: connection,
+                                transaction: transaction,
+                                operationId: decision.Request.OperationId,
+                                token: cancellationToken).ConfigureAwait(false) is not null)
+                            {
+                                return CaseFailure<LabelOperationReceipt>(
+                                    LabelServiceErrorCode.IdempotencyConflict,
+                                    "A version action ID is already in use by another request.");
+                            }
+
+                            LabelServiceResult<LabelDecisionSnapshot> validated = await ValidatePreparedDecisionAsync(
+                                connection: connection,
+                                transaction: transaction,
+                                state: state,
+                                decision: decision,
+                                token: cancellationToken).ConfigureAwait(false);
+                            if (!validated.Succeeded)
+                            {
+                                return LabelServiceResult<LabelOperationReceipt>.Failure(validated.Error);
+                            }
+
+                            observations[index] = validated.Result.CurrentLabel;
+                        }
+
+                        List<LabelOperationReceipt> outcomes = [];
+                        for (int index = 0; index < decisions.Count; index++)
+                        {
+                            LabelOperationReceipt outcome = await ApplyPreparedDecisionAsync(
+                                connection: connection,
+                                transaction: transaction,
+                                state: state,
+                                decision: decisions[index],
+                                current: observations[index],
+                                administration: administration,
+                                token: cancellationToken,
+                                persistDecisionReceipt: false).ConfigureAwait(false);
+                            outcomes.Add(outcome);
+                            state = outcome.StateAtCommit;
+                        }
+
+                        LabelOperationReceipt? changedOutcome = outcomes.LastOrDefault(outcome => outcome.Changed);
+                        LabelOperationReceipt receiptOutcome = changedOutcome ?? outcomes[0];
+                        LabelOperationReceipt receipt = new(
+                            request: request,
+                            resolvedTarget: receiptOutcome.ResolvedTarget,
+                            changed: changedOutcome is not null,
+                            label: receiptOutcome.Label,
+                            stateAtCommit: state,
+                            audit: receiptOutcome.Audit);
+                        await ExecuteAsync(
+                            connection: connection,
+                            transaction: transaction,
+                            sql: "INSERT INTO label_decisions(operation_hash,operation_id,revision,receipt) VALUES(@hash,@id,@revision,@receipt)",
+                            token: cancellationToken,
+                            ("@hash", OperationHash(request.OperationId)),
+                            ("@id", request.OperationId),
+                            ("@revision", state.Revision),
+                            ("@receipt", DecisionReceiptEncoding.Encode(receipt))).ConfigureAwait(false);
+                        return LabelServiceResult<LabelOperationReceipt>.Success(receipt);
+                    },
+                    token: cancellationToken,
+                    decisionOperation: true)).ConfigureAwait(false);
+        }
+        catch (DecisionCommitUncertainException exception)
+        {
+            StoreLog.Failed(logger, "decision-batch-commit", Provider, "outcome-unknown");
+            return LabelServiceResult<LabelOperationReceipt>.Failure(new(
+                code: LabelServiceErrorCode.OutcomeUnknown,
+                message: "The commit acknowledgement is uncertain; recover the original operation ID before retrying.",
+                exception: exception.InnerException));
+        }
     }
 }

@@ -107,6 +107,19 @@ Successful resolution is durable and never refreshed to a newer version on reads
 each new report still retains its own independent intake observation. Resolution
 does not recreate historical content or move the report to an explicit-CID case.
 Current-record previews are separate context and do not change the stored subject.
+For post reports with an explicit CID, Xenon can load the requested historical
+version from the public AppView when the PDS only returns the current edit. This
+changes only the preview and verified label target; each report keeps its original
+URI and CID.
+
+Post labels are scoped to their signed CID, so multiple versions can have active
+labels with the same value. Xenon shows the active versions. A manual withdrawal
+without a CID and a case withdrawal remove the value across all active versions;
+a CID-pinned manual withdrawal affects only that version. Multi-version
+withdrawals use one captured store revision even when no label history exists,
+and commit atomically. A retry recovers the original receipt rather than applying
+a partial second withdrawal. A CID-pinned Ozone negation affects only the label
+on the selected version, not URI-wide labels or labels on other versions.
 
 Reason identifiers are open strings, including granular `tools.ozone.report.defs`
 reasons; recognizing those identifiers does not implement the broader Ozone APIs.

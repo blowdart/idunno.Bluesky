@@ -228,7 +228,10 @@ internal sealed partial class AdministrationDispatcher(
                         authorizer: new LabelTeamAuthorizer(administration, caller),
                         policyProvider: policy,
                         httpClient: httpClient,
-                        timeProvider: clock);
+                        timeProvider: clock,
+                        loggerFactory: null,
+                        historicalPostVersionExists: (uri, cid, cancellationToken) =>
+                            ModerationPostVersions.ExistsAsync(httpClient, uri, cid, cancellationToken));
                     Cid? cid = command.Cid is null ? null : new(command.Cid);
                     LabelTarget target;
                     if (command.Target.StartsWith("at://", StringComparison.Ordinal))
@@ -253,7 +256,11 @@ internal sealed partial class AdministrationDispatcher(
                         : LabelOperationRequest.Negate(
                             operationId: command.OperationId, target: target, value: command.Value, context: context);
                     LabelServiceResult<LabelOperationReceipt> result = command.ExpectedLabelSequence is { } sequence
-                        ? await issuance.ExecuteObservedAsync(request, sequence, token).ConfigureAwait(false)
+                        ? await issuance.ExecuteObservedAsync(
+                            request,
+                            sequence,
+                            token,
+                            command.ExpectedLabelSequences).ConfigureAwait(false)
                         : await issuance.ExecuteAsync(request, token).ConfigureAwait(false);
                     return result.Succeeded ? Receipt(result.Result) : Failure(result.Error);
                 }
@@ -765,7 +772,8 @@ internal sealed record AdministrationCommand(
     string? Confirmation = null,
     string? Attestation = null,
     string? Inventory = null,
-    Guid? HostInstanceId = null)
+    Guid? HostInstanceId = null,
+    long[]? ExpectedLabelSequences = null)
 {
     internal const int MaximumAuditPageSize = 16;
 

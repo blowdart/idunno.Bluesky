@@ -23,7 +23,7 @@ namespace idunno.Bluesky.Labeler.Storage;
 /// <remarks><para>Linked into each provider assembly. SQL, client types and transaction fault hooks stay
 /// internal; application services submit typed commands rather than holding database connections.</para></remarks>
 internal abstract partial class RelationalLabelStore(ILogger logger, StoreMetrics metrics)
-    : ILabelStore, ILabelAdministrationStore, ILabelMaintenanceStore, ILabelSigningKeySelectionStore, ILabelModerationStore, ILabelPolicyStore, ILabelReportStore, ILabelAppealStore, ILabelTableStore, ILabelSearchStore, ILabelDeletedPostStore, ILabelPolicyAlertStore, ILabelOzoneStore
+    : ILabelStore, ILabelAdministrationStore, ILabelMaintenanceStore, ILabelSigningKeySelectionStore, ILabelModerationStore, ILabelPolicyStore, ILabelReportStore, ILabelAppealStore, ILabelTableStore, ILabelSearchStore, ILabelDeletedPostStore, ILabelPolicyAlertStore, ILabelOzoneStore, ILabelDecisionBatchStore
 {
     private const int SchemaVersion = 19;
     private const long MaximumSequence = 9_007_199_254_740_991;
@@ -862,15 +862,15 @@ internal abstract partial class RelationalLabelStore(ILogger logger, StoreMetric
         CancellationToken token,
         bool allowTiedTimestamps = false)
     {
-        Dictionary<(string Subject, string Value), (StoredLabel? Current, bool Ambiguous)> decisions = [];
-        Dictionary<string, List<((string Subject, string Value) Key, byte[] IdentityKey)>> identities = [with(StringComparer.Ordinal)];
+        Dictionary<(string Subject, string Value, Cid? Cid), (StoredLabel? Current, bool Ambiguous)> decisions = [];
+        Dictionary<string, List<((string Subject, string Value, Cid? Cid) Key, byte[] IdentityKey)>> identities = [with(StringComparer.Ordinal)];
         foreach ((LabelTarget target, string value) in queries)
         {
-            (string Subject, string Value) key = (target.Subject, value);
+            (string Subject, string Value, Cid? Cid) key = (target.Subject, value, target.Cid);
             decisions.TryAdd(key, (null, false));
             byte[] identityKey = DecisionIdentityKey(target.Subject, value);
             string identityHash = Convert.ToHexString(SHA256.HashData(identityKey));
-            if (!identities.TryGetValue(identityHash, out List<((string Subject, string Value) Key, byte[] IdentityKey)>? matchingIdentities))
+            if (!identities.TryGetValue(identityHash, out List<((string Subject, string Value, Cid? Cid) Key, byte[] IdentityKey)>? matchingIdentities))
             {
                 matchingIdentities = [];
                 identities.Add(identityHash, matchingIdentities);
@@ -915,14 +915,14 @@ internal abstract partial class RelationalLabelStore(ILogger logger, StoreMetric
             }
 
             string identityHash = Convert.ToHexString(indexedHash);
-            if (!identities.TryGetValue(identityHash, out List<((string Subject, string Value) Key, byte[] IdentityKey)>? matchingIdentities))
+            if (!identities.TryGetValue(identityHash, out List<((string Subject, string Value, Cid? Cid) Key, byte[] IdentityKey)>? matchingIdentities))
             {
                 throw new InvalidDataException("The decision identity query returned an unexpected index row.");
             }
 
-            foreach (((string Subject, string Value) key, byte[] identityKey) in matchingIdentities)
+            foreach (((string Subject, string Value, Cid? Cid) key, byte[] identityKey) in matchingIdentities)
             {
-                if (!identityKey.AsSpan().SequenceEqual(indexedIdentity))
+                if (!identityKey.AsSpan().SequenceEqual(indexedIdentity) || key.Cid != label.Cid)
                 {
                     continue;
                 }
@@ -950,7 +950,7 @@ internal abstract partial class RelationalLabelStore(ILogger logger, StoreMetric
         List<LabelServiceResult<LabelDecisionSnapshot>> results = [with(queries.Count)];
         foreach ((LabelTarget target, string value) in queries)
         {
-            (StoredLabel? Current, bool Ambiguous) = decisions[(target.Subject, value)];
+            (StoredLabel? Current, bool Ambiguous) = decisions[(target.Subject, value, target.Cid)];
             results.Add(Ambiguous && !allowTiedTimestamps
                 ? LabelServiceResult<LabelDecisionSnapshot>.Failure(new(
                     code: LabelServiceErrorCode.AmbiguousHistory,

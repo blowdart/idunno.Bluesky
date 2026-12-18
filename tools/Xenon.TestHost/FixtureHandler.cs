@@ -20,6 +20,7 @@ internal sealed class FixtureHandler(string publicKey, HttpClient network, TimeP
     internal static readonly Did s_reporter = new("did:web:reporter.xenon.invalid");
     internal const int SubjectCount = 40;
     internal const string Cid = "bafyreihdwdcefgh4dqkjv67uzcmw7ojee6xedzdetojuzjevtenxquvyku";
+    internal const string PreviousPostCid = "bafyreig6ozep6hns6kmw4jvmo5shx5g6dd7cyg5p3ut26h3z2f7eyqzk2q";
     internal const string LegacyDeclaration = """
         {"$type":"app.bsky.labeler.service","createdAt":"2026-01-01T00:00:00Z",
          "policies":{"labelValues":["spam","scam"],"labelValueDefinitions":[]},"subjectTypes":["account","record"]}
@@ -80,6 +81,33 @@ internal sealed class FixtureHandler(string publicKey, HttpClient network, TimeP
                      {"identifier":"impersonation","severity":"inform","blurs":"none","adultOnly":false,"locales":[{"lang":"en","name":"Impersonation","description":"Impersonation."}]},
                      {"identifier":"fixture-media","severity":"alert","blurs":"media","adultOnly":false,"locales":[{"lang":"en","name":"Fixture media","description":"Fixture media."}]},
                      {"identifier":"fixture-adult","severity":"alert","blurs":"content","adultOnly":true,"locales":[{"lang":"en","name":"Fixture adult","description":"Fixture adult."}]}]}}]}
+                    """);
+            }
+            if (uri.AbsolutePath == "/xrpc/app.bsky.feed.getPostVersions")
+            {
+                Dictionary<string, Microsoft.Extensions.Primitives.StringValues> versionQuery = QueryHelpers.ParseQuery(uri.Query);
+                string requestedUri = versionQuery["uri"].ToString();
+                int subjectIndex = Enumerable.Range(1, SubjectCount).FirstOrDefault(index =>
+                    requestedUri == $"at://{Subject(index)}/app.bsky.feed.post/example");
+                if (subjectIndex is not (8 or 14))
+                {
+                    return Json(HttpStatusCode.NotFound, """{"error":"NotFound"}""");
+                }
+
+                Did author = Subject(subjectIndex);
+                string handle = author.Value["did:web:".Length..];
+                string originalEmbed = subjectIndex == 8
+                    ? $$$""","embed":{"$type":"app.bsky.embed.images","images":[{"alt":"Fictional original image","image":{"$type":"blob","ref":{"$link":"{{{PreviousPostCid}}}"},"mimeType":"image/png","size":68}}]}"""
+                    : string.Empty;
+                return Json(HttpStatusCode.OK, $$"""
+                    {"uri":"{{requestedUri}}","versions":[
+                     {"uri":"{{requestedUri}}","cid":"{{Cid}}","author":{"did":"{{author}}","handle":"{{handle}}"},
+                      "record":{"$type":"app.bsky.feed.post","createdAt":"2026-01-01T00:00:00Z","text":"Fictional Xenon test record. <script>not executable</script>"},
+                      "indexedAt":"2026-01-01T00:00:01Z","editedAt":"2026-01-01T00:00:01Z"},
+                     {"uri":"{{requestedUri}}","cid":"{{PreviousPostCid}}","author":{"did":"{{author}}","handle":"{{handle}}"},
+                      "record":{"$type":"app.bsky.feed.post","createdAt":"2026-01-01T00:00:00Z","text":"Fictional Xenon pre-edit test record."{{originalEmbed}}},
+                      "indexedAt":"2026-01-01T00:00:00Z"}
+                    ]}
                     """);
             }
             Dictionary<string, Microsoft.Extensions.Primitives.StringValues> query = QueryHelpers.ParseQuery(uri.Query);

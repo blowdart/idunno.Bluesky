@@ -5,20 +5,9 @@
     idunno.Bluesky.Labeler.LabelServiceResult<LabelMediaPreferences> preferences =
         await Administration.MediaPreferencesAsync(User, null, Context.RequestAborted);
     LabelMediaPreferences choices = preferences.Succeeded ? preferences.Result : new();
-    LabelMediaFilter filters = LabelMediaFilter.None;
-    foreach (string label in Model.MediaLabels ?? [])
-    {
-        filters |= choices.ForLabel(label);
-    }
-    if (Model.MediaWarnings is { Length: > 0 } && Model.MediaLabels is not { Length: > 0 })
-    {
-        filters = LabelMediaFilter.Blur;
-    }
+    LabelMediaFilter filters = Model.MediaFilters(choices);
     bool blurImages = filters != LabelMediaFilter.None;
-    string mediaClasses = "media-warning" + (blurImages ? " media-blurred" : "") +
-        (filters.HasFlag(LabelMediaFilter.Blur) ? " media-filter-blur" : "") +
-        (filters.HasFlag(LabelMediaFilter.Grayscale) ? " media-filter-grayscale" : "") +
-        (filters.HasFlag(LabelMediaFilter.Translucent) ? " media-filter-translucent" : "");
+    string mediaClasses = SubjectPreview.MediaClasses(filters);
 }
 <section class="@(Model.Standalone ? "subject-preview standalone-preview" : "subject-preview")" aria-label="@Model.Kind preview">
     <h3>@Model.Kind preview</h3>
@@ -101,60 +90,17 @@
             {
                 <p class="notice notice-error" role="note">The current @Model.Kind.ToLowerInvariant() CID differs from the reported CID. This preview is not the reported version.</p>
             }
+            @if (Model.VersionHistoryError is { } historyError)
+            {
+                <p class="muted" role="status">@historyError</p>
+            }
             @if (!Model.Standalone && !Model.MatchesReportedVersion && Model.Cid is { } cid)
             {
                 <p>Current CID: <code>@cid</code></p>
             }
-            @if (Model.Images is { Length: > 0 } images)
+            @if (Model.Media is { } media)
             {
-                <div class="@(Model.Gallery ? "preview-images preview-gallery" : "preview-images")" tabindex="@(Model.Gallery ? "0" : null)" role="@(Model.Gallery ? "region" : null)" aria-label="@(Model.Gallery ? "Post image gallery; scroll horizontally to see all images" : null)">
-                    @foreach (PreviewImage image in images)
-                    {
-                        <figure>
-                            @if (image.DataUrl is { } dataUrl)
-                            {
-                                <div class="preview-image">
-                                    <img src="@dataUrl" alt="@(string.IsNullOrWhiteSpace(image.Alt) ? "Reported image (no description supplied)" : image.Alt)" data-sensitive-image="@(blurImages ? "" : null)" aria-hidden="@(blurImages ? "true" : null)" />
-                                    @if (blurImages)
-                                    {
-                                        <partial name="_MediaRevealButton" />
-                                    }
-                                </div>
-                            }
-                            else
-                            {
-                                <p>@image.Error</p>
-                            }
-                            @if (!string.IsNullOrWhiteSpace(image.Alt))
-                            {
-                                <figcaption>@image.Alt</figcaption>
-                            }
-                        </figure>
-                    }
-                </div>
-            }
-            @if (Model.MediaNotice is { } notice)
-            {
-                <p class="muted">@notice</p>
-            }
-            @if (Model.VideoToken is { } videoToken)
-            {
-                <div class="video-preview">
-                    @if (blurImages)
-                    {
-                        <partial name="_MediaRevealButton" />
-                    }
-                    <video controls="@(!blurImages)" preload="none" playsinline
-                           src="@Url.Page("/Media", new { area = "Xenon", token = videoToken })"
-                           width="@Model.VideoWidth" height="@Model.VideoHeight"
-                           data-sensitive-image="@(blurImages ? "" : null)" aria-hidden="@(blurImages ? "true" : null)"
-                           aria-label="@(Model.VideoAlt ?? "Post video")"></video>
-                    <p role="status" data-video-error hidden>The video could not be loaded. Reload the details to try again.</p>
-                    @if (!string.IsNullOrWhiteSpace(Model.VideoAlt))
-                    {
-                        <p>@Model.VideoAlt</p>
-                    }
-                </div>
+                <partial name="_PostPreviewMedia" model="(media, blurImages)" />
             }
         </article>
         @if (Model.MediaWarnings is { Length: > 0 })
