@@ -16,6 +16,7 @@ idunno.Bluesky.Feed.PostEditabilityState
 idunno.Bluesky.Feed.PostEditabilityState.AlreadyEdited = 1 -> idunno.Bluesky.Feed.PostEditabilityState
 idunno.Bluesky.Feed.PostEditabilityState.CidMismatch = 4 -> idunno.Bluesky.Feed.PostEditabilityState
 idunno.Bluesky.Feed.PostEditabilityState.Editable = 0 -> idunno.Bluesky.Feed.PostEditabilityState
+idunno.Bluesky.Feed.PostEditabilityState.InsufficientTime = 7 -> idunno.Bluesky.Feed.PostEditabilityState
 idunno.Bluesky.Feed.PostEditabilityState.NotFound = 5 -> idunno.Bluesky.Feed.PostEditabilityState
 idunno.Bluesky.Feed.PostEditabilityState.NotIndexed = 3 -> idunno.Bluesky.Feed.PostEditabilityState
 idunno.Bluesky.Feed.PostEditabilityState.Unknown = 6 -> idunno.Bluesky.Feed.PostEditabilityState

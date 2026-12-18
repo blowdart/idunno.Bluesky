@@ -29,6 +29,8 @@
 #### idunno.Bluesky
 
 * Keep mutable image, gallery, and video embed data independent when copying posts.
+* Preserve existing link destinations when moving hyperlink facets during post text edits.
+* Report the verified-write safety interval separately from an expired post-edit deadline.
 
 #### idunno.Bluesky.AspNet.Labeler
 
@@ -37,6 +39,7 @@
 * Require CID admission checks for URI-wide withdrawal no-ops that use a stored version.
 * Keep pending appeals open while any captured label version remains active, including CID-pinned labels on URI-wide cases.
 * Classify malformed AppView post-version history as a target-resolution failure instead of allowing an unhandled parsing exception.
+* Batch appeal history lookups across label values.
 
 #### idunno.Bluesky.AspNet.Labeler.UI
 

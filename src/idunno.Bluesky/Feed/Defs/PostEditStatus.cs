@@ -25,7 +25,9 @@ public enum PostEditabilityState
     /// <summary>The repository does not contain the post.</summary>
     NotFound,
     /// <summary>The editability of the post could not be determined.</summary>
-    Unknown
+    Unknown,
+    /// <summary>The AppView deadline is open, but the verified-write safety allowance has been reached.</summary>
+    InsufficientTime = 7
 }
 
 /// <summary>
@@ -62,6 +64,9 @@ public sealed class PostEditStatus
     public DateTimeOffset? EditDeadline { get; }
     /// <summary>Gets the time used to evaluate the deadline.</summary>
     public DateTimeOffset ServerTime { get; }
-    /// <summary>Gets the time remaining at evaluation, if the post was editable.</summary>
-    public TimeSpan? TimeRemaining => State == PostEditabilityState.Editable ? EditDeadline - ServerTime : null;
+    /// <summary>Gets the time remaining at evaluation while the AppView deadline is open.</summary>
+    public TimeSpan? TimeRemaining =>
+        State is PostEditabilityState.Editable or PostEditabilityState.InsufficientTime
+            ? EditDeadline - ServerTime
+            : null;
 }

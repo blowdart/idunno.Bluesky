@@ -197,34 +197,35 @@ internal abstract partial class RelationalLabelStore
             return LabelServiceResult<StoredLabel[]>.Success([]);
         }
 
-        List<(LabelTarget Target, string Value)> queries = [];
-        foreach (string value in values)
+        List<(LabelTarget Target, string Value)> queries;
+        if (target.RecordUri is { } recordUri && (!exactVersion || target.Cid is null))
         {
-            if (target.RecordUri is { } recordUri && (!exactVersion || target.Cid is null))
+            List<(LabelTarget Target, string Value)>? discovered = await ReadTargetVersionsAsync(
+                connection: connection,
+                transaction: transaction,
+                recordUri: recordUri,
+                key: key,
+                values: values,
+                token: token).ConfigureAwait(false);
+            if (discovered is null)
             {
-                IReadOnlyList<Cid?> versions = await ReadTargetVersionCidsAsync(
-                    connection: connection,
-                    transaction: transaction,
-                    subject: target.Subject,
-                    value: value,
-                    token: token).ConfigureAwait(false);
-                if (versions.Count > CaptureLimit - queries.Count)
-                {
-                    return CaseFailure<StoredLabel[]>(
-                        LabelServiceErrorCode.PolicyUnavailable,
-                        "This content has too many labeled versions for a bounded moderation decision.");
-                }
+                return CaseFailure<StoredLabel[]>(
+                    LabelServiceErrorCode.PolicyUnavailable,
+                    "This content has too many labeled versions for a bounded moderation decision.");
+            }
 
-                queries.AddRange(versions.Select(cid => (LabelTarget.Record(recordUri, cid), value)));
-            }
-            else if (target.RecordUri is { } exactRecordUri && target.Cid is { } cid)
-            {
-                queries.Add((LabelTarget.Record(exactRecordUri, cid), value));
-                queries.Add((LabelTarget.Record(exactRecordUri, cid: null), value));
-            }
-            else
+            queries = discovered;
+        }
+        else
+        {
+            queries = [];
+            foreach (string value in values)
             {
                 queries.Add((target, value));
+                if (target.RecordUri is { } exactRecordUri && target.Cid is not null)
+                {
+                    queries.Add((LabelTarget.Record(exactRecordUri, cid: null), value));
+                }
             }
         }
 
@@ -260,47 +261,63 @@ internal abstract partial class RelationalLabelStore
         return LabelServiceResult<StoredLabel[]>.Success([.. challenges.OrderBy(challenge => challenge.Sequence)]);
     }
 
-    /// <summary>Finds CID scopes with indexed history so manual reads can evaluate each version independently.</summary>
-    private async Task<IReadOnlyList<Cid?>> ReadTargetVersionCidsAsync(
+    /// <summary>Finds distinct label-value and CID pairs in batches, returning <see langword="null"/> if the capture limit is exceeded.</summary>
+    private async Task<List<(LabelTarget Target, string Value)>?> ReadTargetVersionsAsync(
         DbConnection connection,
         DbTransaction transaction,
-        string subject,
-        string value,
+        AtUri recordUri,
+        byte[] key,
+        IReadOnlyList<string> values,
         CancellationToken token)
     {
-        byte[] key = s_strictUtf8.GetBytes(subject);
-        DbCommand command = Command(
-            connection: connection,
-            transaction: transaction,
-            sql: "SELECT e.seq,e.signed_json,e.payload,e.format_version " +
-                "FROM label_subject_index s JOIN label_entries e ON e.seq=s.seq " +
-                "WHERE s.subject_hash=@hash AND s.subject_key=@key AND s.value=@value ORDER BY e.seq DESC",
-            ("@hash", SHA256.HashData(key)),
-            ("@key", key),
-            ("@value", value));
-        HashSet<Cid?> versions = [];
-        await using (command.ConfigureAwait(false))
+        byte[] hash = SHA256.HashData(key);
+        HashSet<(string Value, Cid? Cid)> versions = [];
+        List<(LabelTarget Target, string Value)> queries = [];
+        foreach (string[] batch in values.Chunk(400))
         {
-            DbDataReader reader = await command.ExecuteReaderAsync(token).ConfigureAwait(false);
-            await using (reader.ConfigureAwait(false))
+            string[] valueParameters = [.. Enumerable.Range(0, batch.Length).Select(index => "@value" + index.ToString(CultureInfo.InvariantCulture))];
+            List<(string Name, object? Value)> parameters =
+            [
+                ("@hash", hash),
+                ("@key", key)
+            ];
+            for (int index = 0; index < batch.Length; index++)
             {
-                while (await reader.ReadAsync(token).ConfigureAwait(false))
+                parameters.Add((valueParameters[index], batch[index]));
+            }
+
+            DbCommand command = Command(
+                connection: connection,
+                transaction: transaction,
+                sql: "SELECT e.seq,e.signed_json,e.payload,e.format_version,s.value " +
+                    "FROM label_subject_index s JOIN label_entries e ON e.seq=s.seq " +
+                    "WHERE s.subject_hash=@hash AND s.subject_key=@key AND s.value IN (" +
+                    string.Join(',', valueParameters) + ") ORDER BY s.seq DESC",
+                values: [.. parameters]);
+            await using (command.ConfigureAwait(false))
+            {
+                DbDataReader reader = await command.ExecuteReaderAsync(token).ConfigureAwait(false);
+                await using (reader.ConfigureAwait(false))
                 {
-                    versions.Add(Restore(reader).Label.Cid);
-                    if (versions.Count > CaptureLimit)
+                    while (await reader.ReadAsync(token).ConfigureAwait(false))
                     {
-                        break;
+                        string value = reader.GetString(4);
+                        Cid? cid = Restore(reader).Label.Cid;
+                        if (versions.Add((value, cid)))
+                        {
+                            if (versions.Count > CaptureLimit)
+                            {
+                                return null;
+                            }
+
+                            queries.Add((LabelTarget.Record(recordUri, cid), value));
+                        }
                     }
                 }
             }
         }
 
-        if (versions.Count > CaptureLimit)
-        {
-            return new Cid?[CaptureLimit + 1];
-        }
-
-        return [.. versions];
+        return queries;
     }
 
     /// <summary>Coalesces pending identical captured outcomes while preserving every separate reporter submission.</summary>

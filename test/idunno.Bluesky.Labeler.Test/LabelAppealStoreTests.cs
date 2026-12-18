@@ -812,7 +812,9 @@ public abstract class LabelAppealStoreTests : LabelAppealStoreTestBase
             labels:
             [
                 new(key.CreateLabel(source: StoreFixture.s_issuer, uri: uri.ToString(), value: "spam", creationTimestamp: created, cid: cidA)),
-                new(key.CreateLabel(source: StoreFixture.s_issuer, uri: uri.ToString(), value: "spam", creationTimestamp: created.AddMinutes(1), cid: cidB))
+                new(key.CreateLabel(source: StoreFixture.s_issuer, uri: uri.ToString(), value: "spam", creationTimestamp: created.AddMinutes(1), cid: cidB)),
+                new(key.CreateLabel(source: StoreFixture.s_issuer, uri: uri.ToString(), value: "scam", creationTimestamp: created, cid: cidA)),
+                new(key.CreateLabel(source: StoreFixture.s_issuer, uri: uri.ToString(), value: "scam", creationTimestamp: created.AddMinutes(1), cid: cidB))
             ],
             cancellationToken: token);
 
@@ -831,19 +833,26 @@ public abstract class LabelAppealStoreTests : LabelAppealStoreTestBase
                     cid: cidC))
             ],
             cancellationToken: token);
-        LabelCaseReceipt secondReview = Success(await cases.ChangeCaseAsync(
-            caller,
-            new(
-                operationId: "cidless-second-review",
-                subject: subject,
-                action: LabelCaseAction.OpenAppeal,
-                reason: "Review the same active version labels."),
-            token));
+        LabelCaseChange expandedReview = new(
+            operationId: "cidless-second-review",
+            subject: subject,
+            action: LabelCaseAction.OpenAppeal,
+            reason: "Review the same active version labels.");
+        fixture.UsePageSizes(capture: 4);
+        LabelServiceResult<LabelCaseReceipt> overLimit = await cases.ChangeCaseAsync(caller, expandedReview, token);
+        Assert.False(overLimit.Succeeded);
+        Assert.Equal(LabelServiceErrorCode.PolicyUnavailable, overLimit.Error!.Code);
+
+        fixture.UsePageSizes(capture: 5);
+        LabelCaseReceipt secondReview = Success(await cases.ChangeCaseAsync(caller, expandedReview, token));
         ILabelAppealStore appeals = (ILabelAppealStore)fixture.Store;
         LabelAppeal[] pending = [.. Success(await appeals.GetAppealsAsync(caller, cancellationToken: token))];
         Assert.Equal(2, pending.Length);
-        LabelAppeal firstAppeal = Assert.Single(pending, appeal => appeal.Challenges.Count == 2);
-        LabelAppeal expandedAppeal = Assert.Single(pending, appeal => appeal.Challenges.Count == 3);
+        LabelAppeal firstAppeal = Assert.Single(pending, appeal => appeal.Challenges.Count == 4);
+        Assert.Equal(
+            [("spam", cidA), ("spam", cidB), ("scam", cidA), ("scam", cidB)],
+            firstAppeal.Challenges.Select(challenge => (challenge.SignedLabel.Label.Value, challenge.SignedLabel.Label.Cid)));
+        LabelAppeal expandedAppeal = Assert.Single(pending, appeal => appeal.Challenges.Count == 5);
 
         LabelModerationCase moderationCase = Success(await cases.GetCaseAsync(caller, report.CaseId, token));
         LabelCaseDecision decision = Decision(

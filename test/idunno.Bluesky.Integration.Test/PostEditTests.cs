@@ -23,6 +23,9 @@ public class PostEditTests
     private const string OriginalRecord = """
         {"$type":"app.bsky.feed.post","text":"Original","langs":["en"],"createdAt":"2026-12-15T17:23:43.563Z","futureField":{"keep":true}}
         """;
+    private const string LinkedRecord = """
+        {"$type":"app.bsky.feed.post","text":"Visit my site","facets":[{"index":{"byteStart":6,"byteEnd":13},"features":[{"$type":"app.bsky.richtext.facet#link","uri":"https://destination.example/path"}]}],"createdAt":"2026-12-15T17:23:43.563Z"}
+        """;
 
     [Fact]
     public async Task EditPostPreservesWireValuesAndUsesOriginalCid()
@@ -57,11 +60,59 @@ public class PostEditTests
         Assert.Equal(new Cid(EditedCid), result.Result.Cid);
     }
 
+    [Fact]
+    public async Task EditPostPreservesCustomLinkDestinationWhenDisplayTextMoves()
+    {
+        using TestServer server = CreateServer(
+            PostEditabilityState.Editable,
+            async context =>
+            {
+                using JsonDocument body = await JsonDocument.ParseAsync(context.Request.Body, cancellationToken: context.RequestAborted);
+                JsonElement record = body.RootElement.GetProperty("record");
+                Assert.Equal("✨ Updated: Visit my site", record.GetProperty("text").GetString());
+                JsonElement facet = Assert.Single(record.GetProperty("facets").EnumerateArray());
+                Assert.Equal(19, facet.GetProperty("index").GetProperty("byteStart").GetInt32());
+                Assert.Equal(26, facet.GetProperty("index").GetProperty("byteEnd").GetInt32());
+                Assert.Equal("https://destination.example/path", facet.GetProperty("features")[0].GetProperty("uri").GetString());
+                await context.Response.WriteAsync($$"""{"uri":"{{PostUri}}","cid":"{{EditedCid}}","validationStatus":"valid"}""", context.RequestAborted);
+            },
+            originalRecord: LinkedRecord);
+        using BlueskyAgent agent = CreateAgent(server);
+
+        AtProtoHttpResult<PutRecordResult> result = await agent.EditPost(
+            uri: new AtUri(PostUri),
+            text: "✨ Updated: Visit my site",
+            verifyWithAppView: true,
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.True(result.Succeeded, result.AtErrorDetail?.Message);
+    }
+
+    [Fact]
+    public async Task EditPostRejectsAmbiguousExistingLinkTextWithoutWriting()
+    {
+        using TestServer server = CreateServer(
+            PostEditabilityState.Editable,
+            _ => throw new InvalidOperationException("An ambiguous link target must not be written."),
+            originalRecord: LinkedRecord);
+        using BlueskyAgent agent = CreateAgent(server);
+
+        AtProtoHttpResult<PutRecordResult> result = await agent.EditPost(
+            uri: new AtUri(PostUri),
+            text: "Visit my site and my site",
+            verifyWithAppView: true,
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.False(result.Succeeded);
+        Assert.Equal("InvalidPostEdit", result.AtErrorDetail?.Error);
+    }
+
     [Theory]
     [InlineData(PostEditabilityState.NotIndexed, "PostEditStateUnknown")]
     [InlineData(PostEditabilityState.CidMismatch, "PostEditStateUnknown")]
     [InlineData(PostEditabilityState.AlreadyEdited, "PostEditLimitReached")]
     [InlineData(PostEditabilityState.WindowExpired, "PostEditWindowExpired")]
+    [InlineData(PostEditabilityState.InsufficientTime, "PostEditWindowExpired")]
     public async Task EditPostDoesNotWriteWhenAppViewCannotVerifyEditability(PostEditabilityState state, string error)
     {
         using TestServer server = CreateServer(state, _ => throw new InvalidOperationException("An ineligible post must not be written."));
@@ -72,6 +123,12 @@ public class PostEditTests
         AtProtoHttpResult<PostEditStatus> status = await agent.GetPostEditStatus(uri, cancellationToken);
         Assert.True(status.Succeeded, status.AtErrorDetail?.Message);
         Assert.Equal(state, status.Result.State);
+        if (state == PostEditabilityState.InsufficientTime)
+        {
+            Assert.True(status.Result.EditDeadline is DateTimeOffset deadline && deadline > status.Result.ServerTime);
+            Assert.Equal(TimeSpan.FromSeconds(20), status.Result.TimeRemaining);
+        }
+
         AtProtoHttpResult<PutRecordResult> result = await agent.EditPost(
             uri: uri,
             text: "Corrected",
@@ -175,6 +232,7 @@ public class PostEditTests
     private static BlueskyAgent CreateAgent(TestServer server) =>
         new(new TestHttpClientFactory(server))
         {
+            RecordTimeProvider = new FixedTimeProvider(),
             Service = TestServerBuilder.DefaultUri,
             Credentials = new(
                 service: TestServerBuilder.DefaultUri,
@@ -187,7 +245,8 @@ public class PostEditTests
     private static TestServer CreateServer(
         PostEditabilityState state,
         Func<HttpContext, Task> put,
-        bool includeCid = true) =>
+        bool includeCid = true,
+        string originalRecord = OriginalRecord) =>
         TestServerBuilder.CreateServer(TestServerBuilder.DefaultUri, async context =>
         {
             context.Response.ContentType = "application/json";
@@ -199,19 +258,22 @@ public class PostEditTests
                     Assert.Equal("3n4pxpswyck2d", context.Request.Query["rkey"]);
                     string recordCidProperty = includeCid ? $",\"cid\":\"{OriginalCid}\"" : string.Empty;
                     await context.Response.WriteAsync(
-                        $$"""{"uri":"{{PostUri}}"{{recordCidProperty}},"value":{{OriginalRecord}}}""",
+                        $$"""{"uri":"{{PostUri}}"{{recordCidProperty}},"value":{{originalRecord}}}""",
                         context.RequestAborted);
                     break;
                 case "/xrpc/app.bsky.feed.getPosts":
                     Assert.Equal(PostUri, context.Request.Query["uris"]);
-                    context.Response.Headers.Date = state == PostEditabilityState.WindowExpired
-                        ? "Tue, 15 Dec 2026 17:29:00 GMT"
-                        : "Tue, 15 Dec 2026 17:24:00 GMT";
+                    context.Response.Headers.Date = state switch
+                    {
+                        PostEditabilityState.WindowExpired => "Tue, 15 Dec 2026 17:29:00 GMT",
+                        PostEditabilityState.InsufficientTime => "Tue, 15 Dec 2026 17:28:24 GMT",
+                        _ => "Tue, 15 Dec 2026 17:24:00 GMT"
+                    };
                     string cid = state == PostEditabilityState.CidMismatch ? EditedCid : OriginalCid;
                     string edited = state == PostEditabilityState.AlreadyEdited ? ",\"editedAt\":\"2026-12-15T17:23:53Z\"" : "";
                     string view = $$"""
                         {"uri":"{{PostUri}}","cid":"{{cid}}","author":{"did":"{{DidValue}}","handle":"test.example"},
-                         "record":{{OriginalRecord}},"indexedAt":"2026-12-15T17:23:44Z"{{edited}}}
+                         "record":{{originalRecord}},"indexedAt":"2026-12-15T17:23:44Z"{{edited}}}
                         """;
                     await context.Response.WriteAsync(state == PostEditabilityState.NotIndexed ? """{"posts":[]}""" : $$"""{"posts":[{{view}}]}""", context.RequestAborted);
                     break;

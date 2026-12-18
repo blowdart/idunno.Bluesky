@@ -4,6 +4,7 @@
 using System.ComponentModel.DataAnnotations;
 using System.Diagnostics.CodeAnalysis;
 using System.Net;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization.Metadata;
@@ -269,6 +270,7 @@ public partial class BlueskyAgent
             _ when view.Cid != cid => PostEditabilityState.CidMismatch,
             _ when view.EditedAt.HasValue => PostEditabilityState.AlreadyEdited,
             _ when serverTime > view.IndexedAt.AddMinutes(5) => PostEditabilityState.WindowExpired,
+            _ when view.IndexedAt.AddMinutes(5) - serverTime <= s_postEditIndexingAllowance => PostEditabilityState.InsufficientTime,
             _ => PostEditabilityState.Editable
         };
 
@@ -319,6 +321,7 @@ public partial class BlueskyAgent
                 {
                     PostEditabilityState.AlreadyEdited => RejectPostEdit(PostEditLimitReachedError.ErrorTitle, "The AppView has already indexed an edit."),
                     PostEditabilityState.WindowExpired => RejectPostEdit(PostEditWindowExpiredError.ErrorTitle, "The AppView edit deadline has passed."),
+                    PostEditabilityState.InsufficientTime => RejectPostEdit(PostEditWindowExpiredError.ErrorTitle, "There is not enough time before the AppView deadline to submit a verified edit."),
                     PostEditabilityState.NotFound => CopyPostEditFailure<PutRecordResult, AtProtoRepositoryRecord>(record),
                     _ => new(null, HttpStatusCode.BadRequest, null, new PostEditStateUnknownError(
                         new(PostEditStateUnknownError.ErrorTitle, $"Cannot verify editability: {status.Result.State}."),
@@ -357,6 +360,7 @@ public partial class BlueskyAgent
             return new(null, HttpStatusCode.BadGateway, record.HttpResponseHeaders, new("InvalidResponse", "The repository record was not a post."), record.RateLimit);
         }
 
+        string originalText = baseline.Text ?? string.Empty;
         if (!verifyWithAppView && RecordTimeProvider.GetUtcNow() > baseline.CreatedAt.AddMinutes(5))
         {
             return RejectPostEdit(PostEditWindowExpiredError.ErrorTitle, "The estimated edit deadline based on the post creation time has passed.");
@@ -383,15 +387,22 @@ public partial class BlueskyAgent
         if (extractFacets && !JsonNode.DeepEquals(before["text"], after["text"]) && JsonNode.DeepEquals(before["facets"], after["facets"]))
         {
             IList<Facet> facets = await FacetExtractor.ExtractFacets(replacement.Text ?? string.Empty, cancellationToken: cancellationToken).ConfigureAwait(false);
-            if (facets.Count == 0)
+            List<Facet>? preservedFacets = PreserveLinkFacetTargets(baseline, originalText, replacement.Text ?? string.Empty, facets);
+            if (preservedFacets is null)
+            {
+                return RejectPostEdit(
+                    InvalidPostEditError.ErrorTitle,
+                    "Existing linked text must remain present exactly once when editing post text so its link destination can be preserved.");
+            }
+
+            if (preservedFacets.Count == 0)
             {
                 after.Remove("facets");
             }
             else
             {
-                List<Facet> extractedFacets = [.. facets];
                 after["facets"] = JsonSerializer.SerializeToNode(
-                    extractedFacets,
+                    preservedFacets,
                     (JsonTypeInfo<List<Facet>>)BlueskyServer.BlueskyJsonSerializerOptions.GetTypeInfo(typeof(List<Facet>)));
             }
         }
@@ -440,6 +451,59 @@ public partial class BlueskyAgent
     /// <summary>Serializes a post for change detection, not for submission to the repository.</summary>
     private static JsonObject ProjectPost(Post post, JsonTypeInfo<Post> postType) =>
         JsonSerializer.SerializeToNode(post, postType) as JsonObject ?? throw new JsonException("The post did not serialize as an object.");
+
+    /// <summary>Moves existing link facets to uniquely matching display text without changing their destinations.</summary>
+    private static List<Facet>? PreserveLinkFacetTargets(Post baseline, string originalText, string updatedText, IList<Facet> extractedFacets)
+    {
+        if (baseline.Facets is not { Count: > 0 } ||
+            !baseline.Facets.Any(facet => facet.Features.Any(feature => feature is LinkFacetFeature)))
+        {
+            return [.. extractedFacets];
+        }
+
+        byte[] originalTextBytes = Encoding.UTF8.GetBytes(originalText);
+        List<Facet> facets = [.. extractedFacets];
+        foreach (Facet originalFacet in baseline.Facets.Where(facet => facet.Features.Any(feature => feature is LinkFacetFeature)))
+        {
+            if (originalFacet.Index.ByteStart < 0 ||
+                originalFacet.Index.ByteStart > int.MaxValue ||
+                originalFacet.Index.ByteEnd > originalTextBytes.Length ||
+                originalFacet.Index.ByteEnd <= originalFacet.Index.ByteStart)
+            {
+                return null;
+            }
+
+            int byteStart = (int)originalFacet.Index.ByteStart;
+            int byteLength = (int)(originalFacet.Index.ByteEnd - originalFacet.Index.ByteStart);
+            string displayText = Encoding.UTF8.GetString(originalTextBytes, byteStart, byteLength);
+            if (displayText.Length == 0 || Encoding.UTF8.GetByteCount(displayText) != byteLength)
+            {
+                return null;
+            }
+
+            int characterStart = updatedText.IndexOf(displayText, StringComparison.Ordinal);
+            if (characterStart < 0 || updatedText.LastIndexOf(displayText, StringComparison.Ordinal) != characterStart)
+            {
+                return null;
+            }
+
+            ByteSlice index = new(
+                updatedText.GetUtf8BytePosition(characterStart),
+                updatedText.GetUtf8BytePosition(characterStart + displayText.Length));
+            Facet movedFacet = originalFacet with { Index = index };
+            int extractedIndex = facets.FindIndex(facet => facet.Index == index);
+            if (extractedIndex >= 0)
+            {
+                facets[extractedIndex] = movedFacet;
+            }
+            else
+            {
+                facets.Add(movedFacet);
+            }
+        }
+
+        return [.. facets.OrderBy(facet => facet.Index.ByteStart)];
+    }
 
     /// <summary>Preserves the HTTP details of a failed lookup when returning a different result type.</summary>
     private static AtProtoHttpResult<TResult> CopyPostEditFailure<TResult, TSource>(AtProtoHttpResult<TSource> source)
