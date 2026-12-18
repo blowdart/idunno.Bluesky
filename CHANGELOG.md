@@ -1,6 +1,8 @@
 # Version History
 
-## 9.1.0 - *Unreleased*
+## 9.1.0 - 2026-12-18
+
+🎉 **New** Post editing support for Bluesky.
 
 ### ⚠️ Breaking Changes
 
