@@ -7,6 +7,7 @@ using idunno.AtProto;
 using idunno.AtProto.Authentication;
 using idunno.AtProto.Repo;
 using idunno.Bluesky.Feed;
+using idunno.Bluesky.RichText;
 
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.TestHost;
@@ -16,6 +17,8 @@ namespace idunno.Bluesky.Integration.Test;
 public class PostEditTests
 {
     private const string DidValue = "did:plc:hfgp6pj3akhqxntgqwramlbg";
+    private const string OriginalMentionDidValue = "did:web:alice.example";
+    private const string ReResolvedMentionDidValue = "did:web:renamed.example";
     private const string PostUri = "at://" + DidValue + "/app.bsky.feed.post/3n4pxpswyck2d";
     private const string OriginalCid = "bafyreic4cplxowqggpnbtkayqquhdqnti6yjzcqi477x6vviwvch76ajkq";
     private const string EditedCid = "bafyreigvguekm4bxifiw7ftezw6fyrmhi74jlbldjxocultev6masnd3fi";
@@ -84,6 +87,40 @@ public class PostEditTests
             },
             originalRecord: originalRecord);
         using BlueskyAgent agent = CreateAgent(server);
+
+        AtProtoHttpResult<PutRecordResult> result = await agent.EditPost(
+            uri: new AtUri(PostUri),
+            text: updatedText,
+            verifyWithAppView: true,
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.True(result.Succeeded, result.AtErrorDetail?.Message);
+    }
+
+    [Fact]
+    public async Task EditPostPreservesExistingMentionDidWhenHandleResolvesDifferently()
+    {
+        string originalRecord = $$"""
+            {"$type":"app.bsky.feed.post","text":"Visit @alice.test","facets":[{"index":{"byteStart":6,"byteEnd":17},"features":[{"$type":"app.bsky.richtext.facet#mention","did":"{{OriginalMentionDidValue}}"}]}],"createdAt":"2026-12-15T17:23:43.563Z"}
+            """;
+        string updatedText = "✨ Corrected @alice.test";
+        IFacetExtractor facetExtractor = new DefaultFacetExtractor(
+            (_, _) => Task.FromResult<Did?>(new Did(ReResolvedMentionDidValue)));
+        using TestServer server = CreateServer(
+            PostEditabilityState.Editable,
+            async context =>
+            {
+                using JsonDocument body = await JsonDocument.ParseAsync(context.Request.Body, cancellationToken: context.RequestAborted);
+                JsonElement record = body.RootElement.GetProperty("record");
+                Assert.Equal(updatedText, record.GetProperty("text").GetString());
+                JsonElement facet = Assert.Single(record.GetProperty("facets").EnumerateArray());
+                Assert.Equal(14, facet.GetProperty("index").GetProperty("byteStart").GetInt32());
+                Assert.Equal(25, facet.GetProperty("index").GetProperty("byteEnd").GetInt32());
+                Assert.Equal(OriginalMentionDidValue, facet.GetProperty("features")[0].GetProperty("did").GetString());
+                await context.Response.WriteAsync($$"""{"uri":"{{PostUri}}","cid":"{{EditedCid}}","validationStatus":"valid"}""", context.RequestAborted);
+            },
+            originalRecord: originalRecord);
+        using BlueskyAgent agent = CreateAgent(server, facetExtractor: facetExtractor);
 
         AtProtoHttpResult<PutRecordResult> result = await agent.EditPost(
             uri: new AtUri(PostUri),
@@ -219,6 +256,34 @@ public class PostEditTests
     }
 
     [Fact]
+    public async Task EditPostRejectsUnverifiedWriteWhenDeadlinePassesDuringEditCallback()
+    {
+        FixedTimeProvider clock = new(new DateTimeOffset(2026, 12, 15, 17, 28, 0, TimeSpan.Zero));
+        int writes = 0;
+        using TestServer server = CreateServer(
+            PostEditabilityState.Editable,
+            _ =>
+            {
+                writes++;
+                throw new InvalidOperationException("An edit past its estimated deadline must not be written.");
+            });
+        using BlueskyAgent agent = CreateAgent(server, recordTimeProvider: clock);
+
+        AtProtoHttpResult<PutRecordResult> result = await agent.EditPost(
+            uri: new AtUri(PostUri),
+            edit: post =>
+            {
+                post.Text = "Corrected";
+                clock.Advance(TimeSpan.FromSeconds(44));
+            },
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.False(result.Succeeded);
+        Assert.Equal("PostEditWindowExpired", result.AtErrorDetail?.Error);
+        Assert.Equal(0, writes);
+    }
+
+    [Fact]
     public async Task EditPostRejectsAStaleStrongReferenceBeforeWriting()
     {
         using TestServer server = CreateServer(PostEditabilityState.Editable, _ => throw new InvalidOperationException("A stale post must not be written."));
@@ -235,10 +300,14 @@ public class PostEditTests
     }
 
     /// <summary>Creates a mock authenticated agent that routes both lookups to the test server.</summary>
-    private static BlueskyAgent CreateAgent(TestServer server) =>
-        new(new TestHttpClientFactory(server))
+    private static BlueskyAgent CreateAgent(
+        TestServer server,
+        TimeProvider? recordTimeProvider = null,
+        IFacetExtractor? facetExtractor = null)
+    {
+        BlueskyAgent agent = new(new TestHttpClientFactory(server), new BlueskyAgentOptions { FacetExtractor = facetExtractor })
         {
-            RecordTimeProvider = new FixedTimeProvider(),
+            RecordTimeProvider = recordTimeProvider ?? new FixedTimeProvider(),
             Service = TestServerBuilder.DefaultUri,
             Credentials = new(
                 service: TestServerBuilder.DefaultUri,
@@ -246,6 +315,9 @@ public class PostEditTests
                 accessJwt: JwtBuilder.CreateJwt(DidValue, TestServerBuilder.DefaultUri.ToString()),
                 refreshToken: "refreshToken")
         };
+
+        return agent;
+    }
 
     /// <summary>Serves the original PDS record and a deterministic AppView snapshot.</summary>
     private static TestServer CreateServer(

@@ -387,12 +387,12 @@ public partial class BlueskyAgent
         if (extractFacets && !JsonNode.DeepEquals(before["text"], after["text"]) && JsonNode.DeepEquals(before["facets"], after["facets"]))
         {
             IList<Facet> facets = await FacetExtractor.ExtractFacets(replacement.Text ?? string.Empty, cancellationToken: cancellationToken).ConfigureAwait(false);
-            List<Facet>? preservedFacets = PreserveLinkFacetTargets(baseline, originalText, replacement.Text ?? string.Empty, facets);
+            List<Facet>? preservedFacets = PreserveExistingFacetTargets(baseline, originalText, replacement.Text ?? string.Empty, facets);
             if (preservedFacets is null)
             {
                 return RejectPostEdit(
                     InvalidPostEditError.ErrorTitle,
-                    "Existing linked text must remain present exactly once when editing post text so its link destination can be preserved.");
+                    "Existing linked or mentioned text must remain present exactly once when editing post text so its facet target can be preserved.");
             }
 
             if (preservedFacets.Count == 0)
@@ -439,6 +439,11 @@ public partial class BlueskyAgent
             return RejectPostEdit(PostEditWindowExpiredError.ErrorTitle, "There is not enough time before the AppView deadline to submit a verified edit.");
         }
 
+        if (!verifyWithAppView && RecordTimeProvider.GetUtcNow() > baseline.CreatedAt.AddMinutes(5))
+        {
+            return RejectPostEdit(PostEditWindowExpiredError.ErrorTitle, "The estimated edit deadline based on the post creation time has passed.");
+        }
+
         return await PutRecord(
             record: wireRecord,
             jsonSerializerOptions: BlueskyServer.BlueskyJsonSerializerOptions,
@@ -452,19 +457,25 @@ public partial class BlueskyAgent
     private static JsonObject ProjectPost(Post post, JsonTypeInfo<Post> postType) =>
         JsonSerializer.SerializeToNode(post, postType) as JsonObject ?? throw new JsonException("The post did not serialize as an object.");
 
-    /// <summary>Moves existing link facets to uniquely matching display text without changing their destinations.</summary>
-    private static List<Facet>? PreserveLinkFacetTargets(Post baseline, string originalText, string updatedText, IList<Facet> extractedFacets)
+    /// <summary>Moves existing link and mention facets to uniquely matching display text without changing their targets.</summary>
+    private static List<Facet>? PreserveExistingFacetTargets(Post baseline, string originalText, string updatedText, IList<Facet> extractedFacets)
     {
-        if (baseline.Facets is not { Count: > 0 } ||
-            !baseline.Facets.Any(facet => facet.Features.Any(feature => feature is LinkFacetFeature)))
+        if (baseline.Facets is not { Count: > 0 })
+        {
+            return [.. extractedFacets];
+        }
+
+        List<Facet> existingTargetFacets = [.. baseline.Facets
+            .Where(facet => facet.Features.Any(feature => feature is LinkFacetFeature or MentionFacetFeature))];
+        if (existingTargetFacets.Count == 0)
         {
             return [.. extractedFacets];
         }
 
         byte[] originalTextBytes = Encoding.UTF8.GetBytes(originalText);
         List<Facet> facets = [.. extractedFacets];
-        List<Facet> preservedLinks = [];
-        foreach (Facet originalFacet in baseline.Facets.Where(facet => facet.Features.Any(feature => feature is LinkFacetFeature)))
+        List<Facet> preservedFacets = [];
+        foreach (Facet originalFacet in existingTargetFacets)
         {
             if (originalFacet.Index.ByteStart < 0 ||
                 originalFacet.Index.ByteStart > int.MaxValue ||
@@ -492,10 +503,10 @@ public partial class BlueskyAgent
                 updatedText.GetUtf8BytePosition(characterStart),
                 updatedText.GetUtf8BytePosition(characterStart + displayText.Length));
             facets.RemoveAll(facet => facet.Index.ByteStart < index.ByteEnd && index.ByteStart < facet.Index.ByteEnd);
-            preservedLinks.Add(originalFacet with { Index = index });
+            preservedFacets.Add(originalFacet with { Index = index });
         }
 
-        facets.AddRange(preservedLinks);
+        facets.AddRange(preservedFacets);
         return [.. facets.OrderBy(facet => facet.Index.ByteStart)];
     }
 
