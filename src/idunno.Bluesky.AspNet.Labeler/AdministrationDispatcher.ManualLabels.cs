@@ -2,7 +2,6 @@
 // Licensed under the MIT License.
 
 using idunno.AtProto;
-using idunno.AtProto.Labels;
 using idunno.Bluesky.Labeler;
 using idunno.Bluesky.Labeler.Administration;
 using idunno.Bluesky.Labeler.Issuance;
@@ -136,38 +135,51 @@ internal sealed partial class AdministrationDispatcher
             target = target.WithRepository((Did)resolved.Result.Repository);
         }
 
-        LabelServiceResult<StoredLabel[]> applied = await labels.ReadTargetLabelsAsync(caller, target, token).ConfigureAwait(false);
+        LabelServiceResult<LabelTargetLabelsSnapshot> applied = await labels.ReadTargetLabelsSnapshotAsync(
+            caller,
+            target,
+            token).ConfigureAwait(false);
         if (!applied.Succeeded)
         {
             return Failure(applied.Error);
         }
 
-        HashSet<long> activeSequences = [.. applied.Result.Select(label => label.Sequence)];
+        IReadOnlyList<StoredLabel> activeLabels = applied.Result.Labels;
         List<ModerationLabelChoiceView> choices = [];
         foreach (string[] values in issuance.DeclaredValues
-            .Concat(applied.Result.Select(label => label.SignedLabel.Label.Value))
+            .Concat(activeLabels.Select(label => label.SignedLabel.Label.Value))
             .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).Chunk(400))
         {
-            IReadOnlyList<LabelServiceResult<LabelDecisionSnapshot>> snapshots = await store.ReadDecisionBatchAsync(
-                [.. values.Select(value => (target, value))], token).ConfigureAwait(false);
             for (int index = 0; index < values.Length; index++)
             {
-                LabelServiceResult<LabelDecisionSnapshot> snapshot = snapshots[index];
-                if (!snapshot.Succeeded)
-                {
-                    return Failure(snapshot.Error);
-                }
-
-                StoredLabel? current = snapshot.Result.CurrentLabel;
-                Label? label = current?.SignedLabel.Label;
-                bool active = current is not null && activeSequences.Contains(current.Sequence);
+                StoredLabel? current = applied.Result.LatestLabels
+                    .Where(stored => stored.SignedLabel.Label.Value == values[index] &&
+                        stored.SignedLabel.Label.Cid == target.Cid)
+                    .MaxBy(stored => stored.Sequence);
+                StoredLabel[] activeVersions = [.. activeLabels
+                    .Where(stored => stored.SignedLabel.Label.Value == values[index])];
+                StoredLabel? latestActive = activeVersions.MaxBy(stored => stored.Sequence);
                 choices.Add(new(
                     Value: values[index],
-                    Applied: active && (target.Cid is null || label!.Cid is null || label.Cid == target.Cid),
-                    Sequence: current?.Sequence ?? 0,
-                    OtherVersion: active && target.Cid is not null && label!.Cid is not null && label.Cid != target.Cid,
-                    UriWide: active && target.RecordUri is not null && label!.Cid is null,
-                    ExpiresAt: active ? label!.ExpiresAt : null));
+                    Applied: target.Cid is null
+                        ? activeVersions.Length > 0
+                        : activeVersions.Any(stored => stored.SignedLabel.Label.Cid is null ||
+                            stored.SignedLabel.Label.Cid == target.Cid),
+                    Sequence: latestActive?.Sequence ?? current?.Sequence ?? 0,
+                    OtherVersion: target.Cid is not null && activeVersions.Any(stored =>
+                        stored.SignedLabel.Label.Cid is { } versionCid && versionCid != target.Cid),
+                    UriWide: target.RecordUri is not null &&
+                        activeVersions.Any(stored => stored.SignedLabel.Label.Cid is null),
+                    ExpiresAt: latestActive?.SignedLabel.Label.ExpiresAt,
+                    AppliedCids: [.. activeVersions
+                        .Select(stored => stored.SignedLabel.Label.Cid?.ToString())
+                        .OfType<string>()
+                        .Distinct(StringComparer.Ordinal)
+                        .Order(StringComparer.Ordinal)],
+                    AppliedVersions: [.. activeVersions.Select(stored => new ModerationAppliedLabelView(
+                        stored.SignedLabel.Label.Cid?.ToString(),
+                        stored.Sequence))],
+                    RequestedTargetSequence: target.Cid is null ? null : current?.Sequence ?? 0));
             }
         }
 

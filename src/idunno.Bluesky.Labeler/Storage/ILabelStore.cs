@@ -27,7 +27,8 @@ namespace idunno.Bluesky.Labeler.Storage;
 /// <para>Decision commits keep receipts, audit outcomes and signed label appends transactionally consistent.
 /// Decision snapshots are observations, not locks; commits check the expected revision under the mutation lock.</para>
 /// <para>Authorization, policy, signing and private-key storage belong to callers. Additional authorization
-/// operations requiring atomicity must extend typed provider operations, not use a second independent write or raw database access.</para>
+/// operations requiring atomicity must extend typed provider operations, not use a second independent write or raw database access.
+/// Providers that support URI-wide record withdrawals across versions also implement <see cref="ILabelDecisionBatchStore"/>.</para>
 /// </remarks>
 public interface ILabelStore : ILabelDistributionStore
 {

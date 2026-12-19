@@ -49,6 +49,17 @@ idunno.Bluesky.Labeler.Administration.LabelAdministrationReceipt.Succeeded.init 
 idunno.Bluesky.Labeler.Administration.LabelRemoteAdministrationStatus
 idunno.Bluesky.Labeler.Administration.LabelRemoteAdministrationStatus.Enabled.get -> bool
 idunno.Bluesky.Labeler.Administration.LabelRemoteAdministrationStatus.IsOwner.get -> bool
+idunno.Bluesky.Labeler.Administration.LabelTargetLabelsSnapshot
+idunno.Bluesky.Labeler.Administration.LabelTargetLabelsSnapshot.<Clone>$() -> idunno.Bluesky.Labeler.Administration.LabelTargetLabelsSnapshot!
+idunno.Bluesky.Labeler.Administration.LabelTargetLabelsSnapshot.Deconstruct(out long Revision, out System.Collections.Generic.IReadOnlyList<idunno.Bluesky.Labeler.Storage.StoredLabel!>! Labels, out System.Collections.Generic.IReadOnlyList<idunno.Bluesky.Labeler.Storage.StoredLabel!>! LatestLabels) -> void
+idunno.Bluesky.Labeler.Administration.LabelTargetLabelsSnapshot.Equals(idunno.Bluesky.Labeler.Administration.LabelTargetLabelsSnapshot? other) -> bool
+idunno.Bluesky.Labeler.Administration.LabelTargetLabelsSnapshot.Labels.get -> System.Collections.Generic.IReadOnlyList<idunno.Bluesky.Labeler.Storage.StoredLabel!>!
+idunno.Bluesky.Labeler.Administration.LabelTargetLabelsSnapshot.Labels.init -> void
+idunno.Bluesky.Labeler.Administration.LabelTargetLabelsSnapshot.LabelTargetLabelsSnapshot(long Revision, System.Collections.Generic.IReadOnlyList<idunno.Bluesky.Labeler.Storage.StoredLabel!>! Labels, System.Collections.Generic.IReadOnlyList<idunno.Bluesky.Labeler.Storage.StoredLabel!>! LatestLabels) -> void
+idunno.Bluesky.Labeler.Administration.LabelTargetLabelsSnapshot.LatestLabels.get -> System.Collections.Generic.IReadOnlyList<idunno.Bluesky.Labeler.Storage.StoredLabel!>!
+idunno.Bluesky.Labeler.Administration.LabelTargetLabelsSnapshot.LatestLabels.init -> void
+idunno.Bluesky.Labeler.Administration.LabelTargetLabelsSnapshot.Revision.get -> long
+idunno.Bluesky.Labeler.Administration.LabelTargetLabelsSnapshot.Revision.init -> void
 idunno.Bluesky.Labeler.Administration.LabelTeamAction
 idunno.Bluesky.Labeler.Administration.LabelTeamAction.BindLocal = 5 -> idunno.Bluesky.Labeler.Administration.LabelTeamAction
 idunno.Bluesky.Labeler.Administration.LabelTeamAction.Enroll = 0 -> idunno.Bluesky.Labeler.Administration.LabelTeamAction
@@ -554,6 +565,9 @@ idunno.Bluesky.Labeler.Signing.LabelSigningKeySelection.KeyId.get -> string!
 idunno.Bluesky.Labeler.Signing.LabelSigningKeySelection.LabelSigningKeySelection(System.Guid streamId, string! issuer, string! keyId, string! publicKey) -> void
 idunno.Bluesky.Labeler.Signing.LabelSigningKeySelection.PublicKey.get -> string!
 idunno.Bluesky.Labeler.Signing.LabelSigningKeySelection.StreamId.get -> System.Guid
+idunno.Bluesky.Labeler.Storage.ILabelDecisionBatchStore
+idunno.Bluesky.Labeler.Storage.ILabelDecisionBatchStore.CommitDecisionBatchAsync(idunno.Bluesky.Labeler.Issuance.LabelOperationRequest! request, long expectedRevision, System.Collections.Generic.IReadOnlyList<idunno.Bluesky.Labeler.Issuance.LabelDecisionCommit!>! decisions, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<idunno.Bluesky.Labeler.LabelServiceResult<idunno.Bluesky.Labeler.Issuance.LabelOperationReceipt!>!>!
+idunno.Bluesky.Labeler.Storage.ILabelDecisionBatchStore.ReadTargetLabelsSnapshotAsync(idunno.Bluesky.Labeler.LabelTarget! target, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<idunno.Bluesky.Labeler.LabelServiceResult<idunno.Bluesky.Labeler.Administration.LabelTargetLabelsSnapshot!>!>!
 idunno.Bluesky.Labeler.Storage.ILabelDistributionStore
 idunno.Bluesky.Labeler.Storage.ILabelDistributionStore.ReadDistributionAsync(System.Guid streamId, long after, long through, System.Collections.Generic.IReadOnlyList<string!>! uriPatterns, System.Collections.Generic.IReadOnlyList<idunno.AtProto.Did!>! sources, int limit = 100, int scanLimit = 1000, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.Bluesky.Labeler.Storage.LabelDistributionPage!>!
 idunno.Bluesky.Labeler.Storage.ILabelStore
@@ -665,6 +679,9 @@ idunno.Bluesky.Labeler.Storage.StoredLabel.StoredLabel(long Sequence, idunno.Blu
 override idunno.Bluesky.Labeler.Administration.LabelAdministrationReceipt.Equals(object? obj) -> bool
 override idunno.Bluesky.Labeler.Administration.LabelAdministrationReceipt.GetHashCode() -> int
 override idunno.Bluesky.Labeler.Administration.LabelAdministrationReceipt.ToString() -> string!
+override idunno.Bluesky.Labeler.Administration.LabelTargetLabelsSnapshot.Equals(object? obj) -> bool
+override idunno.Bluesky.Labeler.Administration.LabelTargetLabelsSnapshot.GetHashCode() -> int
+override idunno.Bluesky.Labeler.Administration.LabelTargetLabelsSnapshot.ToString() -> string!
 override idunno.Bluesky.Labeler.Administration.LabelTeamMember.Equals(object? obj) -> bool
 override idunno.Bluesky.Labeler.Administration.LabelTeamMember.GetHashCode() -> int
 override idunno.Bluesky.Labeler.Administration.LabelTeamMember.ToString() -> string!
@@ -694,6 +711,8 @@ override idunno.Bluesky.Labeler.Storage.StoredLabel.GetHashCode() -> int
 override idunno.Bluesky.Labeler.Storage.StoredLabel.ToString() -> string!
 static idunno.Bluesky.Labeler.Administration.LabelAdministrationReceipt.operator !=(idunno.Bluesky.Labeler.Administration.LabelAdministrationReceipt? left, idunno.Bluesky.Labeler.Administration.LabelAdministrationReceipt? right) -> bool
 static idunno.Bluesky.Labeler.Administration.LabelAdministrationReceipt.operator ==(idunno.Bluesky.Labeler.Administration.LabelAdministrationReceipt? left, idunno.Bluesky.Labeler.Administration.LabelAdministrationReceipt? right) -> bool
+static idunno.Bluesky.Labeler.Administration.LabelTargetLabelsSnapshot.operator !=(idunno.Bluesky.Labeler.Administration.LabelTargetLabelsSnapshot? left, idunno.Bluesky.Labeler.Administration.LabelTargetLabelsSnapshot? right) -> bool
+static idunno.Bluesky.Labeler.Administration.LabelTargetLabelsSnapshot.operator ==(idunno.Bluesky.Labeler.Administration.LabelTargetLabelsSnapshot? left, idunno.Bluesky.Labeler.Administration.LabelTargetLabelsSnapshot? right) -> bool
 static idunno.Bluesky.Labeler.Administration.LabelTeamMember.operator !=(idunno.Bluesky.Labeler.Administration.LabelTeamMember? left, idunno.Bluesky.Labeler.Administration.LabelTeamMember? right) -> bool
 static idunno.Bluesky.Labeler.Administration.LabelTeamMember.operator ==(idunno.Bluesky.Labeler.Administration.LabelTeamMember? left, idunno.Bluesky.Labeler.Administration.LabelTeamMember? right) -> bool
 static idunno.Bluesky.Labeler.Identity.LabelerIdentityDocument.CreateDidWebServiceSnippet(idunno.AtProto.Did! did, System.Uri! labelerEndpoint) -> string!

@@ -8,6 +8,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 
 using idunno.Bluesky.Labeler.Administration;
+using idunno.Bluesky.Labeler.Issuance;
 using idunno.Bluesky.Labeler.Moderation;
 
 namespace idunno.Bluesky.Labeler.Storage;
@@ -70,6 +71,40 @@ internal abstract partial class RelationalLabelStore
                     exactVersion: false,
                     now: await DatabaseTimeAsync(connection, transaction, cancellationToken).ConfigureAwait(false),
                     token: cancellationToken).ConfigureAwait(false),
+            token: cancellationToken,
+            auditAction: "manual-labels");
+
+    /// <summary>Reads all active version labels and their common store revision under live inspection authority.</summary>
+    Task<LabelServiceResult<LabelTargetLabelsSnapshot>> ILabelTableStore.ReadTargetLabelsSnapshotAsync(
+        LabelAdministrationCaller caller,
+        LabelTarget target,
+        CancellationToken cancellationToken) =>
+        ModerationAsync(
+            caller: caller,
+            permission: LabelAdministrationPermission.Inspect,
+            operationId: string.Empty,
+            reason: "Inspect manual target labels.",
+            action: async (connection, transaction, _) =>
+            {
+                LabelStoreState state = await StateAsync(connection, transaction, cancellationToken).ConfigureAwait(false);
+                long now = await DatabaseTimeAsync(connection, transaction, cancellationToken).ConfigureAwait(false);
+                LabelServiceResult<StoredLabel[]> labels = await ReadTargetLabelsAsync(
+                    connection: connection,
+                    transaction: transaction,
+                    state: state,
+                    target: target,
+                    exactVersion: false,
+                    now: now,
+                    token: cancellationToken,
+                    includeInactive: true).ConfigureAwait(false);
+                return labels.Succeeded
+                    ? LabelServiceResult<LabelTargetLabelsSnapshot>.Success(new(
+                        state.Revision,
+                        [.. labels.Result.Where(label => LabelDecisionRules.IsActive(
+                            label.SignedLabel, DateTimeOffset.FromUnixTimeMilliseconds(now)))],
+                        labels.Result))
+                    : LabelServiceResult<LabelTargetLabelsSnapshot>.Failure(labels.Error);
+            },
             token: cancellationToken,
             auditAction: "manual-labels");
 

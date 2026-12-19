@@ -45,7 +45,7 @@ public static class LabelerAdministrationExtensions
     /// destinations resolved from handles and DID documents. A client without those protections can connect to
     /// loopback, link-local or private network addresses, including cloud metadata services. A client created by
     /// an <see cref="IHttpClientFactory"/> registered with
-    /// <see cref="ServiceCollectionExtensions.AddAtProtoHttpClient(Microsoft.Extensions.DependencyInjection.IServiceCollection)"/> has the library's
+    /// <see cref="idunno.AtProto.ServiceCollectionExtensions.AddAtProtoHttpClient(Microsoft.Extensions.DependencyInjection.IServiceCollection)"/> has the library's
     /// connection-time SSRF protections; custom handlers must provide equivalent protections.</para>
     /// <para>Disable automatic redirects on the handler. A handler that follows redirects can send a request to
     /// a disallowed destination before this API can inspect the response.</para>
@@ -85,7 +85,7 @@ public static class LabelerAdministrationExtensions
     /// destinations resolved from handles and DID documents. A client without those protections can connect to
     /// loopback, link-local or private network addresses, including cloud metadata services. A client created by
     /// an <see cref="IHttpClientFactory"/> registered with
-    /// <see cref="ServiceCollectionExtensions.AddAtProtoHttpClient(Microsoft.Extensions.DependencyInjection.IServiceCollection)"/> has the library's
+    /// <see cref="idunno.AtProto.ServiceCollectionExtensions.AddAtProtoHttpClient(Microsoft.Extensions.DependencyInjection.IServiceCollection)"/> has the library's
     /// connection-time SSRF protections; custom handlers must provide equivalent protections.</para>
     /// <para>Disable automatic redirects on the handler. A handler that follows redirects can send a request to
     /// a disallowed destination before this API can inspect the response.</para>
@@ -126,7 +126,7 @@ public static class LabelerAdministrationExtensions
     /// destinations resolved from handles and DID documents. A client without those protections can connect to
     /// loopback, link-local or private network addresses, including cloud metadata services. A client created by
     /// an <see cref="IHttpClientFactory"/> registered with
-    /// <see cref="ServiceCollectionExtensions.AddAtProtoHttpClient(Microsoft.Extensions.DependencyInjection.IServiceCollection)"/> has the library's
+    /// <see cref="idunno.AtProto.ServiceCollectionExtensions.AddAtProtoHttpClient(Microsoft.Extensions.DependencyInjection.IServiceCollection)"/> has the library's
     /// connection-time SSRF protections; custom handlers must provide equivalent protections.</para>
     /// <para>Disable automatic redirects on the handler. A handler that follows redirects can send a request to
     /// a disallowed destination before this API can inspect the response.</para>

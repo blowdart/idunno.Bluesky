@@ -265,7 +265,7 @@ jobs:
         retention-days: 5
 
     - name: 'Generate Full Code Coverage Reports'
-      uses: danielpalme/ReportGenerator-GitHub-Action@bda4c92e3cde8c572c3ab830ed5caf08ed157460 # 5.6.2
+      uses: danielpalme/ReportGenerator-GitHub-Action@fd404d06b34ea07a99ad9bf691bfc0b2cb9fcdb4 # 5.6.3
       with:
         reports: ${{ env.TEST_RESULTS }}/coverage.cobertura.*.xml
         targetdir: "${{ env.COVERAGE_REPORT }}"

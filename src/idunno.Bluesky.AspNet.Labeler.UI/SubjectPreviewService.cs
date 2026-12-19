@@ -2,12 +2,14 @@
 // Licensed under the MIT License.
 
 using System.Globalization;
+using System.Net;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
 using idunno.AtProto;
 using idunno.AtProto.Repo;
 using idunno.Bluesky.Actor;
+using idunno.Bluesky.Feed;
 
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Logging;
@@ -156,13 +158,13 @@ internal sealed partial class SubjectPreviewService(
                 return Unavailable(kind, url, "The content is unavailable, or the account server returned content that does not match this report.");
             }
 
+            string? reportedCid = subject.TryGetProperty("cid", out JsonElement cid) ? cid.GetString() : null;
             JsonObject? profileRecord = kind switch
             {
                 "Post" => await ReadAuthorProfileAsync(client: client, did: did, pds: pds, token: deadline.Token).ConfigureAwait(false),
                 "Profile" => value,
                 _ => null
             };
-            List<PreviewImage> photos = [];
             PreviewImage? avatar = null;
             PreviewImage? banner = null;
             if (kind == "Profile")
@@ -190,53 +192,9 @@ internal sealed partial class SubjectPreviewService(
                 }
             }
 
-            JsonObject? embed = value["embed"] as JsonObject;
-            JsonObject? media = Text(embed, "$type") == "app.bsky.embed.recordWithMedia" ? embed?["media"] as JsonObject : embed;
-            if (post && Text(media, "$type") == "app.bsky.embed.images" && media?["images"] is JsonArray images)
-            {
-                foreach (JsonObject image in images.OfType<JsonObject>().Take(4))
-                {
-                    photos.Add(await LoadBlobImageAsync(
-                        client: client,
-                        did: did,
-                        pds: pds,
-                        blob: image["image"] as JsonObject,
-                        alt: Text(image, "alt") ?? "",
-                        token: deadline.Token).ConfigureAwait(false));
-                }
-            }
-            if (post && Text(media, "$type") == "app.bsky.embed.gallery" && media?["items"] is JsonArray items)
-            {
-                foreach (JsonObject image in items.OfType<JsonObject>().Where(item => Text(item, "$type") == "app.bsky.embed.gallery#image").Take(20))
-                {
-                    photos.Add(await LoadBlobImageAsync(
-                        client: client,
-                        did: did,
-                        pds: pds,
-                        blob: image["image"] as JsonObject,
-                        alt: Text(image, "alt") ?? "",
-                        token: deadline.Token).ConfigureAwait(false));
-                }
-            }
-
-            string? videoToken = null;
-            int? videoWidth = null;
-            int? videoHeight = null;
-            if (post && Text(media, "$type") == "app.bsky.embed.video" &&
-                media?["video"] is JsonObject video && Text(video, "mimeType") == "video/mp4" &&
-                BlobCid(video) is { } videoCid)
-            {
-                videoToken = protection.CreateProtector(VideoPurpose).ToTimeLimitedDataProtector()
-                    .Protect($"{did.Value}\n{videoCid}", TimeSpan.FromMinutes(10));
-                if (media["aspectRatio"] is JsonObject ratio &&
-                    ratio["width"] is JsonValue widthValue && widthValue.TryGetValue(out int width) &&
-                    ratio["height"] is JsonValue heightValue && heightValue.TryGetValue(out int height) &&
-                    width is > 0 and <= 1_000_000 && height is > 0 and <= 1_000_000)
-                {
-                    videoWidth = width;
-                    videoHeight = height;
-                }
-            }
+            PostPreviewMedia? media = post
+                ? await LoadPostMediaAsync(client: client, did: did, pds: pds, embed: value["embed"] as JsonObject, token: deadline.Token).ConfigureAwait(false)
+                : null;
 
             // AppView metadata is supplementary: it must never gate repository content.
             ProfileViewDetailed? identity = await ReadIdentityAsync(client, did, cancellationToken).ConfigureAwait(false);
@@ -247,7 +205,74 @@ internal sealed partial class SubjectPreviewService(
                 recordCid: record.Result.Cid,
                 record: value,
                 token: cancellationToken).ConfigureAwait(false);
-            string? reportedCid = subject.TryGetProperty("cid", out JsonElement cid) ? cid.GetString() : null;
+            PostVersionPreview[]? versions = null;
+            string? versionHistoryError = null;
+            if (post && reportedCid is not null)
+            {
+                try
+                {
+                    AtProtoHttpResult<PostVersions> history = await BlueskyServer.GetPostVersions(
+                        uri: recordUri,
+                        service: s_appView,
+                        accessCredentials: null,
+                        httpClient: client,
+                        loggerFactory: loggerFactory,
+                        maximumResponseSize: 4 * 1024 * 1024,
+                        cancellationToken: deadline.Token).ConfigureAwait(false);
+                    if (history.Succeeded && history.Result.Uri == recordUri)
+                    {
+                        List<PostVersionPreview> historyEntries = [];
+                        bool loadedEarlierMedia = false;
+                        foreach (PostView version in history.Result.Versions.Take(20).OrderByDescending(version => version.Cid.ToString() == reportedCid))
+                        {
+                            if (version.Uri == recordUri && version.TryGetPost(out Post? historicalPost))
+                            {
+                                string recordJson = JsonSerializer.Serialize(historicalPost, BlueskyJsonSerializerOptions.Default);
+                                PostPreviewMedia? earlierMedia = null;
+                                if (version.Cid != record.Result.Cid && !loadedEarlierMedia)
+                                {
+                                    // Bound blob retrieval to one historical revision, giving reported evidence priority.
+                                    loadedEarlierMedia = true;
+                                    if (JsonNode.Parse(recordJson) is JsonObject historicalRecord)
+                                    {
+                                        earlierMedia = await LoadPostMediaAsync(
+                                            client: client,
+                                            did: did,
+                                            pds: pds,
+                                            embed: historicalRecord["embed"] as JsonObject,
+                                            token: deadline.Token).ConfigureAwait(false);
+                                    }
+                                }
+                                historyEntries.Add(new(
+                                    Cid: version.Cid.ToString(),
+                                    IndexedAt: version.IndexedAt,
+                                    EditedAt: version.EditedAt,
+                                    Text: historicalPost.Text,
+                                    IsReported: version.Cid.ToString() == reportedCid,
+                                    RecordJson: recordJson,
+                                    Media: earlierMedia));
+                            }
+                        }
+                        versions = [.. historyEntries];
+                    }
+                    else
+                    {
+                        versionHistoryError = history.StatusCode == HttpStatusCode.NotFound
+                            ? "The public AppView does not expose version history for this post."
+                            : "The post's version history could not be loaded from the public AppView.";
+                    }
+                }
+                catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+                {
+                    versionHistoryError = "The post's version history lookup timed out.";
+                }
+                catch (Exception exception) when (exception is HttpRequestException or JsonException)
+                {
+                    PreviewUnavailable(loggerFactory.CreateLogger<SubjectPreviewService>(), "Post history", "The public post-version history could not be loaded.", exception);
+                    versionHistoryError = "The post's version history could not be loaded from the public AppView.";
+                }
+            }
+
             return new(
                 Kind: kind,
                 Url: url,
@@ -257,14 +282,8 @@ internal sealed partial class SubjectPreviewService(
                 CreatedAt: post && DateTimeOffset.TryParse(Text(value, "createdAt"), CultureInfo.InvariantCulture, DateTimeStyles.None, out DateTimeOffset created) ? created : null,
                 Cid: record.Result.Cid.ToString(),
                 DifferentVersion: reportedCid is not null && reportedCid != record.Result.Cid.ToString(),
-                Images: [.. photos],
-                MediaNotice: embed is not null && Text(embed, "$type") is not ("app.bsky.embed.images" or "app.bsky.embed.gallery") && videoToken is null
-                    ? "Additional media, quoted posts or external cards are not expanded here. Open the post to inspect its complete content."
-                    : null,
+                Media: media,
                 Verified: identity?.Verification?.VerifiedStatus == VerificationStatus.Valid,
-                VideoToken: videoToken,
-                VideoAlt: Text(media, "alt"),
-                Gallery: Text(media, "$type") == "app.bsky.embed.gallery",
                 Avatar: avatar,
                 Banner: banner,
                 Followers: identity?.FollowersCount,
@@ -273,13 +292,13 @@ internal sealed partial class SubjectPreviewService(
                 MediaWarnings: warnings,
                 MediaLabels: mediaLabels,
                 ModerationUnavailable: moderationUnavailable,
-                VideoWidth: videoWidth,
-                VideoHeight: videoHeight,
                 MatchesReportedVersion: reportedCid is not null && reportedCid == record.Result.Cid.ToString(),
                 RecordJson: inspectRecord ? value.ToJsonString(s_recordJsonOptions) : null,
                 Standalone: inspectRecord,
                 CurrentLabels: inspectRecord ? currentLabels : null,
-                AccountLabels: inspectRecord ? accountLabels : null);
+                AccountLabels: inspectRecord ? accountLabels : null,
+                Versions: versions,
+                VersionHistoryError: versionHistoryError);
         }
         catch (OperationCanceledException exception) when (!cancellationToken.IsCancellationRequested)
         {
@@ -396,6 +415,82 @@ internal sealed partial class SubjectPreviewService(
     /// <summary>Accepts only canonical blob references declared by a repository record.</summary>
     private static Cid? BlobCid(JsonObject blob) =>
         Text(blob["ref"] as JsonObject, "$link") is { } value && Cid.TryParse(value, out Cid? cid) ? cid : null;
+
+    /// <summary>Previews only media referenced by this revision, using the author's PDS for bounded blob requests.</summary>
+    private async Task<PostPreviewMedia?> LoadPostMediaAsync(
+        HttpClient client,
+        Did did,
+        Uri pds,
+        JsonObject? embed,
+        CancellationToken token)
+    {
+        if (embed is null)
+        {
+            return null;
+        }
+
+        string? embedType = Text(embed, "$type");
+        JsonObject? media = embedType == "app.bsky.embed.recordWithMedia" ? embed["media"] as JsonObject : embed;
+        string? mediaType = Text(media, "$type");
+        List<PreviewImage> photos = [];
+        if (mediaType == "app.bsky.embed.images" && media?["images"] is JsonArray images)
+        {
+            foreach (JsonObject image in images.OfType<JsonObject>().Take(4))
+            {
+                photos.Add(await LoadBlobImageAsync(
+                    client: client,
+                    did: did,
+                    pds: pds,
+                    blob: image["image"] as JsonObject,
+                    alt: Text(image, "alt") ?? "",
+                    token: token).ConfigureAwait(false));
+            }
+        }
+        if (mediaType == "app.bsky.embed.gallery" && media?["items"] is JsonArray items)
+        {
+            foreach (JsonObject image in items.OfType<JsonObject>().Where(item => Text(item, "$type") == "app.bsky.embed.gallery#image").Take(20))
+            {
+                photos.Add(await LoadBlobImageAsync(
+                    client: client,
+                    did: did,
+                    pds: pds,
+                    blob: image["image"] as JsonObject,
+                    alt: Text(image, "alt") ?? "",
+                    token: token).ConfigureAwait(false));
+            }
+        }
+
+        string? videoToken = null;
+        int? videoWidth = null;
+        int? videoHeight = null;
+        if (mediaType == "app.bsky.embed.video" &&
+            media?["video"] is JsonObject video && Text(video, "mimeType") == "video/mp4" &&
+            BlobCid(video) is { } videoCid)
+        {
+            videoToken = protection.CreateProtector(VideoPurpose).ToTimeLimitedDataProtector()
+                .Protect($"{did.Value}\n{videoCid}", TimeSpan.FromMinutes(10));
+            if (media["aspectRatio"] is JsonObject ratio &&
+                ratio["width"] is JsonValue widthValue && widthValue.TryGetValue(out int width) &&
+                ratio["height"] is JsonValue heightValue && heightValue.TryGetValue(out int height) &&
+                width is > 0 and <= 1_000_000 && height is > 0 and <= 1_000_000)
+            {
+                videoWidth = width;
+                videoHeight = height;
+            }
+        }
+
+        return new(
+            Images: [.. photos],
+            Gallery: mediaType == "app.bsky.embed.gallery",
+            Notice: embedType is not ("app.bsky.embed.images" or "app.bsky.embed.gallery") &&
+                (embedType != "app.bsky.embed.video" || videoToken is null)
+                ? "Additional media, quoted posts or external cards in this version are not expanded here."
+                : null,
+            VideoToken: videoToken,
+            VideoAlt: Text(media, "alt"),
+            VideoWidth: videoWidth,
+            VideoHeight: videoHeight);
+    }
 
     /// <summary>Fetches a record-referenced raster blob from the author's PDS, never a record-selected media URL.</summary>
     private async Task<PreviewImage> LoadBlobImageAsync(

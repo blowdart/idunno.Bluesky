@@ -1,0 +1,130 @@
+@model (SubjectPreview Preview, System.Text.Json.JsonElement Subject)
+@inject LabelerUiAdministration Administration
+@{
+    Context.Response.Headers.CacheControl = "private, no-store";
+    SubjectPreview preview = Model.Preview;
+    PostVersionPreview[] versions = preview.Versions ?? [];
+    PostVersionPreview? indexedCurrent = versions.FirstOrDefault(version => version.Cid == preview.Cid);
+    PostVersionPreview? reportedEarlier = versions.FirstOrDefault(version => version.IsReported && version.Cid != preview.Cid);
+    List<(PostVersionPreview? Version, bool Current)> cards = [];
+    if (preview.DifferentVersion)
+    {
+        cards.Add((reportedEarlier, false));
+    }
+
+    cards.Add((indexedCurrent, true));
+    cards.AddRange(versions.Where(version => version.Cid != preview.Cid && !version.IsReported).Select(version => ((PostVersionPreview?)version, false)));
+
+    idunno.Bluesky.Labeler.LabelServiceResult<LabelMediaPreferences> preferences =
+        await Administration.MediaPreferencesAsync(User, null, Context.RequestAborted);
+    LabelMediaPreferences choices = preferences.Succeeded ? preferences.Result : new();
+    LabelMediaFilter currentFilters = preview.MediaFilters(choices);
+}
+<section class="post-history" aria-labelledby="post-history-heading">
+    <h3 id="post-history-heading">Post history</h3>
+    <p>
+        <strong>@preview.DisplayName</strong>
+        @if (preview.Handle is { } handle)
+        {
+            <span>@(handle.StartsWith("did:", StringComparison.Ordinal) ? handle : "@" + handle)</span>
+        }
+    </p>
+    @if (preview.Url is { } url)
+    {
+        <p><a class="bluesky-link" href="@url" target="_blank" rel="noopener noreferrer" aria-label="Open current version of post on Bluesky (opens in a new tab)"><span class="fa-icon fa-bluesky" aria-hidden="true"></span>Open current version of post on Bluesky</a></p>
+    }
+    @if (preview.DifferentVersion)
+    {
+        <p>This report is for an earlier version of the post.</p>
+    }
+    <div class="post-history-cards">
+        @foreach ((PostVersionPreview? version, bool current) in cards)
+        {
+            bool reported = current ? preview.MatchesReportedVersion : version?.IsReported ?? true;
+            string title = (reported, current) switch
+            {
+                (true, _) => "Reported version",
+                (_, true) => "Current version",
+                _ => "Earlier version"
+            };
+            string? stage = (current, reported, version) switch
+            {
+                (true, true, { EditedAt: not null }) => "Current (edited)",
+                (true, true, _) => "Current",
+                (_, _, { EditedAt: not null }) => "Edited",
+                (false, _, not null) => "Original",
+                _ => null
+            };
+            string? text = current ? preview.Text : version?.Text;
+            PostPreviewMedia? media = current ? preview.Media : version?.Media;
+            LabelMediaFilter filters = current ? currentFilters : LabelMediaFilter.Blur;
+            bool blurImages = filters != LabelMediaFilter.None;
+            <article class="@(reported ? "post-history-card post-history-reported" : "post-history-card")">
+                <header class="post-history-card-header">
+                    <h4>@title</h4>
+                    @if (stage is not null)
+                    {
+                        <span class="muted">@stage</span>
+                    }
+                </header>
+                <div class="post-history-card-body @SubjectPreview.MediaClasses(filters)" data-media-warning="@blurImages.ToString().ToLowerInvariant()">
+                    @if (!current && version is null)
+                    {
+                        <p role="status">The reported version is unavailable.</p>
+                        @if (preview.VersionHistoryError is { } error)
+                        {
+                            <p class="muted">@error</p>
+                        }
+                    }
+                    @if (!string.IsNullOrEmpty(text))
+                    {
+                        <p class="preview-text" dir="auto">@text</p>
+                    }
+                    @if (current && !preferences.Succeeded)
+                    {
+                        <p role="alert">Your media preferences could not be loaded. Default blur protection is in use.</p>
+                    }
+                    @if (current && preview.ModerationUnavailable)
+                    {
+                        <p class="notice notice-status" role="status">Some Bluesky content warnings could not be checked. Media may be shown without a warning.</p>
+                    }
+                    @if (media is not null)
+                    {
+                        <partial name="_PostPreviewMedia" model="(media, blurImages)" />
+                        @if (!current && (media.Images.Any(image => image.DataUrl is not null) || media.VideoToken is not null))
+                        {
+                            <p class="muted">Earlier media is hidden until you reveal it.</p>
+                        }
+                    }
+                    @if (current && preview.MediaWarnings is { Length: > 0 } warnings)
+                    {
+                        <p class="media-warning-caption" role="note">Sensitive media: @string.Join(", ", warnings)</p>
+                    }
+                </div>
+            </article>
+        }
+    </div>
+    <details class="record-contents post-history-details">
+        <summary>Technical details</summary>
+        <partial name="_SubjectIdentifiers" model="(Model.Subject, preview.Cid)" />
+        @foreach (PostVersionPreview version in versions)
+        {
+            string title = (version.IsReported, version.Cid == preview.Cid) switch
+            {
+                (true, _) => "Reported version",
+                (_, true) => "Current version",
+                _ => "Earlier version"
+            };
+            <details class="record-contents">
+                <summary>@title record fields</summary>
+                <p>CID: <code>@version.Cid</code></p>
+                <p>Indexed: <time datetime="@version.IndexedAt.ToString("O")">@version.IndexedAt.ToUniversalTime().ToString("u")</time></p>
+                @if (version.EditedAt is { } editedAt)
+                {
+                    <p>Edited: <time datetime="@editedAt.ToString("O")">@editedAt.ToUniversalTime().ToString("u")</time></p>
+                }
+                <pre>@version.RecordJson</pre>
+            </details>
+        }
+    </details>
+</section>

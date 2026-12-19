@@ -1,8 +1,10 @@
 // Copyright (c) Barry Dorrans. All rights reserved.
 // Licensed under the MIT License.
 
+using idunno.AtProto;
 using idunno.Bluesky.Labeler.Administration;
 using idunno.Bluesky.Labeler.Moderation;
+using idunno.Bluesky.Labeler.Storage;
 
 namespace idunno.Bluesky.Labeler.Issuance;
 
@@ -79,61 +81,106 @@ public sealed partial class LabelIssuanceService
         LabelTarget target = request.Subject.RecordUri is { } uri
             ? LabelTarget.Record(uri, request.Subject.Cid)
             : LabelTarget.Account(request.Subject.Repository);
+        LabelTargetLabelsSnapshot? versionLabels = null;
+        if (request.Subject.Cid is null &&
+            request.Subject.RecordUri is { } recordUri &&
+            request.Actions.Any(action => action.Kind == LabelOperationKind.Negate))
+        {
+            if (_store is not ILabelTableStore tableStore)
+            {
+                return Failure<LabelOzoneEvent>(
+                    LabelServiceErrorCode.StorageUnavailable,
+                    "Version-aware Ozone withdrawals require shared label-table storage.");
+            }
+
+            LabelServiceResult<LabelTargetLabelsSnapshot> snapshot = await tableStore.ReadTargetLabelsSnapshotAsync(
+                caller: caller,
+                target: LabelTarget.Record(recordUri),
+                cancellationToken: token).ConfigureAwait(false);
+            if (!snapshot.Succeeded)
+            {
+                return LabelServiceResult<LabelOzoneEvent>.Failure(snapshot.Error);
+            }
+
+            versionLabels = snapshot.Result;
+        }
+
         List<LabelDecisionCommit> preparations = [];
         for (int index = 0; index < request.Actions.Length; index++)
         {
             LabelCaseLabelAction action = request.Actions[index];
-            LabelTarget actionTarget = target;
-            long? expectedSequence = null;
-            if (action.Kind == LabelOperationKind.Negate && request.Subject.RecordUri is { } record)
-            {
-                LabelServiceResult<LabelDecisionSnapshot> observed = await _store.ReadDecisionAsync(target, action.Value, token).ConfigureAwait(false);
-                if (!observed.Succeeded)
-                {
-                    return LabelServiceResult<LabelOzoneEvent>.Failure(observed.Error);
-                }
-                if (observed.Result.CurrentLabel is { } current)
-                {
-                    expectedSequence = current.Sequence;
-                    if (current.SignedLabel.Label.Cid is null)
-                    {
-                        actionTarget = LabelTarget.Record(record);
-                    }
-                }
-            }
-            LabelOperationContext context = new(caller.Actor, request.Reason);
             string operationId = request.OperationId + ":" + index.ToString(System.Globalization.CultureInfo.InvariantCulture);
-            LabelServiceResult<LabelAuthorizationGrant> admission = await AuthorizeAsync(
-                action: action.Kind == LabelOperationKind.Issue ? LabelAuthorizationAction.Issue : LabelAuthorizationAction.Negate,
-                context: context,
-                operationId: operationId,
-                requested: actionTarget,
-                resolved: null,
-                value: action.Value,
-                admission: true,
-                token: token).ConfigureAwait(false);
-            if (!admission.Succeeded)
+            List<(LabelTarget Target, long? ExpectedSequence, string OperationId)> targets = [];
+            if (action.Kind == LabelOperationKind.Negate &&
+                request.Subject.RecordUri is { } record &&
+                versionLabels is not null)
             {
-                return LabelServiceResult<LabelOzoneEvent>.Failure(admission.Error);
+                StoredLabel[] activeLabels = [.. versionLabels.Labels
+                    .Where(label => string.Equals(label.SignedLabel.Label.Value, action.Value, StringComparison.Ordinal))
+                    .OrderBy(label => label.SignedLabel.Label.Cid?.ToString(), StringComparer.Ordinal)
+                    .ThenBy(label => label.Sequence)];
+                foreach (StoredLabel activeLabel in activeLabels)
+                {
+                    Cid? cid = activeLabel.SignedLabel.Label.Cid;
+                    targets.Add((
+                        LabelTarget.Record(record, cid),
+                        activeLabel.Sequence,
+                        LabelDecisionOperationIds.ForVersion(operationId, cid, activeLabel.Sequence)));
+                }
+
+                if (activeLabels.Length == 0)
+                {
+                    targets.Add((target, null, operationId));
+                }
             }
-            LabelOperationRequest label = action.Kind == LabelOperationKind.Issue
-                ? LabelOperationRequest.Issue(
-                    operationId: operationId,
-                    target: actionTarget,
-                    value: action.Value,
+            else
+            {
+                targets.Add((target, null, operationId));
+            }
+
+            foreach ((LabelTarget actionTarget, long? expectedSequence, string actionOperationId) in targets)
+            {
+                LabelOperationContext context = new(caller.Actor, request.Reason);
+                LabelServiceResult<LabelAuthorizationGrant> admission = await AuthorizeAsync(
+                    action: action.Kind == LabelOperationKind.Issue ? LabelAuthorizationAction.Issue : LabelAuthorizationAction.Negate,
                     context: context,
-                    expiresAt: action.ExpiresAt)
-                : LabelOperationRequest.Negate(
-                    operationId: operationId,
-                    target: actionTarget,
+                    operationId: actionOperationId,
+                    requested: actionTarget,
+                    resolved: null,
                     value: action.Value,
-                    context: context);
-            LabelServiceResult<LabelDecisionCommit> prepared = await PrepareDecisionAsync(label, token, expectedSequence).ConfigureAwait(false);
-            if (!prepared.Succeeded)
-            {
-                return LabelServiceResult<LabelOzoneEvent>.Failure(prepared.Error);
+                    admission: true,
+                    token: token).ConfigureAwait(false);
+                if (!admission.Succeeded)
+                {
+                    return LabelServiceResult<LabelOzoneEvent>.Failure(admission.Error);
+                }
+
+                LabelOperationRequest label = action.Kind == LabelOperationKind.Issue
+                    ? LabelOperationRequest.Issue(
+                        operationId: actionOperationId,
+                        target: actionTarget,
+                        value: action.Value,
+                        context: context,
+                        expiresAt: action.ExpiresAt)
+                    : LabelOperationRequest.Negate(
+                        operationId: actionOperationId,
+                        target: actionTarget,
+                        value: action.Value,
+                        context: context);
+                LabelServiceResult<LabelDecisionCommit> prepared = await PrepareDecisionAsync(label, token, expectedSequence).ConfigureAwait(false);
+                if (!prepared.Succeeded)
+                {
+                    return LabelServiceResult<LabelOzoneEvent>.Failure(prepared.Error);
+                }
+                if (versionLabels is not null && prepared.Result.ExpectedRevision != versionLabels.Revision)
+                {
+                    return Failure<LabelOzoneEvent>(
+                        LabelServiceErrorCode.PolicyUnavailable,
+                        "The active labels changed during Ozone event preparation.");
+                }
+
+                preparations.Add(prepared.Result);
             }
-            preparations.Add(prepared.Result);
         }
 
         return await events.CommitOzoneEventAsync(

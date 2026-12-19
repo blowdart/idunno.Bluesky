@@ -3,9 +3,11 @@
 
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
+using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 using idunno.AtProto;
 using idunno.AtProto.Repo;
@@ -745,17 +747,56 @@ internal sealed partial class OzoneModerationAdapter(
             accessCredentials: null,
             httpClient: identity,
             cancellationToken: token).ConfigureAwait(false);
-        if (!result.Succeeded)
+
+        JsonNode? value = null;
+        JsonElement? rawValue = null;
+        Cid recordCid;
+        DateTimeOffset indexedAt;
+        if (result.Succeeded &&
+            result.Result.Uri == uri &&
+            result.Result.HasCid &&
+            result.Result.Value is not null &&
+            (cid is null || result.Result.Cid == cid))
+        {
+            value = result.Result.Value;
+            recordCid = result.Result.Cid;
+            indexedAt = clock.GetUtcNow();
+        }
+        else if (cid is not null &&
+            uri.Collection.ToString() == "app.bsky.feed.post" &&
+            (result.StatusCode == HttpStatusCode.NotFound ||
+                result.AtErrorDetail?.Error == "RecordNotFound" ||
+                result.Succeeded && result.Result.Uri == uri && result.Result.HasCid && result.Result.Cid != cid))
+        {
+            HistoricalPostVersion? version;
+            try
+            {
+                version = await ModerationPostVersions.FindAsync(identity, uri, cid, token).ConfigureAwait(false);
+            }
+            catch (Exception exception) when (exception is HttpRequestException or JsonException or ArgumentException)
+            {
+                throw new OzoneOperationException("ServiceUnavailable", "The AppView post-version history could not be loaded.");
+            }
+
+            if (version is null)
+            {
+                throw new OzoneOperationException("RecordNotFound", "The requested post version was not found.");
+            }
+
+            rawValue = version.Value;
+            recordCid = version.Cid;
+            indexedAt = version.IndexedAt;
+        }
+        else
         {
             throw new OzoneOperationException(
-                result.AtErrorDetail?.Error == "RecordNotFound" ? "RecordNotFound" : "ServiceUnavailable",
+                !result.Succeeded && (result.StatusCode == HttpStatusCode.NotFound || result.AtErrorDetail?.Error == "RecordNotFound")
+                    ? "RecordNotFound"
+                    : "ServiceUnavailable",
                 "The requested record could not be retrieved from its PDS.");
         }
-        if (result.Result.Uri != uri || !result.Result.HasCid || cid is not null && result.Result.Cid != cid || result.Result.Value is null)
-        {
-            throw new OzoneOperationException("ServiceUnavailable", "The PDS returned an inconsistent record identity or value.");
-        }
-        LabelReportSubject display = LabelReportSubject.Record(uri, result.Result.Cid);
+
+        LabelReportSubject display = LabelReportSubject.Record(uri, recordCid);
         LabelModerationCase? status = await LatestCaseAsync(
             caller: caller,
             subject: display,
@@ -773,12 +814,23 @@ internal sealed partial class OzoneModerationAdapter(
         {
             writer.WriteStartObject();
             writer.WriteString("uri", uri.ToString());
-            writer.WriteString("cid", result.Result.Cid.ToString());
+            writer.WriteString("cid", recordCid.ToString());
             writer.WritePropertyName("value");
-            result.Result.Value.WriteTo(writer);
+            if (rawValue is { } historicalValue)
+            {
+                historicalValue.WriteTo(writer);
+            }
+            else if (value is not null)
+            {
+                value.WriteTo(writer);
+            }
+            else
+            {
+                throw new JsonException("The requested record value is unavailable.");
+            }
             writer.WriteStartArray("blobs");
             writer.WriteEndArray();
-            writer.WriteString("indexedAt", clock.GetUtcNow());
+            writer.WriteString("indexedAt", indexedAt);
             WriteModeration(writer, status);
             WriteLabels(writer, labels);
             writer.WritePropertyName("repo");
@@ -1031,7 +1083,10 @@ internal sealed partial class OzoneModerationAdapter(
                 authorizer: new LabelTeamAuthorizer(administration, caller),
                 policyProvider: policy,
                 httpClient: identity,
-                timeProvider: clock);
+                timeProvider: clock,
+                loggerFactory: null,
+                historicalPostVersionExists: (uri, cid, cancellationToken) =>
+                    ModerationPostVersions.ExistsAsync(identity, uri, cid, cancellationToken));
             result = Require(await issuance.ExecuteOzoneEventAsync(caller, request, token).ConfigureAwait(false), external);
         }
         else

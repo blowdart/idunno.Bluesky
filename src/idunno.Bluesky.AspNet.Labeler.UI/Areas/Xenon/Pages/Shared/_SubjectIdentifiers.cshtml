@@ -1,15 +1,19 @@
-@model System.Text.Json.JsonElement
-@if (Model.TryGetProperty("uri", out System.Text.Json.JsonElement uri))
+@model (System.Text.Json.JsonElement Subject, string? CurrentCid)
+@if (Model.Subject.TryGetProperty("uri", out System.Text.Json.JsonElement uri))
 {
     <dl class="subject-identifiers">
         <dt>Content address (AT URI):</dt><dd><code>@uri.GetString()</code></dd>
-        @if (Model.TryGetProperty("cid", out System.Text.Json.JsonElement cid))
+        @if (Model.Subject.TryGetProperty("cid", out System.Text.Json.JsonElement cid))
         {
             <dt>Reported version (CID):</dt><dd><code>@cid.GetString()</code></dd>
         }
         else
         {
             <dt>Reported version:</dt><dd>No specific content version was supplied.</dd>
+        }
+        @if (Model.CurrentCid is { } currentCid)
+        {
+            <dt>Current CID:</dt><dd><code>@currentCid</code></dd>
         }
     </dl>
 }
