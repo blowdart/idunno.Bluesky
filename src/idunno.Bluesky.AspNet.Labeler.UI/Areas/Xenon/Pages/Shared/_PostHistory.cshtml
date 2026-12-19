@@ -35,7 +35,7 @@
     }
     @if (preview.DifferentVersion)
     {
-        <p>This report is for an earlier version of the post.</p>
+        <p>The reported CID differs from the current post CID.</p>
     }
     <div class="post-history-cards">
         @foreach ((PostVersionPreview? version, bool current) in cards)

@@ -1682,7 +1682,7 @@ public partial class XenonTestHostTests
                 Assert.Contains(">Post history</h3>", html, StringComparison.Ordinal);
                 Assert.Contains(">Open current version of post on Bluesky</a>", html, StringComparison.Ordinal);
                 Assert.Matches("""<dl class="subject-identifiers">(?:(?!</dl>)[\s\S])*<dt>Reported version \(CID\):</dt><dd><code>[^<]+</code></dd>\s*<dt>Current CID:</dt><dd><code>[^<]+</code></dd>\s*</dl>""", html);
-                Assert.Contains("This report is for an earlier version of the post.", html, StringComparison.Ordinal);
+                Assert.Contains("The reported CID differs from the current post CID.", html, StringComparison.Ordinal);
                 Assert.Contains("AppView may still return a label pinned to an earlier version with the current edited post", html, StringComparison.Ordinal);
                 Assert.DoesNotContain("Current post content", html, StringComparison.Ordinal);
                 int reportedCard = html.IndexOf("post-history-card post-history-reported", StringComparison.Ordinal);

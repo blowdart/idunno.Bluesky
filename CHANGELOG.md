@@ -54,6 +54,14 @@
 
 ### ✅ Fixed
 
+#### idunno.Bluesky
+
+* Keep post edits bound to the intended account, report malformed repository posts as failed edits, and preserve tag values and facet order when moving text.
+
+#### idunno.Bluesky.AspNet.Labeler.UI
+
+* Show when the reported post CID differs from the current CID without assuming the reported version is older.
+
 #### idunno.Bluesky.AspNet.Authentication.MySQL
 
 * Qualify refresh-lock columns in the MySQL upsert so acquisition and expired-lock takeover work when the source sign-in table contains the same column names.

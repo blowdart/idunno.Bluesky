@@ -10,6 +10,7 @@ using System.Text.Json.Nodes;
 using System.Text.Json.Serialization.Metadata;
 
 using idunno.AtProto;
+using idunno.AtProto.Authentication;
 using idunno.AtProto.Repo;
 using idunno.Bluesky.Feed;
 using idunno.Bluesky.RichText;
@@ -31,9 +32,9 @@ public partial class BlueskyAgent
     [SuppressMessage("ApiDesign", "RS0026:Do not add multiple public overloads with optional parameters", Justification = "The overloads have distinct required argument types.")]
     public async Task<AtProtoHttpResult<PostEditStatus>> GetPostEditStatus(AtUri uri, CancellationToken cancellationToken = default)
     {
-        RecordKey key = GetOwnedPostKey(uri);
+        (Did repo, RecordKey key, AccessCredentials credentials) = GetOwnedPostTarget(uri);
         (AtProtoHttpResult<AtProtoRepositoryRecord> record, AtProtoHttpResult<IReadOnlyCollection<PostView>> views, DateTimeOffset serverTime) =
-            await FetchPostEditState(uri, key, cancellationToken).ConfigureAwait(false);
+            await FetchPostEditState(uri: uri, repo: repo, key: key, credentials: credentials, cancellationToken: cancellationToken).ConfigureAwait(false);
 
         return EvaluatePostEditState(uri, record, views, serverTime);
     }
@@ -194,11 +195,12 @@ public partial class BlueskyAgent
             cancellationToken: cancellationToken);
     }
 
-    /// <summary>Validates ownership and obtains the key without resolving a handle or reading another repository.</summary>
-    private RecordKey GetOwnedPostKey(AtUri uri)
+    /// <summary>Binds a DID-based post URI to one snapshot of the account credentials.</summary>
+    private (Did Repo, RecordKey Key, AccessCredentials Credentials) GetOwnedPostTarget(AtUri uri)
     {
         ArgumentNullException.ThrowIfNull(uri);
-        if (Credentials?.Did is not Did accountDid)
+        AccessCredentials? credentials = Credentials;
+        if (credentials?.Did is not Did accountDid)
         {
             throw new AuthenticationRequiredException();
         }
@@ -208,17 +210,20 @@ public partial class BlueskyAgent
             throw new ArgumentException("The URI must identify a post in the authenticated account's repository.", nameof(uri));
         }
 
-        return key;
+        return (repo, key, credentials);
     }
 
     /// <summary>Fetches the current PDS record and the AppView snapshot without serializing the lookups.</summary>
     private async Task<(AtProtoHttpResult<AtProtoRepositoryRecord> Record, AtProtoHttpResult<IReadOnlyCollection<PostView>> Views, DateTimeOffset ServerTime)> FetchPostEditState(
         AtUri uri,
+        Did repo,
         RecordKey key,
+        AccessCredentials credentials,
         CancellationToken cancellationToken)
     {
-        Task<AtProtoHttpResult<AtProtoRepositoryRecord>> recordTask = FetchPostForEdit(key, cancellationToken);
-        Task<(AtProtoHttpResult<IReadOnlyCollection<PostView>> Views, long Receipt)> viewTask = FetchAppViewForEdit(uri, cancellationToken);
+        Task<AtProtoHttpResult<AtProtoRepositoryRecord>> recordTask =
+            FetchPostForEdit(repo: repo, key: key, credentials: credentials, cancellationToken: cancellationToken);
+        Task<(AtProtoHttpResult<IReadOnlyCollection<PostView>> Views, long Receipt)> viewTask = FetchAppViewForEdit(uri, credentials, cancellationToken);
         await Task.WhenAll(recordTask, viewTask).ConfigureAwait(false);
         (AtProtoHttpResult<IReadOnlyCollection<PostView>> views, long receipt) = await viewTask.ConfigureAwait(false);
         AtProtoHttpResult<AtProtoRepositoryRecord> record = await recordTask.ConfigureAwait(false);
@@ -230,21 +235,39 @@ public partial class BlueskyAgent
     }
 
     /// <summary>Fetches the latest record from the authenticated PDS with its original JSON values.</summary>
-    private Task<AtProtoHttpResult<AtProtoRepositoryRecord>> FetchPostForEdit(RecordKey key, CancellationToken cancellationToken) =>
-        GetRawRecord(
-            repo: Did ?? throw new AuthenticationRequiredException(),
+    private Task<AtProtoHttpResult<AtProtoRepositoryRecord>> FetchPostForEdit(
+        Did repo,
+        RecordKey key,
+        AccessCredentials credentials,
+        CancellationToken cancellationToken) =>
+        AtProtoServer.GetRecord(
+            repo: repo,
             collection: CollectionNsid.Post,
             rKey: key,
             cid: null,
-            service: Service,
+            service: credentials.Service,
+            accessCredentials: credentials,
+            httpClient: HttpClient,
+            onCredentialsUpdated: InternalOnCredentialsUpdatedCallBack,
+            loggerFactory: LoggerFactory,
+            maximumResponseSize: MaximumResponseSize,
             cancellationToken: cancellationToken);
 
     /// <summary>Records when the AppView response was received to account for time spent waiting on the repository.</summary>
     private async Task<(AtProtoHttpResult<IReadOnlyCollection<PostView>> Views, long Receipt)> FetchAppViewForEdit(
         AtUri uri,
+        AccessCredentials credentials,
         CancellationToken cancellationToken)
     {
-        AtProtoHttpResult<IReadOnlyCollection<PostView>> views = await GetPosts([uri], cancellationToken: cancellationToken).ConfigureAwait(false);
+        AtProtoHttpResult<IReadOnlyCollection<PostView>> views = await BlueskyServer.GetPosts(
+            uris: [uri],
+            service: credentials.Service,
+            accessCredentials: credentials,
+            httpClient: HttpClient,
+            onCredentialsUpdated: InternalOnCredentialsUpdatedCallBack,
+            loggerFactory: LoggerFactory,
+            maximumResponseSize: MaximumResponseSize,
+            cancellationToken: cancellationToken).ConfigureAwait(false);
 
         return (views, RecordTimeProvider.GetTimestamp());
     }
@@ -299,7 +322,7 @@ public partial class BlueskyAgent
         bool extractFacets,
         CancellationToken cancellationToken)
     {
-        RecordKey key = GetOwnedPostKey(uri);
+        (Did repo, RecordKey key, AccessCredentials credentials) = GetOwnedPostTarget(uri);
         AtProtoHttpResult<AtProtoRepositoryRecord> record;
         DateTimeOffset? verifiedDeadline = null;
         DateTimeOffset verifiedTime = default;
@@ -307,7 +330,7 @@ public partial class BlueskyAgent
         if (verifyWithAppView)
         {
             (record, AtProtoHttpResult<IReadOnlyCollection<PostView>> views, DateTimeOffset serverTime) =
-                await FetchPostEditState(uri, key, cancellationToken).ConfigureAwait(false);
+                await FetchPostEditState(uri: uri, repo: repo, key: key, credentials: credentials, cancellationToken: cancellationToken).ConfigureAwait(false);
             if (expectedCid is not null &&
                 record.Result is { HasCid: true } currentRecord &&
                 currentRecord.Cid != expectedCid)
@@ -341,7 +364,7 @@ public partial class BlueskyAgent
         }
         else
         {
-            record = await FetchPostForEdit(key, cancellationToken).ConfigureAwait(false);
+            record = await FetchPostForEdit(repo: repo, key: key, credentials: credentials, cancellationToken: cancellationToken).ConfigureAwait(false);
         }
 
         if (!record.Succeeded)
@@ -361,9 +384,14 @@ public partial class BlueskyAgent
         }
 
         JsonTypeInfo<Post> postType = (JsonTypeInfo<Post>)BlueskyServer.BlueskyJsonSerializerOptions.GetTypeInfo(typeof(Post));
-        if (original.Deserialize(postType) is not Post baseline)
+        Post baseline;
+        try
         {
-            return new(null, HttpStatusCode.BadGateway, record.HttpResponseHeaders, new("InvalidResponse", "The repository record was not a post."), record.RateLimit);
+            baseline = original.Deserialize(postType) ?? throw new JsonException("The repository record was not a post.");
+        }
+        catch (Exception exception) when (exception is JsonException or ArgumentException)
+        {
+            return new(null, HttpStatusCode.BadGateway, record.HttpResponseHeaders, new("InvalidResponse", "The repository record could not be decoded as a post."), record.RateLimit);
         }
 
         string originalText = baseline.Text ?? string.Empty;
@@ -398,7 +426,7 @@ public partial class BlueskyAgent
             {
                 return RejectPostEdit(
                     InvalidPostEditError.ErrorTitle,
-                    "Existing linked or mentioned text must remain present exactly once when editing post text so its facet target can be preserved.");
+                    "Text with an existing link, mention or tag must remain present exactly once when editing a post so its facet target can be preserved.");
             }
 
             if (preservedFacets.Count == 0)
@@ -432,7 +460,6 @@ public partial class BlueskyAgent
             return RejectPostEdit(InvalidPostEditError.ErrorTitle, invalid.ErrorMessage ?? "The edited post is invalid.");
         }
 
-        _ = GetOwnedPostKey(uri);
         AtProtoRecord wireRecord = new()
         {
             ExtensionData = updated.ToDictionary(property => property.Key, property => JsonSerializer.SerializeToElement(
@@ -450,12 +477,27 @@ public partial class BlueskyAgent
             return RejectPostEdit(PostEditWindowExpiredError.ErrorTitle, "The estimated edit deadline based on the post creation time has passed.");
         }
 
-        return await PutRecord(
+        AccessCredentials? writeCredentials = Credentials;
+        if (writeCredentials is null || writeCredentials.Did != repo || writeCredentials.Service != credentials.Service)
+        {
+            throw new AuthenticationRequiredException("The account or its service changed during the post edit.");
+        }
+
+        return await AtProtoServer.PutRecord(
             record: wireRecord,
             jsonSerializerOptions: BlueskyServer.BlueskyJsonSerializerOptions,
             collection: CollectionNsid.Post,
+            creator: repo,
             rKey: key,
+            validate: true,
+            swapCommit: null,
             swapRecord: cid,
+            service: writeCredentials.Service,
+            accessCredentials: writeCredentials,
+            httpClient: HttpClient,
+            onCredentialsUpdated: InternalOnCredentialsUpdatedCallBack,
+            loggerFactory: LoggerFactory,
+            maximumResponseSize: MaximumResponseSize,
             cancellationToken: cancellationToken).ConfigureAwait(false);
     }
 
@@ -463,7 +505,7 @@ public partial class BlueskyAgent
     private static JsonObject ProjectPost(Post post, JsonTypeInfo<Post> postType) =>
         JsonSerializer.SerializeToNode(post, postType) as JsonObject ?? throw new JsonException("The post did not serialize as an object.");
 
-    /// <summary>Moves existing link and mention facets to uniquely matching display text without changing their targets.</summary>
+    /// <summary>Moves existing facets to uniquely matching display text without changing their targets or order.</summary>
     private static List<Facet>? PreserveExistingFacetTargets(Post baseline, string originalText, string updatedText, IList<Facet> extractedFacets)
     {
         if (baseline.Facets is not { Count: > 0 })
@@ -472,7 +514,7 @@ public partial class BlueskyAgent
         }
 
         List<Facet> existingTargetFacets = [.. baseline.Facets
-            .Where(facet => facet.Features.Any(feature => feature is LinkFacetFeature or MentionFacetFeature))];
+            .Where(facet => facet.Features.Any(feature => feature is LinkFacetFeature or MentionFacetFeature or TagFacetFeature))];
         if (existingTargetFacets.Count == 0)
         {
             return [.. extractedFacets];
@@ -512,8 +554,8 @@ public partial class BlueskyAgent
             preservedFacets.Add(originalFacet with { Index = index });
         }
 
-        facets.AddRange(preservedFacets);
-        return [.. facets.OrderBy(facet => facet.Index.ByteStart)];
+        preservedFacets.AddRange(facets);
+        return preservedFacets;
     }
 
     /// <summary>Preserves the HTTP details of a failed lookup when returning a different result type.</summary>

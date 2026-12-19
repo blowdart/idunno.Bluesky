@@ -55,6 +55,76 @@ public class PostEditTests
     }
 
     [Fact]
+    public async Task EditPostDoesNotWriteWhenAccountChangesAtFinalDeadlineCheck()
+    {
+        using TestServer server = CreateServer(PostEditabilityState.Editable, _ => throw new InvalidOperationException("The edit must not be sent."));
+        using BlueskyAgent agent = CreateAgent(server);
+        agent.RecordTimeProvider = new DeadlineCheckTimeProvider(() =>
+            agent.Credentials = new(
+                service: TestServerBuilder.DefaultUri,
+                authenticationType: AuthenticationType.UsernamePassword,
+                accessToken: "other-account-access-token",
+                refreshToken: "refreshToken",
+                did: new Did("did:web:other.example")));
+
+        await Assert.ThrowsAsync<AuthenticationRequiredException>(() => agent.EditPost(
+            new AtUri(PostUri),
+            "Corrected",
+            cancellationToken: TestContext.Current.CancellationToken));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task EditPostReturnsInvalidResponseForMalformedRepositoryPost(bool includeOverlongText)
+    {
+        string text = includeOverlongText ? $",\"text\":\"{new string('a', 301)}\"" : string.Empty;
+        using TestServer server = CreateServer(
+            PostEditabilityState.Editable,
+            _ => throw new InvalidOperationException("The invalid post must not be written."),
+            originalRecord: $$"""{"$type":"app.bsky.feed.post","createdAt":"{{OriginalTimestamp}}"{{text}}}""");
+        using BlueskyAgent agent = CreateAgent(server);
+
+        AtProtoHttpResult<PutRecordResult> result = await agent.EditPost(
+            new AtUri(PostUri),
+            "Corrected",
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.False(result.Succeeded);
+        Assert.Equal("InvalidResponse", result.AtErrorDetail?.Error);
+    }
+
+    [Fact]
+    public async Task EditPostPreservesTagTargetsAndFacetOrderWhenTextMoves()
+    {
+        const string record = """
+            {"$type":"app.bsky.feed.post","text":"Visit #Cat #Dog","facets":[
+                {"index":{"byteStart":6,"byteEnd":10},"features":[{"$type":"app.bsky.richtext.facet#tag","tag":"cat"}]},
+                {"index":{"byteStart":11,"byteEnd":15},"features":[{"$type":"app.bsky.richtext.facet#tag","tag":"dog"}]}
+            ],"createdAt":"2026-12-15T17:23:43.563Z"}
+            """;
+        using TestServer server = CreateServer(
+            PostEditabilityState.Editable,
+            async context =>
+            {
+                using JsonDocument body = await JsonDocument.ParseAsync(context.Request.Body, cancellationToken: context.RequestAborted);
+                JsonElement[] facets = [.. body.RootElement.GetProperty("record").GetProperty("facets").EnumerateArray()];
+                Assert.Equal(["cat", "dog"], facets.Select(facet => facet.GetProperty("features")[0].GetProperty("tag").GetString()));
+                Assert.Equal([11, 6], facets.Select(facet => facet.GetProperty("index").GetProperty("byteStart").GetInt32()));
+                await context.Response.WriteAsync($$"""{"uri":"{{PostUri}}","cid":"{{EditedCid}}","validationStatus":"valid"}""", context.RequestAborted);
+            },
+            originalRecord: record);
+        using BlueskyAgent agent = CreateAgent(server);
+
+        AtProtoHttpResult<PutRecordResult> result = await agent.EditPost(
+            new AtUri(PostUri),
+            "Visit #Dog #Cat",
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.True(result.Succeeded, result.AtErrorDetail?.Message);
+    }
+
+    [Fact]
     public async Task EditPostPreservesWireValuesAndUsesOriginalCid()
     {
         int writes = 0;
@@ -321,6 +391,24 @@ public class PostEditTests
 
         Assert.False(result.Succeeded);
         Assert.IsType<InvalidSwap>(result.AtErrorDetail);
+    }
+
+    /// <summary>Signals the second local deadline check without relying on concurrent scheduling.</summary>
+    /// <param name="onFinalCheck">The action to run at the final check.</param>
+    private sealed class DeadlineCheckTimeProvider(Action onFinalCheck) : TimeProvider
+    {
+        private readonly FixedTimeProvider _clock = new();
+        private int _reads;
+
+        public override DateTimeOffset GetUtcNow()
+        {
+            if (++_reads == 2)
+            {
+                onFinalCheck();
+            }
+
+            return _clock.GetUtcNow();
+        }
     }
 
     /// <summary>Creates a mock authenticated agent that routes both lookups to the test server.</summary>
