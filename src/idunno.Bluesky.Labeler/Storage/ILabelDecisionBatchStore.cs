@@ -25,14 +25,14 @@ public interface ILabelDecisionBatchStore
         CancellationToken cancellationToken);
 
     /// <summary>Commits the ordered version-specific decisions and retains an idempotent receipt for the original request.</summary>
-    /// <param name="request">The immutable caller intent used as the durable operation identity.</param>
+    /// <param name="request">The unpinned, URI-wide record withdrawal intent used as the durable operation identity.</param>
     /// <param name="expectedRevision">The store revision captured with the active version labels.</param>
     /// <param name="decisions">The prepared exact-version decisions, with the original operation ID on the first action.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The original or newly committed batch receipt, or a classified failure.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="request"/> or <paramref name="decisions"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="expectedRevision"/> is negative.</exception>
-    /// <exception cref="ArgumentException">The request or prepared decisions do not form a supported version-specific withdrawal batch.</exception>
+    /// <exception cref="ArgumentException">The request is not an unpinned URI-wide record withdrawal, or the prepared decisions do not form a supported version-specific withdrawal batch.</exception>
     Task<LabelServiceResult<LabelOperationReceipt>> CommitDecisionBatchAsync(
         LabelOperationRequest request,
         long expectedRevision,

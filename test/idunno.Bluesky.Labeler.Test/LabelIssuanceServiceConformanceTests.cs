@@ -334,6 +334,70 @@ public class LabelIssuanceServiceConformanceTests
     }
 
     [Fact(Timeout = 120_000)]
+    public async Task DecisionBatchRejectsCidPinnedParentWithoutCommittingPreparedVersionNegation()
+    {
+        await using StoreFixture fixture = await StoreFixture.CreateAsync("sqlite");
+        using LabelSigningKey key = LabelSigningKey.Generate(LabelSigningCurve.P256);
+        using HttpClient httpClient = new(new TargetResolutionHandler());
+        LabelIssuanceService service = CreateService(
+            store: fixture.Store,
+            key: key,
+            httpClient: httpClient,
+            authorizer: new TestLabelIssuanceAuthorizer(),
+            policy: new TestLabelIssuancePolicyProvider(Policy()));
+        AtUri uri = new("at://did:plc:label-test-subject/app.bsky.feed.post/cid-pinned-batch");
+        Cid parentCid = new(TargetResolutionHandler.RecordCid);
+        Cid actionCid = new("bafyreif2pall7yry6b3sh5rttgeczzmhnnemy6rtbwwsvxeceebzxtpfwu");
+        CancellationToken token = TestContext.Current.CancellationToken;
+        await fixture.Store.AppendAsync(
+            operationId: "issue-cid-pinned-batch",
+            labels:
+            [
+                new(key.CreateLabel(
+                    source: StoreFixture.s_issuer,
+                    uri: uri.ToString(),
+                    value: "spam",
+                    creationTimestamp: s_instant,
+                    cid: actionCid))
+            ],
+            cancellationToken: token);
+        LabelStoreState before = await fixture.Store.GetStateAsync(token);
+        LabelOperationRequest parent = LabelOperationRequest.Negate(
+            operationId: "withdraw-cid-pinned-batch",
+            target: LabelTarget.Record(uri, parentCid),
+            value: "spam",
+            context: Context("withdraw pinned version"));
+        LabelOperationRequest action = LabelOperationRequest.Negate(
+            operationId: parent.OperationId,
+            target: LabelTarget.Record(uri, actionCid),
+            value: parent.Value,
+            context: parent.Context);
+        LabelServiceResult<LabelDecisionCommit> preparedResult = await service.PrepareDecisionAsync(action, token);
+        Assert.True(preparedResult.Succeeded, preparedResult.Error?.Message);
+        LabelDecisionCommit prepared = Assert.IsType<LabelDecisionCommit>(preparedResult.Result);
+        Assert.NotNull(prepared.SignedLabel);
+        Assert.True(prepared.SignedLabel.Label.IsNegationLabel);
+
+        ArgumentException exception = await Assert.ThrowsAsync<ArgumentException>(
+            () => ((ILabelDecisionBatchStore)fixture.Store).CommitDecisionBatchAsync(
+                request: parent,
+                expectedRevision: before.Revision,
+                decisions: [prepared],
+                cancellationToken: token));
+
+        Assert.Equal("request", exception.ParamName);
+        Assert.Equal(before, await fixture.Store.GetStateAsync(token));
+        LabelServiceResult<LabelOperationReceipt> absent = await fixture.Store.GetOperationAsync(parent.OperationId, token);
+        Assert.False(absent.Succeeded);
+        Assert.Equal(LabelServiceErrorCode.OperationNotFound, absent.Error?.Code);
+        LabelDecisionSnapshot actionSnapshot = (await fixture.Store.ReadDecisionAsync(
+            LabelTarget.Record(uri, actionCid),
+            "spam",
+            token)).Result!;
+        Assert.False(actionSnapshot.CurrentLabel!.SignedLabel.Label.IsNegationLabel);
+    }
+
+    [Fact(Timeout = 120_000)]
     public async Task UriWideWithdrawalChecksAdmissionForEveryExpandedVersion()
     {
         await using StoreFixture fixture = await StoreFixture.CreateAsync("sqlite");

@@ -293,9 +293,14 @@ internal abstract partial class RelationalLabelStore
         ArgumentNullException.ThrowIfNull(decisions);
         ArgumentOutOfRangeException.ThrowIfNegative(expectedRevision);
         if (request.Kind != LabelOperationKind.Negate || request.Target.RecordUri is null ||
-            request.Target.Repository is not Did || decisions.Count is < 1 or > 1000)
+            request.Target.Repository is not Did || request.Target.Cid is not null)
         {
-            throw new ArgumentException("A version decision batch requires a record withdrawal and between one and 1,000 actions.", nameof(decisions));
+            throw new ArgumentException("A version decision batch requires an unpinned URI-wide record withdrawal.", nameof(request));
+        }
+
+        if (decisions.Count is < 1 or > 1000)
+        {
+            throw new ArgumentException("A version decision batch requires between one and 1,000 actions.", nameof(decisions));
         }
 
         HashSet<string> operationIds = [with(StringComparer.Ordinal)];

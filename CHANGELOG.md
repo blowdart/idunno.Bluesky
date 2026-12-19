@@ -60,7 +60,7 @@
 
 #### idunno.Bluesky.Labeler
 
-* Allow record-case withdrawals to validate absent or already-negated label history against the selected target's current sequence.
+* Allow record-case withdrawals to validate absent or already-negated label history against the selected target's current sequence, and reject CID-pinned parent requests for URI-wide withdrawal batches.
 
 #### idunno.Bluesky.AspNet.Labeler.UI
 
