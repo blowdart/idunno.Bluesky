@@ -71,6 +71,65 @@ public partial class XenonTestHostTests
         Assert.Equal(expected, idunno.Bluesky.AspNet.Labeler.UI.Areas.Xenon.Pages.Cases.DetailModel.HasReplacementLabels(policy.RootElement));
     }
 
+    [Fact]
+    public void AppealChallengeAndReloadComparisonsUseCidAndSequenceValues()
+    {
+        const string cidA = "bafyreif2pall7dybz7vecqka3zo24irdwabwdi4wc5l5cbqwp2eeg33uu4";
+        const string cidB = "bafyreievgu2ty7qbiaaom5zhmkznsnajuzideek3lo7e65dwqlrvrxnmo4";
+        ModerationLabelChoiceView original = new(
+            "spam",
+            true,
+            12,
+            false,
+            AppliedCids: [cidA, cidB],
+            AppliedVersions: [new(cidA, 11), new(cidB, 12)]);
+        ModerationLabelChoiceView reloaded = original with
+        {
+            AppliedCids = [cidA, cidB],
+            AppliedVersions = [new(cidA, 11), new(cidB, 12)]
+        };
+        Assert.True(idunno.Bluesky.AspNet.Labeler.UI.Areas.Xenon.Pages.Cases.DetailModel.LabelChoicesHaveSameBaseline(
+            [original],
+            [reloaded]));
+        ModerationLabelChoiceView reordered = reloaded with
+        {
+            AppliedCids = [cidB, cidA],
+            AppliedVersions = [new(cidB, 12), new(cidA, 11)]
+        };
+        Assert.True(idunno.Bluesky.AspNet.Labeler.UI.Areas.Xenon.Pages.Cases.DetailModel.LabelChoicesHaveSameBaseline(
+            [original],
+            [reordered]));
+
+        using JsonDocument labelA = JsonDocument.Parse($$"""{"val":"spam","cid":"{{cidA}}"}""");
+        using JsonDocument labelB = JsonDocument.Parse($$"""{"val":"spam","cid":"{{cidB}}"}""");
+        ModerationAppealView appeal = new(
+            1,
+            1,
+            "did:plc:reporter",
+            new("record", Uri: "at://did:plc:reporter/app.bsky.feed.post/post"),
+            [new(11, labelA.RootElement.Clone()), new(12, labelB.RootElement.Clone())],
+            "Pending",
+            DateTimeOffset.UnixEpoch,
+            DateTimeOffset.UnixEpoch,
+            null);
+        Assert.False(idunno.Bluesky.AspNet.Labeler.UI.Areas.Xenon.Pages.Cases.DetailModel.HasChangedChallenges(
+            appeal,
+            [reloaded]));
+
+        ModerationAppealView mismatched = appeal with
+        {
+            Challenges = [new(12, labelA.RootElement.Clone()), new(12, labelB.RootElement.Clone())]
+        };
+        Assert.True(idunno.Bluesky.AspNet.Labeler.UI.Areas.Xenon.Pages.Cases.DetailModel.HasChangedChallenges(
+            mismatched,
+            [reloaded]));
+
+        ModerationLabelChoiceView changed = reloaded with { AppliedCids = [cidA] };
+        Assert.False(idunno.Bluesky.AspNet.Labeler.UI.Areas.Xenon.Pages.Cases.DetailModel.LabelChoicesHaveSameBaseline(
+            [original],
+            [changed]));
+    }
+
     [Theory]
     [InlineData(RemoteAdministrationMode.Disabled, true)]
     [InlineData(RemoteAdministrationMode.Disabled, false)]
@@ -1062,7 +1121,7 @@ public partial class XenonTestHostTests
             await VerifyDecisionWorkflowAsync(client, app.Services, caller, token);
             await VerifyAppealDecisionWorkflowAsync(client, app.Services, caller, token);
             await VerifySubjectDescriptionsAsync(client, app.Services, caller, token);
-            await VerifyRepositoryPreviewsAsync(client, token);
+            await VerifyRepositoryPreviewsAsync(client, app.Services, token);
             await VerifySensitivePreviewsAsync(client, seededReports, token);
             await VerifyMediaPreferencesAsync(client, token);
             await VerifyManualLabelsAsync(client, app.Services, caller, token);
@@ -1583,8 +1642,16 @@ public partial class XenonTestHostTests
     }
 
     /// <summary>Renders blocked AppView identities directly from their repositories and protects deferred video streaming.</summary>
-    private static async Task VerifyRepositoryPreviewsAsync(HttpClient client, CancellationToken token)
+    private static async Task VerifyRepositoryPreviewsAsync(HttpClient client, IServiceProvider services, CancellationToken token)
     {
+        string editedPostUri = $"at://{Xenon.TestHost.FixtureHandler.Subject(14)}/app.bsky.feed.post/example";
+        using JsonDocument editedPostSubject = JsonDocument.Parse(
+            $$"""{"uri":"{{editedPostUri}}","cid":"{{Xenon.TestHost.FixtureHandler.Cid}}"}""");
+        SubjectPreview editedPostPreview = await services.GetRequiredService<SubjectPreviewService>()
+            .LoadAsync(editedPostSubject.RootElement, token);
+        Assert.Equal(2, editedPostPreview.Versions?.Length);
+        Assert.NotNull(Assert.Single(editedPostPreview.Versions!, version => version.EditedAt is not null));
+
         foreach (int reportId in new[] { 14, 15 })
         {
             using HttpRequestMessage request = new(HttpMethod.Get, "/Xenon/Reports/Detail/" + reportId);
@@ -1592,13 +1659,47 @@ public partial class XenonTestHostTests
             using HttpResponseMessage response = await client.SendAsync(request, token);
             string html = await response.Content.ReadAsStringAsync(token);
             Assert.True(response.StatusCode == HttpStatusCode.OK, html);
-            Assert.Equal(reportId == 15, html.Contains("Current CID:", StringComparison.Ordinal));
+            Assert.Contains("Current CID:", html, StringComparison.Ordinal);
             if (reportId == 14)
             {
                 Assert.DoesNotContain("Current public content, not a snapshot", html, StringComparison.Ordinal);
                 Assert.Contains("<dt>Content address (AT URI):</dt><dd><code>at://", html, StringComparison.Ordinal);
                 Assert.Contains("<dt>Reported version (CID):</dt><dd><code>", html, StringComparison.Ordinal);
                 Assert.True(html.IndexOf("<dt>Content address (AT URI):", StringComparison.Ordinal) < html.IndexOf("<dt>Reported version (CID):", StringComparison.Ordinal));
+                VerifyPostComparison(html);
+                Match caseLink = CaseLinkRegex().Match(html);
+                Assert.True(caseLink.Success);
+                using HttpRequestMessage caseRequest = new(HttpMethod.Get, caseLink.Value);
+                caseRequest.Headers.Add("X-Test-Authenticated", "true");
+                using HttpResponseMessage caseResponse = await client.SendAsync(caseRequest, token);
+                string caseHtml = await caseResponse.Content.ReadAsStringAsync(token);
+                Assert.True(caseResponse.StatusCode == HttpStatusCode.OK, caseHtml);
+                VerifyPostComparison(caseHtml);
+            }
+
+            static void VerifyPostComparison(string html)
+            {
+                Assert.Contains(">Post history</h3>", html, StringComparison.Ordinal);
+                Assert.Contains(">Open current version of post on Bluesky</a>", html, StringComparison.Ordinal);
+                Assert.Matches("""<dl class="subject-identifiers">(?:(?!</dl>)[\s\S])*<dt>Reported version \(CID\):</dt><dd><code>[^<]+</code></dd>\s*<dt>Current CID:</dt><dd><code>[^<]+</code></dd>\s*</dl>""", html);
+                Assert.Contains("The reported CID differs from the current post CID.", html, StringComparison.Ordinal);
+                Assert.Contains("AppView may still return a label pinned to an earlier version with the current edited post", html, StringComparison.Ordinal);
+                Assert.DoesNotContain("Current post content", html, StringComparison.Ordinal);
+                int reportedCard = html.IndexOf("post-history-card post-history-reported", StringComparison.Ordinal);
+                int currentCard = html.IndexOf("class=\"post-history-card\"", StringComparison.Ordinal);
+                int technicalDetails = html.IndexOf("<summary>Technical details</summary>", currentCard, StringComparison.Ordinal);
+                Assert.True(reportedCard >= 0 && currentCard > reportedCard && technicalDetails > currentCard);
+                string reported = html[reportedCard..currentCard];
+                string current = html[currentCard..technicalDetails];
+                Assert.Contains(">Reported version</h4>", reported, StringComparison.Ordinal);
+                Assert.Contains("Fictional Xenon pre-edit test record.", reported, StringComparison.Ordinal);
+                Assert.Matches("""<img[^>]+alt="Fictional original image"[^>]+data-sensitive-image[^>]+aria-hidden="true"[^>]*>""", reported);
+                Assert.DoesNotContain("Fictional preview image", reported, StringComparison.Ordinal);
+                Assert.Contains(">Current version</h4>", current, StringComparison.Ordinal);
+                Assert.Contains("Fictional Xenon test record.", current, StringComparison.Ordinal);
+                Assert.Contains("Fictional preview image", current, StringComparison.Ordinal);
+                Assert.DoesNotContain("Fictional original image", current, StringComparison.Ordinal);
+                Assert.DoesNotContain("CID:", reported + current, StringComparison.Ordinal);
             }
             Assert.DoesNotContain("· Revision", html, StringComparison.Ordinal);
             Assert.Contains("data:image/png;base64,", html, StringComparison.Ordinal);
@@ -1619,6 +1720,8 @@ public partial class XenonTestHostTests
         using HttpResponseMessage rendered = await client.SendAsync(videoPage, token);
         string videoHtml = await rendered.Content.ReadAsStringAsync(token);
         Assert.True(rendered.StatusCode == HttpStatusCode.OK, videoHtml);
+        Assert.Contains(">Open post on Bluesky</a>", videoHtml, StringComparison.Ordinal);
+        Assert.DoesNotContain("Open current version of post on Bluesky", videoHtml, StringComparison.Ordinal);
         Assert.Contains("width=\"9\" height=\"16\"", videoHtml, StringComparison.Ordinal);
         Assert.DoesNotContain("video-dialog", videoHtml, StringComparison.Ordinal);
         Assert.DoesNotContain("Videos require opening the player.", videoHtml, StringComparison.Ordinal);
@@ -2061,6 +2164,7 @@ public partial class XenonTestHostTests
         using HttpResponseMessage initialResponse = await client.SendAsync(initial, token);
         string initialHtml = await initialResponse.Content.ReadAsStringAsync(token);
         Assert.True(initialResponse.StatusCode == HttpStatusCode.OK, initialHtml);
+        Assert.Matches("""<div class="field" data-record-cid>\s*<label[^>]*>[^<]+</label>\s*<div class="record-cid-input">[\s\S]*?</div>\s*<p class="label-context-help">A CID identifies the version the label targets\.""", initialHtml);
         Assert.Contains("Reason for labelling", initialHtml, StringComparison.Ordinal);
         Assert.Contains("New label duration (optional)", initialHtml, StringComparison.Ordinal);
         Assert.Contains("No expiry", initialHtml, StringComparison.Ordinal);
@@ -2350,7 +2454,10 @@ public partial class XenonTestHostTests
         {
             ["reason"] = "Withdraw the URI-wide label from a CID-pinned lookup."
         }), StringComparison.Ordinal);
-        Assert.Null(Xenon.TestHost.SeedData.Require(await store.ReadDecisionAsync(pinnedTarget, "spam", token)).CurrentLabel!.SignedLabel.Label.Cid);
+        LabelDecisionSnapshot uriWideWithdrawal = Xenon.TestHost.SeedData.Require(
+            await store.ReadDecisionAsync(LabelTarget.Record(new(record)), "spam", token));
+        Assert.Null(uriWideWithdrawal.CurrentLabel!.SignedLabel.Label.Cid);
+        Assert.True(uriWideWithdrawal.CurrentLabel.SignedLabel.Label.IsNegationLabel);
 
         Dictionary<string, string> reissue = await LoadAsync(record, string.Empty, true);
         Assert.Contains("1 label change completed.", await SubmitAsync(new(reissue)
@@ -2426,6 +2533,7 @@ public partial class XenonTestHostTests
         Assert.Matches("""name="selectedLabels" value="spam"[^>]*checked""", caseHtml);
         Assert.DoesNotMatch("""name="selectedLabels" value="spam"[^>]*disabled""", caseHtml);
         Assert.Contains("Applies across all versions of this content", caseHtml, StringComparison.Ordinal);
+        Assert.Contains("AppView may still return a label pinned to an earlier version with the current edited post", caseHtml, StringComparison.Ordinal);
         Assert.Contains("Reports for this content with no specific version supplied", caseHtml, StringComparison.Ordinal);
         Assert.Contains("Time limited", caseHtml, StringComparison.Ordinal);
         Assert.Contains(timedExpiry.ToString("u"), caseHtml, StringComparison.Ordinal);
@@ -2454,6 +2562,13 @@ public partial class XenonTestHostTests
         Assert.False(decisionReceipt.Request.HandleOtherReports);
         Assert.Null(Assert.Single(decisionReceipt.Labels).Label!.SignedLabel.Label.Cid);
         Assert.True(Assert.Single(decisionReceipt.Labels).Label!.SignedLabel.Label.IsNegationLabel);
+        using HttpRequestMessage closedCasePage = new(HttpMethod.Get, "/Xenon/Cases/Detail/" + reviewCase.Id);
+        closedCasePage.Headers.Add("X-Test-Authenticated", "true");
+        using HttpResponseMessage closedCaseResponse = await client.SendAsync(closedCasePage, token);
+        string closedCaseHtml = await closedCaseResponse.Content.ReadAsStringAsync(token);
+        Assert.True(closedCaseResponse.StatusCode == HttpStatusCode.OK, closedCaseHtml);
+        Assert.DoesNotContain("name=\"decisionState\"", closedCaseHtml, StringComparison.Ordinal);
+        Assert.Contains("AppView may still return a label pinned to an earlier version with the current edited post", closedCaseHtml, StringComparison.Ordinal);
         using HttpRequestMessage noAntiforgery = new(HttpMethod.Post, "/Xenon/Labels?handler=Lookup")
         {
             Content = new FormUrlEncodedContent(new Dictionary<string, string> { ["target"] = Xenon.TestHost.FixtureHandler.Subject(40).Value, ["targetKind"] = "Account" })
@@ -2847,6 +2962,7 @@ public partial class XenonTestHostTests
             html = await rejected.Content.ReadAsStringAsync(token);
             Assert.True(rejected.StatusCode == HttpStatusCode.OK, html);
             Assert.Contains(selectAppeal ? "Your label choices do not match the appeal outcome" : "Choose an outcome for each pending appeal", html, StringComparison.Ordinal);
+            Assert.Contains("""name="selectedLabels" value="spam""", html, StringComparison.Ordinal);
             Assert.DoesNotMatch("""name="selectedLabels" value="spam"[^>]*checked""", html);
             Assert.Contains("data-applied=\"true\"", html, StringComparison.Ordinal);
             Assert.Contains(form["reason"], html, StringComparison.Ordinal);
@@ -2869,6 +2985,11 @@ public partial class XenonTestHostTests
         LabelAppeal resolvedAppeal = Xenon.TestHost.SeedData.Require(await appeals.GetAppealAsync(caller, appeal.Id, token));
         Assert.Equal(LabelAppealStatus.Withdrawn, resolvedAppeal.Status);
         Assert.Equal("No reason provided.", resolvedAppeal.ResolutionReason);
+        using HttpRequestMessage retry = new(HttpMethod.Post, "/Xenon/Cases/Detail/1?handler=Decide");
+        retry.Headers.Add("X-Test-Authenticated", "true");
+        retry.Content = new FormUrlEncodedContent(form);
+        using HttpResponseMessage recovered = await client.SendAsync(retry, token);
+        Assert.True(recovered.StatusCode == HttpStatusCode.Redirect, await recovered.Content.ReadAsStringAsync(token));
         Assert.Equal(sequence + 1, (await store.GetStateAsync(token)).IssuedThrough);
         ILabelModerationStore cases = services.GetRequiredService<ILabelModerationStore>();
         LabelModerationCase closedCase = Xenon.TestHost.SeedData.Require(await cases.GetCaseAsync(caller, 1, token));

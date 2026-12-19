@@ -2,6 +2,7 @@
 // Licensed under the MIT License.
 
 using System.Net;
+using System.Text.Json;
 
 using idunno.AtProto;
 using idunno.AtProto.Repo;
@@ -14,7 +15,10 @@ namespace idunno.Bluesky.Labeler.Issuance;
 /// <remarks><para>Resolution verifies identity and record location, not an application's lexicon schema.
 /// Withdrawals never call this component: the stored DID and signed scope remain usable when the subject
 /// has been deleted or its PDS is unavailable.</para></remarks>
-internal sealed class LabelTargetResolver(HttpClient httpClient, ILoggerFactory loggerFactory)
+internal sealed class LabelTargetResolver(
+    HttpClient httpClient,
+    ILoggerFactory loggerFactory,
+    Func<AtUri, Cid, CancellationToken, Task<bool>>? historicalPostVersionExists = null)
 {
     /// <summary>Verifies identity and, for records, checks the requested version at its discovered PDS.</summary>
     /// <remarks><para>An omitted CID remains omitted in the returned target: fetching a record proves its
@@ -90,6 +94,15 @@ internal sealed class LabelTargetResolver(HttpClient httpClient, ILoggerFactory 
                 // their original diagnostics rather than masquerading as a nonexistent target.
                 bool missing = response.StatusCode == HttpStatusCode.NotFound ||
                     response.AtErrorDetail?.Error is "RecordNotFound";
+                if (missing &&
+                    target.Cid is { } requestedCid &&
+                    uri.Collection?.ToString() == "app.bsky.feed.post" &&
+                    historicalPostVersionExists is not null &&
+                    await historicalPostVersionExists(uri, requestedCid, token).ConfigureAwait(false))
+                {
+                    return LabelServiceResult<LabelTarget>.Success(resolved);
+                }
+
                 return LabelServiceResult<LabelTarget>.Failure(
                     new(
                         code: missing ? LabelServiceErrorCode.TargetNotFound : LabelServiceErrorCode.TargetResolutionFailed,
@@ -105,6 +118,20 @@ internal sealed class LabelTargetResolver(HttpClient httpClient, ILoggerFactory 
 
             if (target.Cid is not null && (!response.Result.HasCid || target.Cid != response.Result.Cid))
             {
+                if (target.Cid is { } requestedCid &&
+                    uri.Collection?.ToString() == "app.bsky.feed.post" &&
+                    historicalPostVersionExists is not null)
+                {
+                    if (await historicalPostVersionExists(uri, requestedCid, token).ConfigureAwait(false))
+                    {
+                        return LabelServiceResult<LabelTarget>.Success(resolved);
+                    }
+
+                    return LabelServiceResult<LabelTarget>.Failure(new(
+                        code: LabelServiceErrorCode.TargetNotFound,
+                        message: "The specified content version was not found."));
+                }
+
                 return LabelServiceResult<LabelTarget>.Failure(
                     new(
                         code: LabelServiceErrorCode.CidMismatch,
@@ -120,6 +147,22 @@ internal sealed class LabelTargetResolver(HttpClient httpClient, ILoggerFactory 
                     code: LabelServiceErrorCode.TargetResolutionFailed,
                     message: "The account or content lookup failed. Check the HTTP error details and retry the same request.",
                     statusCode: exception.StatusCode,
+                    exception: exception));
+        }
+        catch (JsonException exception)
+        {
+            return LabelServiceResult<LabelTarget>.Failure(
+                new(
+                    code: LabelServiceErrorCode.TargetResolutionFailed,
+                    message: "The account or content lookup returned an invalid response.",
+                    exception: exception));
+        }
+        catch (ArgumentException exception)
+        {
+            return LabelServiceResult<LabelTarget>.Failure(
+                new(
+                    code: LabelServiceErrorCode.TargetResolutionFailed,
+                    message: "The account or content lookup returned invalid values.",
                     exception: exception));
         }
         catch (OperationCanceledException exception) when (!token.IsCancellationRequested)

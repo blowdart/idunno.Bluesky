@@ -6,7 +6,9 @@ using System.Text.Json;
 
 using idunno.AtProto;
 using idunno.AtProto.Labels;
+using idunno.Bluesky.Labeler;
 using idunno.Bluesky.Labeler.Administration;
+using idunno.Bluesky.Labeler.Issuance;
 using idunno.Bluesky.Labeler.Moderation;
 
 using Microsoft.Extensions.DependencyInjection;
@@ -17,10 +19,369 @@ namespace idunno.Bluesky.AspNet.Labeler.Integration.Test;
 public class ModerationRecordResolutionTests : ModerationTestBase
 {
     private const string ResolutionRecordUri = "at://did:plc:reporter/app.bsky.feed.post/3loqo3h6jbb2g";
+    private const string OlderPostCid = "bafyreif2pall7dybz7vecqka3zo24irdwabwdi4wc5l5cbqwp2eeg33uu4";
+    private const string UnknownPostCid = "bafyreievgu2ty7qbiaaom5zhmkznsnajuzideek3lo7e65dwqlrvrxnmo4";
     private const string ResolutionReport = """
         {"reasonType":"com.atproto.moderation.defs#reasonOther",
          "subject":{"$type":"com.atproto.admin.defs#repoRef","did":"at://did:plc:reporter/app.bsky.feed.post/3loqo3h6jbb2g"}}
         """;
+
+    [Theory]
+    [InlineData("{")]
+    [InlineData("[]")]
+    public async Task InvalidAppViewErrorBodiesReturnAnHttpFailure(string body)
+    {
+        CancellationToken token = TestContext.Current.CancellationToken;
+        using HttpClient httpClient = new(new FixedResponseHandler(HttpStatusCode.BadGateway, body));
+
+        HttpRequestException exception = await Assert.ThrowsAsync<HttpRequestException>(() =>
+            idunno.Bluesky.AspNet.Labeler.ModerationPostVersions.FindAsync(
+                httpClient,
+                new AtUri(ResolutionRecordUri),
+                new Cid(OlderPostCid),
+                token));
+
+        Assert.Equal(HttpStatusCode.BadGateway, exception.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("NotFound")]
+    [InlineData("RecordNotFound")]
+    public async Task AppViewMissingRecordErrorCodesRemainMappedToNoHistory(string errorCode)
+    {
+        CancellationToken token = TestContext.Current.CancellationToken;
+        using HttpClient httpClient = new(new FixedResponseHandler(
+            HttpStatusCode.BadRequest,
+            $$"""{"error":"{{errorCode}}"}"""));
+
+        HistoricalPostVersion? result = await idunno.Bluesky.AspNet.Labeler.ModerationPostVersions.FindAsync(
+            httpClient,
+            new AtUri(ResolutionRecordUri),
+            new Cid(OlderPostCid),
+            token);
+
+        Assert.Null(result);
+    }
+
+    [Fact]
+    public async Task ManualWithdrawalNegatesEveryActivePostVersionAndRecoversOneReceipt()
+    {
+        CancellationToken token = TestContext.Current.CancellationToken;
+        using LabelSigningKey key = LabelSigningKey.Generate(LabelSigningCurve.P256);
+        DeclarationHandler handler = new(key.ExportPublicKeyMultibase())
+        {
+            HistoricalPostCid = OlderPostCid
+        };
+        using HttpClient identity = new(handler);
+        await using TestServerBuilder fixture = await CreateAsync(
+            key: key,
+            identity: identity,
+            remoteEnabled: true,
+            ozone: true);
+        await fixture.Clock.PolicyVerificationRegistrations.Reader.ReadAsync(token);
+        await VerifyPolicyAsync(fixture);
+
+        LabelAdministrationCaller caller = (await fixture.Services.GetRequiredService<ILabelAdministrationStore>()
+            .AuthenticateLocalAsync("uid:0", token)).Result!;
+        AdministrationDispatcher dispatcher = fixture.Services.GetRequiredService<AdministrationDispatcher>();
+        foreach ((string operationId, string cid) in new[]
+        {
+            ("label-current-post-version", Cid),
+            ("label-historical-post-version", OlderPostCid)
+        })
+        {
+            AdministrationResponse issued = await dispatcher.DispatchAsync(
+                caller: caller,
+                command: new(
+                    Method: "issueLabel",
+                    OperationId: operationId,
+                    Reason: "Label this specific post version.",
+                    Target: ResolutionRecordUri,
+                    Value: "spam",
+                    Cid: cid),
+                token: token);
+            Assert.True(issued.Succeeded, issued.Message);
+        }
+
+        AdministrationResponse choices = await dispatcher.DispatchAsync(
+            caller: caller,
+            command: new(
+                Method: "getManualLabelChoices",
+                OperationId: "read-version-labels",
+                Reason: "Inspect active post versions.",
+                Target: ResolutionRecordUri),
+            token: token);
+        Assert.True(choices.Succeeded, choices.Message);
+        ModerationLabelChoiceView spam = Assert.Single(
+            choices.Moderation!.LabelChoices!,
+            choice => choice.Value == "spam");
+        Assert.Equal(
+            new[] { OlderPostCid, Cid }.Order(StringComparer.Ordinal),
+            spam.AppliedCids!.Order(StringComparer.Ordinal));
+
+        AdministrationCommand withdrawal = new(
+            Method: "negateLabel",
+            OperationId: "withdraw-all-post-versions",
+            Reason: "Withdraw the label from every version.",
+            Target: ResolutionRecordUri,
+            Value: "spam");
+        AdministrationResponse negated = await dispatcher.DispatchAsync(caller, withdrawal, token);
+        Assert.True(negated.Succeeded, negated.Message);
+        IReadOnlyList<LabelAdministrationReceipt> audit = (await fixture.Services
+            .GetRequiredService<ILabelAdministrationStore>()
+            .GetAdministrationAuditAsync(caller, cancellationToken: token)).Result!;
+        Assert.Equal(2, audit.Count(receipt =>
+            receipt.Action == nameof(LabelOperationKind.Negate) &&
+            receipt.Actor == caller.Actor &&
+            receipt.Succeeded));
+        LabelOperationReceipt receipt = (await fixture.Store.GetOperationAsync(withdrawal.OperationId, token)).Result!;
+        Assert.True(receipt.Changed);
+        Assert.Equal(receipt.Label!.SignedLabel.Label.Cid, receipt.ResolvedTarget.Cid);
+        Assert.Equal(4, (await fixture.Store.GetStateAsync(token)).IssuedThrough);
+        foreach (string cid in new[] { Cid, OlderPostCid })
+        {
+            LabelDecisionSnapshot snapshot = (await fixture.Store.ReadDecisionAsync(
+                LabelTarget.Record(new(ResolutionRecordUri), new(cid)),
+                "spam",
+                token)).Result!;
+            Assert.True(snapshot.CurrentLabel!.SignedLabel.Label.IsNegationLabel);
+        }
+
+        AdministrationResponse retried = await dispatcher.DispatchAsync(caller, withdrawal, token);
+        Assert.True(retried.Succeeded, retried.Message);
+        Assert.Equal(4, (await fixture.Store.GetStateAsync(token)).IssuedThrough);
+
+        AdministrationResponse negatedAbsent = await dispatcher.DispatchAsync(
+            caller: caller,
+            command: new(
+                Method: "negateLabel",
+                OperationId: "negate-absent-post-label",
+                Reason: "Record the explicit withdrawal decision.",
+                Target: ResolutionRecordUri,
+                Value: "not-currently-applied"),
+            token: token);
+        Assert.True(negatedAbsent.Succeeded, negatedAbsent.Message);
+        LabelOperationReceipt absentReceipt = (await fixture.Store.GetOperationAsync("negate-absent-post-label", token)).Result!;
+        Assert.False(absentReceipt.Changed);
+        Assert.Equal(4, (await fixture.Store.GetStateAsync(token)).IssuedThrough);
+    }
+
+    [Fact]
+    public async Task CaseWithdrawalNegatesEveryActivePostVersion()
+    {
+        CancellationToken token = TestContext.Current.CancellationToken;
+        using LabelSigningKey key = LabelSigningKey.Generate(LabelSigningCurve.P256);
+        DeclarationHandler handler = new(key.ExportPublicKeyMultibase())
+        {
+            HistoricalPostCid = OlderPostCid
+        };
+        using HttpClient identity = new(handler);
+        await using TestServerBuilder fixture = await CreateAsync(
+            key: key,
+            identity: identity,
+            remoteEnabled: true,
+            ozone: true);
+        await fixture.Clock.PolicyVerificationRegistrations.Reader.ReadAsync(token);
+        await VerifyPolicyAsync(fixture);
+
+        LabelAdministrationCaller caller = (await fixture.Services.GetRequiredService<ILabelAdministrationStore>()
+            .AuthenticateLocalAsync("uid:0", token)).Result!;
+        AdministrationDispatcher dispatcher = fixture.Services.GetRequiredService<AdministrationDispatcher>();
+        foreach ((string operationId, string cid) in new[]
+        {
+            ("case-label-current-version", Cid),
+            ("case-label-historical-version", OlderPostCid)
+        })
+        {
+            AdministrationResponse issued = await dispatcher.DispatchAsync(
+                caller: caller,
+                command: new(
+                    Method: "issueLabel",
+                    OperationId: operationId,
+                    Reason: "Label this specific post version.",
+                    Target: ResolutionRecordUri,
+                    Value: "spam",
+                    Cid: cid),
+                token: token);
+            Assert.True(issued.Succeeded, issued.Message);
+        }
+
+        using JsonDocument subject = JsonDocument.Parse(
+            $$"""{"$type":"com.atproto.repo.strongRef","uri":"{{ResolutionRecordUri}}","cid":"{{OlderPostCid}}"}""");
+        AdministrationResponse opened = await dispatcher.DispatchAsync(
+            caller: caller,
+            command: new(
+                Method: "changeCase",
+                OperationId: "open-historical-version-case",
+                Reason: "Review the reported post version.",
+                Moderation: new(Action: LabelCaseAction.Open, Subject: subject.RootElement)),
+            token: token);
+        Assert.True(opened.Succeeded, opened.Message);
+
+        AdministrationResponse decided = await dispatcher.DispatchAsync(
+            caller: caller,
+            command: new(
+                Method: "decideCase",
+                OperationId: "case-withdraw-all-versions",
+                Reason: "Withdraw the label across all post versions.",
+                Moderation: new(
+                    CaseId: opened.Moderation!.Event!.Case.Id,
+                    ExpectedRevision: opened.Moderation.Event.Case.Revision,
+                    PolicyVersion: "v1",
+                    Actions: [new(LabelOperationKind.Negate, "spam")])),
+            token: token);
+        Assert.True(decided.Succeeded, decided.Message);
+        Assert.Equal(2, decided.Moderation!.Decision!.Actions.Length);
+        foreach (string cid in new[] { Cid, OlderPostCid })
+        {
+            LabelDecisionSnapshot snapshot = (await fixture.Store.ReadDecisionAsync(
+                LabelTarget.Record(new(ResolutionRecordUri), new(cid)),
+                "spam",
+                token)).Result!;
+            Assert.True(snapshot.CurrentLabel!.SignedLabel.Label.IsNegationLabel);
+        }
+    }
+
+    [Fact]
+    public async Task HistoricalPostVersionsCanBeInspectedAndLabeledButUnknownCidsAreRejected()
+    {
+        CancellationToken token = TestContext.Current.CancellationToken;
+        using LabelSigningKey key = LabelSigningKey.Generate(LabelSigningCurve.P256);
+        DeclarationHandler handler = new(key.ExportPublicKeyMultibase())
+        {
+            HistoricalPostCid = OlderPostCid
+        };
+        using HttpClient identity = new(handler);
+        await using TestServerBuilder fixture = await CreateAsync(
+            key: key,
+            identity: identity,
+            remoteEnabled: true,
+            ozone: true);
+        await fixture.Clock.PolicyVerificationRegistrations.Reader.ReadAsync(token);
+        await VerifyPolicyAsync(fixture);
+
+        LabelAdministrationCaller caller = (await fixture.Services.GetRequiredService<ILabelAdministrationStore>()
+            .AuthenticateLocalAsync("uid:0", token)).Result!;
+        AdministrationResponse issued = await fixture.Services.GetRequiredService<AdministrationDispatcher>().DispatchAsync(
+            caller: caller,
+            command: new(
+                Method: "issueLabel",
+                OperationId: "historical-post-label",
+                Reason: "Label the reported version.",
+                Target: ResolutionRecordUri,
+                Value: "spam",
+                Cid: OlderPostCid),
+            token: token);
+
+        Assert.True(issued.Succeeded, issued.Message);
+        LabelOperationReceipt receipt = (await fixture.Store.GetOperationAsync("historical-post-label", token)).Result!;
+        Assert.Equal(OlderPostCid, receipt.Label!.SignedLabel.Label.Cid!.ToString());
+
+        using HttpResponseMessage historical = await SendOzoneAsync(
+            fixture: fixture,
+            key: key,
+            method: "tools.ozone.moderation.getRecord",
+            query: "?uri=" + Uri.EscapeDataString(ResolutionRecordUri) + "&cid=" + OlderPostCid);
+        Assert.Equal(HttpStatusCode.OK, historical.StatusCode);
+        using JsonDocument record = JsonDocument.Parse(await historical.Content.ReadAsByteArrayAsync(token));
+        Assert.Equal(OlderPostCid, record.RootElement.GetProperty("cid").GetString());
+        Assert.Equal("Reported text before editing", record.RootElement.GetProperty("value").GetProperty("text").GetString());
+        Assert.Equal(
+            "2026-01-02T03:04:05.000+01:00",
+            record.RootElement.GetProperty("value").GetProperty("createdAt").GetString());
+        Assert.Equal(
+            DateTimeOffset.Parse("2026-01-02T03:04:06Z", System.Globalization.CultureInfo.InvariantCulture),
+            record.RootElement.GetProperty("indexedAt").GetDateTimeOffset());
+
+        AdministrationResponse rejected = await fixture.Services.GetRequiredService<AdministrationDispatcher>().DispatchAsync(
+            caller: caller,
+            command: new(
+                Method: "issueLabel",
+                OperationId: "unknown-post-label",
+                Reason: "Reject an unrelated version.",
+                Target: ResolutionRecordUri,
+                Value: "spam",
+                Cid: UnknownPostCid),
+            token: token);
+        Assert.False(rejected.Succeeded);
+        Assert.Equal("TargetNotFound", rejected.Error);
+        Assert.Equal(1, (await fixture.Store.GetStateAsync(token)).IssuedThrough);
+        Assert.True(handler.PostVersionReads >= 2);
+    }
+
+    [Fact]
+    public async Task MalformedAppViewPostVersionResponseReturnsTargetResolutionFailure()
+    {
+        CancellationToken token = TestContext.Current.CancellationToken;
+        using LabelSigningKey key = LabelSigningKey.Generate(LabelSigningCurve.P256);
+        DeclarationHandler handler = new(key.ExportPublicKeyMultibase())
+        {
+            HistoricalPostCid = OlderPostCid,
+            MalformedPostVersionResponse = true
+        };
+        using HttpClient identity = new(handler);
+        await using TestServerBuilder fixture = await CreateAsync(
+            key: key,
+            identity: identity,
+            remoteEnabled: true,
+            ozone: true);
+        await fixture.Clock.PolicyVerificationRegistrations.Reader.ReadAsync(token);
+        await VerifyPolicyAsync(fixture);
+
+        LabelAdministrationCaller caller = (await fixture.Services.GetRequiredService<ILabelAdministrationStore>()
+            .AuthenticateLocalAsync("uid:0", token)).Result!;
+        AdministrationResponse response = await fixture.Services.GetRequiredService<AdministrationDispatcher>().DispatchAsync(
+            caller: caller,
+            command: new(
+                Method: "issueLabel",
+                OperationId: "malformed-appview-post-version",
+                Reason: "Do not classify malformed upstream data as a missing post.",
+                Target: ResolutionRecordUri,
+                Value: "spam",
+                Cid: OlderPostCid),
+            token: token);
+
+        Assert.False(response.Succeeded);
+        Assert.Equal("TargetResolutionFailed", response.Error);
+        Assert.Equal(0, (await fixture.Store.GetStateAsync(token)).IssuedThrough);
+    }
+
+    [Fact]
+    public async Task InvalidPostValuesInAppViewHistoryReturnTargetResolutionFailure()
+    {
+        CancellationToken token = TestContext.Current.CancellationToken;
+        using LabelSigningKey key = LabelSigningKey.Generate(LabelSigningCurve.P256);
+        DeclarationHandler handler = new(key.ExportPublicKeyMultibase())
+        {
+            HistoricalPostCid = OlderPostCid,
+            InvalidPostVersionRecord = true
+        };
+        using HttpClient identity = new(handler);
+        await using TestServerBuilder fixture = await CreateAsync(
+            key: key,
+            identity: identity,
+            remoteEnabled: true,
+            ozone: true);
+        await fixture.Clock.PolicyVerificationRegistrations.Reader.ReadAsync(token);
+        await VerifyPolicyAsync(fixture);
+
+        LabelAdministrationCaller caller = (await fixture.Services.GetRequiredService<ILabelAdministrationStore>()
+            .AuthenticateLocalAsync("uid:0", token)).Result!;
+        AdministrationResponse response = await fixture.Services.GetRequiredService<AdministrationDispatcher>().DispatchAsync(
+            caller: caller,
+            command: new(
+                Method: "issueLabel",
+                OperationId: "invalid-appview-post-record",
+                Reason: "Reject invalid upstream post values.",
+                Target: ResolutionRecordUri,
+                Value: "spam",
+                Cid: OlderPostCid),
+            token: token);
+
+        Assert.False(response.Succeeded);
+        Assert.Equal("TargetResolutionFailed", response.Error);
+        Assert.Equal(0, (await fixture.Store.GetStateAsync(token)).IssuedThrough);
+    }
 
     [Theory]
     [InlineData("resolved")]
@@ -339,5 +700,21 @@ public class ModerationRecordResolutionTests : ModerationTestBase
             .GetCaseAsync(caller, firstReport.CaseId, token)).Result!;
         Assert.Null(moderationCase.Subject.Cid);
         Assert.Equal(LabelCaseStatus.Resolved, moderationCase.Status);
+    }
+
+    /// <summary>Returns a fixed response body for direct AppView lookup tests.</summary>
+    private sealed class FixedResponseHandler(HttpStatusCode statusCode, string body) : HttpMessageHandler
+    {
+        /// <summary>Creates the configured response for the requested history lookup.</summary>
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult(new HttpResponseMessage(statusCode)
+            {
+                Content = new StringContent(body)
+            });
+        }
     }
 }

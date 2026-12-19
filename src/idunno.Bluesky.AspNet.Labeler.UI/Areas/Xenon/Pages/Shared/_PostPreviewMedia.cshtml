@@ -1,0 +1,52 @@
+@model (PostPreviewMedia Media, bool BlurImages)
+@if (Model.Media.Images is { Length: > 0 } images)
+{
+    <div class="@(Model.Media.Gallery ? "preview-images preview-gallery" : "preview-images")" tabindex="@(Model.Media.Gallery ? "0" : null)" role="@(Model.Media.Gallery ? "region" : null)" aria-label="@(Model.Media.Gallery ? "Post image gallery; scroll horizontally to see all images" : null)">
+        @foreach (PreviewImage image in images)
+        {
+            <figure>
+                @if (image.DataUrl is { } dataUrl)
+                {
+                    <div class="preview-image">
+                        <img src="@dataUrl" alt="@(string.IsNullOrWhiteSpace(image.Alt) ? "Reported image (no description supplied)" : image.Alt)" data-sensitive-image="@(Model.BlurImages ? "" : null)" aria-hidden="@(Model.BlurImages ? "true" : null)" />
+                        @if (Model.BlurImages)
+                        {
+                            <partial name="_MediaRevealButton" />
+                        }
+                    </div>
+                }
+                else
+                {
+                    <p>@image.Error</p>
+                }
+                @if (!string.IsNullOrWhiteSpace(image.Alt))
+                {
+                    <figcaption>@image.Alt</figcaption>
+                }
+            </figure>
+        }
+    </div>
+}
+@if (Model.Media.Notice is { } notice)
+{
+    <p class="muted">@notice</p>
+}
+@if (Model.Media.VideoToken is { } videoToken)
+{
+    <div class="video-preview">
+        @if (Model.BlurImages)
+        {
+            <partial name="_MediaRevealButton" />
+        }
+        <video controls="@(!Model.BlurImages)" preload="none" playsinline
+               src="@Url.Page("/Media", new { area = "Xenon", token = videoToken })"
+               width="@Model.Media.VideoWidth" height="@Model.Media.VideoHeight"
+               data-sensitive-image="@(Model.BlurImages ? "" : null)" aria-hidden="@(Model.BlurImages ? "true" : null)"
+               aria-label="@(Model.Media.VideoAlt ?? "Post video")"></video>
+        <p role="status" data-video-error hidden>The video could not be loaded. Reload the details to try again.</p>
+        @if (!string.IsNullOrWhiteSpace(Model.Media.VideoAlt))
+        {
+            <p class="muted">@Model.Media.VideoAlt</p>
+        }
+    </div>
+}

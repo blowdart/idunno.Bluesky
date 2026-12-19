@@ -32,4 +32,8 @@
         }
     </dd>
 </dl>
-<p class="muted label-context-help">Active labels from this labeler. Record labels apply only to the reported CID; account labels are separate.</p>
+<p class="muted label-context-help">Active labels from this labeler.</p>
+@if (Model.IsRecord)
+{
+    <partial name="_CidLabelScopeNotice" />
+}
