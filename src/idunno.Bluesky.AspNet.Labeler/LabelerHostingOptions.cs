@@ -43,7 +43,7 @@ public sealed record LabelerHostingOptions
 
     /// <summary>Gets the optional contact information included in the public server description.</summary>
     /// <value>The contact information, or <see langword="null"/> when no contact is published.</value>
-    public Contact? Contact { get; init; }
+    public idunno.AtProto.Server.Contact? Contact { get; init; }
 
     /// <summary>Gets the optional public policy links included in the server description.</summary>
     /// <value>The privacy-policy and terms-of-service links, or <see langword="null"/> when no links are published.</value>

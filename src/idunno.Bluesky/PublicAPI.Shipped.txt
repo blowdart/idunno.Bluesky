@@ -837,6 +837,11 @@ idunno.Bluesky.BlueskyAgent.DismissContactMatch(idunno.AtProto.Did! subject, Sys
 idunno.Bluesky.BlueskyAgent.DraftMediaRoots.get -> System.Collections.Generic.IReadOnlyList<string!>!
 idunno.Bluesky.BlueskyAgent.EditGroup(string! conversationId, string! name, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.Bluesky.Chat.Group.Model.EditGroupResponse!>!>!
 idunno.Bluesky.BlueskyAgent.EditJoinGroupLink(string! conversationId, bool? requireApproval = null, string? joinRule = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.Bluesky.Chat.Group.Model.EditJoinLinkResponse!>!>!
+idunno.Bluesky.BlueskyAgent.EditPost(idunno.AtProto.AtUri! uri, string! text, bool verifyWithAppView = false, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Repo.PutRecordResult!>!>!
+idunno.Bluesky.BlueskyAgent.EditPost(idunno.AtProto.AtUri! uri, System.Action<idunno.Bluesky.Post!>! edit, bool verifyWithAppView = false, bool extractFacets = true, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Repo.PutRecordResult!>!>!
+idunno.Bluesky.BlueskyAgent.EditPost(idunno.AtProto.Repo.AtProtoRepositoryRecord<idunno.Bluesky.Post!>! record, bool verifyWithAppView = false, bool extractFacets = true, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Repo.PutRecordResult!>!>!
+idunno.Bluesky.BlueskyAgent.EditPost(idunno.AtProto.Repo.StrongReference! post, string! text, bool verifyWithAppView = false, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Repo.PutRecordResult!>!>!
+idunno.Bluesky.BlueskyAgent.EditPost(idunno.AtProto.Repo.StrongReference! post, System.Action<idunno.Bluesky.Post!>! edit, bool verifyWithAppView = false, bool extractFacets = true, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Repo.PutRecordResult!>!>!
 idunno.Bluesky.BlueskyAgent.EnableJoinGroupLink(string! conversationId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.Bluesky.Chat.Group.Model.EnableJoinLinkResponse!>!>!
 idunno.Bluesky.BlueskyAgent.EnsureLabelerDeclaration(idunno.Bluesky.Labeler.Service! declaration, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Repo.AtProtoRepositoryRecord<idunno.Bluesky.Labeler.Service!>!>!>!
 idunno.Bluesky.BlueskyAgent.ExportChatAccountData(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<System.IO.Stream!>!>!
@@ -919,6 +924,8 @@ idunno.Bluesky.BlueskyAgent.GetNotificationDeclaration(System.Threading.Cancella
 idunno.Bluesky.BlueskyAgent.GetNotificationPreferences(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.Bluesky.Notifications.Preferences!>!>!
 idunno.Bluesky.BlueskyAgent.GetNotificationUnreadCount(System.DateTimeOffset? seenAt = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<int?>!>!
 idunno.Bluesky.BlueskyAgent.GetPost(idunno.AtProto.AtUri! uri, System.Collections.Generic.IEnumerable<idunno.AtProto.Did!>? subscribedLabelers = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.Bluesky.Feed.PostView!>!>!
+idunno.Bluesky.BlueskyAgent.GetPostEditStatus(idunno.AtProto.AtUri! uri, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.Bluesky.Feed.PostEditStatus!>!>!
+idunno.Bluesky.BlueskyAgent.GetPostEditStatus(idunno.AtProto.Repo.StrongReference! post, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.Bluesky.Feed.PostEditStatus!>!>!
 idunno.Bluesky.BlueskyAgent.GetPostGate(idunno.AtProto.AtUri! post, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.Bluesky.Feed.Gates.PostGate!>!>!
 idunno.Bluesky.BlueskyAgent.GetPostGateRecord(idunno.AtProto.AtUri! post, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Repo.AtProtoRepositoryRecord<idunno.Bluesky.Feed.Gates.PostGate!>!>!>!
 idunno.Bluesky.BlueskyAgent.GetPostParent(idunno.AtProto.Repo.StrongReference! strongReference, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Repo.StrongReference!>!>!
@@ -2051,7 +2058,7 @@ idunno.Bluesky.Embed.EmbeddedGallery.Remove(idunno.Bluesky.Embed.Gallery.Gallery
 idunno.Bluesky.Embed.EmbeddedGallery.Validate(System.ComponentModel.DataAnnotations.ValidationContext! validationContext) -> System.Collections.Generic.IEnumerable<System.ComponentModel.DataAnnotations.ValidationResult!>!
 idunno.Bluesky.Embed.EmbeddedImage
 idunno.Bluesky.Embed.EmbeddedImage.AltText.get -> string!
-idunno.Bluesky.Embed.EmbeddedImage.AltText.init -> void
+idunno.Bluesky.Embed.EmbeddedImage.AltText.set -> void
 idunno.Bluesky.Embed.EmbeddedImage.AspectRatio.get -> idunno.Bluesky.Embed.AspectRatio?
 idunno.Bluesky.Embed.EmbeddedImage.AspectRatio.init -> void
 idunno.Bluesky.Embed.EmbeddedImage.EmbeddedImage(idunno.AtProto.Blob! image, string! altText, idunno.Bluesky.Embed.AspectRatio? aspectRatio = null) -> void
@@ -2123,7 +2130,7 @@ idunno.Bluesky.Embed.EmbeddedRecordWithMediaView.RecordForJson.get -> idunno.Blu
 idunno.Bluesky.Embed.EmbeddedRecordWithMediaView.RecordForJson.set -> void
 idunno.Bluesky.Embed.EmbeddedVideo
 idunno.Bluesky.Embed.EmbeddedVideo.AltText.get -> string?
-idunno.Bluesky.Embed.EmbeddedVideo.AltText.init -> void
+idunno.Bluesky.Embed.EmbeddedVideo.AltText.set -> void
 idunno.Bluesky.Embed.EmbeddedVideo.AspectRatio.get -> idunno.Bluesky.Embed.AspectRatio?
 idunno.Bluesky.Embed.EmbeddedVideo.AspectRatio.init -> void
 idunno.Bluesky.Embed.EmbeddedVideo.Captions.get -> System.Collections.Generic.ICollection<idunno.Bluesky.Embed.Caption!>?
@@ -2410,7 +2417,7 @@ idunno.Bluesky.Embed.External.View.View() -> void
 idunno.Bluesky.Embed.External.View.View(idunno.Bluesky.Embed.External.View! original) -> void
 idunno.Bluesky.Embed.Gallery.GalleryImage
 idunno.Bluesky.Embed.Gallery.GalleryImage.AltText.get -> string!
-idunno.Bluesky.Embed.Gallery.GalleryImage.AltText.init -> void
+idunno.Bluesky.Embed.Gallery.GalleryImage.AltText.set -> void
 idunno.Bluesky.Embed.Gallery.GalleryImage.AspectRatio.get -> idunno.Bluesky.Embed.AspectRatio!
 idunno.Bluesky.Embed.Gallery.GalleryImage.AspectRatio.init -> void
 idunno.Bluesky.Embed.Gallery.GalleryImage.GalleryImage(idunno.AtProto.Blob! image, string! altText, idunno.Bluesky.Embed.AspectRatio! aspectRatio) -> void
@@ -2810,6 +2817,25 @@ idunno.Bluesky.Feed.NotFoundPost.NotFoundPost(idunno.AtProto.AtUri! uri) -> void
 idunno.Bluesky.Feed.NotFoundPost.NotFoundPost(idunno.Bluesky.Feed.NotFoundPost! original) -> void
 idunno.Bluesky.Feed.NotFoundPost.Uri.get -> idunno.AtProto.AtUri!
 idunno.Bluesky.Feed.NotFoundPost.Uri.init -> void
+idunno.Bluesky.Feed.PostEditabilityState
+idunno.Bluesky.Feed.PostEditabilityState.AlreadyEdited = 1 -> idunno.Bluesky.Feed.PostEditabilityState
+idunno.Bluesky.Feed.PostEditabilityState.CidMismatch = 4 -> idunno.Bluesky.Feed.PostEditabilityState
+idunno.Bluesky.Feed.PostEditabilityState.Editable = 0 -> idunno.Bluesky.Feed.PostEditabilityState
+idunno.Bluesky.Feed.PostEditabilityState.InsufficientTime = 7 -> idunno.Bluesky.Feed.PostEditabilityState
+idunno.Bluesky.Feed.PostEditabilityState.NotFound = 5 -> idunno.Bluesky.Feed.PostEditabilityState
+idunno.Bluesky.Feed.PostEditabilityState.NotIndexed = 3 -> idunno.Bluesky.Feed.PostEditabilityState
+idunno.Bluesky.Feed.PostEditabilityState.Unknown = 6 -> idunno.Bluesky.Feed.PostEditabilityState
+idunno.Bluesky.Feed.PostEditabilityState.WindowExpired = 2 -> idunno.Bluesky.Feed.PostEditabilityState
+idunno.Bluesky.Feed.PostEditStatus
+idunno.Bluesky.Feed.PostEditStatus.AppViewCid.get -> idunno.AtProto.Cid?
+idunno.Bluesky.Feed.PostEditStatus.EditDeadline.get -> System.DateTimeOffset?
+idunno.Bluesky.Feed.PostEditStatus.EditedAt.get -> System.DateTimeOffset?
+idunno.Bluesky.Feed.PostEditStatus.IndexedAt.get -> System.DateTimeOffset?
+idunno.Bluesky.Feed.PostEditStatus.RecordCid.get -> idunno.AtProto.Cid?
+idunno.Bluesky.Feed.PostEditStatus.ServerTime.get -> System.DateTimeOffset
+idunno.Bluesky.Feed.PostEditStatus.State.get -> idunno.Bluesky.Feed.PostEditabilityState
+idunno.Bluesky.Feed.PostEditStatus.TimeRemaining.get -> System.TimeSpan?
+idunno.Bluesky.Feed.PostEditStatus.Uri.get -> idunno.AtProto.AtUri!
 idunno.Bluesky.Feed.PostThread
 idunno.Bluesky.Feed.PostThread.<Clone>$() -> idunno.Bluesky.Feed.PostThread!
 idunno.Bluesky.Feed.PostThread.Equals(idunno.Bluesky.Feed.PostThread? other) -> bool
@@ -3283,6 +3309,8 @@ idunno.Bluesky.InvalidPartNumber
 idunno.Bluesky.InvalidPartNumber.InvalidPartNumber(idunno.AtProto.AtErrorDetail! atErrorDetail) -> void
 idunno.Bluesky.InvalidPhone
 idunno.Bluesky.InvalidPhone.InvalidPhone(idunno.AtProto.AtErrorDetail! atErrorDetail) -> void
+idunno.Bluesky.InvalidPostEditError
+idunno.Bluesky.InvalidPostEditError.InvalidPostEditError(idunno.AtProto.AtErrorDetail! detail) -> void
 idunno.Bluesky.Json.BlueskyRecordValueConverter
 idunno.Bluesky.Json.BlueskyRecordValueConverter.BlueskyRecordValueConverter() -> void
 idunno.Bluesky.Json.FacetFeatureConverter
@@ -3571,10 +3599,14 @@ idunno.Bluesky.Post.ContainsSexualContent.get -> bool
 idunno.Bluesky.Post.ContainsSexualContent.set -> void
 idunno.Bluesky.Post.Embed(idunno.Bluesky.Embed.EmbeddedBase! embed) -> void
 idunno.Bluesky.Post.EmbeddedRecord.get -> idunno.Bluesky.Embed.EmbeddedBase?
+idunno.Bluesky.Post.EmbeddedRecord.set -> void
 idunno.Bluesky.Post.Facets.get -> System.Collections.Generic.ICollection<idunno.Bluesky.RichText.Facet!>?
+idunno.Bluesky.Post.Facets.set -> void
 idunno.Bluesky.Post.GraphemeLength.get -> int
 idunno.Bluesky.Post.Labels.get -> idunno.AtProto.Labels.SelfLabels?
+idunno.Bluesky.Post.Labels.set -> void
 idunno.Bluesky.Post.Langs.get -> System.Collections.Generic.ICollection<string!>?
+idunno.Bluesky.Post.Langs.set -> void
 idunno.Bluesky.Post.Length.get -> int
 idunno.Bluesky.Post.Post() -> void
 idunno.Bluesky.Post.Post(idunno.Bluesky.Post! post) -> void
@@ -3593,9 +3625,12 @@ idunno.Bluesky.Post.Post(string? text, System.DateTimeOffset createdAt, System.C
 idunno.Bluesky.Post.Post(System.DateTimeOffset createdAt, string! textForJson, System.Collections.Generic.ICollection<idunno.Bluesky.RichText.Facet!>? facets, System.Collections.Generic.ICollection<string!>? langs, idunno.Bluesky.Embed.EmbeddedBase? embeddedRecord, idunno.Bluesky.ReplyReferences? reply, idunno.AtProto.Labels.SelfLabels? labels, System.Collections.Generic.ICollection<string!>? tags) -> void
 idunno.Bluesky.Post.RemoveEmbed() -> void
 idunno.Bluesky.Post.Reply.get -> idunno.Bluesky.ReplyReferences?
+idunno.Bluesky.Post.Reply.set -> void
 idunno.Bluesky.Post.SetSelfLabels(idunno.Bluesky.PostSelfLabels! labels) -> void
 idunno.Bluesky.Post.Tags.get -> System.Collections.Generic.ICollection<string!>?
+idunno.Bluesky.Post.Tags.set -> void
 idunno.Bluesky.Post.Text.get -> string?
+idunno.Bluesky.Post.Text.set -> void
 idunno.Bluesky.Post.TextForJson.get -> string!
 idunno.Bluesky.Post.TextForJson.set -> void
 idunno.Bluesky.Post.Utf8Length.get -> int
@@ -3672,6 +3707,13 @@ idunno.Bluesky.PostBuilderException
 idunno.Bluesky.PostBuilderException.PostBuilderException() -> void
 idunno.Bluesky.PostBuilderException.PostBuilderException(string! message) -> void
 idunno.Bluesky.PostBuilderException.PostBuilderException(string! message, System.Exception! inner) -> void
+idunno.Bluesky.PostEditLimitReachedError
+idunno.Bluesky.PostEditLimitReachedError.PostEditLimitReachedError(idunno.AtProto.AtErrorDetail! detail) -> void
+idunno.Bluesky.PostEditStateUnknownError
+idunno.Bluesky.PostEditStateUnknownError.PostEditStateUnknownError(idunno.AtProto.AtErrorDetail! detail) -> void
+idunno.Bluesky.PostEditStateUnknownError.State.get -> idunno.Bluesky.Feed.PostEditabilityState
+idunno.Bluesky.PostEditWindowExpiredError
+idunno.Bluesky.PostEditWindowExpiredError.PostEditWindowExpiredError(idunno.AtProto.AtErrorDetail! detail) -> void
 idunno.Bluesky.PostSelfLabels
 idunno.Bluesky.PostSelfLabels.<Clone>$() -> idunno.Bluesky.PostSelfLabels!
 idunno.Bluesky.PostSelfLabels.Equals(idunno.Bluesky.PostSelfLabels? other) -> bool

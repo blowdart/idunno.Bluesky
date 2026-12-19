@@ -124,13 +124,21 @@ public sealed class IndexModel : PageModel
             expiresAt = HttpContext.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow().AddHours(hours);
         }
         string[] selected = snapshot.Selected ?? [.. form["selectedLabels"].Select(value => value ?? string.Empty).Distinct(StringComparer.Ordinal)];
+        if (snapshot.Cid.Length > 0)
+        {
+            selected = [.. selected.Concat(snapshot.Choices
+                .Where(choice => choice.Applied && choice.UriWide)
+                .Select(choice => choice.Value))
+                .Distinct(StringComparer.Ordinal)];
+        }
+
         Reason = snapshot.Reason ?? await UiPageHelpers.FormValueAsync(this, "reason", 4096).ConfigureAwait(false);
         Labels = new(
             Choices: snapshot.Choices,
             State: state,
             Selected: snapshot.Selected,
             Retrying: snapshot.Selected is not null);
-        if (selected.Any(value => !snapshot.Choices.Any(choice => choice.Value == value && !choice.OtherVersion)) ||
+        if (selected.Any(value => !snapshot.Choices.Any(choice => choice.Value == value)) ||
             string.IsNullOrWhiteSpace(Reason))
         {
             ViewData["Error"] = "Choose from the available labels and enter a reason for your changes.";
@@ -138,7 +146,7 @@ public sealed class IndexModel : PageModel
             return Page();
         }
 
-        ModerationLabelChoiceView[] changes = [.. snapshot.Choices.Where(choice => !choice.OtherVersion && choice.Applied != selected.Contains(choice.Value, StringComparer.Ordinal))];
+        ModerationLabelChoiceView[] changes = [.. snapshot.Choices.Where(choice => choice.Applied != selected.Contains(choice.Value, StringComparer.Ordinal))];
         if (changes.Length == 0)
         {
             ViewData["Error"] = "No label changes have been selected.";
@@ -165,7 +173,10 @@ public sealed class IndexModel : PageModel
                     Value: choice.Value,
                     Cid: choice.UriWide || Cid.Length == 0 ? null : Cid,
                     ExpiresAt: choice.Applied ? null : snapshot.ExpiresAt,
-                    ExpectedLabelSequence: choice.Sequence)).ConfigureAwait(false);
+                    ExpectedLabelSequence: choice.UriWide || Cid.Length == 0
+                        ? choice.Sequence
+                        : choice.RequestedTargetSequence ?? choice.Sequence,
+                    ExpectedLabelSequences: choice.AppliedVersions?.Select(version => version.Sequence).ToArray())).ConfigureAwait(false);
             if (!response.Succeeded)
             {
                 ViewData["Status"] = null;

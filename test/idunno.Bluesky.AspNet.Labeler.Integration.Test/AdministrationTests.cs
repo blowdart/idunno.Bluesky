@@ -586,11 +586,93 @@ public partial class AdministrationTests
         Assert.Equal(kind == "other-version", choice.GetProperty("otherVersion").GetBoolean());
         Assert.Equal(kind == "uri-wide", choice.GetProperty("uriWide").GetBoolean());
         Assert.Equal(kind == "empty" ? 0 : kind == "negated" ? 2 : 1, choice.GetProperty("sequence").GetInt64());
+        if (record)
+        {
+            Assert.Equal(kind == "record" ? 1 : 0, choice.GetProperty("requestedTargetSequence").GetInt64());
+        }
 
         using HttpRequestMessage anonymous = new(HttpMethod.Get, "http://localhost/xrpc/" + method + query);
         AddTrustedProxyHeaders(anonymous);
         using HttpResponseMessage denied = await fixture.Client.SendAsync(anonymous, token);
         Assert.Equal(HttpStatusCode.Unauthorized, denied.StatusCode);
+    }
+
+    [Fact]
+    public async Task TargetLabelChoicesUseOneSnapshotForDisplayedAndRequestedSequence()
+    {
+        CancellationToken token = TestContext.Current.CancellationToken;
+        using LabelSigningKey key = LabelSigningKey.Generate(LabelSigningCurve.P256);
+        using HttpClient identity = new(new IdentityHandler(key.ExportPublicKeyMultibase()));
+        await using TestServerBuilder fixture = await CreateAsync(
+            key: key,
+            identity: identity,
+            controlDatabaseTime: true);
+        ILabelAdministrationStore team = fixture.Services.GetRequiredService<ILabelAdministrationStore>();
+        Assert.True((await team.BootstrapAsync(s_actor, "uid:0", "bootstrap-target-snapshot", token)).Succeeded);
+        LabelAdministrationCaller caller = (await team.AuthenticateLocalAsync("uid:0", token)).Result!;
+        DateTimeOffset now = fixture.DatabaseClock.GetUtcNow();
+        fixture.Clock.SetUtcNow(now);
+        const string target = "at://did:plc:subject/app.bsky.feed.post/snapshot";
+        Cid cid = new("bafyreievgu2ty7qbiaaom5zhmkznsnajuzideek3lo7e65dwqlrvrxnmo4");
+        await fixture.Store.AppendAsync(
+            operationId: "target-snapshot-original",
+            labels: [new(key.CreateLabel(
+                source: TestServerBuilder.s_issuer,
+                uri: target,
+                value: "spam",
+                creationTimestamp: now,
+                cid: cid))],
+            cancellationToken: token);
+
+        SqliteLabelStore store = (SqliteLabelStore)fixture.Store;
+        int transactions = 0;
+        bool replacementWritten = false;
+        store.AfterCommitAsync = async (_, _) =>
+        {
+            if (++transactions == 4)
+            {
+                // Replace the label immediately after the manual-label read commits.
+                store.AfterCommitAsync = null;
+                await fixture.Store.AppendAsync(
+                    operationId: "target-snapshot-replacement",
+                    labels: [new(key.CreateLabel(
+                        source: TestServerBuilder.s_issuer,
+                        uri: target,
+                        value: "spam",
+                        creationTimestamp: now.AddSeconds(1),
+                        cid: cid))],
+                    cancellationToken: token);
+                replacementWritten = true;
+            }
+        };
+
+        AdministrationResponse response;
+        try
+        {
+            response = await fixture.Services.GetRequiredService<AdministrationDispatcher>().DispatchAsync(
+                caller,
+                new(
+                    Method: "getAvailableLabels",
+                    Reason: "Inspect the target snapshot.",
+                    Target: target,
+                    Cid: cid.ToString()),
+                token);
+        }
+        finally
+        {
+            store.AfterCommitAsync = null;
+        }
+
+        Assert.True(replacementWritten);
+        Assert.True(response.Succeeded, response.Message);
+        ModerationLabelChoiceView choice = Assert.Single(response.Moderation!.LabelChoices!);
+        Assert.Equal(1, choice.Sequence);
+        Assert.Equal(1, choice.RequestedTargetSequence);
+        LabelDecisionSnapshot latest = (await fixture.Store.ReadDecisionAsync(
+            LabelTarget.Record(new AtUri(target), cid),
+            "spam",
+            token)).Result!;
+        Assert.Equal(2, latest.CurrentLabel!.Sequence);
     }
 
     [Fact]

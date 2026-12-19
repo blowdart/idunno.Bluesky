@@ -87,6 +87,80 @@ else
 }
 ```
 
+## Editing a post
+
+Bluesky's AppView allows the author to edit a post once, within five minutes of when the AppView first indexed it. Use the post's DID-based AT URI:
+
+```csharp
+var editResult = await agent.EditPost(postUri, "Hi world!", verifyWithAppView: true);
+```
+
+### Correct the post's language
+
+Pass a callback to change the post without fetching the record yourself. This example replaces the language list while leaving the text and embeds unchanged:
+
+```csharp
+var editResult = await agent.EditPost(
+    uri: postUri,
+    edit: post => post.Langs = ["en-GB"],
+    verifyWithAppView: true);
+
+if (!editResult.Succeeded)
+{
+    Console.WriteLine(editResult.AtErrorDetail);
+}
+```
+
+### Correct image alt text
+
+If you need to inspect the post before editing it, fetch it with `GetPostRecord`. This example changes the first image's alt text in an image embed or gallery, including media attached to a quote. Pass the fetched record back to `EditPost` so it can check that the original CID is still current.
+
+```csharp
+using idunno.Bluesky.Embed;
+
+var fetched = await agent.GetPostRecord(postUri);
+if (!fetched.Succeeded)
+{
+    Console.WriteLine(fetched.AtErrorDetail);
+    return;
+}
+
+var record = fetched.Result;
+var embed = record.Value.EmbeddedRecord;
+if (embed is EmbeddedRecordWithMedia quote)
+{
+    embed = quote.Media;
+}
+
+const string caption = "A puffin standing on a grassy cliff above the sea.";
+switch (embed)
+{
+    case EmbeddedImages images when images.Images.FirstOrDefault() is { } image:
+        image.AltText = caption;
+        break;
+    case EmbeddedGallery gallery when gallery.Items.FirstOrDefault() is { } galleryImage:
+        galleryImage.AltText = caption;
+        break;
+    default:
+        Console.WriteLine("The post does not contain an image to edit.");
+        return;
+}
+
+var editResult = await agent.EditPost(record, verifyWithAppView: true);
+if (!editResult.Succeeded)
+{
+    Console.WriteLine(editResult.AtErrorDetail);
+}
+```
+
+These are alternative examples: if you need to correct both language and alt text on the same post, make both changes before calling `EditPost` once. You can also move the byte ranges of existing facets, correct video alt text, and add self-labels. You cannot change facet targets or add or remove facets, swap media or quotes, change reply references, or remove self-labels.
+
+### Check eligibility and verify the edit
+
+`GetPostEditStatus` reports what the repository and AppView currently agree on, including the deadline and whether an edit has been indexed. `verifyWithAppView` is off by default; without it, the SDK estimates the deadline using the post's creation time and cannot check whether a previous edit has been indexed. Verified writes leave a 20-second safety allowance for indexing delays before the AppView deadline. During this interval, the status is `InsufficientTime`: the AppView deadline has not expired, but a verified edit will not be submitted. `TimeRemaining` still reports the time until that deadline. If you supply facet byte ranges yourself, set `extractFacets: false` to prevent automatic extraction.
+
+A successful `EditPost` result means the PDS accepted the repository write, not that the AppView accepted or indexed it. Use `GetPostVersions` to confirm that the new CID appears first and the original version is retained in the history. When text changes, automatic facet extraction preserves existing link destinations, mention DIDs, tag values, and their facet order. Each corresponding text range must still appear exactly once; otherwise the edit is rejected rather than silently changing or dropping a target. A preserved facet takes precedence over overlapping automatically detected facets, such as a URL inside linked display text.
+
 ## <a name="deletingAPost">Deleting a post</a>
 
 "Hello world" isn't exactly the most engaging post, so now is a good time to look at how to delete posts.

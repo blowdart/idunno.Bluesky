@@ -312,23 +312,48 @@ internal sealed partial class LabelerModerationHost(
                 return;
             }
 
-            LabelTarget target = appeal.RecordUri is { } recordUri
-                ? LabelTarget.Record(recordUri)
-                : LabelTarget.Account(appeal.Repository);
-            LabelServiceResult<LabelDecisionSnapshot> decision = await store.ReadDecisionAsync(
-                resolvedTarget: target,
-                value: appeal.LabelValue,
-                cancellationToken: linked.Token).ConfigureAwait(false);
-            if (!decision.Succeeded)
+            StoredLabel? currentLabel;
+            if (appeal.RecordUri is { } recordUri && store is ILabelDecisionBatchStore batchStore)
             {
-                AppealRejected(logger, "label-decision-unavailable", context.TraceIdentifier);
-                await AuditAppealRejectionAsync(authentication, "label-decision-unavailable", linked.Token).ConfigureAwait(false);
-                Count("unavailable");
-                await ErrorAsync(context, "ServiceUnavailable", "The current label decision could not be established.", StatusCodes.Status503ServiceUnavailable).ConfigureAwait(false);
-                return;
+                LabelServiceResult<LabelTargetLabelsSnapshot> versions = await batchStore.ReadTargetLabelsSnapshotAsync(
+                    LabelTarget.Record(recordUri),
+                    linked.Token).ConfigureAwait(false);
+                if (!versions.Succeeded)
+                {
+                    AppealRejected(logger, "label-decision-unavailable", context.TraceIdentifier);
+                    await AuditAppealRejectionAsync(authentication, "label-decision-unavailable", linked.Token).ConfigureAwait(false);
+                    Count("unavailable");
+                    await ErrorAsync(context, "ServiceUnavailable", "The current label decision could not be established.", StatusCodes.Status503ServiceUnavailable).ConfigureAwait(false);
+                    return;
+                }
+
+                currentLabel = versions.Result.Labels
+                    .Where(label => label.SignedLabel.Label.Value == appeal.LabelValue)
+                    .Where(label => appeal.Cid is null ||
+                        label.SignedLabel.Label.Cid is null || label.SignedLabel.Label.Cid == appeal.Cid)
+                    .MaxBy(label => label.Sequence);
+            }
+            else
+            {
+                LabelTarget target = appeal.RecordUri is { } uri
+                    ? LabelTarget.Record(uri, appeal.Cid)
+                    : LabelTarget.Account(appeal.Repository);
+                LabelServiceResult<LabelDecisionSnapshot> decision = await store.ReadDecisionAsync(
+                    resolvedTarget: target,
+                    value: appeal.LabelValue,
+                    cancellationToken: linked.Token).ConfigureAwait(false);
+                if (!decision.Succeeded)
+                {
+                    AppealRejected(logger, "label-decision-unavailable", context.TraceIdentifier);
+                    await AuditAppealRejectionAsync(authentication, "label-decision-unavailable", linked.Token).ConfigureAwait(false);
+                    Count("unavailable");
+                    await ErrorAsync(context, "ServiceUnavailable", "The current label decision could not be established.", StatusCodes.Status503ServiceUnavailable).ConfigureAwait(false);
+                    return;
+                }
+
+                currentLabel = decision.Result.CurrentLabel;
             }
 
-            StoredLabel? currentLabel = decision.Result.CurrentLabel;
             if (currentLabel is null ||
                 currentLabel.SignedLabel.Label.IsNegationLabel ||
                 currentLabel.SignedLabel.Label.ExpiresAt is { } expiresAt && expiresAt <= clock.GetUtcNow() ||

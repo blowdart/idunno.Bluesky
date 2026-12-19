@@ -39,12 +39,12 @@ public record EmbeddedImage : IValidatableObject, IRecordValidatable
     public Blob Image { get; init; }
 
     /// <summary>
-    /// Gets AltText (for accessibility) for the image.
+    /// Gets or sets the alternative text for the image.
     /// </summary>
     [JsonInclude]
     [JsonRequired]
     [JsonPropertyName("alt")]
-    public string AltText { get; init; }
+    public string AltText { get; set; }
 
     /// <summary>
     /// The image's aspect ratio, if any.
