@@ -572,6 +572,75 @@ public partial class LabelCaseDecisionTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RecordCaseWithdrawalAllowsExpectedSequenceWhenNoActiveVersionExists(bool hasNegation)
+    {
+        await using StoreFixture fixture = await StoreFixture.CreateModerationAsync("sqlite");
+        CancellationToken token = TestContext.Current.CancellationToken;
+        using LabelSigningKey key = LabelSigningKey.Generate(LabelSigningCurve.P256);
+        using HttpClient http = new(new TargetResolutionHandler());
+        LabelAdministrationCaller caller = await LabelPolicyStoreTests.BootstrapAsync(fixture);
+        LabelPolicyState active = await LabelPolicyStoreTests.ActivateAsync((ILabelPolicyStore)fixture.Store, caller, token);
+        LabelIssuanceService service = Service(fixture, caller, active, key, http);
+        AtUri uri = new($"at://{s_subject.Repository}/app.bsky.feed.post/no-active-version");
+        Cid cid = new(TargetResolutionHandler.RecordCid);
+
+        if (hasNegation)
+        {
+            await fixture.Store.AppendAsync(
+                operationId: "record-case-existing-negation",
+                labels:
+                [
+                    new(key.CreateLabel(
+                        source: StoreFixture.s_issuer,
+                        uri: uri.ToString(),
+                        value: "spam",
+                        creationTimestamp: active.DatabaseTime,
+                        cid: cid)),
+                    new(key.CreateNegation(
+                        source: StoreFixture.s_issuer,
+                        uri: uri.ToString(),
+                        value: "spam",
+                        creationTimestamp: active.DatabaseTime.AddSeconds(1),
+                        cid: cid))
+                ],
+                cancellationToken: token);
+        }
+
+        LabelTarget target = LabelTarget.Record(uri, cid);
+        LabelDecisionSnapshot before = Success(await fixture.Store.ReadDecisionAsync(target, "spam", token));
+        if (!hasNegation)
+        {
+            Assert.Null(before.CurrentLabel);
+        }
+
+        long expectedSequence = hasNegation
+            ? before.CurrentLabel!.Sequence
+            : 0;
+        LabelModerationCase moderationCase = Success(await ((ILabelModerationStore)fixture.Store).ChangeCaseAsync(
+            caller,
+            new(
+                operationId: "open-record-case-without-active-label",
+                subject: LabelReportSubject.Record(uri, cid),
+                action: LabelCaseAction.Open,
+                reason: "Review the selected record version."),
+            token)).Case;
+        LabelCaseDecision decision = Decision(
+            moderationCase,
+            [new(LabelOperationKind.Negate, "spam", expectedLabelSequence: expectedSequence)],
+            operation: "withdraw-record-case-without-active-label");
+
+        _ = Success(await service.ExecuteCaseDecisionAsync(caller, decision, token));
+        if (hasNegation)
+        {
+            LabelDecisionSnapshot snapshot = Success(await fixture.Store.ReadDecisionAsync(target, "spam", token));
+            Assert.Equal(expectedSequence, snapshot.CurrentLabel!.Sequence);
+            Assert.True(snapshot.CurrentLabel.SignedLabel.Label.IsNegationLabel);
+        }
+    }
+
+    [Theory]
     [InlineData("sqlite")]
     [InlineData("postgresql")]
     [InlineData("mysql")]

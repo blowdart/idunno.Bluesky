@@ -237,6 +237,7 @@ public sealed partial class LabelIssuanceService
                     .ThenBy(label => label.Sequence)];
                 if (request.AppealIds.Count == 0 &&
                     action.ExpectedLabelSequence is { } expectedSequence &&
+                    activeVersions.Length > 0 &&
                     !activeVersions.Any(version => version.Sequence == expectedSequence))
                 {
                     return Failure<LabelCaseDecisionReceipt>(

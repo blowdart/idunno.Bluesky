@@ -651,7 +651,10 @@ public sealed partial class LabelIssuanceService
 
         if (request.Kind == LabelOperationKind.Negate)
         {
-            if (request.Target.Cid is not null && (current is null || request.Target.Cid != current.SignedLabel.Label.Cid))
+            if (request.Target.Cid is not null &&
+                (current is null
+                    ? expectedSequence != 0
+                    : request.Target.Cid != current.SignedLabel.Label.Cid))
             {
                 return Failure<LabelDecisionCommit>(
                     LabelServiceErrorCode.StaleDecision,

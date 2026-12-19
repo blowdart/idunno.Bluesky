@@ -77,15 +77,47 @@ internal abstract partial class RelationalLabelStore
         }
 
         StoredLabel? current = snapshot.Result.CurrentLabel;
-        if (request.Kind == LabelOperationKind.Negate && request.Target.Cid is not null &&
-            (current is null || current.SignedLabel.Label.Cid != request.Target.Cid))
+        if (request.Kind == LabelOperationKind.Negate &&
+            request.Target.Cid is not null &&
+            current is null &&
+            request.Target.RecordUri is { } recordUri)
+        {
+            long now = await DatabaseTimeAsync(connection, transaction, token).ConfigureAwait(false);
+            LabelServiceResult<StoredLabel[]> history = await ReadTargetLabelsAsync(
+                connection: connection,
+                transaction: transaction,
+                state: state,
+                target: LabelTarget.Record(recordUri, cid: null),
+                exactVersion: false,
+                now: now,
+                token: token,
+                appealLabelValue: request.Value,
+                includeInactive: true).ConfigureAwait(false);
+            if (!history.Succeeded)
+            {
+                return LabelServiceResult<LabelDecisionSnapshot>.Failure(history.Error);
+            }
+
+            if (history.Result.Length > 0)
+            {
+                return CaseFailure<LabelDecisionSnapshot>(
+                    LabelServiceErrorCode.StaleDecision,
+                    "The content version selected for withdrawal does not match the current label. Load the labels again and review your selection.");
+            }
+        }
+
+        if (request.Kind == LabelOperationKind.Negate &&
+            request.Target.Cid is not null &&
+            current is not null &&
+            current.SignedLabel.Label.Cid != request.Target.Cid)
         {
             return CaseFailure<LabelDecisionSnapshot>(
                 LabelServiceErrorCode.StaleDecision,
                 "The content version selected for withdrawal does not match the current label. Load the labels again and review your selection.");
         }
 
-        if (request.Kind == LabelOperationKind.Negate && decision.ResolvedTarget.Cid != current?.SignedLabel.Label.Cid)
+        Cid? resolvedTargetCid = current?.SignedLabel.Label.Cid ?? request.Target.Cid;
+        if (request.Kind == LabelOperationKind.Negate && decision.ResolvedTarget.Cid != resolvedTargetCid)
         {
             throw new ArgumentException("The resolved withdrawal scope must copy the current decision CID.");
         }
@@ -100,7 +132,7 @@ internal abstract partial class RelationalLabelStore
             Label label = signed.Label;
             Cid? expectedCid = request.Kind == LabelOperationKind.Issue
                 ? request.Target.Cid
-                : current?.SignedLabel.Label.Cid;
+                : current?.SignedLabel.Label.Cid ?? request.Target.Cid;
             if (label.Source.Value != state.Issuer || label.Uri != decision.ResolvedTarget.Subject ||
                 label.Value != request.Value || label.Cid != expectedCid ||
                 label.IsNegationLabel != (request.Kind == LabelOperationKind.Negate) ||

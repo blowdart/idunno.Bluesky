@@ -56,7 +56,11 @@
 
 #### idunno.Bluesky
 
-* Keep post edits bound to the intended account, report malformed repository posts as failed edits, and preserve tag values and facet order when moving text.
+* Keep post edits bound to the intended account, report malformed repository posts and invalid merged self-labels as failed edits, and preserve tag values and facet order when moving text.
+
+#### idunno.Bluesky.Labeler
+
+* Allow record-case withdrawals to validate absent or already-negated label history against the selected target's current sequence.
 
 #### idunno.Bluesky.AspNet.Labeler.UI
 

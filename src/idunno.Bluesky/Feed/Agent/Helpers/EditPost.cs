@@ -453,11 +453,18 @@ public partial class BlueskyAgent
             return RejectPostEdit(InvalidPostEditError.ErrorTitle, "The edit has no changes or changes fields the AppView does not allow.");
         }
 
-        Post validated = updated.Deserialize(postType) ?? throw new JsonException("The edited post could not be deserialized.");
-        ValidationResult? invalid = ((IRecordValidatable)validated).ValidateRecord().FirstOrDefault();
-        if (invalid is not null)
+        try
         {
-            return RejectPostEdit(InvalidPostEditError.ErrorTitle, invalid.ErrorMessage ?? "The edited post is invalid.");
+            Post validated = updated.Deserialize(postType) ?? throw new JsonException("The edited post could not be deserialized.");
+            ValidationResult? invalid = ((IRecordValidatable)validated).ValidateRecord().FirstOrDefault();
+            if (invalid is not null)
+            {
+                return RejectPostEdit(InvalidPostEditError.ErrorTitle, invalid.ErrorMessage ?? "The edited post is invalid.");
+            }
+        }
+        catch (Exception exception) when (exception is JsonException or ArgumentException)
+        {
+            return RejectPostEdit(InvalidPostEditError.ErrorTitle, "The edited post is invalid.");
         }
 
         AtProtoRecord wireRecord = new()

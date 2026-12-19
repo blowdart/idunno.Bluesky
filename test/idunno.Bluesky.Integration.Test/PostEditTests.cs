@@ -5,6 +5,7 @@ using System.Text.Json;
 
 using idunno.AtProto;
 using idunno.AtProto.Authentication;
+using idunno.AtProto.Labels;
 using idunno.AtProto.Repo;
 using idunno.Bluesky.Feed;
 using idunno.Bluesky.RichText;
@@ -155,6 +156,40 @@ public class PostEditTests
         Assert.True(result.Succeeded, result.AtErrorDetail?.Message);
         Assert.Equal(1, writes);
         Assert.Equal(new Cid(EditedCid), result.Result.Cid);
+    }
+
+    [Fact]
+    public async Task EditPostRejectsSelfLabelMergeThatExceedsWireLimit()
+    {
+        int writes = 0;
+        string duplicateLabels = string.Join(",", Enumerable.Repeat("""{"val":"existing"}""", SelfLabels.MaximumLabels));
+        string record = $$"""
+            {"$type":"app.bsky.feed.post","text":"Original","labels":{"$type":"com.atproto.label.defs#selfLabels","values":[{{duplicateLabels}}]},"createdAt":"{{OriginalTimestamp}}"}
+            """;
+        using TestServer server = CreateServer(
+            PostEditabilityState.Editable,
+            _ =>
+            {
+                writes++;
+                throw new InvalidOperationException("An invalid self-label merge must not be written.");
+            },
+            originalRecord: record);
+        using BlueskyAgent agent = CreateAgent(server);
+
+        AtProtoHttpResult<PutRecordResult> result = await agent.EditPost(
+            uri: new AtUri(PostUri),
+            edit: post =>
+            {
+                List<SelfLabel> labels = [new("existing"), .. Enumerable.Range(1, SelfLabels.MaximumLabels - 1)
+                    .Select(index => new SelfLabel($"new-{index}"))];
+                post.Labels = new(labels);
+            },
+            verifyWithAppView: true,
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.False(result.Succeeded);
+        Assert.Equal("InvalidPostEdit", result.AtErrorDetail?.Error);
+        Assert.Equal(0, writes);
     }
 
     [Theory]
