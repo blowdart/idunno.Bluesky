@@ -225,10 +225,10 @@ public partial class BlueskyAgent
             FetchPostForEdit(repo: repo, key: key, credentials: credentials, cancellationToken: cancellationToken);
         Task<(AtProtoHttpResult<IReadOnlyCollection<PostView>> Views, long Receipt)> viewTask = FetchAppViewForEdit(uri, credentials, cancellationToken);
         await Task.WhenAll(recordTask, viewTask).ConfigureAwait(false);
-        (AtProtoHttpResult<IReadOnlyCollection<PostView>> views, long receipt) = await viewTask.ConfigureAwait(false);
+        (AtProtoHttpResult<IReadOnlyCollection<PostView>> views, long requestStarted) = await viewTask.ConfigureAwait(false);
         AtProtoHttpResult<AtProtoRepositoryRecord> record = await recordTask.ConfigureAwait(false);
         DateTimeOffset serverTime = views.HttpResponseHeaders?.Date is DateTimeOffset date
-            ? date + RecordTimeProvider.GetElapsedTime(receipt)
+            ? date + RecordTimeProvider.GetElapsedTime(requestStarted)
             : RecordTimeProvider.GetUtcNow();
 
         return (record, views, serverTime);
@@ -253,12 +253,13 @@ public partial class BlueskyAgent
             maximumResponseSize: MaximumResponseSize,
             cancellationToken: cancellationToken);
 
-    /// <summary>Records when the AppView response was received to account for time spent waiting on the repository.</summary>
-    private async Task<(AtProtoHttpResult<IReadOnlyCollection<PostView>> Views, long Receipt)> FetchAppViewForEdit(
+    /// <summary>Records when the AppView request starts so response time includes the lookup duration.</summary>
+    private async Task<(AtProtoHttpResult<IReadOnlyCollection<PostView>> Views, long RequestStarted)> FetchAppViewForEdit(
         AtUri uri,
         AccessCredentials credentials,
         CancellationToken cancellationToken)
     {
+        long requestStarted = RecordTimeProvider.GetTimestamp();
         AtProtoHttpResult<IReadOnlyCollection<PostView>> views = await BlueskyServer.GetPosts(
             uris: [uri],
             service: credentials.Service,
@@ -269,7 +270,7 @@ public partial class BlueskyAgent
             maximumResponseSize: MaximumResponseSize,
             cancellationToken: cancellationToken).ConfigureAwait(false);
 
-        return (views, RecordTimeProvider.GetTimestamp());
+        return (views, requestStarted);
     }
 
     /// <summary>Evaluates AppView eligibility only when both services agree on the current record.</summary>

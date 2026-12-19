@@ -56,7 +56,7 @@
 
 #### idunno.Bluesky
 
-* Keep post edits bound to the intended account, report malformed repository posts and invalid merged self-labels as failed edits, and preserve tag values and facet order when moving text.
+* Keep post edits bound to the intended account, include AppView lookup time in verified edit deadlines, report malformed repository posts and invalid merged self-labels as failed edits, and preserve tag values and facet order when moving text.
 
 #### idunno.Bluesky.Labeler
 

@@ -413,6 +413,44 @@ public class PostEditTests
     }
 
     [Fact]
+    public async Task EditPostIncludesAppViewLookupDurationInVerifiedDeadline()
+    {
+        FixedTimeProvider clock = new(new DateTimeOffset(2026, 12, 15, 17, 28, 10, TimeSpan.Zero));
+        TaskCompletionSource appViewRequestReceived = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource allowAppViewResponse = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        int writes = 0;
+        using TestServer server = CreateServer(
+            PostEditabilityState.Editable,
+            _ =>
+            {
+                writes++;
+                throw new InvalidOperationException("An edit past the AppView deadline must not be written.");
+            },
+            beforeAppViewResponse: async context =>
+            {
+                appViewRequestReceived.SetResult();
+                await allowAppViewResponse.Task.WaitAsync(context.RequestAborted);
+            },
+            appViewDate: "Tue, 15 Dec 2026 17:28:10 GMT");
+        using BlueskyAgent agent = CreateAgent(server, recordTimeProvider: clock);
+        CancellationToken token = TestContext.Current.CancellationToken;
+
+        Task<AtProtoHttpResult<PutRecordResult>> editTask = agent.EditPost(
+            uri: new AtUri(PostUri),
+            text: "Corrected",
+            verifyWithAppView: true,
+            cancellationToken: token);
+        await appViewRequestReceived.Task.WaitAsync(token);
+        clock.Advance(TimeSpan.FromSeconds(45));
+        allowAppViewResponse.SetResult();
+        AtProtoHttpResult<PutRecordResult> result = await editTask;
+
+        Assert.False(result.Succeeded);
+        Assert.Equal("PostEditWindowExpired", result.AtErrorDetail?.Error);
+        Assert.Equal(0, writes);
+    }
+
+    [Fact]
     public async Task EditPostRejectsAStaleStrongReferenceBeforeWriting()
     {
         using TestServer server = CreateServer(PostEditabilityState.Editable, _ => throw new InvalidOperationException("A stale post must not be written."));
@@ -472,7 +510,9 @@ public class PostEditTests
         PostEditabilityState state,
         Func<HttpContext, Task> put,
         bool includeCid = true,
-        string originalRecord = OriginalRecord) =>
+        string originalRecord = OriginalRecord,
+        Func<HttpContext, Task>? beforeAppViewResponse = null,
+        string? appViewDate = null) =>
         TestServerBuilder.CreateServer(TestServerBuilder.DefaultUri, async context =>
         {
             context.Response.ContentType = "application/json";
@@ -489,12 +529,17 @@ public class PostEditTests
                     break;
                 case "/xrpc/app.bsky.feed.getPosts":
                     Assert.Equal(PostUri, context.Request.Query["uris"]);
-                    context.Response.Headers.Date = state switch
+                    context.Response.Headers.Date = appViewDate ?? (state switch
                     {
                         PostEditabilityState.WindowExpired => "Tue, 15 Dec 2026 17:29:00 GMT",
                         PostEditabilityState.InsufficientTime => "Tue, 15 Dec 2026 17:28:24 GMT",
                         _ => "Tue, 15 Dec 2026 17:24:00 GMT"
-                    };
+                    });
+                    if (beforeAppViewResponse is not null)
+                    {
+                        await beforeAppViewResponse(context);
+                    }
+
                     string cid = state == PostEditabilityState.CidMismatch ? EditedCid : OriginalCid;
                     string edited = state == PostEditabilityState.AlreadyEdited ? ",\"editedAt\":\"2026-12-15T17:23:53Z\"" : "";
                     string view = $$"""
