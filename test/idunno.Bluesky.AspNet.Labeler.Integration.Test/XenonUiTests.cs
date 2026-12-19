@@ -1381,6 +1381,159 @@ public partial class XenonUiTests
     }
 
     [Fact]
+    public async Task CidPinnedManualLabelChangesPreserveUriWideLabels()
+    {
+        CancellationToken token = TestContext.Current.CancellationToken;
+        using LabelSigningKey key = LabelSigningKey.Generate(LabelSigningCurve.P256);
+        using HttpClient identity = new();
+        await using TestServerBuilder fixture = await TestServerBuilder.CreateAsync(
+            configureAdministration: services =>
+            {
+                services.AddLabelerModeration(TestServerBuilder.s_issuer, identity);
+                services.AddSingleton<IDidHandleResolver, TestHandles>();
+                services.AddLabelerAdministration(s_audience, key, identity);
+            },
+            moderation: true,
+            xenonUi: true,
+            controlDatabaseTime: true);
+
+        ILabelAdministrationStore team = fixture.Services.GetRequiredService<ILabelAdministrationStore>();
+        Assert.True((await team.BootstrapAsync(s_administrator, "uid:0", "pinned-label-bootstrap", token)).Succeeded);
+        LabelAdministrationCaller caller = Assert.IsType<LabelAdministrationCaller>(
+            (await team.AuthenticateLocalAsync("uid:0", token)).Result);
+        ILabelPolicyStore policies = fixture.Services.GetRequiredService<ILabelPolicyStore>();
+        using JsonDocument declaration = JsonDocument.Parse(
+            """{"$type":"app.bsky.labeler.service","createdAt":"2026-01-01T00:00:00Z","policies":{"labelValues":["spam","scam"]},"subjectTypes":["record"]}""");
+        Assert.True((await policies.SavePolicyAsync(
+            caller: caller,
+            operationId: "pinned-label-policy",
+            policy: new(
+                version: "xenon-ui-test",
+                declaration: declaration.RootElement,
+                allowAccounts: false,
+                allowRecords: true,
+                rules: "Test CID-pinned label changes."),
+            reason: "Configure test labels.",
+            cancellationToken: token)).Succeeded);
+        LabelPolicyState initial = (await policies.ReadPolicyStateAsync(token))!;
+        LabelPolicyState publishing = Assert.IsType<LabelPolicyState>((await policies.BeginPolicyPublicationAsync(
+            caller: caller,
+            operationId: "publish-pinned-label-policy",
+            version: "xenon-ui-test",
+            expectedRevision: initial.Revision,
+            previousCid: null,
+            reason: "Publish test policy.",
+            cancellationToken: token)).Result);
+        Assert.True((await policies.ObservePolicyAsync(
+            expectedRevision: publishing.Revision,
+            verificationStartedAt: publishing.DatabaseTime,
+            observedCid: new("bafyreihdwdcefgh4dqkjv67uzcmw7ojee6xedzdetojuzjevtenxquvyku"),
+            declaration: declaration.RootElement,
+            cancellationToken: token)).Succeeded);
+
+        AtUri uri = new("at://did:plc:xenon-label-target/app.bsky.feed.post/pinned-label-scope");
+        Cid selectedCid = new("bafyreihdwdcefgh4dqkjv67uzcmw7ojee6xedzdetojuzjevtenxquvyku");
+        Cid otherCid = new("bafyreif2pall7yry6b3sh5rttgeczzmhnnemy6rtbwwsvxeceebzxtpfwu");
+        DateTimeOffset now = fixture.DatabaseClock.GetUtcNow();
+        await fixture.Store.AppendAsync(
+            operationId: "seed-uri-wide-label",
+            labels: [new(key.CreateLabel(
+                source: TestServerBuilder.s_issuer,
+                uri: uri.ToString(),
+                value: "spam",
+                creationTimestamp: now,
+                cid: null))],
+            cancellationToken: token);
+        await fixture.Store.AppendAsync(
+            operationId: "seed-other-version-label",
+            labels: [new(key.CreateLabel(
+                source: TestServerBuilder.s_issuer,
+                uri: uri.ToString(),
+                value: "spam",
+                creationTimestamp: now.AddSeconds(1),
+                cid: otherCid))],
+            cancellationToken: token);
+        await fixture.Store.AppendAsync(
+            operationId: "seed-selected-version-label",
+            labels: [new(key.CreateLabel(
+                source: TestServerBuilder.s_issuer,
+                uri: uri.ToString(),
+                value: "scam",
+                creationTimestamp: now.AddSeconds(2),
+                cid: selectedCid))],
+            cancellationToken: token);
+
+        using HttpResponseMessage page = await GetAsAsync(fixture, s_administrator, "/Xenon/Labels");
+        (string csrf, string cookie) = await CsrfAsync(page);
+        using HttpRequestMessage lookupRequest = new(HttpMethod.Post, "/Xenon/Labels?handler=Lookup")
+        {
+            Content = new FormUrlEncodedContent(new Dictionary<string, string>
+            {
+                ["__RequestVerificationToken"] = csrf,
+                ["target"] = uri.ToString(),
+                ["cid"] = selectedCid.ToString(),
+                ["reason"] = "Review this record version.",
+                ["durationHours"] = "0"
+            })
+        };
+        lookupRequest.Headers.Add("X-Test-Did", s_administrator.Value);
+        lookupRequest.Headers.Add("Cookie", cookie);
+        using HttpResponseMessage lookup = await fixture.Client.SendAsync(lookupRequest, token);
+        Assert.Equal(HttpStatusCode.OK, lookup.StatusCode);
+        string lookupHtml = await lookup.Content.ReadAsStringAsync(token);
+        Assert.Contains(
+            "A URI-wide label cannot be withdrawn from a CID-specific selection.",
+            lookupHtml,
+            StringComparison.Ordinal);
+        Assert.Matches(
+            """<input type="checkbox" name="selectedLabels" value="spam" checked="checked" disabled="disabled" />""",
+            lookupHtml);
+        const string labelStateMarker = "name=\"labelState\" value=\"";
+        int stateStart = lookupHtml.IndexOf(labelStateMarker, StringComparison.Ordinal);
+        Assert.NotEqual(-1, stateStart);
+        stateStart += labelStateMarker.Length;
+        int stateEnd = lookupHtml.IndexOf('"', stateStart);
+        Assert.NotEqual(-1, stateEnd);
+        string labelState = WebUtility.HtmlDecode(lookupHtml[stateStart..stateEnd]);
+
+        using HttpRequestMessage submitRequest = new(HttpMethod.Post, "/Xenon/Labels")
+        {
+            Content = new FormUrlEncodedContent(new Dictionary<string, string>
+            {
+                ["__RequestVerificationToken"] = csrf,
+                ["labelState"] = labelState,
+                ["target"] = uri.ToString(),
+                ["cid"] = selectedCid.ToString(),
+                ["reason"] = "Remove a label from this version.",
+                ["durationHours"] = "0"
+            })
+        };
+        submitRequest.Headers.Add("X-Test-Did", s_administrator.Value);
+        submitRequest.Headers.Add("Cookie", cookie);
+        using HttpResponseMessage submitted = await fixture.Client.SendAsync(submitRequest, token);
+        Assert.Equal(HttpStatusCode.OK, submitted.StatusCode);
+        string submittedHtml = await submitted.Content.ReadAsStringAsync(token);
+        Assert.Contains("1 label change completed.", submittedHtml, StringComparison.Ordinal);
+
+        LabelDecisionSnapshot uriWide = Assert.IsType<LabelDecisionSnapshot>((await fixture.Store.ReadDecisionAsync(
+            LabelTarget.Record(uri),
+            "spam",
+            token)).Result);
+        LabelDecisionSnapshot otherVersion = Assert.IsType<LabelDecisionSnapshot>((await fixture.Store.ReadDecisionAsync(
+            LabelTarget.Record(uri, otherCid),
+            "spam",
+            token)).Result);
+        LabelDecisionSnapshot selectedVersion = Assert.IsType<LabelDecisionSnapshot>((await fixture.Store.ReadDecisionAsync(
+            LabelTarget.Record(uri, selectedCid),
+            "scam",
+            token)).Result);
+        Assert.False(uriWide.CurrentLabel!.SignedLabel.Label.IsNegationLabel);
+        Assert.False(otherVersion.CurrentLabel!.SignedLabel.Label.IsNegationLabel);
+        Assert.True(selectedVersion.CurrentLabel!.SignedLabel.Label.IsNegationLabel);
+        Assert.Equal(selectedCid, selectedVersion.CurrentLabel.SignedLabel.Label.Cid);
+    }
+
+    [Fact]
     public async Task AdministratorsCanRegisterPolicyAlertEmailButModeratorsCannotViewOrChangeIt()
     {
         int testEmails = 0;

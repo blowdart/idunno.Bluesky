@@ -65,6 +65,7 @@
 #### idunno.Bluesky.AspNet.Labeler.UI
 
 * Show when the reported post CID differs from the current CID without assuming the reported version is older.
+* Keep an applicable URI-wide label selected and locked when editing one CID, preventing an accidental all-version withdrawal.
 
 #### idunno.Bluesky.AspNet.Authentication.MySQL
 

@@ -2448,11 +2448,13 @@ public partial class XenonTestHostTests
         }), StringComparison.Ordinal);
         Dictionary<string, string> uriWidePinnedLookup = await LoadAsync(record, Xenon.TestHost.FixtureHandler.Cid, true);
         Assert.Matches("""name="selectedLabels" value="spam"[^>]*checked""", uriWidePinnedLookup["html"]);
-        Assert.DoesNotMatch("""name="selectedLabels" value="spam"[^>]*disabled""", uriWidePinnedLookup["html"]);
+        Assert.Matches("""name="selectedLabels" value="spam"[^>]*disabled""", uriWidePinnedLookup["html"]);
         Assert.Contains("Applies across all versions of this content", uriWidePinnedLookup["html"], StringComparison.Ordinal);
-        Assert.Contains("1 label change completed.", await SubmitAsync(new(uriWidePinnedLookup)
+        Assert.Contains("Clear the CID and reload to withdraw it across all versions.", uriWidePinnedLookup["html"], StringComparison.Ordinal);
+        Dictionary<string, string> uriWideWithdrawalForm = await LoadAsync(record, string.Empty, true);
+        Assert.Contains("1 label change completed.", await SubmitAsync(new(uriWideWithdrawalForm)
         {
-            ["reason"] = "Withdraw the URI-wide label from a CID-pinned lookup."
+            ["reason"] = "Withdraw the URI-wide label across all versions."
         }), StringComparison.Ordinal);
         LabelDecisionSnapshot uriWideWithdrawal = Xenon.TestHost.SeedData.Require(
             await store.ReadDecisionAsync(LabelTarget.Record(new(record)), "spam", token));

@@ -620,7 +620,9 @@ No public moderation labeler is queried for this selection. Lookup failures keep
 explicitly. Account handles are resolved to verified DIDs before staging changes.
 With no CID, active labels on any version of that record are selected; with an
 explicit CID, active labels scoped differently are identified and cannot be changed
-from that selection. Account labels remain separate from record labels.
+from that selection. An applicable URI-wide label remains selected and locked in a
+CID-specific view; clear the CID and reload to withdraw it across all versions.
+Account labels remain separate from record labels.
 
 Selecting a label stages an addition; clearing a selected label stages a negation.
 **Submit label changes** and **Reason for labelling** replace the old action/value

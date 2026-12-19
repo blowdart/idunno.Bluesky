@@ -11,11 +11,16 @@ else if (Model.State is null)
 else
 {
     <p>Active labels from this labeler are selected. Select to add a label; deselect to remove it. Changes are applied only when submitted.</p>
+    @if (Model.Cid is { Length: > 0 } && Model.Choices.Any(choice => choice.Applied && choice.UriWide))
+    {
+        <p>A URI-wide label cannot be withdrawn from a CID-specific selection. Clear the CID and reload to withdraw it across all versions.</p>
+    }
 }
 <fieldset class="label-choices" disabled="@(Model.State is null || Model.Retrying)">
     <legend>Labels</legend>
     @foreach (ModerationLabelChoiceView label in Model.Choices)
     {
+        bool uriWidePinned = Model.Cid is { Length: > 0 } && label.Applied && label.UriWide;
         string versionList = label.AppliedCids is { Length: > 0 } cids ? string.Join(", ", cids) : string.Empty;
         string status;
         if (label.OtherVersion && !label.Applied)
@@ -37,7 +42,7 @@ else
             status = versionList.Length > 0 ? $"Applied to post version(s): {versionList}" : "Currently applied";
         }
         <label class="label-chip" data-applied="@(label.Applied ? "true" : "false")">
-            <input type="checkbox" name="selectedLabels" value="@label.Value" checked="@(Model.Selected is { } selected ? selected.Contains(label.Value, StringComparer.Ordinal) : label.Applied)" disabled="@(label.OtherVersion && !label.Applied)" />
+            <input type="checkbox" name="selectedLabels" value="@label.Value" checked="@(Model.Selected is { } selected ? selected.Contains(label.Value, StringComparer.Ordinal) : label.Applied)" disabled="@(uriWidePinned || (label.OtherVersion && !label.Applied))" />
             <span>@label.Value <small class="label-baseline">@status</small>
                 @await Html.PartialAsync("_LabelExpiry", label.ExpiresAt)
                 <small class="label-add">Will be added</small><small class="label-remove">Will be removed</small></span>
