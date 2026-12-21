@@ -455,13 +455,12 @@ public class PlcDirectoryStreamTests
         SocketsHttpConnectionContext context,
         CancellationToken cancellationToken)
     {
-        Socket socket = new(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+        // The listener's localhost binding can use IPv4 or IPv6.
+        Socket socket = new(SocketType.Stream, ProtocolType.Tcp);
         bool returnSocket = false;
         try
         {
-            await socket.ConnectAsync(
-                new IPEndPoint(IPAddress.Loopback, context.DnsEndPoint.Port),
-                cancellationToken).ConfigureAwait(false);
+            await socket.ConnectAsync(context.DnsEndPoint, cancellationToken).ConfigureAwait(false);
             returnSocket = true;
             return new NetworkStream(socket, ownsSocket: true);
         }
