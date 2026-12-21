@@ -100,7 +100,7 @@ public abstract class PlcOperation
     /// <returns>The operation, or <see langword="null"/> when a required field is missing.</returns>
     #pragma warning disable CS0618 // The decoder retains support for deprecated legacy PLC create operations.
     private static Create? ToCreate(CreateMessage? message, string rawJson) =>
-        message is { SigningKey: not null, RecoveryKey: not null, Handle: not null, Service: not null, Sig: not null }
+        message is { SigningKey: not null, RecoveryKey: not null, Handle: not null, Service: not null, Prev: null, Sig: not null }
             ? new Create(
                 signingKey: message.SigningKey,
                 recoveryKey: message.RecoveryKey,
@@ -128,4 +128,10 @@ internal sealed record ServiceMessage(string? Type, string? Endpoint);
 internal sealed record TombstoneMessage(string? Prev, string? Sig);
 
 /// <summary>Represents the wire shape of a legacy <c>create</c> operation before validation.</summary>
-internal sealed record CreateMessage(string? SigningKey, string? RecoveryKey, string? Handle, string? Service, string? Sig);
+internal sealed record CreateMessage(
+    string? SigningKey,
+    string? RecoveryKey,
+    string? Handle,
+    string? Service,
+    [property: JsonRequired] string? Prev,
+    string? Sig);

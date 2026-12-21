@@ -8,11 +8,23 @@ idunno.AtProto.Plc.DirectoryOperation.Sequence.get -> long
 idunno.AtProto.Plc.PlcDirectoryStream
 idunno.AtProto.Plc.PlcDirectoryStream.Endpoint.get -> System.Uri!
 idunno.AtProto.Plc.PlcDirectoryStream.Metrics.get -> idunno.AtProto.Plc.PlcDirectoryStreamMetrics!
-idunno.AtProto.Plc.PlcDirectoryStream.PlcDirectoryStream(System.Uri? endpoint = null, System.Diagnostics.Metrics.IMeterFactory? meterFactory = null) -> void
+idunno.AtProto.Plc.PlcDirectoryStream.PlcDirectoryStream(System.Uri? endpoint = null, System.Diagnostics.Metrics.IMeterFactory? meterFactory = null, idunno.AtProto.Plc.PlcDirectoryStreamOptions? options = null) -> void
 idunno.AtProto.Plc.PlcDirectoryStream.StreamAsync(long? cursor = null, int maximumReconnectAttempts = 5, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<idunno.AtProto.Plc.DirectoryOperation!>!
 idunno.AtProto.Plc.PlcDirectoryStreamConnectionException
 idunno.AtProto.Plc.PlcDirectoryStreamConnectionException.CloseReason.get -> string?
 idunno.AtProto.Plc.PlcDirectoryStreamConnectionException.CloseStatus.get -> System.Net.WebSockets.WebSocketCloseStatus?
+idunno.AtProto.Plc.PlcDirectoryStreamOptions
+idunno.AtProto.Plc.PlcDirectoryStreamOptions.PlcDirectoryStreamOptions() -> void
+idunno.AtProto.Plc.PlcDirectoryStreamOptions.ReceiveTimeout.get -> System.TimeSpan?
+idunno.AtProto.Plc.PlcDirectoryStreamOptions.ReceiveTimeout.init -> void
+idunno.AtProto.Plc.PlcDirectoryStreamOptions.TcpKeepAliveEnabled.get -> bool
+idunno.AtProto.Plc.PlcDirectoryStreamOptions.TcpKeepAliveEnabled.init -> void
+idunno.AtProto.Plc.PlcDirectoryStreamOptions.TcpKeepAliveInterval.get -> System.TimeSpan
+idunno.AtProto.Plc.PlcDirectoryStreamOptions.TcpKeepAliveInterval.init -> void
+idunno.AtProto.Plc.PlcDirectoryStreamOptions.TcpKeepAliveRetryCount.get -> int
+idunno.AtProto.Plc.PlcDirectoryStreamOptions.TcpKeepAliveRetryCount.init -> void
+idunno.AtProto.Plc.PlcDirectoryStreamOptions.TcpKeepAliveTime.get -> System.TimeSpan
+idunno.AtProto.Plc.PlcDirectoryStreamOptions.TcpKeepAliveTime.init -> void
 idunno.AtProto.Plc.PlcDirectoryStreamMetrics
 static idunno.AtProto.Plc.PlcDirectoryStreamMetrics.MeterName.get -> string!
 static idunno.AtProto.Plc.PlcDirectoryStreamMetrics.MeterVersion.get -> string!

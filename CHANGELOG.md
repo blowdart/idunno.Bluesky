@@ -35,7 +35,7 @@
 
 #### idunno.AtProto
 
-* Added `PlcDirectoryStream` to read sequenced PLC directory operations over WebSocket, with cursor-based resumption and access to server close reasons. Operations decode to typed `Update`, `Tombstone`, legacy `Create` and `UnknownOperation` classes, each exposing its original `RawJson`.
+* Added `PlcDirectoryStream` to read sequenced PLC directory operations over WebSocket, with cursor-based resumption and access to server close reasons. Operations decode to typed `Update`, `Tombstone`, legacy `Create` and `UnknownOperation` classes, each exposing its original `RawJson`. `PlcDirectoryStreamOptions` configures the receive-idle timeout and TCP keep-alive probes.
 * Added `AddPlcDirectoryStreamMetrics()` to collect PLC WebSocket connection, retry, and operation metrics through OpenTelemetry.
 * Treat OAuth and password-session access tokens as opaque. The agent uses authentication-response metadata for identity, expiry and granted scope, and supports a configurable fallback refresh interval and safe pre-send retry attempts.
 * An `ExpiredToken` response, or an OAuth `401 Unauthorized` response carrying a `WWW-Authenticate: DPoP error="invalid_token"` challenge, can trigger a credential refresh. The original request is not replayed; its result includes the refresh outcome. Credential persistence can be awaited through `CredentialsUpdatedAsync`.

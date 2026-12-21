@@ -4,6 +4,7 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Diagnostics.Metrics;
 using System.Globalization;
+using System.Net.Sockets;
 using System.Net.WebSockets;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
@@ -19,17 +20,21 @@ public sealed class PlcDirectoryStream
     private readonly Func<HttpMessageHandler> _createHandler;
     private readonly TimeProvider _timeProvider;
     private readonly KeyValuePair<string, object?> _serverTag;
+    private readonly PlcDirectoryStreamOptions _options;
 
     /// <summary>Initializes a new instance of the <see cref="PlcDirectoryStream"/> class.</summary>
     /// <param name="endpoint">An absolute <c>ws</c> or <c>wss</c> endpoint, or <see langword="null"/> to use <c>wss://plc.directory/export/stream</c>.</param>
     /// <param name="meterFactory">The factory used to create the metrics meter, or <see langword="null"/> to use the shared meter.</param>
+    /// <param name="options">Options that configure receive timeouts and TCP keep-alive probes.</param>
     /// <exception cref="ArgumentException"><paramref name="endpoint"/> is not a WebSocket endpoint or includes credentials, a query, or a fragment.</exception>
-    public PlcDirectoryStream(Uri? endpoint = null, IMeterFactory? meterFactory = null)
+    /// <exception cref="ArgumentOutOfRangeException">An option contains an invalid duration or retry count.</exception>
+    public PlcDirectoryStream(Uri? endpoint = null, IMeterFactory? meterFactory = null, PlcDirectoryStreamOptions? options = null)
         : this(
             endpoint: endpoint ?? s_defaultEndpoint,
             createHandler: static () => Agent.CreateHttpMessageHandler(null, null),
             timeProvider: TimeProvider.System,
-            meterFactory: meterFactory)
+            meterFactory: meterFactory,
+            options: options)
     {
     }
 
@@ -38,7 +43,13 @@ public sealed class PlcDirectoryStream
     /// <param name="createHandler">A factory for the handler owned by each enumeration.</param>
     /// <param name="timeProvider">The clock used for reconnect delays and duration measurements.</param>
     /// <param name="meterFactory">The factory used to create the metrics meter, if any.</param>
-    internal PlcDirectoryStream(Uri endpoint, Func<HttpMessageHandler> createHandler, TimeProvider timeProvider, IMeterFactory? meterFactory)
+    /// <param name="options">Options that configure receive timeouts and TCP keep-alive probes.</param>
+    internal PlcDirectoryStream(
+        Uri endpoint,
+        Func<HttpMessageHandler> createHandler,
+        TimeProvider timeProvider,
+        IMeterFactory? meterFactory,
+        PlcDirectoryStreamOptions? options = null)
     {
         if (!endpoint.IsAbsoluteUri || endpoint.Scheme is not ("ws" or "wss") || string.IsNullOrEmpty(endpoint.Host) ||
             endpoint.UserInfo.Length != 0 || endpoint.Query.Length != 0 || endpoint.Fragment.Length != 0)
@@ -49,6 +60,8 @@ public sealed class PlcDirectoryStream
         Endpoint = endpoint;
         _createHandler = createHandler;
         _timeProvider = timeProvider;
+        _options = options ?? new PlcDirectoryStreamOptions();
+        PlcDirectoryStreamOptions.Validate(_options);
         _serverTag = new KeyValuePair<string, object?>("server", endpoint.GetLeftPart(UriPartial.Authority));
         Metrics = new PlcDirectoryStreamMetrics(meterFactory);
     }
@@ -76,6 +89,8 @@ public sealed class PlcDirectoryStream
     /// <para>Transport interruptions and <c>ConsumerTooSlow</c> closes can be retried from the last yielded sequence or
     /// the supplied cursor. Without either, reconnecting at the live tip could lose operations, so the stream fails instead.
     /// If the directory reports <c>OutdatedCursor</c>, catch up using its paginated <c>/export</c> endpoint before resuming.</para>
+    /// <para>The configured receive timeout applies only while waiting for a complete message. Expiry follows the same
+    /// cursor-based recovery rules as other transport interruptions.</para>
     /// <para>A WebSocket upgrade failure ends the enumeration; it is not retried.</para>
     /// </remarks>
     public IAsyncEnumerable<DirectoryOperation> StreamAsync(
@@ -93,13 +108,23 @@ public sealed class PlcDirectoryStream
     }
 
     /// <summary>Reads one message at a time and resumes eligible interruptions from the most recent cursor.</summary>
+    /// <param name="cursor">The last yielded sequence or initial resume cursor.</param>
+    /// <param name="maximumReconnectAttempts">The maximum number of consecutive retries.</param>
+    /// <param name="cancellationToken">A token that stops the connection and enumeration.</param>
+    /// <returns>An ordered sequence of directory operations.</returns>
     [SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope", Justification = "The socket's using declaration disposes it before retry or when the enumerator is disposed.")]
     private async IAsyncEnumerable<DirectoryOperation> ReadAsync(
         long? cursor,
         int maximumReconnectAttempts,
         [EnumeratorCancellation] CancellationToken cancellationToken)
     {
-        using HttpMessageInvoker invoker = new(_createHandler(), disposeHandler: true);
+        HttpMessageHandler handler = _createHandler();
+        using HttpMessageInvoker invoker = new(handler, disposeHandler: true);
+        if (_options.TcpKeepAliveEnabled)
+        {
+            ConfigureTcpKeepAlive(handler, _options);
+        }
+
         int attempts = 0;
         while (true)
         {
@@ -138,19 +163,39 @@ public sealed class PlcDirectoryStream
                 {
                     WebSocketReceiveResult result;
                     byte[] message;
-                    try
+                    using (CancellationTokenSource? receiveTimeout = _options.ReceiveTimeout is TimeSpan timeout
+                        ? new(timeout, _timeProvider)
+                        : null)
+                    using (CancellationTokenSource? receiveCancellation = receiveTimeout is not null
+                        ? CancellationTokenSource.CreateLinkedTokenSource(receiveTimeout.Token, cancellationToken)
+                        : null)
                     {
-                        (result, message) = await socket.ReceiveNextMessageAsync(4096, cancellationToken: cancellationToken).ConfigureAwait(false);
-                    }
-                    catch (WebSocketMessageAbandonedException exception)
-                    {
-                        Metrics.ProtocolErrors.Add(1, _serverTag);
-                        throw new InvalidDataException("The PLC directory sent an oversized or excessively fragmented message.", exception);
-                    }
-                    catch (WebSocketException exception)
-                    {
-                        failure = new PlcDirectoryStreamConnectionException(null, null, exception);
-                        break;
+                        try
+                        {
+                            (result, message) = await socket.ReceiveNextMessageAsync(
+                                4096,
+                                cancellationToken: receiveCancellation?.Token ?? cancellationToken).ConfigureAwait(false);
+                        }
+                        catch (WebSocketMessageAbandonedException exception)
+                        {
+                            Metrics.ProtocolErrors.Add(1, _serverTag);
+                            throw new InvalidDataException("The PLC directory sent an oversized or excessively fragmented message.", exception);
+                        }
+                        catch (OperationCanceledException exception) when (
+                            receiveTimeout?.IsCancellationRequested == true &&
+                            !cancellationToken.IsCancellationRequested)
+                        {
+                            failure = new PlcDirectoryStreamConnectionException(
+                                null,
+                                null,
+                                new TimeoutException("The PLC directory stream did not deliver a complete message before the receive timeout.", exception));
+                            break;
+                        }
+                        catch (WebSocketException exception)
+                        {
+                            failure = new PlcDirectoryStreamConnectionException(null, null, exception);
+                            break;
+                        }
                     }
 
                     if (result.MessageType == WebSocketMessageType.Close)
@@ -223,6 +268,51 @@ public sealed class PlcDirectoryStream
             attempts++;
             await Task.Delay(delay, _timeProvider, cancellationToken).ConfigureAwait(false);
         }
+    }
+
+    /// <summary>Applies TCP keep-alive options after the existing protected handler opens each socket.</summary>
+    /// <param name="handler">The HTTP handler that owns the protected socket connect callback.</param>
+    /// <param name="options">The TCP keep-alive values to apply to each connected socket.</param>
+    private static void ConfigureTcpKeepAlive(HttpMessageHandler handler, PlcDirectoryStreamOptions options)
+    {
+        while (handler is DelegatingHandler delegatingHandler)
+        {
+            handler = delegatingHandler.InnerHandler ??
+                throw new InvalidOperationException("The PLC directory stream HTTP handler has no inner handler.");
+        }
+
+        if (handler is not SocketsHttpHandler socketsHandler || socketsHandler.ConnectCallback is not { } connectCallback)
+        {
+            throw new InvalidOperationException("The PLC directory stream HTTP handler must expose its protected socket connect callback to configure TCP keep-alive.");
+        }
+
+        socketsHandler.ConnectCallback = async (context, cancellationToken) =>
+        {
+            Stream stream = await connectCallback(context, cancellationToken).ConfigureAwait(false);
+            bool returnStream = false;
+            try
+            {
+                if (stream is not NetworkStream networkStream)
+                {
+                    throw new InvalidOperationException("The protected socket connect callback did not return a network stream.");
+                }
+
+                Socket socket = networkStream.Socket;
+                socket.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.KeepAlive, true);
+                socket.SetSocketOption(SocketOptionLevel.Tcp, SocketOptionName.TcpKeepAliveTime, (int)options.TcpKeepAliveTime.TotalSeconds);
+                socket.SetSocketOption(SocketOptionLevel.Tcp, SocketOptionName.TcpKeepAliveInterval, (int)options.TcpKeepAliveInterval.TotalSeconds);
+                socket.SetSocketOption(SocketOptionLevel.Tcp, SocketOptionName.TcpKeepAliveRetryCount, options.TcpKeepAliveRetryCount);
+                returnStream = true;
+                return stream;
+            }
+            finally
+            {
+                if (!returnStream)
+                {
+                    await stream.DisposeAsync().ConfigureAwait(false);
+                }
+            }
+        };
     }
 
     /// <summary>Acknowledges the peer's close without losing its diagnostics if the acknowledgement cannot be sent.</summary>

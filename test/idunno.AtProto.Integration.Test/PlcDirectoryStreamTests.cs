@@ -4,6 +4,7 @@
 using System.Diagnostics.Metrics;
 using System.Globalization;
 using System.Net;
+using System.Net.Sockets;
 using System.Net.WebSockets;
 using System.Text;
 
@@ -101,6 +102,161 @@ public class PlcDirectoryStreamTests
         Assert.Equal(["?cursor=40", "?cursor=41", "?cursor=42"], server.Connections.Select(connection => connection.Query));
         Assert.Equal(2, reconnects.GetMeasurementSnapshot().Sum(measurement => measurement.Value));
         Assert.Empty(interarrival.GetMeasurementSnapshot());
+    }
+
+    [Fact]
+    public async Task StreamReconnectsAfterReceiveTimeoutFromLastSequence()
+    {
+        TimeSpan receiveTimeout = TimeSpan.FromSeconds(10);
+        TimeSpan reconnectDelay = TimeSpan.FromSeconds(1);
+        TimerTrackingTimeProvider clock = new(receiveTimeout, reconnectDelay);
+        using CancellationTokenSource watchdog = new(TimeSpan.FromSeconds(30));
+        TaskCompletionSource firstConnected = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using TestFirehoseServer server = new();
+        server.Start(async (socket, connection, token) =>
+        {
+            if (connection == 1)
+            {
+                firstConnected.SetResult();
+                return;
+            }
+
+            await socket.SendAsync(Message(41).AsMemory(), WebSocketMessageType.Text, true, token);
+        });
+
+        PlcDirectoryStream stream = CreateStream(
+            server,
+            clock,
+            options: new PlcDirectoryStreamOptions
+            {
+                ReceiveTimeout = receiveTimeout,
+                TcpKeepAliveEnabled = false
+            });
+        await using IAsyncEnumerator<DirectoryOperation> reader = stream.StreamAsync(
+            cursor: 40,
+            cancellationToken: TestContext.Current.CancellationToken).GetAsyncEnumerator(watchdog.Token);
+        Task<bool> next = reader.MoveNextAsync().AsTask();
+
+        await firstConnected.Task.WaitAsync(watchdog.Token);
+        await clock.WaitForTimerAsync(watchdog.Token);
+        clock.Advance(receiveTimeout);
+        await clock.WaitForTimerAsync(watchdog.Token);
+        clock.Advance(reconnectDelay);
+
+        Assert.True(await next.WaitAsync(watchdog.Token));
+        Assert.Equal(41, reader.Current.Sequence);
+        Assert.Equal(["?cursor=40", "?cursor=40"], server.Connections.Select(connection => connection.Query));
+    }
+
+    [Fact]
+    public async Task ReceiveTimeoutWithoutCursorDoesNotReconnectAtLiveTip()
+    {
+        TimeSpan receiveTimeout = TimeSpan.FromSeconds(10);
+        TimerTrackingTimeProvider clock = new(receiveTimeout);
+        using CancellationTokenSource watchdog = new(TimeSpan.FromSeconds(30));
+        TaskCompletionSource connected = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using TestFirehoseServer server = new();
+        server.Start((_, _, _) =>
+        {
+            connected.SetResult();
+            return Task.CompletedTask;
+        });
+
+        PlcDirectoryStream stream = CreateStream(
+            server,
+            clock,
+            options: new PlcDirectoryStreamOptions
+            {
+                ReceiveTimeout = receiveTimeout,
+                TcpKeepAliveEnabled = false
+            });
+        await using IAsyncEnumerator<DirectoryOperation> reader = stream.StreamAsync(
+            cancellationToken: TestContext.Current.CancellationToken).GetAsyncEnumerator(watchdog.Token);
+        Task<bool> next = reader.MoveNextAsync().AsTask();
+
+        await connected.Task.WaitAsync(watchdog.Token);
+        await clock.WaitForTimerAsync(watchdog.Token);
+        clock.Advance(receiveTimeout);
+
+        PlcDirectoryStreamConnectionException exception =
+            await Assert.ThrowsAsync<PlcDirectoryStreamConnectionException>(() => next.WaitAsync(watchdog.Token));
+        Assert.IsType<TimeoutException>(exception.InnerException);
+        Assert.Single(server.Connections);
+    }
+
+    [Fact]
+    public async Task CallerCancellationIsNotConvertedToAReceiveTimeout()
+    {
+        TimeSpan receiveTimeout = TimeSpan.FromSeconds(10);
+        TimerTrackingTimeProvider clock = new(receiveTimeout);
+        using CancellationTokenSource watchdog = new(TimeSpan.FromSeconds(30));
+        using CancellationTokenSource cancellation = new();
+        TaskCompletionSource connected = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using TestFirehoseServer server = new();
+        server.Start((_, _, _) =>
+        {
+            connected.SetResult();
+            return Task.CompletedTask;
+        });
+
+        PlcDirectoryStream stream = CreateStream(
+            server,
+            clock,
+            options: new PlcDirectoryStreamOptions
+            {
+                ReceiveTimeout = receiveTimeout,
+                TcpKeepAliveEnabled = false
+            });
+        await using IAsyncEnumerator<DirectoryOperation> reader = stream.StreamAsync(
+            cancellationToken: cancellation.Token).GetAsyncEnumerator(watchdog.Token);
+        Task<bool> next = reader.MoveNextAsync().AsTask();
+
+        await connected.Task.WaitAsync(watchdog.Token);
+        await clock.WaitForTimerAsync(watchdog.Token);
+        await cancellation.CancelAsync();
+        clock.Advance(receiveTimeout);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => next.WaitAsync(watchdog.Token));
+    }
+
+    [Fact]
+    public async Task StreamAppliesTcpKeepAliveOptionsToEachConnectedSocket()
+    {
+        using CancellationTokenSource watchdog = new(TimeSpan.FromSeconds(30));
+        Socket? connectedSocket = null;
+        using TestFirehoseServer server = new();
+        server.Start(async (socket, _, token) =>
+            await socket.SendAsync(Message(41).AsMemory(), WebSocketMessageType.Text, true, token));
+        PlcDirectoryStreamOptions options = new()
+        {
+            TcpKeepAliveTime = TimeSpan.FromMinutes(3),
+            TcpKeepAliveInterval = TimeSpan.FromSeconds(17),
+            TcpKeepAliveRetryCount = 7
+        };
+        PlcDirectoryStream stream = CreateStream(
+            server,
+            options: options,
+            createHandler: () => new SocketsHttpHandler
+            {
+                AllowAutoRedirect = false,
+                ConnectCallback = async (context, cancellationToken) =>
+                {
+                    Stream networkStream = await ConnectToTestServerAsync(context, cancellationToken);
+                    connectedSocket = Assert.IsType<NetworkStream>(networkStream).Socket;
+                    return networkStream;
+                }
+            });
+        await using IAsyncEnumerator<DirectoryOperation> reader = stream.StreamAsync(
+            cursor: 40,
+            cancellationToken: TestContext.Current.CancellationToken).GetAsyncEnumerator(watchdog.Token);
+
+        Assert.True(await reader.MoveNextAsync());
+
+        Socket socket = Assert.IsType<Socket>(connectedSocket);
+        Assert.Equal(1, socket.GetSocketOption(SocketOptionLevel.Socket, SocketOptionName.KeepAlive));
+        Assert.Equal(180, socket.GetSocketOption(SocketOptionLevel.Tcp, SocketOptionName.TcpKeepAliveTime));
+        Assert.Equal(17, socket.GetSocketOption(SocketOptionLevel.Tcp, SocketOptionName.TcpKeepAliveInterval));
+        Assert.Equal(7, socket.GetSocketOption(SocketOptionLevel.Tcp, SocketOptionName.TcpKeepAliveRetryCount));
     }
 
     [Fact]
@@ -268,12 +424,55 @@ public class PlcDirectoryStreamTests
     }
 
     /// <summary>Creates a stream with a loopback-capable handler for the WebSocket server under test.</summary>
-    private static PlcDirectoryStream CreateStream(TestFirehoseServer server, TimeProvider? clock = null, IMeterFactory? meterFactory = null) =>
+    /// <param name="server">The loopback WebSocket server.</param>
+    /// <param name="clock">The clock used for timeouts and reconnect delays.</param>
+    /// <param name="meterFactory">The factory used to create test metrics.</param>
+    /// <param name="options">The stream options to apply.</param>
+    /// <param name="createHandler">An optional handler factory used to observe the test connection.</param>
+    /// <returns>A stream connected to the test server.</returns>
+    private static PlcDirectoryStream CreateStream(
+        TestFirehoseServer server,
+        TimeProvider? clock = null,
+        IMeterFactory? meterFactory = null,
+        PlcDirectoryStreamOptions? options = null,
+        Func<HttpMessageHandler>? createHandler = null) =>
         new(
             endpoint: new Uri(server.Uri, "/export/stream"),
-            createHandler: static () => new SocketsHttpHandler { AllowAutoRedirect = false },
+            createHandler: createHandler ?? (() => new SocketsHttpHandler
+            {
+                AllowAutoRedirect = false,
+                ConnectCallback = ConnectToTestServerAsync
+            }),
             timeProvider: clock ?? TimeProvider.System,
-            meterFactory: meterFactory);
+            meterFactory: meterFactory,
+            options: options);
+
+    /// <summary>Connects a test HTTP handler to the loopback WebSocket server.</summary>
+    /// <param name="context">The connection endpoint supplied by the HTTP handler.</param>
+    /// <param name="cancellationToken">A token that cancels the connection attempt.</param>
+    /// <returns>The connected network stream.</returns>
+    private static async ValueTask<Stream> ConnectToTestServerAsync(
+        SocketsHttpConnectionContext context,
+        CancellationToken cancellationToken)
+    {
+        Socket socket = new(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+        bool returnSocket = false;
+        try
+        {
+            await socket.ConnectAsync(
+                new IPEndPoint(IPAddress.Loopback, context.DnsEndPoint.Port),
+                cancellationToken).ConfigureAwait(false);
+            returnSocket = true;
+            return new NetworkStream(socket, ownsSocket: true);
+        }
+        finally
+        {
+            if (!returnSocket)
+            {
+                socket.Dispose();
+            }
+        }
+    }
 
     /// <summary>Collects a PLC stream instrument from the factory scoped to this test.</summary>
     private static MetricCollector<T> Collect<T>(IMeterFactory factory, string instrument) where T : struct =>
@@ -358,6 +557,8 @@ public class PlcDirectoryStreamTests
     [InlineData("""{"type":"plc_operation","rotationKeys":[],"verificationMethods":{},"alsoKnownAs":[null],"services":{},"prev":null,"sig":"s"}""")]
     [InlineData("""{"type":"plc_operation","rotationKeys":[],"verificationMethods":{},"alsoKnownAs":[],"services":{},"sig":"s"}""")]
     [InlineData("""{"type":"create","signingKey":"did:key:zSigning","prev":null,"sig":"signature"}""")]
+    [InlineData("""{"type":"create","signingKey":"did:key:zSigning","recoveryKey":"did:key:zRecovery","handle":"alice.test","service":"https://pds.test","sig":"signature"}""")]
+    [InlineData($$$"""{"type":"create","signingKey":"did:key:zSigning","recoveryKey":"did:key:zRecovery","handle":"alice.test","service":"https://pds.test","prev":"{{{TestCid}}}","sig":"signature"}""")]
     public async Task StreamRejectsMalformedRecognizedOperations(string json) =>
         await Assert.ThrowsAsync<InvalidDataException>(() => ReadSingleOperationAsync(json));
 }
