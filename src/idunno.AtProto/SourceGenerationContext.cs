@@ -40,6 +40,10 @@ namespace idunno.AtProto;
 [JsonSerializable(typeof(Identity.Model.SignPlcOperationRequest))]
 [JsonSerializable(typeof(Identity.Model.SignPlcOperationResponse))]
 [JsonSerializable(typeof(Identity.Model.SubmitPlcOperationRequest))]
+[JsonSerializable(typeof(Plc.DirectoryOperationMessage))]
+[JsonSerializable(typeof(Plc.UpdateMessage))]
+[JsonSerializable(typeof(Plc.TombstoneMessage))]
+[JsonSerializable(typeof(Plc.CreateMessage))]
 
 [JsonSerializable(typeof(AtIdentifier))]
 [JsonSerializable(typeof(AtUri))]

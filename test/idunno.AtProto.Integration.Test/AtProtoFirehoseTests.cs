@@ -1519,7 +1519,7 @@ public class AtProtoFirehoseTests
         }
     }
 
-    private sealed class TestFirehoseServer : IDisposable
+    internal sealed class TestFirehoseServer : IDisposable
     {
         private HttpListener _listener = new();
         private readonly CancellationTokenSource _cancellationTokenSource = new();
