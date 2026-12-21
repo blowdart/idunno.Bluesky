@@ -2,6 +2,7 @@
 // Licensed under the MIT License.
 
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace idunno.AtProto.Plc;
 
@@ -55,7 +56,11 @@ public abstract class PlcOperation
     /// <returns>The operation, or <see langword="null"/> when a required field is missing or invalid.</returns>
     private static Update? ToUpdate(UpdateMessage? message, string rawJson)
     {
+        // JSON deserialization does not enforce non-nullable collection elements.
         if (message is not { RotationKeys: not null, VerificationMethods: not null, AlsoKnownAs: not null, Services: not null, Sig: not null } ||
+            message.RotationKeys.Any(key => key is null) ||
+            message.VerificationMethods.Values.Any(method => method is null) ||
+            message.AlsoKnownAs.Any(alias => alias is null) ||
             message.Services.Values.Any(service => service is not { Type: not null, Endpoint: not null }))
         {
             return null;
@@ -113,7 +118,7 @@ internal sealed record UpdateMessage(
     Dictionary<string, string>? VerificationMethods,
     List<string>? AlsoKnownAs,
     Dictionary<string, ServiceMessage>? Services,
-    string? Prev,
+    [property: JsonRequired] string? Prev,
     string? Sig);
 
 /// <summary>Represents the wire shape of a service entry before validation.</summary>

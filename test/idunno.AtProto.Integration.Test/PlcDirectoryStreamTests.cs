@@ -353,6 +353,10 @@ public class PlcDirectoryStreamTests
     [InlineData("""{"type":"plc_operation","rotationKeys":[],"verificationMethods":{},"alsoKnownAs":[],"services":{},"prev":null}""")]
     [InlineData("""{"type":"plc_operation","rotationKeys":[],"verificationMethods":{},"alsoKnownAs":[],"services":{"pds":{"type":"x"}},"prev":null,"sig":"s"}""")]
     [InlineData("""{"type":"plc_operation","rotationKeys":"key","verificationMethods":{},"alsoKnownAs":[],"services":{},"prev":null,"sig":"s"}""")]
+    [InlineData("""{"type":"plc_operation","rotationKeys":[null],"verificationMethods":{},"alsoKnownAs":[],"services":{},"prev":null,"sig":"s"}""")]
+    [InlineData("""{"type":"plc_operation","rotationKeys":[],"verificationMethods":{"atproto":null},"alsoKnownAs":[],"services":{},"prev":null,"sig":"s"}""")]
+    [InlineData("""{"type":"plc_operation","rotationKeys":[],"verificationMethods":{},"alsoKnownAs":[null],"services":{},"prev":null,"sig":"s"}""")]
+    [InlineData("""{"type":"plc_operation","rotationKeys":[],"verificationMethods":{},"alsoKnownAs":[],"services":{},"sig":"s"}""")]
     [InlineData("""{"type":"create","signingKey":"did:key:zSigning","prev":null,"sig":"signature"}""")]
     public async Task StreamRejectsMalformedRecognizedOperations(string json) =>
         await Assert.ThrowsAsync<InvalidDataException>(() => ReadSingleOperationAsync(json));
