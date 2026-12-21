@@ -35,6 +35,10 @@ public abstract partial class RelationalProviderTests
         Assert.Equal(enqueue, await store.TimestampAsync("enqueued_at", "reply_work"));
 
         await store.Database.ReleaseAsync(CancellationToken.None);
+        if (provider == "Postgres")
+        {
+            Assert.Equal(0, await store.CountAsync("bot_ownership"));
+        }
         IDatabaseProvider restarted = store.NewProvider();
         await restarted.InitializeAsync(CancellationToken.None);
         Assert.NotNull(await restarted.AcquireOrRenewAsync(CancellationToken.None));

@@ -186,10 +186,10 @@
 * Canonical, provider-neutral hosting library and separate base, PostgreSQL and MySQL container images, with independently optional Xenon moderation, web UI and Ozone compatibility.
 * Environment-backed or mounted signing keys, database-backed active-key selection and coordinated rotation. Retired labelers can use keyless read-only distribution.
 * Website and native CLI OAuth metadata, trusted TLS-forwarding proxy configuration with exact IP and IPv4/IPv6 CIDR allowlists, SSRF-protected identity resolution, HSTS and owner-only local administration sockets.
-* Database-persisted OAuth state and Data Protection keys, readiness probes and a plain-text root endpoint showing version and commit.
+* Database-persisted OAuth state and certificate-encrypted Data Protection keys, with automatic deletion of legacy plaintext keys and dependent sign-ins, readiness probes and a plain-text root endpoint showing version and commit.
 * Opt-in Prometheus scraping on an isolated listener and OTLP metrics export.
 * Images published for linux/amd64 and linux/arm64 from the signed payload, with Cosign signatures, provenance, SBOMs and attestations. The host ships untrimmed and does not support trimming or Native AOT.
-* Separate `Xenon.TestHost` for isolated browser and CLI testing.
+* Separate `Xenon.TestHost` for isolated browser and CLI testing, with encrypted SQLite key-ring persistence.
 
 #### idunno.Bluesky.Labeler.Cli
 

@@ -115,13 +115,35 @@ The Data Protection application name is stable and bound to the configured publi
 origin, so signed-in sessions survive container replacement at that origin.
 Changing the origin intentionally changes the protection boundary.
 
-Identity and OAuth state payloads are protected with Data Protection. The database
-key ring is not separately encrypted by default: database access and backups must
-be restricted as secrets, because access to both keys and payloads permits
-decryption. Back up these tables together with the labeler database; do not delete
-old keys or revocation records. Existing sessions lost by the earlier ephemeral
-configuration require one new sign-in. PostgreSQL and MySQL use their respective existing
-OAuth stores; refresh locks and single-use correlation state remain database-coordinated.
+Identity and OAuth state payloads and the persisted Data Protection key ring are
+protected with Data Protection. When the Xenon UI is enabled, configure
+`Labeler:DataProtection:Certificate` as a base64-encoded PKCS#12 bundle containing
+a dedicated RSA certificate and private key. Configure its optional password with
+`Labeler:DataProtection:CertificatePassword`. Supply both through a protected
+runtime secret provider; never put the certificate, private key or password in the
+image, database or source control. This certificate must be distinct from the
+database TLS CA and label-signing keys. The host fails startup if the certificate
+is missing, malformed, lacks its private key or is not RSA.
+
+For certificate rotation, first deploy the new certificate everywhere as
+`Labeler:DataProtection:PreviousCertificates:0` while leaving the old certificate
+current. Then deploy the new certificate as current and retain the old certificate
+as a previous certificate for decryption. Keep each previous private key available
+while its encrypted Data Protection keys remain in the database. PostgreSQL and
+MySQL use the same certificate configuration and cleanup behavior.
+
+At startup the host transactionally deletes any unencrypted Data Protection keys
+it finds, and removes persisted identities, login state and refresh locks that
+depend on the old key ring. All website users must sign in again; existing sign-ins
+are intentionally not preserved. Encrypted keys and revocation records are
+retained. Provider implementations expose
+`ILabelerHostAuthenticationPersistence.DeleteUnencryptedKeysAsync` for this
+cleanup. The host rejects attempts to write an unencrypted key.
+
+This cleanup does not erase older database backups, PostgreSQL WAL, MySQL binlogs,
+or other copies containing plaintext keys and the identity/OAuth state they
+protected. Protect or expire those copies under the incident-response policy and
+revoke affected Bluesky OAuth grants when the old data may have been exposed.
 
 Set the following configuration values through environment variables, a protected secret
 provider, or a host-owned configuration file:
@@ -132,6 +154,9 @@ provider, or a host-owned configuration file:
 | `Labeler:PublicEndpoint` | The externally published HTTPS origin; never inferred from `Host` |
 | `Labeler:DatabaseProvider` | Optional compatibility check: must match the chosen variant (`postgresql` or `mysql`); it cannot change providers |
 | `Labeler:ConnectionString` | Dedicated external PostgreSQL or MySQL database, matching the executable/image |
+| `Labeler:DataProtection:Certificate` | Required when Xenon is enabled: base64-encoded PKCS#12 bundle with a dedicated RSA private key |
+| `Labeler:DataProtection:CertificatePassword` | Optional password for the PKCS#12 bundle; use the same secret for current and previous certificates |
+| `Labeler:DataProtection:PreviousCertificates:<index>` | Optional base64-encoded PKCS#12 certificates used only to decrypt keys during certificate rotation |
 | `Labeler:SigningKeyProvider` | `environment` (default) or explicit opt-in `pem`; configure only the selected provider |
 | `Labeler:SigningKeyDirectory` | PEM provider: read-only directory containing one `<key-id>.pem` per preinstalled key; defaults to `/run/labeler-keys` |
 | `Labeler:ActiveKeyPath` | PEM provider: writable persistent file containing the active key ID; defaults to `/data/active-key` |
