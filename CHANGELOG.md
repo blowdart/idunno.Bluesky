@@ -40,6 +40,7 @@
 * `AtProtoAgent.RefreshCredentials(AtProtoCredential, Did?, CancellationToken)` accepts the DID saved alongside a `RefreshCredential` or `DPoPRefreshCredential`. When it is supplied, credentials the server issues for a different account, or without identifying the account, are rejected before the agent's credentials are replaced or `CredentialsUpdatedAsync` is invoked.
 * OAuth login verifies the authorized DID against the account or the DID document's PDS and authorization server. Authorization-server issuers are restricted to origins, as required by the [AT Protocol OAuth specification](https://atproto.com/specs/oauth#server-metadata).
 * Confidential-client assertions use the complete authorization-server issuer as their audience, and token/revocation metadata discovery preserves issuer ports.
+* HTTPS handle-to-DID resolution follows one well-known redirect by default. Set `MaximumHandleResolutionRedirects` on agent options or pass an explicit limit to a standalone resolver; zero disables redirects.
 
 ### 🟢 Changed
 

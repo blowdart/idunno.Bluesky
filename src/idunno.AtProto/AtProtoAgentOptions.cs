@@ -190,6 +190,24 @@ public class AtProtoAgentOptions
     } = AtProtoServer.DefaultMaximumWellKnownResponseSize;
 
     /// <summary>
+    /// Gets or sets the maximum number of HTTPS redirects to follow when resolving a handle through <c>/.well-known/atproto-did</c>.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">Thrown when the value is negative.</exception>
+    /// <remarks>
+    /// <para>The default is one redirect. Set this property to zero to disable redirects for handle resolution.</para>
+    /// </remarks>
+    public int MaximumHandleResolutionRedirects
+    {
+        get;
+
+        set
+        {
+            ArgumentOutOfRangeException.ThrowIfNegative(value);
+            field = value;
+        }
+    } = AtProtoServer.DefaultMaximumHandleResolutionRedirects;
+
+    /// <summary>
     /// Gets or sets the maximum number of bytes buffered from an XRPC response body. Defaults to <see cref="AtProtoHttpClient.DefaultMaximumResponseSize"/>.
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException">Thrown when the value is zero or negative.</exception>
