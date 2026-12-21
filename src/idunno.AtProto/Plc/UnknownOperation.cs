@@ -6,6 +6,8 @@ namespace idunno.AtProto.Plc;
 /// <summary>Represents an operation whose type the SDK does not recognize.</summary>
 /// <remarks>
 /// <para>Inspect <see cref="PlcOperation.RawJson"/> to handle operation types added after this SDK version.</para>
+/// <para>The type and raw JSON are unsanitized and may contain control characters, terminal escape sequences, line breaks, or
+/// bidirectional formatting characters. Escape or replace these before display or logging.</para>
 /// </remarks>
 public sealed class UnknownOperation : PlcOperation
 {

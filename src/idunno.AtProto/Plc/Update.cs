@@ -6,6 +6,9 @@ namespace idunno.AtProto.Plc;
 /// <summary>Represents a <c>plc_operation</c>, which creates or updates a PLC DID.</summary>
 /// <remarks>
 /// <para>A genesis operation in the current format is an <see cref="Update"/> whose <see cref="Prev"/> is <see langword="null"/>.</para>
+/// <para>The keys, verification methods, aliases, and signature are unsanitized strings chosen by the DID controller. They may contain
+/// control characters, terminal escape sequences, line breaks, or bidirectional formatting characters. Escape or replace these before
+/// display or logging.</para>
 /// </remarks>
 public sealed class Update : PlcOperation
 {

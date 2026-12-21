@@ -10,6 +10,9 @@ namespace idunno.AtProto.Plc;
 /// <para>This legacy operation format is deprecated. It remains supported because directories may return it for DIDs created with it.
 /// Do not use it to create new DIDs; use <see cref="Update"/> with no previous CID. See the
 /// <see href="https://web.plc.directory/spec/v0.1/did-plc#did-creation">PLC specification's DID Creation section</see>.</para>
+/// <para>The keys, handle, service, and signature are unsanitized strings chosen by the DID controller. They may contain control
+/// characters, terminal escape sequences, line breaks, or bidirectional formatting characters. Escape or replace these before
+/// display or logging.</para>
 /// </remarks>
 [SuppressMessage("Major Code Smell", "S1133", Justification = "Retained to read legacy create operations that directories still return.")]
 [Obsolete("The legacy PLC create operation format is deprecated. Use Update for new DID creation. See https://web.plc.directory/spec/v0.1/did-plc#did-creation.")]

@@ -6,6 +6,11 @@ namespace idunno.AtProto.Plc;
 /// <summary>Represents a service entry in a PLC <see cref="Update"/> operation.</summary>
 /// <param name="type">The service type, such as <c>AtprotoPersonalDataServer</c>.</param>
 /// <param name="endpoint">The service endpoint URL.</param>
+/// <remarks>
+/// <para>The type and endpoint are unsanitized strings chosen by the DID controller. They may contain control characters, terminal
+/// escape sequences, line breaks, or bidirectional formatting characters. Escape or replace these before display or logging, and
+/// validate the endpoint before connecting to it.</para>
+/// </remarks>
 public sealed class Service(string type, string endpoint)
 {
     /// <summary>Gets the service type.</summary>

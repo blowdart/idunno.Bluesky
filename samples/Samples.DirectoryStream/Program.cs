@@ -2,6 +2,7 @@
 // Licensed under the MIT License.
 
 using System.Globalization;
+using System.Text;
 
 using idunno.AtProto.Plc;
 
@@ -10,6 +11,8 @@ namespace Samples.DirectoryStream;
 /// <summary>Demonstrates live reading and cursor-based resumption of PLC directory operations.</summary>
 internal static class Program
 {
+    private const string ReplacementSymbol = "\uFFFD";
+
     /// <summary>Prints directory operations until interrupted or the stream cannot resume.</summary>
     /// <param name="args">The optional cursor argument.</param>
     /// <returns>The process exit code.</returns>
@@ -45,11 +48,11 @@ internal static class Program
 #pragma warning disable CS0618 // The sample demonstrates reading deprecated legacy operations still present in the PLC registry.
                 string description = operation.Operation switch
                 {
-                    Update { Prev: null } update => $"created, also known as {string.Join(", ", update.AlsoKnownAs)}",
-                    Update update => $"updated, also known as {string.Join(", ", update.AlsoKnownAs)}",
+                    Update { Prev: null } update => $"created, also known as {FormatAliases(update.AlsoKnownAs)}",
+                    Update update => $"updated, also known as {FormatAliases(update.AlsoKnownAs)}",
                     Tombstone => "tombstoned",
-                    Create create => $"created (legacy) with handle {create.Handle}",
-                    UnknownOperation unknown => $"unknown operation type {unknown.Type ?? "(none)"}",
+                    Create create => $"created (legacy) with handle {Sanitize(create.Handle)}",
+                    UnknownOperation unknown => $"unknown operation type {(unknown.Type is null ? "(none)" : Sanitize(unknown.Type))}",
                     _ => "unrecognized operation"
                 };
 #pragma warning restore CS0618
@@ -82,5 +85,37 @@ internal static class Program
         }
 
         return 0;
+    }
+
+    /// <summary>Formats remote aliases as safe, comma-separated console text.</summary>
+    /// <param name="aliases">The untrusted aliases from a PLC operation.</param>
+    /// <returns>The sanitized aliases.</returns>
+    private static string FormatAliases(IEnumerable<string> aliases) => string.Join(", ", aliases.Select(Sanitize));
+
+    /// <summary>Replaces characters that could alter terminal output or forge additional output lines.</summary>
+    /// <param name="value">The untrusted text from a PLC operation.</param>
+    /// <returns>The text with control, line separator, and formatting characters replaced.</returns>
+    /// <remarks>
+    /// <para>PLC operation strings are chosen by the DID controller, not vetted for display. Replacing line breaks and
+    /// escape sequences stops an alias from printing a fake sequence line that a reader could later use as a resume cursor,
+    /// and replacing bidirectional overrides stops it reordering the rest of the line. Zero-width joiners are kept
+    /// because emoji use them.</para>
+    /// </remarks>
+    private static string Sanitize(string value)
+    {
+        StringBuilder builder = new(value.Length);
+        foreach (Rune rune in value.EnumerateRunes())
+        {
+            bool safeToDisplay = Rune.GetUnicodeCategory(rune) switch
+            {
+                UnicodeCategory.Format => rune.Value is 0x200C or 0x200D,
+                UnicodeCategory.Control or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator => false,
+                _ => true
+            };
+
+            builder.Append(safeToDisplay ? rune.ToString() : ReplacementSymbol);
+        }
+
+        return builder.ToString();
     }
 }

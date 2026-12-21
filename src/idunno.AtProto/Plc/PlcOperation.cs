@@ -9,6 +9,9 @@ namespace idunno.AtProto.Plc;
 /// <summary>Represents an operation in a PLC DID's operation log.</summary>
 /// <remarks>
 /// <para>Operations are decoded from directory-supplied JSON. Decoding does not verify signatures, key formats, or the operation's place in the DID's history.</para>
+/// <para>String values, including <see cref="RawJson"/>, are chosen by the DID controller and are not sanitized. They may contain
+/// control characters, terminal escape sequences, line breaks, or bidirectional formatting characters. Escape or replace these before
+/// writing values to a console, log, or user interface, where they could alter or forge displayed output.</para>
 /// </remarks>
 public abstract class PlcOperation
 {

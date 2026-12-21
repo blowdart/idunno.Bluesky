@@ -38,6 +38,9 @@ Inspect `PlcDirectoryStreamConnectionException.CloseReason` for a server-reporte
 
 `DirectoryOperation.Operation` is a typed `PlcOperation`: an `Update` (`plc_operation`, including current-format genesis operations whose `Prev` is `null`), a `Tombstone` (`plc_tombstone`), a legacy `Create`, or an `UnknownOperation` for types the SDK doesn't recognize. Every operation exposes `RawJson`, the original operation JSON including any fields the SDK does not model. A recognized operation type with missing or invalid fields ends the stream with an `InvalidDataException`. The SDK does not verify signatures, content identifiers, or DID history when reading this stream.
 
+> [!WARNING]
+> Operation strings, such as aliases, handles, service values and `RawJson`, are chosen by DID controllers and are not sanitized. They can contain control characters, terminal escape sequences, line breaks or bidirectional formatting characters. Escape or replace these characters before writing them to a console, log or user interface; otherwise a value can alter the display or print a fake line, such as a misleading resume cursor.
+
 ```csharp
 switch (operation.Operation)
 {
