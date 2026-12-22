@@ -565,6 +565,21 @@ internal static partial class Program
     {
         string[] proxies = app.Configuration.GetSection("Labeler:TrustedProxies").Get<string[]>() ?? [];
         string[] networks = app.Configuration.GetSection("Labeler:TrustedNetworks").Get<string[]>() ?? [];
+
+        string? requireHeaderSymmetryValue = app.Configuration["Labeler:RequireForwardedHeaderSymmetry"];
+        bool requireHeaderSymmetry = true;
+        if (requireHeaderSymmetryValue is not null &&
+            !bool.TryParse(requireHeaderSymmetryValue, out requireHeaderSymmetry))
+        {
+            throw new InvalidOperationException("Labeler:RequireForwardedHeaderSymmetry must be 'true' or 'false'.");
+        }
+
+        if (!requireHeaderSymmetry && proxies.Length == 0 && networks.Length == 0)
+        {
+            throw new InvalidOperationException(
+                "Labeler:RequireForwardedHeaderSymmetry cannot be false unless trusted proxies or networks are configured.");
+        }
+
         if (proxies.Length == 0 && networks.Length == 0)
         {
             return;
@@ -580,7 +595,7 @@ internal static partial class Program
         {
             ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto,
             ForwardLimit = forwardLimit,
-            RequireHeaderSymmetry = true
+            RequireHeaderSymmetry = requireHeaderSymmetry
         };
         options.KnownProxies.Clear();
         options.KnownIPNetworks.Clear();
@@ -599,8 +614,18 @@ internal static partial class Program
             options.KnownIPNetworks.Add(System.Net.IPNetwork.Parse(network));
         }
 
+        if (!requireHeaderSymmetry)
+        {
+            LogForwardedHeaderSymmetryDisabled(app.Logger);
+        }
+
         app.UseForwardedHeaders(options);
     }
+
+    [LoggerMessage(
+        Level = LogLevel.Warning,
+        Message = "Forwarded-header symmetry is disabled. Forwarded headers are accepted only from configured trusted proxies or networks.")]
+    private static partial void LogForwardedHeaderSymmetryDisabled(ILogger logger);
 }
 
 /// <summary>Preserves the registered identity, signing role and feature flags across initialization and mapping.</summary>

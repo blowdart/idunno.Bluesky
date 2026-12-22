@@ -1,4 +1,61 @@
 #nullable enable
+idunno.AtProto.Plc.DirectoryOperation
+idunno.AtProto.Plc.DirectoryOperation.Cid.get -> idunno.AtProto.Cid!
+idunno.AtProto.Plc.DirectoryOperation.CreatedAt.get -> System.DateTimeOffset
+idunno.AtProto.Plc.DirectoryOperation.Did.get -> idunno.AtProto.Did!
+idunno.AtProto.Plc.DirectoryOperation.Operation.get -> idunno.AtProto.Plc.PlcOperation!
+idunno.AtProto.Plc.DirectoryOperation.Sequence.get -> long
+idunno.AtProto.Plc.PlcDirectoryStream
+idunno.AtProto.Plc.PlcDirectoryStream.Endpoint.get -> System.Uri!
+idunno.AtProto.Plc.PlcDirectoryStream.Metrics.get -> idunno.AtProto.Plc.PlcDirectoryStreamMetrics!
+idunno.AtProto.Plc.PlcDirectoryStream.PlcDirectoryStream(System.Net.Http.HttpClient! httpClient, System.Uri? endpoint = null, System.Diagnostics.Metrics.IMeterFactory? meterFactory = null, idunno.AtProto.Plc.PlcDirectoryStreamOptions? options = null) -> void
+idunno.AtProto.Plc.PlcDirectoryStream.PlcDirectoryStream(System.Net.Http.IHttpClientFactory! httpClientFactory, System.Uri? endpoint = null, System.Diagnostics.Metrics.IMeterFactory? meterFactory = null, idunno.AtProto.Plc.PlcDirectoryStreamOptions? options = null) -> void
+idunno.AtProto.Plc.PlcDirectoryStream.PlcDirectoryStream(System.Uri? endpoint = null, System.Diagnostics.Metrics.IMeterFactory? meterFactory = null, idunno.AtProto.Plc.PlcDirectoryStreamOptions? options = null) -> void
+idunno.AtProto.Plc.PlcDirectoryStream.StreamAsync(long? cursor = null, int maximumReconnectAttempts = 5, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<idunno.AtProto.Plc.DirectoryOperation!>!
+idunno.AtProto.Plc.PlcDirectoryStreamConnectionException
+idunno.AtProto.Plc.PlcDirectoryStreamConnectionException.CloseReason.get -> string?
+idunno.AtProto.Plc.PlcDirectoryStreamConnectionException.CloseStatus.get -> System.Net.WebSockets.WebSocketCloseStatus?
+idunno.AtProto.Plc.PlcDirectoryStreamOptions
+idunno.AtProto.Plc.PlcDirectoryStreamOptions.PlcDirectoryStreamOptions() -> void
+idunno.AtProto.Plc.PlcDirectoryStreamOptions.ReceiveTimeout.get -> System.TimeSpan?
+idunno.AtProto.Plc.PlcDirectoryStreamOptions.ReceiveTimeout.init -> void
+idunno.AtProto.Plc.PlcDirectoryStreamOptions.TcpKeepAliveEnabled.get -> bool
+idunno.AtProto.Plc.PlcDirectoryStreamOptions.TcpKeepAliveEnabled.init -> void
+idunno.AtProto.Plc.PlcDirectoryStreamOptions.TcpKeepAliveInterval.get -> System.TimeSpan
+idunno.AtProto.Plc.PlcDirectoryStreamOptions.TcpKeepAliveInterval.init -> void
+idunno.AtProto.Plc.PlcDirectoryStreamOptions.TcpKeepAliveRetryCount.get -> int
+idunno.AtProto.Plc.PlcDirectoryStreamOptions.TcpKeepAliveRetryCount.init -> void
+idunno.AtProto.Plc.PlcDirectoryStreamOptions.TcpKeepAliveTime.get -> System.TimeSpan
+idunno.AtProto.Plc.PlcDirectoryStreamOptions.TcpKeepAliveTime.init -> void
+idunno.AtProto.Plc.PlcDirectoryStreamMetrics
+static idunno.AtProto.Plc.PlcDirectoryStreamMetrics.MeterName.get -> string!
+static idunno.AtProto.Plc.PlcDirectoryStreamMetrics.MeterVersion.get -> string!
+OpenTelemetry.Metrics.PlcDirectoryStreamMetricsExtensions
+static OpenTelemetry.Metrics.PlcDirectoryStreamMetricsExtensions.AddPlcDirectoryStreamMetrics(this OpenTelemetry.Metrics.MeterProviderBuilder! builder) -> OpenTelemetry.Metrics.MeterProviderBuilder!
+idunno.AtProto.Plc.Create
+idunno.AtProto.Plc.Create.Handle.get -> string!
+idunno.AtProto.Plc.Create.RecoveryKey.get -> string!
+idunno.AtProto.Plc.Create.Service.get -> string!
+idunno.AtProto.Plc.Create.Signature.get -> string!
+idunno.AtProto.Plc.Create.SigningKey.get -> string!
+idunno.AtProto.Plc.PlcOperation
+idunno.AtProto.Plc.PlcOperation.RawJson.get -> string!
+idunno.AtProto.Plc.Service
+idunno.AtProto.Plc.Service.Endpoint.get -> string!
+idunno.AtProto.Plc.Service.Service(string! type, string! endpoint) -> void
+idunno.AtProto.Plc.Service.Type.get -> string!
+idunno.AtProto.Plc.Tombstone
+idunno.AtProto.Plc.Tombstone.Prev.get -> idunno.AtProto.Cid!
+idunno.AtProto.Plc.Tombstone.Signature.get -> string!
+idunno.AtProto.Plc.UnknownOperation
+idunno.AtProto.Plc.UnknownOperation.Type.get -> string?
+idunno.AtProto.Plc.Update
+idunno.AtProto.Plc.Update.AlsoKnownAs.get -> System.Collections.Generic.IReadOnlyList<string!>!
+idunno.AtProto.Plc.Update.Prev.get -> idunno.AtProto.Cid?
+idunno.AtProto.Plc.Update.RotationKeys.get -> System.Collections.Generic.IReadOnlyList<string!>!
+idunno.AtProto.Plc.Update.Services.get -> System.Collections.Generic.IReadOnlyDictionary<string!, idunno.AtProto.Plc.Service!>!
+idunno.AtProto.Plc.Update.Signature.get -> string!
+idunno.AtProto.Plc.Update.VerificationMethods.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>!
 *REMOVED*idunno.AtProto.Authentication.OAuthLoginState.ExpectedService.get -> string!
 *REMOVED*idunno.AtProto.Authentication.OAuthLoginState.OAuthLoginState(Duende.IdentityModel.OidcClient.AuthorizeState! state, string! expectedAuthority, string! expectedService, string! proofKey, System.Guid correlationId, System.Collections.Generic.IDictionary<string!, string!>? extraProperties = null) -> void
 *REMOVED*idunno.AtProto.Authentication.OAuthLoginState.OAuthLoginState(string! startUrl, string! state, string! codeVerifier, string! redirectUri, string! error, string! errorDescription, string! expectedAuthority, string! expectedService, string! proofKey, System.Guid correlationId, System.Collections.Generic.IDictionary<string!, string!>? extraProperties = null) -> void

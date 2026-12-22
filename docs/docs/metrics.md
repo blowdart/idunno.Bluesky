@@ -248,6 +248,37 @@ For dependency-injection scenarios, supply the application's `IMeterFactory` thr
 | `connection.duration` | Histogram&lt;double&gt; | s | Duration of completed firehose connections, tagged with the server origin. |
 | `message.interarrival.duration` | Histogram&lt;double&gt; | s | Time between successive frames received on a firehose connection, tagged with the server origin. A rising interval can indicate an idle or stalled stream; it measures frame arrival, not event processing. |
 
+## idunno.AtProto.DirectoryStream
+
+The `idunno.AtProto.DirectoryStream` meter reports PLC WebSocket activity. It is separate from the
+`idunno.AtProto.Directory` meter for PLC HTTP requests. Instrument names are prefixed with
+`idunno.atproto.directorystream.`.
+
+Register the stream meter with `AddPlcDirectoryStreamMetrics()` from the `OpenTelemetry.Metrics` namespace:
+
+```csharp
+builder.Services.AddOpenTelemetry()
+    .WithMetrics(metrics => metrics.AddPlcDirectoryStreamMetrics());
+```
+
+For dependency injection, pass the application's `IMeterFactory` as the `meterFactory` argument
+to `PlcDirectoryStream`. All instruments use a `server` tag containing the configured WebSocket
+origin, without the path or cursor.
+
+| Name | Instrument Type | Unit | Description |
+| --- | --- | --- | --- |
+| `total.messages` | Counter&lt;long&gt; | {messages} | Complete data messages read, including invalid messages but excluding close frames and messages abandoned before completion. |
+| `total.operations_parsed` | Counter&lt;long&gt; | {operations} | Sequenced operations yielded, including `UnknownOperation` instances. |
+| `total.unknown_operations` | Counter&lt;long&gt; | {operations} | Operations yielded with an unrecognized, missing, or non-string type. |
+| `total.connections_opened` | Counter&lt;long&gt; | {connections} | Successful WebSocket upgrades. |
+| `total.connections_closed` | Counter&lt;long&gt; | {connections} | Previously opened connections that ended, including on cancellation or enumerator disposal. |
+| `total.connections_failed` | Counter&lt;long&gt; | {connections} | Failed WebSocket upgrades, excluding cancellation. |
+| `total.reconnects` | Counter&lt;long&gt; | {connections} | Reconnection attempts started after the retry delay. |
+| `total.protocol_errors` | Counter&lt;long&gt; | {errors} | Connections dropped because of invalid messages or sequence violations. |
+| `connections.active` | UpDownCounter&lt;long&gt; | {connections} | Current number of open connections. |
+| `connection.duration` | Histogram&lt;double&gt; | s | Duration of each completed connection, including time spent waiting for the consumer. |
+| `message.interarrival.duration` | Histogram&lt;double&gt; | s | Time between successive complete data message reads on the same connection. It can include time spent waiting for the consumer to request another operation. |
+
 ## idunno.Bluesky.BotSdk
 
 `AddBlueskyBot` registers host-owned instrumentation through `IMeterFactory`. The meter is

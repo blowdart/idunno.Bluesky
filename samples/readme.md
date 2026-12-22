@@ -30,6 +30,7 @@ If you use a Bluesky app password you don't need to worry about authorization co
 * `Samples.DirectMessages` - a sample showing how to use the conversation APIs.
 * `Samples.EmbeddedCard` - a sample showing how to embed an Open Graph card in a post.
 * `Samples.Feed` - a sample showing how to page through a feed.
+* `Samples.DirectoryStream` - reads live PLC operations, with an optional `--cursor <sequence>` to resume and Ctrl+C shutdown.
 * `Samples.Firehose` - a live `SubscribeReposAsync()` firehose sample showing each event type, with a five-retry reconnection limit and Ctrl+C shutdown.
 * `Samples.Jetstream` - a live v2 `StreamAsync()` sample with ordered events, a five-retry reconnection limit, and Ctrl+C shutdown.
 * `Samples.JetstreamReplay` - a Jetstream v2 archive snapshot and live replay sample with checkpoints.
