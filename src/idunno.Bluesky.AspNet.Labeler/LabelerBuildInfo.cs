@@ -13,4 +13,17 @@ internal static class LabelerBuildInfo
         assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
             .FirstOrDefault(attribute => attribute.Key == "BuildCommitId")?.Value
             ?? assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+
+    /// <summary>Returns the assembly's informational version without build metadata.</summary>
+    internal static string? GetVersionStamp(Assembly assembly)
+    {
+        string? version = assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+        if (version is null)
+        {
+            return assembly.GetName().Version?.ToString(3);
+        }
+
+        int metadataStart = version.IndexOf('+', StringComparison.Ordinal);
+        return metadataStart < 0 ? version : version[..metadataStart];
+    }
 }

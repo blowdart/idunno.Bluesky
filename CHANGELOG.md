@@ -76,6 +76,7 @@
 #### idunno.Bluesky.Labeler.Host
 
 * Configure forwarded-header symmetry for trusted asymmetric proxy chains, with startup validation and Xenon diagnostics.
+* Preserve the prerelease suffix in the root banner and Xenon footer without changing the separate commit stamp.
 
 #### idunno.Bluesky.AspNet.Authentication.MySQL
 

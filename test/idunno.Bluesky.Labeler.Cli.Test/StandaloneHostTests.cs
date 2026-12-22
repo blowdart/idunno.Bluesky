@@ -263,7 +263,8 @@ public class StandaloneHostTests
         string? commit = uiAssembly.GetCustomAttributes<AssemblyMetadataAttribute>()
             .FirstOrDefault(attribute => attribute.Key == "BuildCommitId")?.Value
             ?? uiAssembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
-        string version = uiAssembly.GetName().Version?.ToString(3) ?? "Unknown";
+        string version = uiAssembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
+            ?.Split('+')[0] ?? uiAssembly.GetName().Version?.ToString(3) ?? "Unknown";
         Assert.False(string.IsNullOrWhiteSpace(commit));
         Assert.Equal(
             Encoding.UTF8.GetBytes($"🏷️ V{version} Commit {commit}"),
