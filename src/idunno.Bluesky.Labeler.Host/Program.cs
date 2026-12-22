@@ -29,6 +29,11 @@ namespace idunno.Bluesky.Labeler.Host;
 /// <summary>Configures the canonical labeler application and its isolated readiness probe.</summary>
 internal static partial class Program
 {
+    [LoggerMessage(
+        Level = LogLevel.Warning,
+        Message = "Deleted {Count} unencrypted Data Protection keys and invalidated persisted website sign-ins. Users must sign in again.")]
+    private static partial void LogUnencryptedDataProtectionKeysRemoved(ILogger logger, int count);
+
     /// <summary>Runs either the standalone labeler host or an isolated readiness probe.</summary>
     internal static Task<int> Main(string[] args) => RunAsync(args, configureStorage: null);
 
@@ -133,6 +138,13 @@ internal static partial class Program
         {
             throw new InvalidOperationException("Enable LabelerModeration before enabling the Xenon web UI.");
         }
+        if (uiEnabled)
+        {
+            DataProtectionCertificateSet.Configure(
+                builder.Services,
+                builder.Configuration,
+                "Labeler:DataProtection");
+        }
         builder.Services.AddSingleton(new CanonicalLabelerSettings(
             Issuer: issuer,
             PublicEndpoint: publicEndpoint,
@@ -215,8 +227,14 @@ internal static partial class Program
             {
                 if (uiEnabled)
                 {
-                    await app.Services.GetRequiredService<ILabelerHostAuthenticationPersistence>()
-                        .InitializeAsync(token).ConfigureAwait(false);
+                    ILabelerHostAuthenticationPersistence persistence =
+                        app.Services.GetRequiredService<ILabelerHostAuthenticationPersistence>();
+                    await persistence.InitializeAsync(token).ConfigureAwait(false);
+                    int removedKeys = await persistence.DeleteUnencryptedKeysAsync(token).ConfigureAwait(false);
+                    if (removedKeys > 0)
+                    {
+                        LogUnencryptedDataProtectionKeysRemoved(app.Logger, removedKeys);
+                    }
                 }
                 if (keyRing is null)
                 {

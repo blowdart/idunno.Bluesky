@@ -486,7 +486,11 @@ public class CredentialRefreshTests
                 await Task.WhenAll(refresh, logout).WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
             }
 
-            Assert.True((await refresh).Succeeded);
+            // Logout may clear the published refresh history before the refresh caller observes its notification,
+            // in which case the already-issued refresh is reported as superseded.
+            CredentialRefreshResult refreshResult = await refresh;
+            Assert.True(refreshResult.Status is CredentialRefreshStatus.Succeeded or CredentialRefreshStatus.Superseded);
+            Assert.Equal(1, refreshTestServer.RefreshCount);
 
             await logout;
 

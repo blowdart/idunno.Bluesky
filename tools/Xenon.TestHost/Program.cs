@@ -10,6 +10,7 @@ using idunno.Bluesky.AspNet.Authentication;
 using idunno.Bluesky.AspNet.Authentication.SQLite;
 using idunno.Bluesky.AspNet.Labeler;
 using idunno.Bluesky.Labeler;
+using idunno.Bluesky.Labeler.Host;
 using idunno.Bluesky.Labeler.Storage;
 
 using Microsoft.AspNetCore.DataProtection;
@@ -21,8 +22,13 @@ using HostProgram = idunno.Bluesky.Labeler.Host.Program;
 namespace Xenon.TestHost;
 
 /// <summary>Runs a separate manual-test environment without registering or distributing a public labeler.</summary>
-internal static class Program
+internal static partial class Program
 {
+    [LoggerMessage(
+        Level = LogLevel.Warning,
+        Message = "Deleted {Count} unencrypted Data Protection keys and invalidated persisted website sign-ins. Users must sign in again.")]
+    private static partial void LogUnencryptedDataProtectionKeysRemoved(ILogger logger, int count);
+
     /// <summary>Starts the loopback host, optionally performing explicit first-time setup and seeding.</summary>
     private static async Task<int> Main(string[] args)
     {
@@ -58,7 +64,7 @@ internal static class Program
         builder.WebHost.ConfigureKestrel(server => server.Listen(System.Net.IPAddress.Loopback, port));
         AddHostFiltering(builder.Services, origin);
         builder.Services.AddHsts(_ => { });
-        AddPersistentAuthentication(builder.Services, database);
+        AddPersistentAuthentication(builder.Services, database, builder.Configuration);
         builder.Services.AddSqliteLabelStorage(new SqliteConnectionStringBuilder { DataSource = database }.ToString());
         builder.Services.AddLabelerModeration(FixtureHandler.s_issuer, fixtures);
         builder.Services.AddLabelerAdministration(
@@ -82,9 +88,13 @@ internal static class Program
         await using WebApplication app = builder.Build();
         CancellationToken token = app.Lifetime.ApplicationStopping;
         await InitializeAuthenticationAsync(database, token);
-        app.Services.GetRequiredService<SqliteXmlRepository>().Initialize(
-            directory,
-            app.Services.GetRequiredService<ILoggerFactory>());
+        SqliteXmlRepository keyRepository = app.Services.GetRequiredService<SqliteXmlRepository>();
+        keyRepository.Initialize(directory, app.Services.GetRequiredService<ILoggerFactory>());
+        int removedKeys = await keyRepository.DeleteUnencryptedKeysAsync(token);
+        if (removedKeys > 0)
+        {
+            LogUnencryptedDataProtectionKeysRemoved(app.Logger, removedKeys);
+        }
         await app.Services.GetRequiredService<ILabelStore>().InitializeAsync(FixtureHandler.s_issuer, token);
         await app.Services.GetRequiredService<idunno.Bluesky.Labeler.Moderation.ILabelPolicyStore>().InitializePolicyAsync(
             verificationFreshness: TimeSpan.FromMinutes(1),
@@ -115,12 +125,16 @@ internal static class Program
     }
 
     /// <summary>Keeps encrypted OAuth identities and in-flight sign-in state alongside the harness's retained moderation data.</summary>
-    internal static void AddPersistentAuthentication(IServiceCollection services, string database)
+    internal static void AddPersistentAuthentication(IServiceCollection services, string database, IConfiguration configuration)
     {
         IDataProtectionBuilder protection = services.AddDataProtection().SetApplicationName("Xenon.TestHost");
         if (OperatingSystem.IsWindows())
         {
             protection.ProtectKeysWithDpapi();
+        }
+        else
+        {
+            DataProtectionCertificateSet.Configure(services, configuration, "TestHost:DataProtection");
         }
 
         services.AddSingleton(new SqliteXmlRepository(database));
