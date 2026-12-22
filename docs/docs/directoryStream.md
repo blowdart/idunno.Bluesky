@@ -18,6 +18,31 @@ await foreach (DirectoryOperation operation in stream.StreamAsync(
 
 Pass `null` to start at the live tip. A saved cursor is exclusive: the first replayed operation has a higher sequence number. Save the sequence only after processing the operation, and use it only with the directory that assigned it.
 
+The default transport uses the SDK's SSRF-protected handler, which requires `wss://` and rejects loopback, link-local and private network destinations. For local testing or a custom transport, pass an `HttpClient` or `IHttpClientFactory`:
+
+```csharp
+using System.Net.Http;
+using System.Net.Sockets;
+
+using idunno.AtProto.Plc;
+
+SocketsHttpHandler handler = new()
+{
+    AllowAutoRedirect = false,
+    ConnectCallback = async (context, cancellationToken) =>
+    {
+        Socket socket = new(SocketType.Stream, ProtocolType.Tcp);
+        await socket.ConnectAsync(context.DnsEndPoint, cancellationToken);
+        return new NetworkStream(socket, ownsSocket: true);
+    }
+};
+using HttpClient httpClient = new(handler);
+PlcDirectoryStream stream = new(httpClient, new Uri("ws://localhost:3000/export/stream"));
+```
+
+> [!WARNING]
+> A supplied client or factory is used as configured and does not automatically receive the stream's SSRF protections. Without them, an endpoint can direct the process to loopback, link-local or private network addresses, including cloud metadata services. Configure destination protections yourself, and disable automatic redirects: a redirecting handler may already have sent the request to its target before the stream rejects the response. Caller-supplied transports also need their own TCP keep-alive configuration.
+
 On a transport interruption or `ConsumerTooSlow` close, the reader can reconnect from the last yielded sequence or the supplied cursor. It does not reconnect without a cursor because jumping to the live tip could miss operations. Set `maximumReconnectAttempts` to zero to handle all reconnection in your application.
 
 By default, the stream treats two minutes without a complete message as a transport interruption and reconnects from the last cursor when available. TCP keep-alive is also enabled by default, with a two-minute idle period, 30-second probe interval and five retries. Configure these values with `PlcDirectoryStreamOptions`:

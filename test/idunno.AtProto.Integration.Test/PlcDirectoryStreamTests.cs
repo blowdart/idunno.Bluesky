@@ -65,6 +65,66 @@ public class PlcDirectoryStreamTests
     }
 
     [Fact]
+    public async Task StreamConnectsToLocalWsEndpointThroughCallerProvidedHttpClient()
+    {
+        using CancellationTokenSource watchdog = new(TimeSpan.FromSeconds(30));
+        using TestFirehoseServer server = new();
+        server.Start(async (socket, _, token) =>
+            await socket.SendAsync(Message(41).AsMemory(), WebSocketMessageType.Text, true, token));
+        using HttpClient httpClient = new(new SocketsHttpHandler
+        {
+            AllowAutoRedirect = false,
+            ConnectCallback = ConnectToTestServerAsync
+        });
+        PlcDirectoryStream stream = new(
+            httpClient,
+            endpoint: new Uri(server.Uri, "/export/stream"));
+        await using IAsyncEnumerator<DirectoryOperation> reader = stream.StreamAsync(
+            cursor: 40,
+            cancellationToken: TestContext.Current.CancellationToken).GetAsyncEnumerator(watchdog.Token);
+
+        Assert.True(await reader.MoveNextAsync());
+        Assert.Equal(41, reader.Current.Sequence);
+    }
+
+    [Fact]
+    public async Task StreamConnectsToLocalWsEndpointThroughCallerProvidedHttpClientFactory()
+    {
+        using CancellationTokenSource watchdog = new(TimeSpan.FromSeconds(30));
+        using TestFirehoseServer server = new();
+        server.Start(async (socket, _, token) =>
+            await socket.SendAsync(Message(41).AsMemory(), WebSocketMessageType.Text, true, token));
+        using ServiceProvider services = new ServiceCollection()
+            .AddHttpClient(Agent.HttpClientName)
+            .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+            {
+                AllowAutoRedirect = false,
+                ConnectCallback = ConnectToTestServerAsync
+            })
+            .Services
+            .BuildServiceProvider();
+        IHttpClientFactory httpClientFactory = services.GetRequiredService<IHttpClientFactory>();
+        PlcDirectoryStream stream = new(
+            httpClientFactory,
+            endpoint: new Uri(server.Uri, "/export/stream"));
+        await using IAsyncEnumerator<DirectoryOperation> reader = stream.StreamAsync(
+            cursor: 40,
+            cancellationToken: TestContext.Current.CancellationToken).GetAsyncEnumerator(watchdog.Token);
+
+        Assert.True(await reader.MoveNextAsync());
+        Assert.Equal(41, reader.Current.Sequence);
+    }
+
+    [Fact]
+    public void DefaultProtectedTransportRejectsWsEndpoint()
+    {
+        ArgumentException exception = Assert.Throws<ArgumentException>(
+            () => new PlcDirectoryStream(new Uri("ws://localhost/export/stream")));
+
+        Assert.Equal("endpoint", exception.ParamName);
+    }
+
+    [Fact]
     public async Task StreamReconnectsFromLastDeliveredSequenceAndResetsAttemptLimit()
     {
         using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(30));

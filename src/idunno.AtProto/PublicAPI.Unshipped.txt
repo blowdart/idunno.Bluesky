@@ -8,6 +8,8 @@ idunno.AtProto.Plc.DirectoryOperation.Sequence.get -> long
 idunno.AtProto.Plc.PlcDirectoryStream
 idunno.AtProto.Plc.PlcDirectoryStream.Endpoint.get -> System.Uri!
 idunno.AtProto.Plc.PlcDirectoryStream.Metrics.get -> idunno.AtProto.Plc.PlcDirectoryStreamMetrics!
+idunno.AtProto.Plc.PlcDirectoryStream.PlcDirectoryStream(System.Net.Http.HttpClient! httpClient, System.Uri? endpoint = null, System.Diagnostics.Metrics.IMeterFactory? meterFactory = null, idunno.AtProto.Plc.PlcDirectoryStreamOptions? options = null) -> void
+idunno.AtProto.Plc.PlcDirectoryStream.PlcDirectoryStream(System.Net.Http.IHttpClientFactory! httpClientFactory, System.Uri? endpoint = null, System.Diagnostics.Metrics.IMeterFactory? meterFactory = null, idunno.AtProto.Plc.PlcDirectoryStreamOptions? options = null) -> void
 idunno.AtProto.Plc.PlcDirectoryStream.PlcDirectoryStream(System.Uri? endpoint = null, System.Diagnostics.Metrics.IMeterFactory? meterFactory = null, idunno.AtProto.Plc.PlcDirectoryStreamOptions? options = null) -> void
 idunno.AtProto.Plc.PlcDirectoryStream.StreamAsync(long? cursor = null, int maximumReconnectAttempts = 5, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<idunno.AtProto.Plc.DirectoryOperation!>!
 idunno.AtProto.Plc.PlcDirectoryStreamConnectionException
