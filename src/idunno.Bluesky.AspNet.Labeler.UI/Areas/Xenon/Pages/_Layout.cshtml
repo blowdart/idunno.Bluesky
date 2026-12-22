@@ -7,7 +7,7 @@
     string? status = ViewData["Status"] as string;
     string? error = ViewData["Error"] as string;
     Assembly uiAssembly = typeof(Microsoft.Extensions.DependencyInjection.LabelerUIExtensions).Assembly;
-    string? version = uiAssembly.GetName().Version?.ToString(3);
+    string? version = LabelerBuildInfo.GetVersionStamp(uiAssembly);
     string? build = LabelerBuildInfo.GetBuildStamp(uiAssembly);
     ModerationOpenCountsView? counts = ViewData["OpenCounts"] as ModerationOpenCountsView;
     string pageTitle = $"{ViewData["Title"]} · Xenon";

@@ -724,7 +724,8 @@ public partial class XenonTestHostTests
                 Assert.Contains("@" + displayedHost, html, StringComparison.Ordinal);
                 Assert.Contains("did:web:" + displayedHost, html, StringComparison.Ordinal);
                 Assembly uiAssembly = typeof(LabelerUIExtensions).Assembly;
-                string? version = uiAssembly.GetName().Version?.ToString(3);
+                string? version = uiAssembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
+                    ?.Split('+')[0] ?? uiAssembly.GetName().Version?.ToString(3);
                 string? build = uiAssembly.GetCustomAttributes<AssemblyMetadataAttribute>()
                     .FirstOrDefault(attribute => attribute.Key == "BuildCommitId")?.Value
                     ?? uiAssembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;

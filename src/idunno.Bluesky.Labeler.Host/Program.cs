@@ -331,7 +331,7 @@ internal static partial class Program
     internal static void MapRootRoute(WebApplication app)
     {
         Assembly assembly = typeof(LabelerUIExtensions).Assembly;
-        string version = assembly.GetName().Version?.ToString(3) ?? "Unknown";
+        string version = LabelerBuildInfo.GetVersionStamp(assembly) ?? "Unknown";
         string commit = LabelerBuildInfo.GetBuildStamp(assembly) ?? "Unknown";
         app.MapGet("/", () => Results.Text($"🏷️ V{version} Commit {commit}", contentType: "text/plain; charset=utf-8", contentEncoding: Encoding.UTF8));
         app.MapGet("/robots.txt", () => Results.Text("User-agent: *\nDisallow: /\n", contentType: "text/plain; charset=utf-8"))
