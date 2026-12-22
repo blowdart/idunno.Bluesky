@@ -150,6 +150,11 @@ public class OAuthClient
 
     internal int MaximumWellKnownResponseSize { get; init; } = AtProtoServer.DefaultMaximumWellKnownResponseSize;
 
+    /// <summary>
+    /// Gets the maximum number of HTTPS redirects to follow when resolving a login handle.
+    /// </summary>
+    internal int MaximumHandleResolutionRedirects { get; init; } = AtProtoServer.DefaultMaximumHandleResolutionRedirects;
+
     internal Uri PlcDirectory { get; init; } = idunno.DidPlcDirectory.DirectoryAgent.s_defaultDirectoryServer;
 
     /// <summary>
@@ -961,6 +966,7 @@ public class OAuthClient
             loggerFactory: _loggerFactory,
             maximumResponseSize: MaximumResponseSize,
             maximumWellKnownResponseSize: MaximumWellKnownResponseSize,
+            maximumHandleResolutionRedirects: MaximumHandleResolutionRedirects,
             allowInsecureProtocols: _options?.AllowInsecureProtocolsOnTheWire == true);
 
     internal void WarnOnScopesNotGranted(IEnumerable<string> requestedScopes, string? grantedScopes, Guid correlationId)

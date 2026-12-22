@@ -86,6 +86,72 @@ public class ResolutionHardeningTests
     }
 
     [Fact]
+    public async Task ResolveHandleDoesNotFollowAnInsecureRedirect()
+    {
+        using TestDns dns = TestDns.WithNoTextRecords();
+        int requests = 0;
+        using TestServer testServer = TestServerBuilder.CreateServer(TestServerBuilder.DefaultUri, context =>
+        {
+            requests++;
+            context.Response.Redirect("http://redirect.example/identity");
+            return Task.CompletedTask;
+        });
+        using HttpClient client = testServer.CreateClient();
+
+        Did? did = await AtProtoServer.ResolveHandle(
+            new Handle(TestServerBuilder.DefaultDomainName), client, cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.Null(did);
+        Assert.Equal(1, requests);
+    }
+
+    [Theory]
+    [InlineData(null, 1, 2, true)]
+    [InlineData(null, 2, 2, false)]
+    [InlineData(0, 1, 1, false)]
+    [InlineData(2, 2, 3, true)]
+    public async Task ResolveHandleHonoursTheConfiguredRedirectLimit(int? limit, int redirects, int expectedRequests, bool succeeds)
+    {
+        using TestDns dns = TestDns.WithNoTextRecords();
+        List<(string Host, string? Path)> requests = [];
+        using TestServer testServer = TestServerBuilder.CreateServer(TestServerBuilder.DefaultUri, async context =>
+        {
+            requests.Add((context.Request.Host.Host, context.Request.Path.Value));
+            if (requests.Count <= redirects)
+            {
+                string destination = requests.Count == 1 ? "https://redirect.example/identity" : "/final";
+                context.Response.Redirect(destination, permanent: true);
+                return;
+            }
+
+            await context.Response.WriteAsync("did:plc:identifier");
+        });
+        AtProtoAgentOptions options = new();
+        if (limit is int maximum)
+        {
+            options.MaximumHandleResolutionRedirects = maximum;
+        }
+
+        using AtProtoAgent agent = new(TestServerBuilder.DefaultUri, new TestHttpClientFactory(testServer), options);
+
+        Did? did = await agent.ResolveHandle(new Handle(TestServerBuilder.DefaultDomainName), TestContext.Current.CancellationToken);
+
+        Assert.Equal(expectedRequests, requests.Count);
+        Assert.Equal((TestServerBuilder.DefaultDomainName, "/.well-known/atproto-did"), requests[0]);
+        if (expectedRequests > 1)
+        {
+            Assert.Equal(("redirect.example", "/identity"), requests[1]);
+        }
+
+        if (expectedRequests > 2)
+        {
+            Assert.Equal(("redirect.example", "/final"), requests[2]);
+        }
+
+        Assert.Equal(succeeds ? "did:plc:identifier" : null, did?.Value);
+    }
+
+    [Fact]
     public async Task ResolveHandleDoesNotReadAnOverLongWellKnownResponse()
     {
         Handle handle = new(TestServerBuilder.DefaultDomainName);

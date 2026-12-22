@@ -87,6 +87,7 @@ public static class ServiceCollectionExtensions
                 options.HttpClientOptions = configureOptions.HttpClientOptions;
                 options.HttpJsonOptions = configureOptions.HttpJsonOptions;
                 options.LoggerFactory = configureOptions.LoggerFactory;
+                options.MaximumHandleResolutionRedirects = configureOptions.MaximumHandleResolutionRedirects;
                 options.OAuthOptions = configureOptions.OAuthOptions;
                 options.PlcDirectoryServer = configureOptions.PlcDirectoryServer;
                 options.TimeProvider = configureOptions.TimeProvider;
