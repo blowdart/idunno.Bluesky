@@ -67,6 +67,10 @@
 * Show when the reported post CID differs from the current CID without assuming the reported version is older.
 * Keep an applicable URI-wide label selected and locked when editing one CID, preventing an accidental all-version withdrawal.
 
+#### idunno.Bluesky.Labeler.Host
+
+* Configure forwarded-header symmetry for trusted asymmetric proxy chains, with startup validation and Xenon diagnostics.
+
 #### idunno.Bluesky.AspNet.Authentication.MySQL
 
 * Qualify refresh-lock columns in the MySQL upsert so acquisition and expired-lock takeover work when the source sign-in table contains the same column names.
