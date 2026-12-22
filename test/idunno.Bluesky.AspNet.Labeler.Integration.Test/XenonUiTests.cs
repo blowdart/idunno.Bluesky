@@ -87,13 +87,16 @@ public partial class XenonUiTests
     }
 
     [Theory]
-    [InlineData("192.0.2.1", true, true)]
-    [InlineData("192.0.2.77", true, false)]
-    [InlineData("192.0.2.1", false, false)]
+    [InlineData("192.0.2.1", "198.51.100.1", true, true, false)]
+    [InlineData("192.0.2.77", "198.51.100.1", true, false, false)]
+    [InlineData("192.0.2.1", "198.51.100.1", false, false, true)]
+    [InlineData("192.0.2.1", "203.0.113.5, 192.0.2.2", true, false, true)]
     public async Task ForwardedHeadersPageShowsReceivedAndEffectiveValues(
         string peer,
+        string forwardedFor,
         bool sendForwardedProto,
-        bool forwarded)
+        bool forwarded,
+        bool expectedCountMismatch)
     {
         CancellationToken token = TestContext.Current.CancellationToken;
         using LabelSigningKey key = LabelSigningKey.Generate(LabelSigningCurve.P256);
@@ -116,7 +119,7 @@ public partial class XenonUiTests
         using HttpRequestMessage request = new(HttpMethod.Get, "/Xenon/ForwardedHeaders");
         request.Headers.Add("X-Test-Did", s_administrator.Value);
         request.Headers.Add("X-Test-Remote-IP", peer);
-        request.Headers.Add("X-Forwarded-For", "198.51.100.1");
+        request.Headers.Add("X-Forwarded-For", forwardedFor);
         if (sendForwardedProto)
         {
             request.Headers.Add("X-Forwarded-Proto", "https");
@@ -138,6 +141,20 @@ public partial class XenonUiTests
         string html = await response.Content.ReadAsStringAsync(token);
         Assert.Contains("Received before forwarding", html, StringComparison.Ordinal);
         Assert.Contains("Effective after forwarding", html, StringComparison.Ordinal);
+        Assert.Equal(
+            expectedCountMismatch,
+            html.Contains("Forwarded-header count mismatch", StringComparison.Ordinal));
+        if (expectedCountMismatch)
+        {
+            int forwardedForCount = forwardedFor.Split(
+                ',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).Length;
+            int forwardedProtoCount = sendForwardedProto ? 1 : 0;
+            Assert.Contains(
+                $"X-Forwarded-For</code> header has {forwardedForCount} value(s), while <code>X-Forwarded-Proto</code> has {forwardedProtoCount}",
+                html,
+                StringComparison.Ordinal);
+        }
+
         int standardSection = html.IndexOf("<h2>Request and standard headers</h2>", StringComparison.Ordinal);
         int hostingSection = html.IndexOf("<h2>Hosting-specific headers</h2>", StringComparison.Ordinal);
         Assert.True(standardSection >= 0 && hostingSection > standardSection);
@@ -175,7 +192,7 @@ public partial class XenonUiTests
             html,
             StringComparison.Ordinal);
         Assert.Contains(
-            $"<th scope=\"row\">X-Forwarded-For</th><td>198.51.100.1</td><td>{(forwarded ? "(not present)" : "198.51.100.1")}</td>",
+            $"<th scope=\"row\">X-Forwarded-For</th><td>{forwardedFor}</td><td>{(forwarded ? "(not present)" : forwardedFor)}</td>",
             html,
             StringComparison.Ordinal);
         Assert.Contains(

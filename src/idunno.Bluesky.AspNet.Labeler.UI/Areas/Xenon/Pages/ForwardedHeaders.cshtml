@@ -9,6 +9,11 @@
     <p><strong>Received before forwarding</strong> shows the connection and selected headers received by this host before forwarded-header processing. Earlier proxies may already have changed them. <strong>Effective after forwarding</strong> shows the values available to the application after processing.</p>
     <p>ASP.NET Core removes each forwarded value it applies, so a header can be present before processing and absent afterwards. Compare the effective remote IP address with your public IP address. For an HTTPS visit, the effective scheme should be <code>https</code>.</p>
     <p>All header values are untrusted and can be supplied or modified by clients or proxies. Their presence does not prove the immediate peer was trusted or that forwarded values were applied.</p>
+    @if (Model.Received is { } receivedSnapshot &&
+        receivedSnapshot.ForwardedForCount != receivedSnapshot.ForwardedProtoCount)
+    {
+        <p><strong>Forwarded-header count mismatch:</strong> the received <code>X-Forwarded-For</code> header has @receivedSnapshot.ForwardedForCount value(s), while <code>X-Forwarded-Proto</code> has @receivedSnapshot.ForwardedProtoCount. ASP.NET Core may skip forwarding when <code>Labeler:RequireForwardedHeaderSymmetry</code> is <code>true</code>. For an asymmetric chain, disable symmetry only when the immediate peer is explicitly trusted; see the labeler deployment guide.</p>
+    }
     @if (Model.Received is null)
     {
         <p>Pre-forwarding capture is unavailable. The host must enable diagnostics before forwarded-header middleware.</p>
