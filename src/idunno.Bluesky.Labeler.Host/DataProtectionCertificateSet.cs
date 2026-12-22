@@ -6,6 +6,8 @@ using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.DataProtection.KeyManagement;
+using Microsoft.AspNetCore.DataProtection.XmlEncryption;
 
 namespace idunno.Bluesky.Labeler.Host;
 
@@ -64,10 +66,12 @@ internal sealed class DataProtectionCertificateSet : IDisposable
             }
 
             DataProtectionCertificateSet certificateSet = new(certificates);
-            services.AddSingleton(certificateSet);
+            services.AddSingleton<DataProtectionCertificateSet>(_ => certificateSet);
             services.AddDataProtection()
-                .ProtectKeysWithCertificate(certificateSet.Current)
                 .UnprotectKeysWithAnyCertificate([.. certificateSet.All]);
+            services.AddOptions<KeyManagementOptions>()
+                .Configure<DataProtectionCertificateSet, ILoggerFactory>((options, set, loggerFactory) =>
+                    options.XmlEncryptor = new CertificateXmlEncryptor(set.Current, loggerFactory));
         }
         catch
         {

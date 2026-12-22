@@ -1,6 +1,8 @@
 // Copyright (c) Barry Dorrans. All rights reserved.
 // Licensed under the MIT License.
 
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Xml.Linq;
 
 using idunno.Bluesky.Labeler.Host;
@@ -37,6 +39,28 @@ public class DataProtectionCertificateSetTests
 
         Assert.Throws<InvalidOperationException>(() =>
             DataProtectionCertificateSet.Configure(new ServiceCollection(), configuration, SectionPath));
+    }
+
+    [Fact]
+    public void CertificateSetIsDisposedWithServiceProvider()
+    {
+        ServiceCollection services = new();
+        services.AddLogging();
+        DataProtectionCertificateSet.Configure(
+            services,
+            DataProtectionTestCertificates.CreateConfiguration(SectionPath),
+            SectionPath);
+        X509Certificate2 certificate;
+
+        using (ServiceProvider provider = services.BuildServiceProvider())
+        {
+            provider.GetRequiredService<IDataProtectionProvider>()
+                .CreateProtector("certificate-lifetime")
+                .Protect("retained");
+            certificate = provider.GetRequiredService<DataProtectionCertificateSet>().Current;
+        }
+
+        Assert.Throws<CryptographicException>(() => certificate.GetRSAPrivateKey());
     }
 
     [Fact]

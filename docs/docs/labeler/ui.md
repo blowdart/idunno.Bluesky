@@ -855,8 +855,12 @@ is an error, not permission to silently replace the signing identity.
 Browser authentication also persists in `xenon.db`: an internal SQLite
 `IXmlRepository` retains the Data Protection key ring, and the existing SQLite
 authentication providers retain encrypted OAuth identities, refresh locks and
-single-use login state. Windows protects keys with DPAPI. On other platforms,
-configure `TestHost:DataProtection:Certificate` as a base64-encoded PKCS#12
+single-use login state. Windows protects keys with DPAPI. The certificate
+settings are not used on Windows: its key ring can only be
+decrypted under the same Windows user profile, including that profile's DPAPI
+master keys. Copying the data directory to another account or machine is not
+sufficient for recovery. On other platforms, configure
+`TestHost:DataProtection:Certificate` as a base64-encoded PKCS#12
 bundle containing a dedicated RSA private key, and optionally set
 `TestHost:DataProtection:CertificatePassword`. For rotation, configure
 `TestHost:DataProtection:PreviousCertificates:<index>` with certificates that
@@ -871,8 +875,10 @@ transaction. Any unencrypted key is then deleted from both the database and the
 legacy XML files; when any are found, all stored identities, login state and
 refresh locks are cleared, and users must sign in again. Encrypted keys and
 revocation records are retained. Subsequent starts use the database key ring and
-do not reimport those files. Back up the private data directory and retain the
-certificate secret separately so the key ring can be decrypted after restoration.
+do not reimport those files. Back up the private data directory. On non-Windows
+systems, retain the certificate secret separately so the key ring can be
+decrypted after restoration; on Windows, restore under the same Windows user
+profile.
 No additional database server or NuGet dependency is required.
 
 ### CLI access
