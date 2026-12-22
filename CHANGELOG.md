@@ -35,11 +35,17 @@
 
 #### idunno.AtProto
 
+* Added `PlcDirectoryStream` to read sequenced PLC directory operations over WebSocket, with cursor-based resumption and access to server close reasons. Operations decode to typed `Update`, `Tombstone`, legacy `Create` and `UnknownOperation` classes, each exposing its original `RawJson`. The stream uses an SSRF-protected `wss://` transport by default and accepts a custom `HttpClient` or `IHttpClientFactory` for scenarios such as local `ws://` testing. `PlcDirectoryStreamOptions` configures the receive-idle timeout and the default transport's TCP keep-alive probes.
+* Added `AddPlcDirectoryStreamMetrics()` to collect PLC WebSocket connection, retry, and operation metrics through OpenTelemetry.
 * Treat OAuth and password-session access tokens as opaque. The agent uses authentication-response metadata for identity, expiry and granted scope, and supports a configurable fallback refresh interval and safe pre-send retry attempts.
 * An `ExpiredToken` response, or an OAuth `401 Unauthorized` response carrying a `WWW-Authenticate: DPoP error="invalid_token"` challenge, can trigger a credential refresh. The original request is not replayed; its result includes the refresh outcome. Credential persistence can be awaited through `CredentialsUpdatedAsync`.
 * `AtProtoAgent.RefreshCredentials(AtProtoCredential, Did?, CancellationToken)` accepts the DID saved alongside a `RefreshCredential` or `DPoPRefreshCredential`. When it is supplied, credentials the server issues for a different account, or without identifying the account, are rejected before the agent's credentials are replaced or `CredentialsUpdatedAsync` is invoked.
 * OAuth login verifies the authorized DID against the account or the DID document's PDS and authorization server. Authorization-server issuers are restricted to origins, as required by the [AT Protocol OAuth specification](https://atproto.com/specs/oauth#server-metadata).
 * Confidential-client assertions use the complete authorization-server issuer as their audience, and token/revocation metadata discovery preserves issuer ports.
+
+#### Samples
+
+* Added `Samples.DirectoryStream` to tail PLC directory operations or resume from a saved sequence.
 
 ### 🟢 Changed
 

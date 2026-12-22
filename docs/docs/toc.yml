@@ -180,6 +180,9 @@ items:
       - name: Reading the firehose and labels
         href: firehose.md
 
+  - name: PLC directory
+    href: directoryStream.md
+
   - name: Reference
     items:
       - name: Endpoint implementation status
