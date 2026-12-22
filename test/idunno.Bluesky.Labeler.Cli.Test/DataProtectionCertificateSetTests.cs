@@ -13,6 +13,7 @@ using Microsoft.AspNetCore.DataProtection.Repositories;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 
 namespace idunno.Bluesky.Labeler.Cli.Test;
 
@@ -54,9 +55,7 @@ public class DataProtectionCertificateSetTests
 
         using (ServiceProvider provider = services.BuildServiceProvider())
         {
-            provider.GetRequiredService<IDataProtectionProvider>()
-                .CreateProtector("certificate-lifetime")
-                .Protect("retained");
+            Assert.NotNull(provider.GetRequiredService<IOptions<KeyManagementOptions>>().Value.XmlEncryptor);
             certificate = provider.GetRequiredService<DataProtectionCertificateSet>().Current;
         }
 

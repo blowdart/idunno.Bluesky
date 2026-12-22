@@ -152,17 +152,26 @@ public class XenonAuthenticationPersistenceTests
                 protectedValue = legacy.GetRequiredService<IDataProtectionProvider>().CreateProtector("restart").Protect("retained");
             }
 
+            string legacyKeyFile = Assert.Single(Directory.EnumerateFiles(directory, "key-*.xml"));
             using (ServiceProvider first = await CreateServices(database, directory, TestContext.Current.CancellationToken))
             {
+                Assert.False(File.Exists(legacyKeyFile));
                 SqliteXmlRepository repository = first.GetRequiredService<SqliteXmlRepository>();
+                using SqliteConnection connection = new($"Data Source={database};Pooling=False");
+                connection.Open();
+                SeedAuthenticationRows(connection);
+                AssertAuthenticationRowCounts(connection, 1);
                 Assert.Equal(1, await repository.DeleteUnencryptedKeysAsync(TestContext.Current.CancellationToken));
+                AssertAuthenticationRowCounts(connection, 0);
                 IDataProtector firstProtector = first.GetRequiredService<IDataProtectionProvider>().CreateProtector("restart");
                 Assert.Throws<CryptographicException>(() => firstProtector.Unprotect(protectedValue));
                 string newProtectedValue = firstProtector.Protect("retained");
                 int count = repository.GetAllElements().Count;
                 repository.Initialize(directory, NullLoggerFactory.Instance);
                 Assert.Equal(count, repository.GetAllElements().Count);
+                SeedAuthenticationRows(connection);
                 Assert.Equal(0, await repository.DeleteUnencryptedKeysAsync(TestContext.Current.CancellationToken));
+                AssertAuthenticationRowCounts(connection, 1);
                 XElement key = Assert.Single(
                     repository.GetAllElements(),
                     element => element.Name.LocalName == "key");
@@ -204,6 +213,44 @@ public class XenonAuthenticationPersistenceTests
         finally
         {
             Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    /// <summary>Seeds opaque rows in the current and legacy stores without generating a Data Protection key.</summary>
+    private static void SeedAuthenticationRows(SqliteConnection connection)
+    {
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = """
+            INSERT INTO idunno_bluesky_identities (Did, Identity, ExpiresAtUtcTicks)
+                VALUES ('did:plc:persistence', X'01', 3155378975999999999);
+            INSERT INTO idunno_bluesky_refresh_locks (Did, LockToken, ExpiresAtUtcTicks)
+                VALUES ('did:plc:persistence', 'legacy-lock', 3155378975999999999);
+            INSERT INTO idunno_bluesky_sign_in_records (RecordKey, Identity, Revision, ExpiresAtUtcTicks)
+                VALUES ('00000000000000000000000000000001', X'01', 1, 3155378975999999999);
+            INSERT INTO idunno_bluesky_record_refresh_locks (RecordKey, LockToken, ExpiresAtUtcTicks)
+                VALUES ('00000000000000000000000000000001', 'current-lock', 3155378975999999999);
+            INSERT INTO idunno_bluesky_correlation_states (CorrelationId, State, ExpiresAtUtcTicks)
+                VALUES (X'00000000000000000000000000000001', 'state', 3155378975999999999);
+            """;
+        Assert.Equal(5, command.ExecuteNonQuery());
+    }
+
+    /// <summary>Checks each authentication table independently so a missed deletion identifies the affected table.</summary>
+    private static void AssertAuthenticationRowCounts(SqliteConnection connection, long expected)
+    {
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT 'idunno_bluesky_identities', COUNT(*) FROM idunno_bluesky_identities
+            UNION ALL SELECT 'idunno_bluesky_refresh_locks', COUNT(*) FROM idunno_bluesky_refresh_locks
+            UNION ALL SELECT 'idunno_bluesky_sign_in_records', COUNT(*) FROM idunno_bluesky_sign_in_records
+            UNION ALL SELECT 'idunno_bluesky_record_refresh_locks', COUNT(*) FROM idunno_bluesky_record_refresh_locks
+            UNION ALL SELECT 'idunno_bluesky_correlation_states', COUNT(*) FROM idunno_bluesky_correlation_states
+            """;
+        using SqliteDataReader reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            long actual = reader.GetInt64(1);
+            Assert.True(actual == expected, $"{reader.GetString(0)}: expected {expected} rows, found {actual}.");
         }
     }
 
