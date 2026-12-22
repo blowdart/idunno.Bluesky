@@ -155,6 +155,7 @@ provider, or a host-owned configuration file:
 | `Labeler:TrustedProxies` | Optional array of exact proxy IP addresses trusted to forward client IP and HTTPS scheme |
 | `Labeler:TrustedNetworks` | Optional array of IPv4 or IPv6 CIDR networks trusted to forward client IP and HTTPS scheme |
 | `Labeler:ForwardLimit` | Positive maximum forwarding hops; defaults to `1` when trusted proxies or networks are configured |
+| `Labeler:RequireForwardedHeaderSymmetry` | Requires equal `X-Forwarded-For` and `X-Forwarded-Proto` value counts; defaults to `true`. Set to `false` only for a trusted proxy that emits asymmetric headers. Disabling it without trusted proxies or networks fails startup |
 
 The host also configures a protected local endpoint. Its default is the Windows named pipe
 `idunno-labeler-admin` or the Linux Unix socket `/run/labeler/admin.sock`. The socket and
@@ -215,6 +216,32 @@ are processed when both trusted-proxy settings are empty; arbitrary client addre
 Without a TLS-terminating proxy, configure Kestrel HTTPS directly. Do not enable the
 ASP.NET Core environment shortcut that trusts all forwarded headers.
 
+The standalone host requires equal forwarded-value counts by default. ASP.NET Core performs this
+symmetry check before applying `ForwardLimit`, so reducing the limit does not resolve a mismatch.
+If a trusted proxy emits different counts, set `Labeler:RequireForwardedHeaderSymmetry` to `false`
+only after verifying and restricting the immediate peer. The setting defaults to `true`, disabling
+it without `TrustedProxies` or `TrustedNetworks` fails startup, and the host logs a warning when it
+is disabled. With symmetry disabled, a trusted proxy can supply independently shaped headers; the
+trust boundary remains the configured peer/network and the forwarding limit.
+
+For DigitalOcean App Platform deployments where the observed immediate peer is in
+`100.127.0.0/16`, use the actual trusted network and start with `ForwardLimit=1`:
+
+```text
+Labeler__TrustedNetworks__0=100.127.0.0/16
+Labeler__ForwardLimit=1
+Labeler__RequireForwardedHeaderSymmetry=false
+```
+
+With Cloudflare in front of App Platform, this applies the HTTPS scheme and leaves the remote
+address at the Cloudflare edge. Admission limits and audit records are consequently coarse: clients
+sharing an edge address can share limits. Prefer this over treating every request as one of the
+small number of App Platform ingress addresses. If the real client address is required, setting
+`ForwardLimit=2` also requires trusting Cloudflare's published address ranges. Those ranges are
+shared across Cloudflare customers (including Workers), are not a fully trusted client identity,
+and change over time; they must be maintained. Restrict direct access to the host to the configured
+trusted network in either setup.
+
 To verify the proxy configuration, sign in to Xenon as a team member and browse directly to
 `/Xenon/ForwardedHeaders`; the page is not linked from the menu. It compares the scheme,
 remote IP and selected proxy headers received by the host before forwarding with their
@@ -223,6 +250,11 @@ headers are `X-Forwarded-For`, `X-Forwarded-Proto`,
 `X-Original-For`, `X-Original-Proto`, `CF-Connecting-IP`, `X-Azure-ClientIP`,
 `X-Azure-SocketIP`, `X-Azure-Ref`, `X-Azure-RequestChain` and `X-Azure-FDID`.
 Capture occurs only for GET requests to this page and lasts for that request.
+When the received `X-Forwarded-For` and `X-Forwarded-Proto` value counts differ, the page displays
+their counts and points to `Labeler:RequireForwardedHeaderSymmetry`. The
+`Parameter count mismatch between X-Forwarded-For and X-Forwarded-Proto` middleware log indicates
+that forwarding was skipped because of this symmetry check; compare the received values with the
+trusted proxy chain before disabling it.
 
 Headers beginning with `CF-` are Cloudflare-specific. `CF-Connecting-IP` is shown for
 diagnostics only and does not configure forwarding.

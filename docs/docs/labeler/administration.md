@@ -470,6 +470,9 @@ Restrict direct network access to the application so clients cannot bypass the t
 Configure each trusted proxy to discard untrusted incoming forwarding headers and emit accurate
 address/protocol pairs. See
 [Configure ASP.NET Core to work with proxy servers and load balancers](https://learn.microsoft.com/aspnet/core/host-and-deploy/proxy-load-balancer).
+The standalone host also requires matching forwarded-header value counts by default. If a trusted
+proxy emits asymmetric values, see the [deployment guidance](deployment.md#native-oauth-and-tls-forwarding)
+for the opt-out setting and its security implications.
 
 Set `LabelerAdministration:RemoteMode` to `Disabled` in the standalone host to keep remote routes unavailable while
 leaving a configured local pipe/socket available. The effective default is disabled.

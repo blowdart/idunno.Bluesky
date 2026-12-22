@@ -550,6 +550,78 @@ public class StandaloneHostTests
     }
 
     [Theory]
+    [InlineData(null, 1, "127.0.0.0/8", null, "http|127.0.0.1")]
+    [InlineData(false, 1, "127.0.0.0/8", null, "https|198.51.100.1")]
+    [InlineData(false, 2, "127.0.0.0/8", "198.51.100.0/24", "https|203.0.113.5")]
+    [InlineData(false, 1, "192.0.2.0/24", null, "http|127.0.0.1")]
+    public async Task ForwardedHeaderSymmetryControlsAsymmetricProxyChains(
+        bool? requireHeaderSymmetry,
+        int forwardLimit,
+        string trustedPeerNetwork,
+        string? trustedEdgeNetwork,
+        string expected)
+    {
+        CancellationToken token = TestContext.Current.CancellationToken;
+        WebApplicationBuilder builder = WebApplication.CreateBuilder();
+        builder.Logging.ClearProviders();
+        builder.WebHost.ConfigureKestrel(server => server.Listen(IPAddress.Loopback, 0));
+        builder.Configuration["Labeler:TrustedNetworks:0"] = trustedPeerNetwork;
+        builder.Configuration["Labeler:ForwardLimit"] = forwardLimit.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        if (requireHeaderSymmetry is bool value)
+        {
+            builder.Configuration["Labeler:RequireForwardedHeaderSymmetry"] = value.ToString();
+        }
+
+        if (trustedEdgeNetwork is not null)
+        {
+            builder.Configuration["Labeler:TrustedNetworks:1"] = trustedEdgeNetwork;
+        }
+
+        await using WebApplication app = builder.Build();
+        HostProgram.ConfigureForwardedHeaders(app);
+        app.MapGet("/forwarded", (HttpContext context) =>
+            $"{context.Request.Scheme}|{context.Connection.RemoteIpAddress}");
+        await app.StartAsync(token);
+        Uri address = new(app.Services.GetRequiredService<IServer>()
+            .Features.Get<IServerAddressesFeature>()!.Addresses.Single());
+        using HttpClient client = new() { BaseAddress = address };
+        using HttpRequestMessage request = new(HttpMethod.Get, "/forwarded");
+        request.Headers.Add("X-Forwarded-For", "203.0.113.5, 198.51.100.1");
+        request.Headers.Add("X-Forwarded-Proto", "https");
+        using HttpResponseMessage response = await client.SendAsync(request, token);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(expected, await response.Content.ReadAsStringAsync(token));
+        await app.StopAsync(token);
+    }
+
+    [Fact]
+    public async Task ForwardedHeaderSymmetryCannotBeDisabledWithoutTrustedPeers()
+    {
+        WebApplicationBuilder builder = WebApplication.CreateBuilder();
+        builder.Configuration["Labeler:RequireForwardedHeaderSymmetry"] = "false";
+        await using WebApplication app = builder.Build();
+
+        InvalidOperationException exception = Assert.Throws<InvalidOperationException>(
+            () => HostProgram.ConfigureForwardedHeaders(app));
+
+        Assert.Contains("trusted proxies or networks", exception.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ForwardedHeaderSymmetryRejectsInvalidConfiguration()
+    {
+        WebApplicationBuilder builder = WebApplication.CreateBuilder();
+        builder.Configuration["Labeler:RequireForwardedHeaderSymmetry"] = "sometimes";
+        await using WebApplication app = builder.Build();
+
+        InvalidOperationException exception = Assert.Throws<InvalidOperationException>(
+            () => HostProgram.ConfigureForwardedHeaders(app));
+
+        Assert.Contains("must be 'true' or 'false'", exception.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
     [InlineData("/Xenon/ForwardedHeaders", "GET", true)]
     [InlineData("/XENON/FORWARDEDHEADERS/", "GET", true)]
     [InlineData("/prefix/Xenon/ForwardedHeaders", "GET", true)]
