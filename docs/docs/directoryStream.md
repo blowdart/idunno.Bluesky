@@ -44,14 +44,14 @@ Inspect `PlcDirectoryStreamConnectionException.CloseReason` for a server-reporte
 ```csharp
 switch (operation.Operation)
 {
-    case Update update:
-        Console.WriteLine($"{operation.Did} now known as {string.Join(", ", update.AlsoKnownAs)}");
+    case Update:
+        Console.WriteLine($"{operation.Sequence}: DID updated");
         break;
     case Tombstone:
-        Console.WriteLine($"{operation.Did} was tombstoned");
+        Console.WriteLine($"{operation.Sequence}: DID tombstoned");
         break;
-    case UnknownOperation unknown:
-        Console.WriteLine($"Unrecognized {unknown.Type}: {unknown.RawJson}");
+    default:
+        Console.WriteLine($"{operation.Sequence}: operation received");
         break;
 }
 ```

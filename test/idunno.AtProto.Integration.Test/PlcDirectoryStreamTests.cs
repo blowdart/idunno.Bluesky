@@ -105,6 +105,33 @@ public class PlcDirectoryStreamTests
     }
 
     [Fact]
+    public async Task StreamStopsAfterExhaustingPositiveReconnectBudgetWithoutYieldingOperations()
+    {
+        TimeSpan reconnectDelay = TimeSpan.FromSeconds(1);
+        TimerTrackingTimeProvider clock = new(reconnectDelay);
+        using CancellationTokenSource watchdog = new(TimeSpan.FromSeconds(30));
+        using TestFirehoseServer server = new();
+        server.Start(async (socket, _, token) =>
+            await socket.CloseAsync(WebSocketCloseStatus.PolicyViolation, "ConsumerTooSlow", token));
+
+        PlcDirectoryStream stream = CreateStream(server, clock);
+        await using IAsyncEnumerator<DirectoryOperation> reader = stream.StreamAsync(
+            cursor: 40,
+            maximumReconnectAttempts: 1,
+            cancellationToken: TestContext.Current.CancellationToken).GetAsyncEnumerator(watchdog.Token);
+        Task<bool> next = reader.MoveNextAsync().AsTask();
+
+        await clock.WaitForTimerAsync(watchdog.Token);
+        clock.Advance(reconnectDelay);
+
+        PlcDirectoryStreamConnectionException exception = await Assert.ThrowsAsync<PlcDirectoryStreamConnectionException>(
+            () => next.WaitAsync(watchdog.Token));
+
+        Assert.Equal("ConsumerTooSlow", exception.CloseReason);
+        Assert.Equal(["?cursor=40", "?cursor=40"], server.Connections.Select(connection => connection.Query));
+    }
+
+    [Fact]
     public async Task StreamReconnectsAfterReceiveTimeoutFromLastSequence()
     {
         TimeSpan receiveTimeout = TimeSpan.FromSeconds(10);
