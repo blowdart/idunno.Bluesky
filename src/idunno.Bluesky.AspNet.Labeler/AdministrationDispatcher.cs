@@ -791,7 +791,8 @@ internal sealed partial class AdministrationDispatcher(
             Value: target.Value,
             LabelSequence: target.LabelSequence,
             Changed: target.Changed,
-            Requested: target.Requested);
+            Requested: target.Requested,
+            Succeeded: target.EventSucceeded);
 
     /// <summary>Surfaces only classified operational errors at the transport boundary.</summary>
     private static AdministrationResponse Failure(LabelServiceError error) =>
@@ -829,7 +830,6 @@ internal sealed record AdministrationCommand(
 {
     internal const int MaximumAuditPageSize = 16;
     internal const int MaximumAuditTargetPageSize = 250;
-    internal const int DefaultAuditTargetPageSize = 100;
 
     /// <summary>Rejects JSON nulls explicitly on every supported target framework.</summary>
     internal void Validate()
@@ -933,7 +933,8 @@ internal sealed record AdministrationAuditTargetView(
     string? Value,
     long? LabelSequence,
     bool Changed,
-    bool Requested);
+    bool Requested,
+    bool Succeeded);
 /// <summary>Contains authorized publication and lifecycle checkpoints.</summary>
 internal sealed record AdministrationPublicationView(
     Guid StreamId,

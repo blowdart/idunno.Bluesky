@@ -630,7 +630,6 @@ public static class LabelerAdministrationExtensions
                 throw new JsonException("The query parameters are invalid.");
             }
 
-            int defaultLimit = method == "getAuditTargets" ? AdministrationCommand.DefaultAuditTargetPageSize : AdministrationCommand.MaximumAuditPageSize;
             command = new(
                 Method: method,
                 OperationId: context.Request.Query["operationId"].ToString(),
@@ -638,7 +637,7 @@ public static class LabelerAdministrationExtensions
                 Target: context.Request.Query["target"].ToString(),
                 Cid: context.Request.Query.ContainsKey("cid") ? context.Request.Query["cid"].ToString() : null,
                 AfterSequence: context.Request.Query.ContainsKey("afterSequence") ? long.Parse(context.Request.Query["afterSequence"].ToString(), System.Globalization.CultureInfo.InvariantCulture) : 0,
-                Limit: context.Request.Query.ContainsKey("limit") ? int.Parse(context.Request.Query["limit"].ToString(), System.Globalization.CultureInfo.InvariantCulture) : defaultLimit,
+                Limit: context.Request.Query.ContainsKey("limit") ? int.Parse(context.Request.Query["limit"].ToString(), System.Globalization.CultureInfo.InvariantCulture)                 : AdministrationCommand.MaximumAuditPageSize,
                 AuditSequence: context.Request.Query.ContainsKey("sequence") ? long.Parse(context.Request.Query["sequence"].ToString(), System.Globalization.CultureInfo.InvariantCulture) : null,
                 AfterOrdinal: context.Request.Query.ContainsKey("afterOrdinal") ? int.Parse(context.Request.Query["afterOrdinal"].ToString(), System.Globalization.CultureInfo.InvariantCulture) : 0);
         }

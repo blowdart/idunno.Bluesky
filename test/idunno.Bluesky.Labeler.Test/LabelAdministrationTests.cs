@@ -1114,6 +1114,10 @@ public abstract class LabelAdministrationTests : LabelAdministrationTestBase
         Assert.False((await service.ExecuteAsync(
             LabelOperationRequest.Issue("denied", LabelTarget.Account(account), "spam", new(member.Actor, "Denied after suspension.")),
             token)).Succeeded);
+        const string deniedHandle = "denied-subject.example";
+        Assert.False((await service.ExecuteAsync(
+            LabelOperationRequest.Issue("denied-handle", LabelTarget.Account(new Handle(deniedHandle)), "spam", new(member.Actor, "Denied handle.")),
+            token)).Succeeded);
 
         IReadOnlyList<LabelAdministrationReceipt> audit = (await store.GetAdministrationAuditAsync(
             administrator, cancellationToken: token)).Result!;
@@ -1133,9 +1137,11 @@ public abstract class LabelAdministrationTests : LabelAdministrationTestBase
         LabelAdministrationReceipt nothing = Decision("withdraw-nothing");
         Assert.Equal(("Negate", otherPost.ToString(), (bool?)false, (long?)null),
             (nothing.Action, nothing.Target, nothing.Changed, nothing.LabelSequence));
-        LabelAdministrationReceipt denied = Assert.Single(audit, entry => !entry.Succeeded && entry.Target is not null);
+        LabelAdministrationReceipt denied = Assert.Single(audit, entry => !entry.Succeeded && entry.Target == account.Value);
         Assert.Equal(("Moderate", account.Value, true, "spam", (bool?)null),
             (denied.Action, denied.Target, denied.TargetRequested, denied.LabelValue, denied.Changed));
+        LabelAdministrationReceipt deniedByHandle = Assert.Single(audit, entry => !entry.Succeeded && entry.Target == deniedHandle);
+        Assert.True(deniedByHandle.TargetRequested);
         Assert.All(audit.Where(entry => entry.Succeeded && entry.Action is "Moderate"), entry => Assert.Null(entry.Target));
 
         ILabelTableStore tables = (ILabelTableStore)fixture.NewStore();
@@ -1149,7 +1155,11 @@ public abstract class LabelAdministrationTests : LabelAdministrationTestBase
             (defaults with { AuditTarget = post.ToString(), AuditIncludeRecords = true }, [pinned.Sequence]),
             (defaults with { AuditTarget = "did:plc:unknown' OR 1=1 --", AuditIncludeRecords = true }, []),
             (defaults with { AuditUnchanged = true }, [matched.Sequence]),
-            (defaults with { AuditUnchanged = true, AuditTarget = post.ToString() }, [])
+            (defaults with { AuditUnchanged = true, AuditTarget = post.ToString() }, []),
+            (defaults with { AuditRequestedTarget = deniedHandle }, [deniedByHandle.Sequence]),
+            (defaults with { AuditRequestedTarget = account.Value }, [denied.Sequence]),
+            (defaults with { AuditTarget = account.Value, AuditRequestedTarget = deniedHandle },
+                [created.Sequence, matched.Sequence, denied.Sequence, deniedByHandle.Sequence])
         })
         {
             LabelServiceResult<LabelTablePage> result = await tables.ReadTableAsync(administrator, query, token);
@@ -1167,6 +1177,9 @@ public abstract class LabelAdministrationTests : LabelAdministrationTestBase
         Assert.Equal(post.Authority.ToString(),
             Assert.Single((await targets.ReadAuditTargetsAsync(administrator, pinned.Sequence, 0, 10, token)).Result!).Repository);
         Assert.Empty((await targets.ReadAuditTargetsAsync(administrator, matched.Sequence, 1, 10, token)).Result!);
+        LabelAuditTarget deniedTarget = Assert.Single((await targets.ReadAuditTargetsAsync(administrator, denied.Sequence, 0, 10, token)).Result!);
+        Assert.False(deniedTarget.EventSucceeded);
+        Assert.Throws<ArgumentException>(() => (defaults with { AuditRequestedTarget = string.Empty }).Validate());
         LabelServiceResult<IReadOnlyList<LabelAuditTarget>> missing = await targets.ReadAuditTargetsAsync(administrator, 100_000, 0, 10, token);
         Assert.Equal(LabelServiceErrorCode.OperationNotFound, missing.Error!.Code);
         Assert.False((await targets.ReadAuditTargetsAsync(member, matched.Sequence, 0, 10, token)).Succeeded);

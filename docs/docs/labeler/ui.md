@@ -667,7 +667,10 @@ Policy withdrawal and retirement batches show how many labels they recorded and
 link to a page listing each one. Label events recorded before the upgrade
 that added targets show **Not recorded**; they are not backfilled.
 
-Filter by **Target** with an account DID or handle, or a record `at://` URI. An
+Filter by **Target** with an account DID or handle, or a record `at://` URI. A
+handle is resolved to its DID, and the filter also matches denied requests that
+recorded the handle itself because they were denied before it was resolved. If the
+handle can't be verified, only those denied requests are shown. An
 account target matches only labels on the account itself unless you select
 **Include labels on this account's posts and other records**, which also matches labels on its posts and
 other records. The **Matched an existing label (no change)** outcome finds

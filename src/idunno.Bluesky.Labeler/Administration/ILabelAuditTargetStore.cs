@@ -62,6 +62,11 @@ internal sealed record LabelAuditTarget(
     /// <value>The ordinal, or zero before the target has been recorded.</value>
     public int Ordinal { get; init; }
 
+    /// <summary>Gets whether the audit event that recorded this target succeeded.</summary>
+    /// <value><see langword="true"/> when the event succeeded, including before it has been recorded; otherwise, <see langword="false"/>.</value>
+    /// <remarks><para>A request denied after its target was resolved records <see cref="Requested"/> as <see langword="false"/>, so only the event outcome identifies the denial.</para></remarks>
+    public bool EventSucceeded { get; init; } = true;
+
     /// <summary>Creates an audit target from a label target.</summary>
     /// <param name="target">The resolved or requested label target.</param>
     /// <param name="value">The label value, or <see langword="null"/> when none applies.</param>

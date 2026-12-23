@@ -156,7 +156,8 @@ internal sealed record LabelTableQuery(
     LabelCaseWorkflow? Workflow = null,
     string? AuditTarget = null,
     bool AuditIncludeRecords = false,
-    bool AuditUnchanged = false)
+    bool AuditUnchanged = false,
+    string? AuditRequestedTarget = null)
 {
     internal const int PageSize = 16;
 
@@ -182,7 +183,8 @@ internal sealed record LabelTableQuery(
             Workflow is { } workflow && workflow is not (LabelCaseWorkflow.Unresolved or LabelCaseWorkflow.InReview or LabelCaseWorkflow.Escalated or LabelCaseWorkflow.Resolved or LabelCaseWorkflow.All) ||
             AuditActor is { Length: > 2048 } ||
             AuditTarget is { Length: 0 or > MaximumAuditTargetLength } ||
-            AuditIncludeRecords && AuditTarget is null ||
+            AuditRequestedTarget is { Length: 0 or > MaximumAuditTargetLength } ||
+            AuditIncludeRecords && AuditTarget is null && AuditRequestedTarget is null ||
             AuditUnchanged && AuditSucceeded is not null ||
             TeamMember is not null && !idunno.AtProto.Did.TryParse(TeamMember, out _) ||
             AuditAfterSequence < 0 || AuditThroughSequence is < 0 ||

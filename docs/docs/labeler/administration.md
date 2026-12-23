@@ -662,8 +662,9 @@ outcome fields. Policy withdrawal and retirement batches, which withdraw many la
 event, report `targetCount`, `firstLabelSequence` and `lastLabelSequence` rather than a
 single target. Page through every label a batch recorded with `getAuditTargets`, which takes
 the event's `sequence`, an exclusive `afterOrdinal` (default 0) and `limit` (1-250, default
-100), and returns `auditTargets` with each `ordinal`, `target`, `repository`, `cid`, `value`,
-`labelSequence`, `changed` and `requested`. A missing event returns `OperationNotFound`.
+16 like other paged methods), and returns `auditTargets` with each `ordinal`, `target`, `repository`, `cid`, `value`,
+`labelSequence`, `changed`, `requested` and the event's `succeeded`. A target recorded by a
+denied request has `succeeded: false`, whether or not its target was resolved. A missing event returns `OperationNotFound`.
 Events recorded before upgrading to storage schema version 20 have no recorded targets;
 they are not backfilled, and their fields are omitted.
 Responses contain `succeeded`, classified `error`/`message`, and the applicable bounded result.

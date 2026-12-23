@@ -3,6 +3,7 @@
 
 using System.Text.Json;
 
+using idunno.AtProto;
 using idunno.Bluesky.Labeler.Administration;
 
 using Microsoft.AspNetCore.Mvc;
@@ -55,6 +56,7 @@ public sealed class IndexModel : PageModel
 
         if (Table.Query.AuditTarget is { } target && AuditTargetHandle(target) is { } handle)
         {
+            string? requested = RequestedTargetText(target);
             AdministrationResponse resolved = await HttpContext.RequestServices.GetRequiredService<LabelerUiAdministration>()
                 .ResolveTableIdentityAsync(
                     principal: User,
@@ -63,18 +65,38 @@ public sealed class IndexModel : PageModel
                     token: HttpContext.RequestAborted).ConfigureAwait(false);
             if (!resolved.Succeeded || resolved.Target is null)
             {
-                ViewData["Error"] = resolved.Message ?? "The account for that handle could not be found.";
-                return;
-            }
+                if (requested is null)
+                {
+                    ViewData["Error"] = resolved.Message ?? "The account for that handle could not be found.";
+                    return;
+                }
 
-            string did = resolved.Target;
-            string resolvedTarget = target.StartsWith(AtUriScheme, StringComparison.Ordinal)
-                ? AtUriScheme + did + target[(AtUriScheme.Length + handle.Length)..]
-                : did;
-            Table = new(Table.Query with { AuditTarget = resolvedTarget }, Request);
+                ViewData["TargetNotice"] = "That handle could not be verified, so only denied requests that used it are shown.";
+                Table = new(Table.Query with { AuditTarget = null, AuditRequestedTarget = requested }, Request);
+            }
+            else
+            {
+                string did = resolved.Target;
+                string resolvedTarget = target.StartsWith(AtUriScheme, StringComparison.Ordinal)
+                    ? AtUriScheme + did + target[(AtUriScheme.Length + handle.Length)..]
+                    : did;
+                Table = new(Table.Query with { AuditTarget = resolvedTarget, AuditRequestedTarget = requested }, Request);
+            }
         }
 
         Data = await UiPageHelpers.ReadTableAsync(this, Table).ConfigureAwait(false);
+    }
+
+    /// <summary>Formats a handle-based target filter the way a denied request records its unresolved target.</summary>
+    /// <returns>The recorded form, or <see langword="null"/> when the filter is not a valid account or record identifier.</returns>
+    private static string? RequestedTargetText(string target)
+    {
+        if (target.StartsWith(AtUriScheme, StringComparison.Ordinal))
+        {
+            return AtUri.TryParse(target, out AtUri? uri) ? uri.ToString() : null;
+        }
+
+        return AtIdentifier.TryParse(target.TrimStart('@'), out AtIdentifier? identifier) ? identifier.Value : null;
     }
 
     /// <summary>Gets the handle in a target filter, because targets are recorded with DIDs and never with handles.</summary>

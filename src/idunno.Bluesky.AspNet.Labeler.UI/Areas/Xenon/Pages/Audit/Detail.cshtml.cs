@@ -12,7 +12,7 @@ namespace idunno.Bluesky.AspNet.Labeler.UI.Areas.Xenon.Pages.Audit;
 public sealed class DetailModel : PageModel
 {
     /// <summary>Gets the number of targets shown on each page.</summary>
-    internal const int PageSize = AdministrationCommand.DefaultAuditTargetPageSize;
+    internal const int PageSize = 100;
 
     /// <summary>Gets or sets the audit event whose targets are shown.</summary>
     [BindProperty(SupportsGet = true)]
@@ -42,13 +42,15 @@ public sealed class DetailModel : PageModel
             command: new AdministrationCommand(
                 Method: "getAuditTargets",
                 Reason: "Xenon audit event inspection.",
-                Limit: PageSize,
+                Limit: PageSize + 1,
                 AuditSequence: Sequence,
                 AfterOrdinal: After)).ConfigureAwait(false);
-        Data = UiPageHelpers.ToElement(response);
-        if (response.AuditTargets is { Length: PageSize } targets)
+        if (response.AuditTargets is { Length: > PageSize } targets)
         {
-            NextAfter = targets[^1].Ordinal;
+            response = response with { AuditTargets = targets[..PageSize] };
+            NextAfter = targets[PageSize - 1].Ordinal;
         }
+
+        Data = UiPageHelpers.ToElement(response);
     }
 }

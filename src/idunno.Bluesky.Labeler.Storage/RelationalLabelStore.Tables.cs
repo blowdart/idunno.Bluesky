@@ -286,7 +286,7 @@ internal abstract partial class RelationalLabelStore
                     operationId: "audit-export/" + Guid.NewGuid().ToString("N"),
                     action: "audit-export-started",
                     reason: string.Create(CultureInfo.InvariantCulture,
-                        $"JSON download started; completion is not confirmed. Through sequence: {cutoff}; actor: {query.AuditActor ?? "(all)"}; succeeded: {query.AuditSucceeded?.ToString() ?? "(all)"}; unchanged only: {query.AuditUnchanged}; target: {query.AuditTarget ?? "(all)"}; include account records: {query.AuditIncludeRecords}; from UTC: {query.AuditFrom?.ToUniversalTime():O}; to UTC: {query.AuditTo?.ToUniversalTime():O}."),
+                        $"JSON download started; completion is not confirmed. Through sequence: {cutoff}; actor: {query.AuditActor ?? "(all)"}; succeeded: {query.AuditSucceeded?.ToString() ?? "(all)"}; unchanged only: {query.AuditUnchanged}; target: {query.AuditTarget ?? "(all)"}; requested target: {query.AuditRequestedTarget ?? "(none)"}; include account records: {query.AuditIncludeRecords}; from UTC: {query.AuditFrom?.ToUniversalTime():O}; to UTC: {query.AuditTo?.ToUniversalTime():O}."),
                     succeeded: true,
                     token: cancellationToken).ConfigureAwait(false);
                 return LabelServiceResult<LabelAdministrationReceipt>.Success(receipt);
@@ -342,7 +342,9 @@ internal abstract partial class RelationalLabelStore
                     ("@auditFrom", AuditLowerBound(query.AuditFrom)),
                     ("@auditTo", query.AuditTo?.ToUnixTimeMilliseconds()),
                     ("@auditTarget", query.AuditTarget),
-                    ("@auditTargetHash", AuditTargetFilterHash(query)),
+                    ("@auditTargetHash", AuditTargetFilterHash(query.AuditTarget)),
+                    ("@auditRequested", query.AuditRequestedTarget),
+                    ("@auditRequestedHash", AuditTargetFilterHash(query.AuditRequestedTarget)),
                     ("@auditAfter", query.AuditAfterSequence),
                     ("@auditThrough", query.AuditThroughSequence),
                     ("@limit", LabelTableQuery.PageSize));
@@ -454,7 +456,9 @@ internal abstract partial class RelationalLabelStore
                     ("@auditFrom", AuditLowerBound(query.AuditFrom)),
                     ("@auditTo", query.AuditTo?.ToUnixTimeMilliseconds()),
                     ("@auditTarget", query.AuditTarget),
-                    ("@auditTargetHash", AuditTargetFilterHash(query)),
+                    ("@auditTargetHash", AuditTargetFilterHash(query.AuditTarget)),
+                    ("@auditRequested", query.AuditRequestedTarget),
+                    ("@auditRequestedHash", AuditTargetFilterHash(query.AuditRequestedTarget)),
                     ("@status", query.AppealStatus is { } status ? (int)status : null)).ConfigureAwait(false);
                 long total = Convert.ToInt64(count, CultureInfo.InvariantCulture);
                 long current = ClampTablePage(query.Page, total);
@@ -514,7 +518,9 @@ internal abstract partial class RelationalLabelStore
                     ("@auditFrom", AuditLowerBound(query.AuditFrom)),
                     ("@auditTo", query.AuditTo?.ToUnixTimeMilliseconds()),
                     ("@auditTarget", query.AuditTarget),
-                    ("@auditTargetHash", AuditTargetFilterHash(query)),
+                    ("@auditTargetHash", AuditTargetFilterHash(query.AuditTarget)),
+                    ("@auditRequested", query.AuditRequestedTarget),
+                    ("@auditRequestedHash", AuditTargetFilterHash(query.AuditRequestedTarget)),
                     ("@status", query.AppealStatus is { } selected ? (int)selected : null),
                     ("@limit", LabelTableQuery.PageSize),
                     ("@offset", (current - 1) * LabelTableQuery.PageSize));
@@ -717,11 +723,9 @@ internal abstract partial class RelationalLabelStore
             {
                 filters.Add($"{milliseconds}<=@auditTo");
             }
-            if (query.AuditTarget is not null)
+            if (query.AuditTarget is not null || query.AuditRequestedTarget is not null)
             {
-                filters.Add(AuditTargetsByRepository(query)
-                    ? "EXISTS(SELECT 1 FROM label_audit_targets x WHERE x.audit_seq=q.seq AND x.repository_hash=@auditTargetHash AND x.repository=@auditTarget)"
-                    : "EXISTS(SELECT 1 FROM label_audit_targets x WHERE x.audit_seq=q.seq AND x.target_hash=@auditTargetHash AND x.target=@auditTarget)");
+                filters.Add(AuditTargetFilter(query));
             }
             if (query.AuditUnchanged)
             {

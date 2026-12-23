@@ -30,6 +30,10 @@
     <input id="target" name="Target" value="@Request.Query["Target"]" maxlength="8192" placeholder="DID, handle or at:// URI" aria-describedby="audit-target-help" />
     <label><input type="checkbox" name="IncludeRecords" value="true" checked="@(Request.Query["IncludeRecords"] == "true")" /> Include labels on this account's posts and other records</label>
     <p id="audit-target-help" class="muted">Targets are recorded for label changes made after this labeler was upgraded. Earlier events show "Not recorded" and never match a target filter.</p>
+    @if (ViewData["TargetNotice"] is string targetNotice)
+    {
+        <p class="muted" role="status">@targetNotice</p>
+    }
     <label for="outcome">Outcome</label>
     <select id="outcome" name="Outcome">
         <option value="">All</option>

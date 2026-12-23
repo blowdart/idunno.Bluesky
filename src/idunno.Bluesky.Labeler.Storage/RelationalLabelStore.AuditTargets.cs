@@ -20,12 +20,34 @@ internal abstract partial class RelationalLabelStore
 
     /// <summary>Determines whether a target filter matches every label in an account's repository rather than one exact target.</summary>
     /// <remarks><para>A record URI already identifies one record, so including records only widens account (DID or handle) filters.</para></remarks>
-    private static bool AuditTargetsByRepository(LabelTableQuery query) =>
-        query.AuditIncludeRecords && query.AuditTarget?.StartsWith("at://", StringComparison.Ordinal) == false;
+    private static bool AuditTargetsByRepository(LabelTableQuery query, string target) =>
+        query.AuditIncludeRecords && !target.StartsWith("at://", StringComparison.Ordinal);
 
-    /// <summary>Gets the hash bound alongside a target filter, or <see langword="null"/> when no target filter applies.</summary>
-    private static byte[]? AuditTargetFilterHash(LabelTableQuery query) =>
-        query.AuditTarget is null ? null : AuditTargetHash(query.AuditTarget);
+    /// <summary>Gets the hash bound alongside a target filter value, or <see langword="null"/> when that filter does not apply.</summary>
+    private static byte[]? AuditTargetFilterHash(string? target) =>
+        target is null ? null : AuditTargetHash(target);
+
+    /// <summary>Builds the target filter, matching resolved targets and, separately, the unresolved input that denied requests recorded.</summary>
+    /// <remarks><para>A denied request can record a handle that was never resolved, so filtering only by the resolved DID would hide it.</para></remarks>
+    private static string AuditTargetFilter(LabelTableQuery query)
+    {
+        List<string> matches = [];
+        if (query.AuditTarget is { } target)
+        {
+            matches.Add(AuditTargetsByRepository(query, target)
+                ? "x.repository_hash=@auditTargetHash AND x.repository=@auditTarget"
+                : "x.target_hash=@auditTargetHash AND x.target=@auditTarget");
+        }
+
+        if (query.AuditRequestedTarget is { } requested)
+        {
+            matches.Add(AuditTargetsByRepository(query, requested)
+                ? "x.requested=1 AND x.repository_hash=@auditRequestedHash AND x.repository=@auditRequested"
+                : "x.requested=1 AND x.target_hash=@auditRequestedHash AND x.target=@auditRequested");
+        }
+
+        return $"EXISTS(SELECT 1 FROM label_audit_targets x WHERE x.audit_seq=q.seq AND (({string.Join(") OR (", matches)})))";
+    }
 
     /// <summary>Describes each negation of a signed batch, whose sequences are allocated contiguously after the current stream end.</summary>
     /// <remarks><para>Negations copy the URI, CID and value of the labels they withdraw, so the signed snapshots identify the affected targets.</para></remarks>
@@ -93,8 +115,9 @@ internal abstract partial class RelationalLabelStore
                 DbCommand command = Command(
                     connection: connection,
                     transaction: transaction,
-                    sql: "SELECT ordinal,target,repository,cid,label_value,label_seq,changed,requested FROM label_audit_targets " +
-                        "WHERE audit_seq=@seq AND ordinal>@after ORDER BY ordinal LIMIT @limit",
+                    sql: "SELECT x.ordinal,x.target,x.repository,x.cid,x.label_value,x.label_seq,x.changed,x.requested,COALESCE(q.succeeded,0) " +
+                        "FROM label_audit_targets x LEFT JOIN label_audit_queries q ON q.seq=x.audit_seq " +
+                        "WHERE x.audit_seq=@seq AND x.ordinal>@after ORDER BY x.ordinal LIMIT @limit",
                     ("@seq", auditSequence),
                     ("@after", afterOrdinal),
                     ("@limit", limit));
@@ -113,7 +136,8 @@ internal abstract partial class RelationalLabelStore
                         Changed: Integer(reader.GetValue(6)) == 1,
                         Requested: Integer(reader.GetValue(7)) == 1)
                     {
-                        Ordinal = checked((int)Integer(reader.GetValue(0)))
+                        Ordinal = checked((int)Integer(reader.GetValue(0))),
+                        EventSucceeded = Integer(reader.GetValue(8)) == 1
                     });
                 }
 

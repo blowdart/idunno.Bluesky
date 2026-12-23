@@ -46,7 +46,7 @@
                                 <code>@value.GetString()</code>
                             }
                         </td>
-                        <td>@(requested ? "Denied" : (changed, sequence) switch
+                        <td>@(!target.GetProperty("succeeded").GetBoolean() ? "Denied/failed" : (changed, sequence) switch
                         {
                             (true, { } created) => $"Created label #{created}",
                             (false, { } existing) => $"Matched existing label #{existing} (no change)",
