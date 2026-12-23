@@ -1,6 +1,7 @@
 // Copyright (c) Barry Dorrans. All rights reserved.
 // Licensed under the MIT License.
 
+using System.Globalization;
 using System.Text;
 using System.Text.Json;
 
@@ -43,7 +44,7 @@ internal static class UiPageHelpers
     /// <summary>Excludes inspections whose response may contain an ID belonging to retained state.</summary>
     internal static bool ShouldShowOperationCompletion(string method, string? operationId) =>
         !string.IsNullOrWhiteSpace(operationId) &&
-        method is not ("getTeam" or "getAudit" or "getOperation" or "getPublicationState" or
+        method is not ("getTeam" or "getAudit" or "getAuditTargets" or "getOperation" or "getPublicationState" or
             "getMaintenanceState" or "getRetirementState" or "getCase" or "getCaseActivity" or
             "getCaseLabels" or "getReports" or "getReport" or "getAppeals" or "getAppeal" or
             "getManualLabelChoices" or "searchModeration" or "getPolicy" or "getPolicyHistory" or
@@ -56,6 +57,48 @@ internal static class UiPageHelpers
         return label.Length == 0 ? label : char.ToUpperInvariant(label[0]) + label[1..];
     }
 
+    /// <summary>Describes an audit event's outcome, distinguishing a created label from one that matched an existing label.</summary>
+    /// <param name="entry">One <c>getAudit</c> event.</param>
+    /// <returns>The operator-facing outcome; events recorded before outcomes were tracked show only success or failure.</returns>
+    internal static string FormatAuditOutcome(JsonElement entry)
+    {
+        if (!entry.GetProperty("succeeded").GetBoolean())
+        {
+            return "Denied/failed";
+        }
+
+        long? sequence = OptionalInt64(entry, "labelSequence");
+        if (OptionalInt64(entry, "targetCount") is { } count)
+        {
+            string labels = count == 1 ? "1 label" : string.Create(CultureInfo.InvariantCulture, $"{count} labels");
+            return (OptionalInt64(entry, "firstLabelSequence"), OptionalInt64(entry, "lastLabelSequence")) switch
+            {
+                ({ } first, { } last) when first == last => string.Create(CultureInfo.InvariantCulture, $"Created {labels} (#{first})"),
+                ({ } first, { } last) => string.Create(CultureInfo.InvariantCulture, $"Created {labels} (#{first}–#{last})"),
+                _ => string.Create(CultureInfo.InvariantCulture, $"Recorded {labels}")
+            };
+        }
+
+        return (entry.TryGetProperty("changed", out JsonElement changed) ? changed.ValueKind : JsonValueKind.Undefined, sequence) switch
+        {
+            (JsonValueKind.True, { } created) => string.Create(CultureInfo.InvariantCulture, $"Created label #{created}"),
+            (JsonValueKind.False, { } existing) => string.Create(CultureInfo.InvariantCulture, $"Matched existing label #{existing} (no change)"),
+            (JsonValueKind.False, null) => "No change: nothing to withdraw",
+            _ => "Succeeded"
+        };
+    }
+
+    /// <summary>Reads an optional numeric property that JSON serialization omits when it is null.</summary>
+    private static long? OptionalInt64(JsonElement entry, string name) =>
+        entry.TryGetProperty(name, out JsonElement value) && value.ValueKind == JsonValueKind.Number ? value.GetInt64() : null;
+
+    /// <summary>Identifies label decisions, the actions whose missing target means it was not recorded rather than not applicable.</summary>
+    internal static bool IsLabelAuditAction(string? action) => action is "Issue" or "Negate";
+
+    /// <summary>Abbreviates a record version for display; the full value remains available to the caller.</summary>
+    internal static string ShortCid(string? cid) =>
+        cid is { Length: > 16 } ? cid[..8] + "…" + cid[^6..] : cid ?? string.Empty;
+
     /// <summary>Resolves known action descriptions and separates words in unknown identifiers.</summary>
     private static string AuditActionLabel(string? action) => action switch
     {
@@ -67,6 +110,7 @@ internal static class UiPageHelpers
         "invocation-denied" => "Request denied",
         "audit-export-started" => "Audit download started",
         "audit-read" => "Audit log viewed",
+        "audit-targets-read" => "Audit event labels viewed",
         "team-read" => "Team viewed",
         "set-team-notification-email" => "Policy alert email updated",
         "policy-observation" => "Public policy checked",
@@ -185,7 +229,7 @@ internal static class UiPageHelpers
             foreach (JsonProperty property in element.EnumerateObject())
             {
                 if (property.Value.ValueKind == JsonValueKind.String &&
-                    property.Name is "did" or "assignee" or "actor" or "initiator" or "issuer" or "src" or "uri")
+                    property.Name is "did" or "assignee" or "actor" or "initiator" or "issuer" or "src" or "uri" or "target")
                 {
                     if (new IdentityDisplayModel(property.Value.GetString()).Did is Did did)
                     {

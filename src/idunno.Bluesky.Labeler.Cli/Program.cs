@@ -79,6 +79,7 @@ internal static partial class Program
         root.Subcommands.Add(CreateCountsCommand());
         root.Subcommands.Add(CreateOperationCommand());
         root.Subcommands.Add(CreateAuditCommand());
+        root.Subcommands.Add(CreateAuditTargetsCommand());
         root.Subcommands.Add(CreateIssueCommand(negate: false));
         root.Subcommands.Add(CreateIssueCommand(negate: true));
         root.Subcommands.Add(CreateEnrollCommand("enroll", hidden: true));
@@ -232,6 +233,55 @@ internal static partial class Program
             return await ExecuteAsync(
                 method: "getAudit",
                 request: new(Method: "getAudit", Reason: "Administrative inspection.", AfterSequence: sequence, Limit: pageSize),
+                transport: transport,
+                parseResult: parseResult,
+                cancellationToken: cancellationToken).ConfigureAwait(false);
+        });
+        return command;
+    }
+
+    /// <summary>Creates a command that pages through the labels one audit event recorded.</summary>
+    private static Command CreateAuditTargetsCommand()
+    {
+        Command command = new("audit-targets", "Read the labels an audit event recorded, such as every label a batch withdrew.");
+        TransportOptions transport = AddTransportOptions(command);
+        Option<long> sequence = new("--sequence")
+        {
+            Description = "The audit event number shown by the audit command.",
+            Required = true
+        };
+        Option<int> afterOrdinal = new("--after")
+        {
+            Description = "Read targets after this exclusive position within the event.",
+            DefaultValueFactory = _ => 0
+        };
+        Option<int> limit = new("--limit")
+        {
+            Description = "The page size from 1 through 250.",
+            DefaultValueFactory = _ => 100
+        };
+        command.Options.Add(sequence);
+        command.Options.Add(afterOrdinal);
+        command.Options.Add(limit);
+        command.SetAction(async (parseResult, cancellationToken) =>
+        {
+            long auditSequence = parseResult.GetValue(sequence);
+            int after = parseResult.GetValue(afterOrdinal);
+            int pageSize = parseResult.GetValue(limit);
+            if (auditSequence < 1 || after < 0 || pageSize is < 1 or > 250)
+            {
+                await Console.Error.WriteLineAsync("✖   The audit event number must be positive, --after must be nonnegative and limit must be from 1 through 250.").ConfigureAwait(false);
+                return 2;
+            }
+
+            return await ExecuteAsync(
+                method: "getAuditTargets",
+                request: new(
+                    Method: "getAuditTargets",
+                    Reason: "Administrative inspection.",
+                    Limit: pageSize,
+                    AuditSequence: auditSequence,
+                    AfterOrdinal: after),
                 transport: transport,
                 parseResult: parseResult,
                 cancellationToken: cancellationToken).ConfigureAwait(false);
@@ -1517,7 +1567,9 @@ internal static partial class Program
             operationId: request.OperationId,
             reason: request.Reason,
             afterSequence: request.AfterSequence,
-            limit: request.Limit);
+            limit: request.Limit,
+            auditSequence: request.AuditSequence,
+            afterOrdinal: request.AfterOrdinal);
         using SocketsHttpHandler handler = new() { AllowAutoRedirect = false };
         using HttpClient httpClient = new(handler) { Timeout = s_remoteRequestTimeout };
         await WriteVerboseNoticeAsync("➜   Calling the labeler administration endpoint.").ConfigureAwait(false);
@@ -1924,7 +1976,7 @@ internal static partial class Program
 
     /// <summary>Identifies read-only methods that use the remote administration GET routes.</summary>
     internal static bool IsRemoteGetMethod(string method) =>
-        method is "getTeam" or "getPublicationState" or "getMaintenanceState" or "getRetirementState" or "getAudit" or "getOperation";
+        method is "getTeam" or "getPublicationState" or "getMaintenanceState" or "getRetirementState" or "getAudit" or "getAuditTargets" or "getOperation";
 
     /// <summary>Builds a remote administration URI with the required query for a read method.</summary>
     internal static Uri BuildRemoteRequestUri(
@@ -1934,12 +1986,17 @@ internal static partial class Program
         string operationId,
         string reason,
         long afterSequence,
-        int limit)
+        int limit,
+        long? auditSequence = null,
+        int? afterOrdinal = null)
     {
         Uri requestUri = new(adminUrl, $"/xrpc/{lxm}");
         string? query = method switch
         {
             "getAudit" => $"?afterSequence={afterSequence}&limit={limit}",
+            "getAuditTargets" => string.Create(
+                System.Globalization.CultureInfo.InvariantCulture,
+                $"?sequence={auditSequence}&afterOrdinal={afterOrdinal ?? 0}&limit={limit}"),
             "getOperation" => $"?operationId={Uri.EscapeDataString(operationId)}&reason={Uri.EscapeDataString(reason)}",
             _ => null
         };
@@ -2224,7 +2281,9 @@ internal static partial class Program
         string? Confirmation = null,
         string? Attestation = null,
         string? Inventory = null,
-        Guid? HostInstanceId = null);
+        Guid? HostInstanceId = null,
+        long? AuditSequence = null,
+        int? AfterOrdinal = null);
 
     /// <summary>Separates a bounded administrative response from its presentation.</summary>
     internal sealed record AdministrationReply(string Body, HttpStatusCode StatusCode);

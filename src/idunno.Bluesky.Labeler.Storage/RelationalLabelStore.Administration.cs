@@ -99,6 +99,9 @@ internal abstract partial class RelationalLabelStore
     }
 
     /// <summary>Allocates an immutable administrative audit event under the issuer lock.</summary>
+    /// <remarks><para>Targets are written to <c>label_audit_targets</c> in the same transaction, in the supplied order.
+    /// A single non-batch target is also summarized in the event payload; a batch is summarized by its count and
+    /// appended sequence range. Rows are never updated, so they record what was known when the event occurred.</para></remarks>
     private async Task<LabelAdministrationReceipt> AuditAdministrationAsync(
         DbConnection connection,
         DbTransaction transaction,
@@ -110,15 +113,33 @@ internal abstract partial class RelationalLabelStore
         string reason,
         bool succeeded,
         CancellationToken token,
-        string? changeDescription = null)
+        string? changeDescription = null,
+        IReadOnlyList<LabelAuditTarget>? targets = null,
+        bool batch = false)
     {
         administration.Sequence = checked(administration.Sequence + 1);
+        if (!batch && targets is { Count: > 1 })
+        {
+            throw new ArgumentException("Only batch audit events can record more than one target.", nameof(targets));
+        }
+
+        LabelAuditTarget? single = !batch && targets is { Count: 1 } ? targets[0] : null;
+        bool summarizeBatch = batch && targets is { Count: > 0 };
         AdministrationAudit audit = new(administration.Sequence, operationId, actor?.Value, localIdentity, action, reason, succeeded)
         {
             CreatedAt = DateTimeOffset.FromUnixTimeMilliseconds(
                 await DatabaseTimeAsync(connection, transaction, token).ConfigureAwait(false)),
             ChangeDescription = succeeded ? changeDescription : null,
-            DenialRetentionSequence = action == "audit-export-started" ? administration.DenialRetentionSequence : 0
+            DenialRetentionSequence = action == "audit-export-started" ? administration.DenialRetentionSequence : 0,
+            Target = single?.Target,
+            TargetCid = single?.Cid,
+            TargetRequested = single?.Requested ?? false,
+            LabelValue = single?.Value,
+            Changed = succeeded ? single?.Changed : null,
+            LabelSequence = succeeded ? single?.LabelSequence : null,
+            TargetCount = summarizeBatch ? targets!.Count : null,
+            FirstLabelSequence = summarizeBatch ? targets!.Min(target => target.LabelSequence) : null,
+            LastLabelSequence = summarizeBatch ? targets!.Max(target => target.LabelSequence) : null
         };
         await ExecuteAsync(
             connection: connection,
@@ -132,6 +153,30 @@ internal abstract partial class RelationalLabelStore
             transaction: transaction,
             sequence: audit.Sequence,
             token: token).ConfigureAwait(false);
+        if (targets is not null)
+        {
+            for (int index = 0; index < targets.Count; index++)
+            {
+                LabelAuditTarget target = targets[index];
+                await ExecuteAsync(
+                    connection: connection,
+                    transaction: transaction,
+                    sql: "INSERT INTO label_audit_targets(audit_seq,ordinal,target,target_hash,repository,repository_hash,cid,label_value,label_seq,changed,requested) " +
+                        "VALUES(@seq,@ordinal,@target,@targetHash,@repository,@repositoryHash,@cid,@value,@labelSeq,@changed,@requested)",
+                    token: token,
+                    ("@seq", audit.Sequence),
+                    ("@ordinal", index + 1),
+                    ("@target", target.Target),
+                    ("@targetHash", AuditTargetHash(target.Target)),
+                    ("@repository", target.Repository),
+                    ("@repositoryHash", AuditTargetHash(target.Repository)),
+                    ("@cid", target.Cid),
+                    ("@value", target.Value),
+                    ("@labelSeq", target.LabelSequence),
+                    ("@changed", target.Changed ? 1 : 0),
+                    ("@requested", target.Requested ? 1 : 0)).ConfigureAwait(false);
+            }
+        }
         if (!succeeded && action is "invocation-denied" or "authenticate")
         {
             await ExecuteAsync(
@@ -538,7 +583,27 @@ internal abstract partial class RelationalLabelStore
         LabelAdministrationCaller caller,
         LabelAdministrationPermission permission,
         string reason,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        AuthorizeCoreAsync(caller, permission, reason, target: null, cancellationToken);
+
+    /// <summary>Checks a live permission, retaining the label target on a denial so the audit shows what was attempted.</summary>
+    Task<LabelServiceResult<LabelAuthorizationGrant>> ILabelAuditTargetStore.AuthorizeAsync(
+        LabelAdministrationCaller caller,
+        LabelAdministrationPermission permission,
+        string reason,
+        LabelAuditTarget? target,
+        CancellationToken cancellationToken) =>
+        AuthorizeCoreAsync(caller, permission, reason, target, cancellationToken);
+
+    /// <summary>Audits one permission check, recording <paramref name="target"/> only when the check is denied.</summary>
+    /// <remarks><para>Successful checks precede the decision event that records the outcome, so repeating the
+    /// target on them would add noise without information.</para></remarks>
+    private Task<LabelServiceResult<LabelAuthorizationGrant>> AuthorizeCoreAsync(
+        LabelAdministrationCaller caller,
+        LabelAdministrationPermission permission,
+        string reason,
+        LabelAuditTarget? target,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(caller);
         if (!Enum.IsDefined(permission))
@@ -556,7 +621,8 @@ internal abstract partial class RelationalLabelStore
             LabelAdministrationReceipt audit = await AuditAdministrationAsync(
                 connection: connection, transaction: transaction, administration: team, actor: caller.Actor,
                 localIdentity: caller.LocalIdentity, operationId: string.Empty, action: permission.ToString(),
-                reason: reason, succeeded: allowed, token: cancellationToken).ConfigureAwait(false);
+                reason: reason, succeeded: allowed, token: cancellationToken,
+                targets: !allowed && target is not null ? [target] : null).ConfigureAwait(false);
             return allowed ? LabelServiceResult<LabelAuthorizationGrant>.Success(new(audit.Sequence.ToString(CultureInfo.InvariantCulture))
             {
                 AdministrationCaller = caller

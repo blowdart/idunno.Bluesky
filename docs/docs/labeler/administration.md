@@ -619,7 +619,7 @@ is more than five seconds in the future is rejected rather than admitted early.
 
 ## Commands, revocation and audit
 
-GET methods are `getTeam`, `getAudit`, `getOperation`, and `getPublicationState`; other methods use
+GET methods are `getTeam`, `getAudit`, `getAuditTargets`, `getOperation`, and `getPublicationState`; other methods use
 POST with JSON. Prefix each with `dev.idunno.labeler.admin.` on HTTPS. Local JSON includes `method`.
 POST bodies may omit `method` or match the route exactly. Unknown JSON fields and null required
 strings are rejected; actor identity is never accepted from the body.
@@ -650,6 +650,22 @@ Successful audit reads do not append audit events to their own feed, so a traver
 empty page when other administrative activity is idle, including with `limit=1`. Denied audit reads
 remain durably audited. Pages are live, not a fixed snapshot; concurrent administrative activity can
 add new events while a traversal is in progress.
+
+Label issue and negate events record what they concerned. `getAudit` entries include `target`
+(an account DID or record `at://` URI), `targetCid` when the label was pinned to a record
+version, and `labelValue`. When the event succeeded, `changed` is `true` and `labelSequence`
+is the new label's sequence when a label was created. `changed` is `false` with the
+matching existing label's `labelSequence` when the request matched an existing label and
+created nothing, and `false` without a sequence when there was nothing to withdraw.
+Denied requests record the requested, unresolved target with `targetRequested: true` and no
+outcome fields. Policy withdrawal and retirement batches, which withdraw many labels in one
+event, report `targetCount`, `firstLabelSequence` and `lastLabelSequence` rather than a
+single target. Page through every label a batch recorded with `getAuditTargets`, which takes
+the event's `sequence`, an exclusive `afterOrdinal` (default 0) and `limit` (1-250, default
+100), and returns `auditTargets` with each `ordinal`, `target`, `repository`, `cid`, `value`,
+`labelSequence`, `changed` and `requested`. A missing event returns `OperationNotFound`.
+Events recorded before upgrading to storage schema version 20 have no recorded targets;
+they are not backfilled, and their fields are omitted.
 Responses contain `succeeded`, classified `error`/`message`, and the applicable bounded result.
 HTTPS distinguishes invalid authentication (401), insufficient live authority (403), malformed
 input (400), and dependency/audit or response-size unavailability (503). Local responses use the

@@ -265,6 +265,7 @@ the same durable totals shown by Xenon's moderation navigation.
 | `team list` | `labeler-admin team list @remote` |
 | `operation` | `labeler-admin operation @ipc --operation-id label-1 --reason "Recover uncertain reply"` |
 | `audit` | `labeler-admin audit @ipc --after-sequence 0 --limit 16` |
+| `audit-targets` | `labeler-admin audit-targets @ipc --sequence 42 --after 0 --limit 100` |
 | `issue` | `labeler-admin issue did:plc:example beansonista @ipc --operation-id label-1 --reason "Reviewed account"` |
 | `negate` | `labeler-admin negate did:plc:example beansonista @ipc --operation-id withdrawal-1 --reason "Appeal upheld"` |
 | `team add` | `labeler-admin team add moderator.example @ipc --role Moderator --operation-id enroll-1 --reason "Approved team member"` |
@@ -277,6 +278,8 @@ the same durable totals shown by Xenon's moderation navigation.
 |---|---|
 | `--after-sequence` | Exclusive audit cursor, nonnegative, default 0. `audit @ipc --after-sequence 16 --limit 8`. |
 | `--limit` | Audit page size 1-16, default 16; other command families have their own limits below. |
+| `--sequence` | Required by `audit-targets`: the audit event whose recorded labels are listed, such as a policy withdrawal or retirement batch. |
+| `--after` | `audit-targets` exclusive position cursor, nonnegative, default 0; `--limit` is 1-250, default 100. |
 | `--cid` | Pin a **record** label/withdrawal to an explicitly chosen CID: `negate at://did:plc:example/app.bsky.feed.post/record beansonista @ipc --cid <actual-cid> --operation-id withdrawal-2 --reason "Withdraw pinned version"`. Omit for URI-wide scope; never infer or manufacture a CID. |
 | `--expires-at` | Absolute issue-only expiry: `issue did:plc:example beansonista @ipc --expires-at 2030-01-01T00:00:00Z --operation-id label-2 --reason "Time-limited label"`. |
 | `--role` | `Viewer`, `Moderator` or `Administrator`; required for `team add` and `team update` with the default `SetRole` action. |

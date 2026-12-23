@@ -153,9 +153,15 @@ internal sealed record LabelTableQuery(
     long AuditAfterSequence = 0,
     long? AuditThroughSequence = null,
     string? TeamMember = null,
-    LabelCaseWorkflow? Workflow = null)
+    LabelCaseWorkflow? Workflow = null,
+    string? AuditTarget = null,
+    bool AuditIncludeRecords = false,
+    bool AuditUnchanged = false)
 {
     internal const int PageSize = 16;
+
+    /// <summary>Gets the longest target filter accepted, matching the largest stored label subject.</summary>
+    internal const int MaximumAuditTargetLength = 8192;
 
     /// <summary>Gets the sortable columns supported by this dataset.</summary>
     internal LabelTableSort[] Columns => Kind switch
@@ -175,6 +181,9 @@ internal sealed record LabelTableQuery(
         if (Page <= 0 || !Columns.Contains(Sort) || !Enum.IsDefined(Queue) ||
             Workflow is { } workflow && workflow is not (LabelCaseWorkflow.Unresolved or LabelCaseWorkflow.InReview or LabelCaseWorkflow.Escalated or LabelCaseWorkflow.Resolved or LabelCaseWorkflow.All) ||
             AuditActor is { Length: > 2048 } ||
+            AuditTarget is { Length: 0 or > MaximumAuditTargetLength } ||
+            AuditIncludeRecords && AuditTarget is null ||
+            AuditUnchanged && AuditSucceeded is not null ||
             TeamMember is not null && !idunno.AtProto.Did.TryParse(TeamMember, out _) ||
             AuditAfterSequence < 0 || AuditThroughSequence is < 0 ||
             AuditFrom is { } from && AuditTo is { } to && from > to ||

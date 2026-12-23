@@ -240,7 +240,12 @@ internal abstract partial class RelationalLabelStore
                 action: request.Kind.ToString(),
                 reason: request.Context.Reason,
                 succeeded: true,
-                token: token).ConfigureAwait(false);
+                token: token,
+                targets: [LabelAuditTarget.From(
+                    target: decision.ResolvedTarget,
+                    value: request.Value,
+                    labelSequence: outcome?.Sequence,
+                    changed: changed)]).ConfigureAwait(false);
         }
 
         return receipt;
@@ -356,7 +361,12 @@ internal abstract partial class RelationalLabelStore
                                     action: "Negate",
                                     reason: request.Context.Reason,
                                     succeeded: false,
-                                    token: cancellationToken).ConfigureAwait(false);
+                                    token: cancellationToken,
+                                    targets: [LabelAuditTarget.From(
+                                        target: request.Target,
+                                        value: request.Value,
+                                        labelSequence: null,
+                                        changed: false)]).ConfigureAwait(false);
                                 return AdminFailure<LabelOperationReceipt>("The team or credential grant is no longer valid.");
                             }
                         }

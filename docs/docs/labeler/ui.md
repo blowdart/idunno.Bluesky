@@ -656,6 +656,24 @@ Handles are verified and resolved to DIDs before filtering or exporting; local O
 identities and system identifiers are not accepted as actor filters. Resolution
 failures are shown explicitly rather than returning an unfiltered log.
 
+The **Target** column shows what each label issue or withdrawal concerned: the
+account, or the post or record and, when the label was pinned to one version, a
+shortened record version (hover for the full CID). The label value appears
+beside the action. The outcome says whether a label was created
+(**Created label #44**), the request matched an existing label without creating
+one (**Matched existing label #4 (no change)**), or there was nothing to withdraw.
+Denied requests show the target as **Requested:** because it was never verified.
+Policy withdrawal and retirement batches show how many labels they recorded and
+link to a page listing each one. Label events recorded before the upgrade
+that added targets show **Not recorded**; they are not backfilled.
+
+Filter by **Target** with an account DID or handle, or a record `at://` URI. An
+account target matches only labels on the account itself unless you select
+**Include labels on this account's posts and other records**, which also matches labels on its posts and
+other records. The **Matched an existing label (no change)** outcome finds
+successful requests that created nothing. Downloads include these fields, and
+each batch event lists all its labels in `targets`.
+
 Boundary authentication and malformed/insecure invocation denials retain the latest 256
 events across all clients in the built-in stores. Older boundary denials expire, leaving
 sequence gaps; successful and operation-specific audit events are unaffected.

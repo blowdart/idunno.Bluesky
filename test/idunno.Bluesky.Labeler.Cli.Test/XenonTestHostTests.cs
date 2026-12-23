@@ -638,6 +638,37 @@ public partial class XenonTestHostTests
                 Assert.Contains("Enter a valid account ID (DID) or handle.", html, StringComparison.Ordinal);
                 Assert.DoesNotContain("<caption>", html, StringComparison.Ordinal);
             }
+            LabelAdministrationReceipt? issued = initialAudit.FirstOrDefault(entry => entry.Action is "Issue" && entry.Succeeded && entry.Target is not null);
+            Assert.NotNull(issued);
+            using (HttpRequestMessage targeted = new(HttpMethod.Get,
+                "/Xenon/Audit?Sort=Received&Target=" + Uri.EscapeDataString(issued.Target!) + "&Outcome=Succeeded"))
+            {
+                targeted.Headers.Add("X-Test-Authenticated", "true");
+                using HttpResponseMessage response = await client.SendAsync(targeted, token);
+                string html = WebUtility.HtmlDecode(await response.Content.ReadAsStringAsync(token));
+                Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+                Assert.Contains("<caption>", html, StringComparison.Ordinal);
+                Assert.Contains(">Target</th>", html, StringComparison.Ordinal);
+                Assert.Contains(string.Create(CultureInfo.InvariantCulture, $"label #{issued.LabelSequence}"), html, StringComparison.Ordinal);
+            }
+            foreach (string filter in new[] { "Outcome=Unchanged", "Target=did%3Aweb%3Ano-target.invalid&IncludeRecords=true" })
+            {
+                using HttpRequestMessage request = new(HttpMethod.Get, "/Xenon/Audit?" + filter);
+                request.Headers.Add("X-Test-Authenticated", "true");
+                using HttpResponseMessage response = await client.SendAsync(request, token);
+                string html = await response.Content.ReadAsStringAsync(token);
+                Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+                Assert.DoesNotContain("Check the filters.", html, StringComparison.Ordinal);
+            }
+            using (HttpRequestMessage missing = new(HttpMethod.Get, "/Xenon/Audit/Detail?Sequence=999999999"))
+            {
+                missing.Headers.Add("X-Test-Authenticated", "true");
+                using HttpResponseMessage response = await client.SendAsync(missing, token);
+                string html = await response.Content.ReadAsStringAsync(token);
+                Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+                Assert.DoesNotContain("class=\"audit-table\"", html, StringComparison.Ordinal);
+                Assert.DoesNotContain("did not record any labels", html, StringComparison.Ordinal);
+            }
             await VerifyAuditDownloadsAsync(client, team, caller, token);
             foreach (string notice in new[] { "Terms", "Privacy" })
             {

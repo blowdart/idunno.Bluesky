@@ -490,7 +490,8 @@ internal abstract partial class RelationalLabelStore
                 action: scanning ? "retirement-scan" : "retirement-batch",
                 reason: data.Reason,
                 succeeded: true,
-                token: cancellationToken).ConfigureAwait(false);
+                token: cancellationToken,
+                targets: BatchAuditTargets(state, signed)).ConfigureAwait(false);
             return LabelServiceResult<LabelRetirementView>.Success(RetirementView(nextState, next));
         }, cancellationToken);
     }

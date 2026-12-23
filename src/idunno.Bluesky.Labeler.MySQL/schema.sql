@@ -291,4 +291,21 @@ CREATE TABLE IF NOT EXISTS label_audit_queries (
     INDEX label_audit_queries_actor(actor(512),succeeded,seq),
     INDEX label_audit_queries_time(created_ms,seq)
 ) ENGINE=InnoDB;
-INSERT INTO label_schema(id, version) VALUES(1, 19) ON DUPLICATE KEY UPDATE id=id;
+CREATE TABLE IF NOT EXISTS label_audit_targets (
+    audit_seq BIGINT NOT NULL,
+    ordinal INTEGER NOT NULL CHECK(ordinal>0),
+    target TEXT CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
+    target_hash BINARY(32) NOT NULL,
+    repository TEXT CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
+    repository_hash BINARY(32) NOT NULL,
+    cid VARCHAR(512) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NULL,
+    label_value VARCHAR(512) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NULL,
+    label_seq BIGINT NULL,
+    changed INTEGER NOT NULL CHECK(changed IN (0,1)),
+    requested INTEGER NOT NULL CHECK(requested IN (0,1)),
+    PRIMARY KEY(audit_seq,ordinal),
+    FOREIGN KEY(audit_seq) REFERENCES label_admin_audit(seq) ON DELETE CASCADE,
+    INDEX label_audit_targets_target(target_hash,audit_seq),
+    INDEX label_audit_targets_repository(repository_hash,audit_seq)
+) ENGINE=InnoDB;
+INSERT INTO label_schema(id, version) VALUES(1, 20) ON DUPLICATE KEY UPDATE id=id;

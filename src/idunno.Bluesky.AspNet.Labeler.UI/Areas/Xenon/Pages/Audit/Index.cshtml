@@ -13,6 +13,7 @@
     {
         <form method="post" asp-page-handler="Download"
               asp-route-Actor="@Request.Query["Actor"]" asp-route-Outcome="@Request.Query["Outcome"]"
+              asp-route-Target="@Request.Query["Target"]" asp-route-IncludeRecords="@Request.Query["IncludeRecords"]"
               asp-route-From="@Request.Query["From"]" asp-route-To="@Request.Query["To"]"
               asp-route-TimeBasis="@Request.Query["TimeBasis"]" asp-route-TimeZone="@Request.Query["TimeZone"]">
             <button type="submit" aria-label="Download matching audit events as JSON" title="Download matching audit events as JSON"><span class="fa-icon fa-download" aria-hidden="true"></span></button>
@@ -25,10 +26,15 @@
     <input type="hidden" name="Ascending" value="@((Model.Table?.Query.Ascending ?? false).ToString())" />
     <label for="actor">Who took the action (handle or account ID)</label>
     <input id="actor" name="Actor" value="@Request.Query["Actor"]" maxlength="2048" placeholder="DID or handle" />
+    <label for="target">What the label was for (account or post)</label>
+    <input id="target" name="Target" value="@Request.Query["Target"]" maxlength="8192" placeholder="DID, handle or at:// URI" aria-describedby="audit-target-help" />
+    <label><input type="checkbox" name="IncludeRecords" value="true" checked="@(Request.Query["IncludeRecords"] == "true")" /> Include labels on this account's posts and other records</label>
+    <p id="audit-target-help" class="muted">Targets are recorded for label changes made after this labeler was upgraded. Earlier events show "Not recorded" and never match a target filter.</p>
     <label for="outcome">Outcome</label>
     <select id="outcome" name="Outcome">
         <option value="">All</option>
         <option value="Succeeded" selected="@(Request.Query["Outcome"] == "Succeeded")">Succeeded</option>
+        <option value="Unchanged" selected="@(Request.Query["Outcome"] == "Unchanged")">Matched an existing label (no change)</option>
         <option value="Failed" selected="@(Request.Query["Outcome"] == "Failed")">Denied/failed</option>
     </select>
     <div class="audit-date-limits">
@@ -62,6 +68,7 @@
                 <th scope="col">Tracking ID</th>
                 @await Html.PartialAsync("_SortHeader", new TableSortHeader(Model.Table!, LabelTableSort.Actor, "Who"))
                 @await Html.PartialAsync("_SortHeader", new TableSortHeader(Model.Table!, LabelTableSort.Action, "Action"))
+                <th scope="col">Target</th>
                 @await Html.PartialAsync("_SortHeader", new TableSortHeader(Model.Table!, LabelTableSort.Outcome, "Outcome"))
                 <th scope="col">Reason</th>
             </tr></thead>
@@ -88,8 +95,40 @@
                                 <span class="muted">Automatic</span>
                             }
                         </td>
-                        <td><span title="@entry.GetProperty("action").GetString()">@UiPageHelpers.FormatAuditAction(entry.GetProperty("action").GetString())</span></td>
-                        <td>@(entry.GetProperty("succeeded").GetBoolean() ? "Succeeded" : "Denied/failed")</td>
+                        <td>
+                            <span title="@entry.GetProperty("action").GetString()">@UiPageHelpers.FormatAuditAction(entry.GetProperty("action").GetString())</span>
+                            @if (entry.TryGetProperty("labelValue", out JsonElement labelValue))
+                            {
+                                <code class="audit-label-value">@labelValue.GetString()</code>
+                            }
+                        </td>
+                        <td class="audit-target">
+                            @if (entry.TryGetProperty("targetCount", out JsonElement targetCount))
+                            {
+                                <a asp-area="Xenon" asp-page="/Audit/Detail" asp-route-sequence="@entry.GetProperty("sequence").GetInt64()">@(targetCount.GetInt32() == 1 ? "1 label" : $"{targetCount.GetInt32()} labels")</a>
+                            }
+                            else if (entry.TryGetProperty("target", out JsonElement target))
+                            {
+                                bool requested = entry.TryGetProperty("targetRequested", out JsonElement requestedValue) && requestedValue.GetBoolean();
+                                if (requested)
+                                {
+                                    <span>Requested: <code>@target.GetString()</code></span>
+                                }
+                                else
+                                {
+                                    @await Html.PartialAsync("_Identity", new IdentityDisplayModel(target.GetString(), Subject: true))
+                                }
+                                if (entry.TryGetProperty("targetCid", out JsonElement cid))
+                                {
+                                    <span class="muted" title="@cid.GetString()">Version <code>@UiPageHelpers.ShortCid(cid.GetString())</code></span>
+                                }
+                            }
+                            else if (UiPageHelpers.IsLabelAuditAction(entry.GetProperty("action").GetString()))
+                            {
+                                <span class="muted">Not recorded</span>
+                            }
+                        </td>
+                        <td>@UiPageHelpers.FormatAuditOutcome(entry)</td>
                         <td>@entry.GetProperty("reason").GetString()</td>
                     </tr>
                 }

@@ -47,6 +47,26 @@
 
 * Added `Samples.DirectoryStream` to tail PLC directory operations or resume from a saved sequence.
 
+#### idunno.Bluesky.Labeler
+
+* `LabelAdministrationReceipt` records what a label issue or negate event concerned and its outcome: `Target`, `TargetCid`, `TargetRequested`, `LabelValue`, `Changed` and `LabelSequence`. A request that matched an existing label is distinguishable from one that created a label. Policy withdrawal and retirement batch events report `TargetCount`, `FirstLabelSequence` and `LastLabelSequence`.
+
+#### idunno.Bluesky.Labeler.SQLite / PostgreSQL / MySQL
+
+* Storage schema version 20 records every label an audit event concerned in a new `label_audit_targets` table. Upgrading applies the change automatically; events recorded earlier are not backfilled.
+
+#### idunno.Bluesky.AspNet.Labeler
+
+* `getAudit` entries include the label target, pinned CID, label value, whether a label was created and its sequence, and batch summaries. The new `getAuditTargets` method pages through every label a batch event recorded.
+
+#### idunno.Bluesky.AspNet.Labeler.UI
+
+* The Audit page shows each label event's target, label value, and whether it created a label or matched an existing one. It can filter by target, optionally including an account's records, and by requests that changed nothing. Batch events link to a page listing every label they recorded, and downloads include targets.
+
+#### idunno.Bluesky.Labeler.Cli
+
+* Added `audit-targets` to list the labels a batch audit event recorded. Remote sign-in now also requests the `getAuditTargets` permission, so cached sign-ins may need to be approved again.
+
 ### 🟢 Changed
 
 #### idunno.Bluesky.BotSdk
