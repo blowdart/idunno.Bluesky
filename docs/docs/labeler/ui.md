@@ -532,9 +532,11 @@ form and offers an unchanged retry rather than issuing a new decision.
 
 While moderation is enabled, a shared background worker also checks open post
 reports and pending appeals at the author's authoritative PDS. Only an explicit
-`RecordNotFound` response closes work with the exact resolution reason
-`Post deleted`; missing AppView previews, generic 404s, unavailable servers and
-timeouts do not. Existing labels remain unchanged. Pending appeals become
+`RecordNotFound` response, or confirmation from the PDS or PLC directory that the
+author's account was deleted, closes work with the exact resolution reason
+`Post deleted`; missing AppView previews, generic 404s, unavailable servers,
+deactivated or taken-down accounts and timeouts do not. Existing labels remain
+unchanged. Pending appeals become
 Superseded, unresolved reports are handled, and the case resolves atomically.
 The history identifies the action as automatic deleted-post review rather than
 attributing it to a human moderator. Checks are revision-fenced, persisted and

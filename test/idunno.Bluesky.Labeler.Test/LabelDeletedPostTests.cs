@@ -145,6 +145,51 @@ public class LabelDeletedPostTests
     }
 
     [Theory]
+    [InlineData(HttpStatusCode.BadRequest, HttpStatusCode.BadRequest, """{"error":"RepoNotFound","message":"Could not find repo for DID: did:plc:label-test-subject"}""", null, true)]
+    [InlineData(HttpStatusCode.BadRequest, HttpStatusCode.OK, """{"did":"did:plc:label-test-subject","active":false,"status":"deleted"}""", null, true)]
+    [InlineData(HttpStatusCode.BadRequest, HttpStatusCode.OK, """{"did":"did:plc:label-test-subject","active":false,"status":"deactivated"}""", null, false)]
+    [InlineData(HttpStatusCode.BadRequest, HttpStatusCode.OK, """{"did":"did:plc:label-test-subject","active":false,"status":"takendown"}""", null, false)]
+    [InlineData(HttpStatusCode.BadRequest, HttpStatusCode.OK, """{"did":"did:plc:label-test-subject","active":false,"status":"suspended"}""", null, false)]
+    [InlineData(HttpStatusCode.BadRequest, HttpStatusCode.OK, """{"did":"did:plc:label-test-subject","active":true}""", null, false)]
+    [InlineData(HttpStatusCode.BadRequest, HttpStatusCode.OK, """{"did":"did:plc:someone-else","active":false,"status":"deleted"}""", null, false)]
+    [InlineData(HttpStatusCode.BadRequest, HttpStatusCode.ServiceUnavailable, """{"error":"RepoNotFound"}""", null, false)]
+    [InlineData(HttpStatusCode.BadRequest, HttpStatusCode.OK, null, null, false)]
+    [InlineData(HttpStatusCode.InternalServerError, HttpStatusCode.BadRequest, """{"error":"RepoNotFound"}""", null, false)]
+    [InlineData(null, HttpStatusCode.OK, null, HttpStatusCode.NotFound, true)]
+    [InlineData(null, HttpStatusCode.OK, null, HttpStatusCode.Gone, true)]
+    [InlineData(null, HttpStatusCode.OK, null, HttpStatusCode.ServiceUnavailable, false)]
+    [InlineData(null, HttpStatusCode.OK, null, HttpStatusCode.TooManyRequests, false)]
+    public async Task OnlyAConfirmedAccountDeletionClosesWorkForAGenericRecordError(
+        HttpStatusCode? recordStatus,
+        HttpStatusCode repoStatusCode,
+        string? repoStatusBody,
+        HttpStatusCode? directoryStatus,
+        bool closes)
+    {
+        await using StoreFixture fixture = await StoreFixture.CreateModerationAsync("sqlite");
+        CancellationToken token = TestContext.Current.CancellationToken;
+        LabelAdministrationCaller caller = await LabelPolicyStoreTests.BootstrapAsync(fixture);
+        LabelPolicyState policy = await LabelPolicyStoreTests.ActivateAsync((ILabelPolicyStore)fixture.Store, caller, token);
+        LabelModerationReport submitted = await SubmitAsync(fixture, policy, s_post, "account-gone");
+        TargetResolutionHandler handler = new()
+        {
+            RecordErrorStatus = recordStatus,
+            RecordError = "InvalidRequest",
+            RepoStatusCode = repoStatusCode,
+            RepoStatusBody = repoStatusBody,
+            DirectoryStatus = directoryStatus
+        };
+        using HttpClient http = new(handler);
+        DeletedPostReviewService worker = new(
+            store: fixture.Store, httpClient: http, loggerFactory: NullLoggerFactory.Instance, clock: fixture.DatabaseClock!);
+
+        Success(await worker.RunBatchAsync(token));
+
+        LabelModerationReport report = Success(await ((ILabelReportStore)fixture.NewStore()).GetReportAsync(caller, submitted.Id, token));
+        Assert.Equal(closes ? "Post deleted" : null, report.ResolutionReason);
+    }
+
+    [Theory]
     [InlineData("sqlite", false)]
     [InlineData("sqlite", true)]
     [InlineData("postgresql", false)]

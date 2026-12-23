@@ -67,6 +67,13 @@
 #### idunno.Bluesky.Labeler
 
 * Allow record-case withdrawals to validate absent or already-negated label history against the selected target's current sequence, and reject CID-pinned parent requests for URI-wide withdrawal batches.
+* Resolve CID-pinned record labels on account servers, such as Bridgy Fed, that reject version-specific `getRecord` requests, by fetching the current record and accepting it only when its CID matches the requested version.
+* Close deleted-post review work when the author's account has been deleted. The PDS must report `RepoNotFound` or a `deleted` repository status, or the PLC directory must report the DID unregistered or tombstoned. Deactivated, suspended and taken-down accounts still leave work open.
+* Report label targets whose account is gone as `TargetAccountDeleted` (an unregistered or tombstoned `did:plc`, or a PDS reporting `RepoNotFound` or a `deleted` repository), and record targets whose account is deactivated, suspended or taken down as `TargetAccountUnavailable`. Both were previously the retryable `TargetResolutionFailed`.
+
+#### idunno.Bluesky.Labeler.Agent
+
+* Map the `TargetAccountDeleted` and `TargetAccountUnavailable` issuance errors to typed errors.
 
 #### idunno.Bluesky.AspNet.Labeler.UI
 

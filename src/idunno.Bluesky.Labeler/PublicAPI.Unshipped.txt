@@ -1,1 +1,3 @@
 #nullable enable
+idunno.Bluesky.Labeler.LabelServiceErrorCode.TargetAccountDeleted = 22 -> idunno.Bluesky.Labeler.LabelServiceErrorCode
+idunno.Bluesky.Labeler.LabelServiceErrorCode.TargetAccountUnavailable = 23 -> idunno.Bluesky.Labeler.LabelServiceErrorCode

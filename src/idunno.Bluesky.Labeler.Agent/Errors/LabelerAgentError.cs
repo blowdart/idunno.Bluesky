@@ -47,6 +47,8 @@ public abstract class LabelerAgentError : AtProtoError
             SigningFailed.ErrorTitle => new SigningFailed(errorDetail),
             StaleDecision.ErrorTitle => new StaleDecision(errorDetail),
             StorageUnavailable.ErrorTitle => new StorageUnavailable(errorDetail),
+            TargetAccountDeleted.ErrorTitle => new TargetAccountDeleted(errorDetail),
+            TargetAccountUnavailable.ErrorTitle => new TargetAccountUnavailable(errorDetail),
             TargetNotAllowed.ErrorTitle => new TargetNotAllowed(errorDetail),
             TargetNotFound.ErrorTitle => new TargetNotFound(errorDetail),
             TargetResolutionFailed.ErrorTitle => new TargetResolutionFailed(errorDetail),
@@ -146,6 +148,22 @@ public sealed class StaleDecision(AtErrorDetail errorDetail) : LabelerAgentError
 public sealed class StorageUnavailable(AtErrorDetail errorDetail) : LabelerAgentError(errorDetail, ErrorTitle)
 {
     internal const string ErrorTitle = "StorageUnavailable";
+}
+
+/// <summary>Represents a label target whose account was deleted.</summary>
+/// <param name="errorDetail">The AT Protocol error details.</param>
+/// <remarks><para>This is permanent; retrying the same request will not succeed.</para></remarks>
+public sealed class TargetAccountDeleted(AtErrorDetail errorDetail) : LabelerAgentError(errorDetail, ErrorTitle)
+{
+    internal const string ErrorTitle = "TargetAccountDeleted";
+}
+
+/// <summary>Represents a label target whose account is deactivated, suspended or taken down.</summary>
+/// <param name="errorDetail">The AT Protocol error details.</param>
+/// <remarks><para>The account or its host may reverse this; retrying won't succeed until the account is restored.</para></remarks>
+public sealed class TargetAccountUnavailable(AtErrorDetail errorDetail) : LabelerAgentError(errorDetail, ErrorTitle)
+{
+    internal const string ErrorTitle = "TargetAccountUnavailable";
 }
 
 /// <summary>Represents a policy that does not permit the requested label target.</summary>
