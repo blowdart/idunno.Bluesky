@@ -402,6 +402,45 @@ public sealed class LabelerAgentTests
             failedMethods);
     }
 
+    [Theory]
+    [InlineData("TargetAccountDeleted", typeof(TargetAccountDeleted))]
+    [InlineData("TargetAccountUnavailable", typeof(TargetAccountUnavailable))]
+    public async Task IssueLabelMapsInactiveAccountTargetErrors(string error, Type expectedType)
+    {
+        string serviceJwt = CreateJwt(null, s_audience.ToString());
+        using TestServerFixture server = CreateServer(async context =>
+        {
+            if (context.Request.Host.Host == s_pds.Host &&
+                context.Request.Path == "/xrpc/com.atproto.server.getServiceAuth")
+            {
+                await context.Response.WriteAsJsonAsync(new { token = serviceJwt });
+                return;
+            }
+
+            if (context.Request.Host.Host == s_labeler.Host &&
+                context.Request.Path == "/xrpc/dev.idunno.labeler.issuance.issueLabel")
+            {
+                context.Response.StatusCode = StatusCodes.Status400BadRequest;
+                await context.Response.WriteAsJsonAsync(new { error, message = "Labeler request failed." });
+                return;
+            }
+
+            context.Response.StatusCode = StatusCodes.Status404NotFound;
+        });
+
+        using LabelerAgent labeler = CreateBuilder(server.Server).Build();
+        await Login(labeler.AccountAgent);
+
+        AtProtoHttpResult<LabelOperationReceipt> issue = await labeler.IssueLabel(
+            operationId: "issue-inactive",
+            target: LabelTarget.Record(new AtUri($"at://{AccountDid}/app.bsky.feed.post/post-key")),
+            value: "spam",
+            reason: "Test an inactive account target.",
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        AssertMappedError(issue, expectedType, HttpStatusCode.BadRequest, error);
+    }
+
     [Fact]
     public async Task AppliedLabelQueryDoesNotForwardAccountCredentials()
     {

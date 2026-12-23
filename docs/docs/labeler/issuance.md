@@ -63,6 +63,16 @@ Bluesky declaration DTOs or publish them for you.
 An account target becomes a DID label URI. A record target becomes a complete AT URI with a DID
 repository. Handles are resolved and verified in both directions for new issuance. The DID document
 must match; record issuance also resolves the PDS and verifies the returned record identity.
+Some account servers, such as Bridgy Fed, reject a version-specific record lookup with
+`400 InvalidRequest`. Resolution then fetches the current record and accepts it only if its CID equals
+the requested CID, so the label stays pinned to that version; a different current CID fails as usual.
+
+PDSes report records of deleted, deactivated and taken-down accounts as a generic client error such
+as `400 InvalidRequest: Could not find repo`, not `RecordNotFound`. Any such record lookup failure
+is followed by `com.atproto.sync.getRepoStatus` on the same PDS, which separates `TargetAccountDeleted`
+and `TargetAccountUnavailable` from temporary failures. If a `did:plc` document can't be resolved,
+the PLC directory is checked the same way. Account targets don't contact the PDS, so labeling a
+deactivated or taken-down account still succeeds while its DID document resolves.
 
 | What you mean | Target |
 |---------------|--------|
@@ -218,6 +228,8 @@ exception diagnostics to unauthenticated clients.
 | `TargetResolutionFailed` | Identity verification, DID/PDS discovery or record retrieval failed, timed out, or returned a different identity. | Inspect retained diagnostics and identity configuration; retry the same request after correction. |
 | `TargetNotFound` | The PDS authoritatively reports the record/version missing (`404` or `RecordNotFound`). | Check the URI and requested CID; don't mistake connectivity failure for absence. |
 | `CidMismatch` | A successful record fetch returned a different CID from the explicitly requested version. | Investigate the PDS response and request; don't silently relabel another version. |
+| `TargetAccountDeleted` | The `did:plc` is unregistered or tombstoned (PLC `404` or `410`), or the account's PDS reports `RepoNotFound` or a `deleted` repository status. | Permanent; retrying the same request won't succeed. |
+| `TargetAccountUnavailable` | The account's PDS reports its repository as `deactivated`, `suspended` or `takendown`. Only record targets check this. | The account or its host may reverse this. Retrying won't succeed until then. |
 | `Unauthorized` | The required authorizer denied admission, a resolved decision, recovery or inspection. | Authenticate appropriately or obtain the necessary grant; no mutation is allowed by default. |
 | `PolicyUnavailable` | The required policy provider cannot supply a valid active snapshot. | Restore declaration/policy availability; never fall back to allowing issuance. |
 | `ValueNotDeclared` | The issuance value isn't in the active policy's declared values. | Choose a declared value or deliberately update the declaration and policy. |

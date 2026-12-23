@@ -27,7 +27,25 @@ internal sealed class TargetResolutionHandler : HttpMessageHandler
 
     internal string Cid { get; set; } = RecordCid;
 
+    /// <summary>Mimics account servers such as Bridgy Fed that reject <c>getRecord</c> requests carrying a <c>cid</c>.</summary>
+    internal bool RejectVersionedRecordLookups { get; set; }
+
+    /// <summary>Overrides the PLC directory status; a non-success status is returned without a DID document.</summary>
+    internal HttpStatusCode? DirectoryStatus { get; set; }
+
+    /// <summary>Sets the <c>getRepoStatus</c> response status; used only when <see cref="RepoStatusBody"/> is set.</summary>
+    internal HttpStatusCode RepoStatusCode { get; set; } = HttpStatusCode.OK;
+
+    /// <summary>Sets the <c>getRepoStatus</c> response body; when <see langword="null"/> the endpoint is unimplemented.</summary>
+    internal string? RepoStatusBody { get; set; }
+
+    /// <summary>Counts <c>getRepoStatus</c> requests answered by <see cref="RepoStatusBody"/>.</summary>
+    internal int RepoStatusRequests { get; private set; }
+
     internal int Requests { get; private set; }
+
+    /// <summary>Records each <c>getRecord</c> query, in request order, so tests can verify whether a <c>cid</c> was sent.</summary>
+    internal List<Dictionary<string, string>> RecordQueries { get; } = [];
 
     /// <summary>Routes identity and record lookups to deterministic responses and rejects unexpected endpoints.</summary>
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
@@ -46,6 +64,11 @@ internal sealed class TargetResolutionHandler : HttpMessageHandler
 
         if (string.Equals(request.RequestUri.Host, "plc.directory", StringComparison.Ordinal))
         {
+            if (DirectoryStatus is { } directoryStatus)
+            {
+                return Task.FromResult(JsonResponse(directoryStatus, """{"message":"DID not available"}"""));
+            }
+
             return Task.FromResult(
                 JsonResponse(
                     HttpStatusCode.OK,
@@ -58,6 +81,14 @@ internal sealed class TargetResolutionHandler : HttpMessageHandler
         if (string.Equals(request.RequestUri.Host, "pds.example", StringComparison.Ordinal) &&
             string.Equals(request.RequestUri.AbsolutePath, "/xrpc/com.atproto.repo.getRecord", StringComparison.Ordinal))
         {
+            Dictionary<string, string> query = ParseQuery(request.RequestUri.Query);
+            RecordQueries.Add(query);
+            if (RejectVersionedRecordLookups && query.ContainsKey("cid"))
+            {
+                return Task.FromResult(
+                    JsonResponse(HttpStatusCode.BadRequest, """{"error":"InvalidRequest","message":"cid not supported yet"}"""));
+            }
+
             if (RecordErrorStatus is { } status)
             {
                 return Task.FromResult(JsonResponse(status, $$"""{"error":"{{RecordError}}"}"""));
@@ -68,7 +99,6 @@ internal sealed class TargetResolutionHandler : HttpMessageHandler
                 return Task.FromResult(JsonResponse(HttpStatusCode.NotFound, """{"error":"RecordNotFound"}"""));
             }
 
-            Dictionary<string, string> query = ParseQuery(request.RequestUri.Query);
             string repository = query["repo"];
             string collection = query["collection"];
             string recordKey = query["rkey"];
@@ -76,6 +106,14 @@ internal sealed class TargetResolutionHandler : HttpMessageHandler
                 JsonResponse(
                     HttpStatusCode.OK,
                     $$$"""{"uri":"at://{{{repository}}}/{{{collection}}}/{{{recordKey}}}","cid":"{{{Cid}}}","value":{}}"""));
+        }
+
+        if (string.Equals(request.RequestUri.Host, "pds.example", StringComparison.Ordinal) &&
+            string.Equals(request.RequestUri.AbsolutePath, "/xrpc/com.atproto.sync.getRepoStatus", StringComparison.Ordinal) &&
+            RepoStatusBody is not null)
+        {
+            RepoStatusRequests++;
+            return Task.FromResult(JsonResponse(RepoStatusCode, RepoStatusBody));
         }
 
         return Task.FromResult(JsonResponse(HttpStatusCode.NotFound, """{"error":"NotFound"}"""));

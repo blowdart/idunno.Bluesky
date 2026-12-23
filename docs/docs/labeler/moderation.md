@@ -447,7 +447,14 @@ database-timed five-minute spacing between checks of a case. Only
 eligible. The checker fetches the current record without pinning its old CID:
 an edited record still exists. An explicit authoritative PDS `RecordNotFound`
 with HTTP 400 or 404 resolves the case, handles remaining reports and marks
-pending appeals Superseded, all with reason `Post deleted`. It never changes
+pending appeals Superseded, all with reason `Post deleted`. PDSes report records
+of a deleted account as a generic `400 InvalidRequest` instead, so any other
+client error is followed by `com.atproto.sync.getRepoStatus` on the author's
+current PDS. A `RepoNotFound` error, or a `deleted` status for the same DID, also
+counts as deletion. When the PDS can't be discovered, a `did:plc` author is
+checked against the PLC directory, and an unregistered (`404`) or tombstoned
+(`410`) DID counts too. Deactivated, suspended and taken-down accounts can be
+restored with their posts, so they leave review work open. It never changes
 labels, challenges, signed history or original report text. Inconclusive failures
 are logged and leave review work open. A case revision change or stale lookup
 rejects closure; the durable schedule allows a later fresh check after restart.

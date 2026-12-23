@@ -57,6 +57,14 @@
           "description": "The requested record version does not match the current record."
         },
         {
+          "name": "TargetAccountDeleted",
+          "description": "The target's account was deleted. Retrying will not succeed."
+        },
+        {
+          "name": "TargetAccountUnavailable",
+          "description": "The target's account is deactivated, suspended or taken down. Retrying will not succeed until it is restored."
+        },
+        {
           "name": "InvalidExpiry",
           "description": "The requested expiry is invalid."
         },
