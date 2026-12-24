@@ -1,0 +1,69 @@
+@page
+@model idunno.Bluesky.AspNet.Labeler.UI.Areas.Xenon.Pages.Audit.DetailModel
+@using System.Text.Json
+@{
+    ViewData["Title"] = "Audit event labels";
+    JsonElement? targets = Model.Data.ValueKind == JsonValueKind.Object &&
+        Model.Data.TryGetProperty("auditTargets", out JsonElement values) ? values : null;
+}
+<h1>Labels recorded by audit event @Model.Sequence</h1>
+<p><a asp-area="Xenon" asp-page="/Audit/Index">Back to administration history</a></p>
+@if (targets is { ValueKind: JsonValueKind.Array } list && list.GetArrayLength() > 0)
+{
+    <section class="panel">
+        <table class="audit-table">
+            <thead><tr>
+                <th scope="col">#</th>
+                <th scope="col">Target</th>
+                <th scope="col">Label</th>
+                <th scope="col">Outcome</th>
+            </tr></thead>
+            <tbody>
+                @foreach (JsonElement target in list.EnumerateArray())
+                {
+                    bool requested = target.GetProperty("requested").GetBoolean();
+                    bool changed = target.GetProperty("changed").GetBoolean();
+                    long? sequence = target.TryGetProperty("labelSequence", out JsonElement labelSequence) ? labelSequence.GetInt64() : null;
+                    <tr>
+                        <td>@target.GetProperty("ordinal").GetInt32()</td>
+                        <td class="audit-target">
+                            @if (requested)
+                            {
+                                <span>Requested: <code>@target.GetProperty("target").GetString()</code></span>
+                            }
+                            else
+                            {
+                                @await Html.PartialAsync("_Identity", new IdentityDisplayModel(target.GetProperty("target").GetString(), Subject: true))
+                            }
+                            @if (target.TryGetProperty("cid", out JsonElement cid))
+                            {
+                                <span class="muted" title="@cid.GetString()">Version <code>@UiPageHelpers.ShortCid(cid.GetString())</code></span>
+                            }
+                        </td>
+                        <td>
+                            @if (target.TryGetProperty("value", out JsonElement value))
+                            {
+                                <code>@value.GetString()</code>
+                            }
+                        </td>
+                        <td>@(!target.GetProperty("succeeded").GetBoolean() ? "Denied/failed" : (changed, sequence) switch
+                        {
+                            (true, { } created) => $"Created label #{created}",
+                            (false, { } existing) => $"Matched existing label #{existing} (no change)",
+                            (false, null) => "No change",
+                            _ => "Created label"
+                        })</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+        @if (Model.NextAfter is { } next)
+        {
+            <p><a asp-area="Xenon" asp-page="/Audit/Detail" asp-route-sequence="@Model.Sequence" asp-route-after="@next">Next @DetailModel.PageSize labels</a></p>
+        }
+    </section>
+}
+else if (ViewData["Error"] is null)
+{
+    <p class="panel">This audit event did not record any labels. Events recorded before this labeler was upgraded have no recorded labels.</p>
+}

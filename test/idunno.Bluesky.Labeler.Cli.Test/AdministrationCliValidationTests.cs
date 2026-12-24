@@ -218,6 +218,7 @@ public class AdministrationCliValidationTests
     [InlineData("getTeam", true)]
     [InlineData("getPublicationState", true)]
     [InlineData("getAudit", true)]
+    [InlineData("getAuditTargets", true)]
     [InlineData("getOperation", true)]
     [InlineData("issueLabel", false)]
     [InlineData("changeTeam", false)]
@@ -240,6 +241,25 @@ public class AdministrationCliValidationTests
 
         Assert.Equal(
             "https://labeler.example/xrpc/dev.idunno.labeler.admin.getOperation?operationId=operation%20%2B%2F1&reason=appeal%20%26%20review",
+            requestUri.AbsoluteUri);
+    }
+
+    [Fact]
+    public void RemoteAuditTargetLookupSendsTheEventAndPosition()
+    {
+        Uri requestUri = Program.BuildRemoteRequestUri(
+            adminUrl: new Uri("https://labeler.example"),
+            lxm: "dev.idunno.labeler.admin.getAuditTargets",
+            method: "getAuditTargets",
+            operationId: string.Empty,
+            reason: "Administrative inspection.",
+            afterSequence: 0,
+            limit: 250,
+            auditSequence: 44,
+            afterOrdinal: 100);
+
+        Assert.Equal(
+            "https://labeler.example/xrpc/dev.idunno.labeler.admin.getAuditTargets?sequence=44&afterOrdinal=100&limit=250",
             requestUri.AbsoluteUri);
     }
 

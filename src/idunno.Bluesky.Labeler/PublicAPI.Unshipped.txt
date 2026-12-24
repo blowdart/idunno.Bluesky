@@ -1,3 +1,21 @@
 #nullable enable
 idunno.Bluesky.Labeler.LabelServiceErrorCode.TargetAccountDeleted = 22 -> idunno.Bluesky.Labeler.LabelServiceErrorCode
 idunno.Bluesky.Labeler.LabelServiceErrorCode.TargetAccountUnavailable = 23 -> idunno.Bluesky.Labeler.LabelServiceErrorCode
+idunno.Bluesky.Labeler.Administration.LabelAdministrationReceipt.Changed.get -> bool?
+idunno.Bluesky.Labeler.Administration.LabelAdministrationReceipt.Changed.init -> void
+idunno.Bluesky.Labeler.Administration.LabelAdministrationReceipt.FirstLabelSequence.get -> long?
+idunno.Bluesky.Labeler.Administration.LabelAdministrationReceipt.FirstLabelSequence.init -> void
+idunno.Bluesky.Labeler.Administration.LabelAdministrationReceipt.LabelSequence.get -> long?
+idunno.Bluesky.Labeler.Administration.LabelAdministrationReceipt.LabelSequence.init -> void
+idunno.Bluesky.Labeler.Administration.LabelAdministrationReceipt.LabelValue.get -> string?
+idunno.Bluesky.Labeler.Administration.LabelAdministrationReceipt.LabelValue.init -> void
+idunno.Bluesky.Labeler.Administration.LabelAdministrationReceipt.LastLabelSequence.get -> long?
+idunno.Bluesky.Labeler.Administration.LabelAdministrationReceipt.LastLabelSequence.init -> void
+idunno.Bluesky.Labeler.Administration.LabelAdministrationReceipt.Target.get -> string?
+idunno.Bluesky.Labeler.Administration.LabelAdministrationReceipt.Target.init -> void
+idunno.Bluesky.Labeler.Administration.LabelAdministrationReceipt.TargetCid.get -> string?
+idunno.Bluesky.Labeler.Administration.LabelAdministrationReceipt.TargetCid.init -> void
+idunno.Bluesky.Labeler.Administration.LabelAdministrationReceipt.TargetCount.get -> int?
+idunno.Bluesky.Labeler.Administration.LabelAdministrationReceipt.TargetCount.init -> void
+idunno.Bluesky.Labeler.Administration.LabelAdministrationReceipt.TargetRequested.get -> bool
+idunno.Bluesky.Labeler.Administration.LabelAdministrationReceipt.TargetRequested.init -> void

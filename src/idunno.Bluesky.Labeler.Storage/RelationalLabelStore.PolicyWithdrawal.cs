@@ -320,7 +320,9 @@ internal abstract partial class RelationalLabelStore : ILabelPolicyWithdrawalSto
                 action: complete ? "policy-withdrawal-complete" : "policy-withdrawal-batch",
                 reason: withdrawal.Reason,
                 succeeded: true,
-                token: cancellationToken).ConfigureAwait(false);
+                token: cancellationToken,
+                targets: BatchAuditTargets(state, signed),
+                batch: true).ConfigureAwait(false);
             return LabelServiceResult<LabelPolicyState>.Success(next.ToState(now));
         }, cancellationToken);
     }

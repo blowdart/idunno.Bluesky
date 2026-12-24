@@ -264,4 +264,20 @@ CREATE TABLE IF NOT EXISTS label_audit_queries (
 );
 CREATE INDEX IF NOT EXISTS label_audit_queries_actor ON label_audit_queries(actor,succeeded,seq);
 CREATE INDEX IF NOT EXISTS label_audit_queries_time ON label_audit_queries(created_ms,seq);
-INSERT INTO label_schema(id, version) VALUES(1, 19) ON CONFLICT DO NOTHING;
+CREATE TABLE IF NOT EXISTS label_audit_targets (
+    audit_seq BIGINT NOT NULL REFERENCES label_admin_audit(seq) ON DELETE CASCADE,
+    ordinal INTEGER NOT NULL CHECK(ordinal>0),
+    target TEXT COLLATE "C" NOT NULL,
+    target_hash BYTEA NOT NULL CHECK(octet_length(target_hash)=32),
+    repository TEXT COLLATE "C" NOT NULL,
+    repository_hash BYTEA NOT NULL CHECK(octet_length(repository_hash)=32),
+    cid TEXT COLLATE "C",
+    label_value TEXT COLLATE "C",
+    label_seq BIGINT,
+    changed INTEGER NOT NULL CHECK(changed IN (0,1)),
+    requested INTEGER NOT NULL CHECK(requested IN (0,1)),
+    PRIMARY KEY(audit_seq,ordinal)
+);
+CREATE INDEX IF NOT EXISTS label_audit_targets_target ON label_audit_targets(target_hash,audit_seq);
+CREATE INDEX IF NOT EXISTS label_audit_targets_repository ON label_audit_targets(repository_hash,audit_seq);
+INSERT INTO label_schema(id, version) VALUES(1, 20) ON CONFLICT DO NOTHING;

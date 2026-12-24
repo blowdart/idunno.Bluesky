@@ -617,9 +617,12 @@ public static class LabelerAdministrationExtensions
         }
         else
         {
-            string[] allowedQueryParameters = method == "getAvailableLabels"
-                ? ["cid", "reason", "target"]
-                : ["afterSequence", "limit", "operationId", "reason"];
+            string[] allowedQueryParameters = method switch
+            {
+                "getAvailableLabels" => ["cid", "reason", "target"],
+                "getAuditTargets" => ["sequence", "afterOrdinal", "limit", "reason"],
+                _ => ["afterSequence", "limit", "operationId", "reason"]
+            };
             if (context.Request.QueryString.Value?.Length > 2048 ||
                 context.Request.Query.Any(pair => pair.Value.Count != 1 ||
                     !allowedQueryParameters.Contains(pair.Key, StringComparer.Ordinal)))
@@ -634,7 +637,9 @@ public static class LabelerAdministrationExtensions
                 Target: context.Request.Query["target"].ToString(),
                 Cid: context.Request.Query.ContainsKey("cid") ? context.Request.Query["cid"].ToString() : null,
                 AfterSequence: context.Request.Query.ContainsKey("afterSequence") ? long.Parse(context.Request.Query["afterSequence"].ToString(), System.Globalization.CultureInfo.InvariantCulture) : 0,
-                Limit: context.Request.Query.ContainsKey("limit") ? int.Parse(context.Request.Query["limit"].ToString(), System.Globalization.CultureInfo.InvariantCulture) : AdministrationCommand.MaximumAuditPageSize);
+                Limit: context.Request.Query.ContainsKey("limit") ? int.Parse(context.Request.Query["limit"].ToString(), System.Globalization.CultureInfo.InvariantCulture)                 : AdministrationCommand.MaximumAuditPageSize,
+                AuditSequence: context.Request.Query.ContainsKey("sequence") ? long.Parse(context.Request.Query["sequence"].ToString(), System.Globalization.CultureInfo.InvariantCulture) : null,
+                AfterOrdinal: context.Request.Query.ContainsKey("afterOrdinal") ? int.Parse(context.Request.Query["afterOrdinal"].ToString(), System.Globalization.CultureInfo.InvariantCulture) : 0);
         }
 
         return await dispatcher.DispatchAsync(caller, command, context.RequestAborted).ConfigureAwait(false);

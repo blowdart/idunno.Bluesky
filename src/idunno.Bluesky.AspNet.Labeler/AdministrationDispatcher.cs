@@ -44,7 +44,7 @@ internal sealed partial class AdministrationDispatcher(
     ];
     internal static readonly string[] s_methods =
     [
-        "getTeam", "getAudit", "changeTeam", "setTeamNotificationEmail", "enroll", "issueLabel", "negateLabel",
+        "getTeam", "getAudit", "getAuditTargets", "changeTeam", "setTeamNotificationEmail", "enroll", "issueLabel", "negateLabel",
         "getOperation", "getPublicationState", "getMaintenanceState", "authorizeMaintenance",
         "beginRetirement", "advanceRetirement", "beginGracePeriod", "completeRetirement",
         "purgeRetiredData", "getRetirementState", "prepareRetirement", "pauseRetirement", "resumeRetirement",
@@ -54,7 +54,7 @@ internal sealed partial class AdministrationDispatcher(
     ];
     internal static readonly string[] s_getMethods =
     [
-        "getTeam", "getAudit", "getOperation", "getPublicationState", "getMaintenanceState", "getRetirementState"
+        "getTeam", "getAudit", "getAuditTargets", "getOperation", "getPublicationState", "getMaintenanceState", "getRetirementState"
     ];
     internal static readonly string[] s_postMethods =
     [
@@ -156,6 +156,33 @@ internal sealed partial class AdministrationDispatcher(
                         caller: caller, afterSequence: command.AfterSequence, limit: command.Limit, cancellationToken: token).ConfigureAwait(false);
                     return result.Succeeded
                         ? new(true, Audit: [.. result.Result.Select(AuditView)])
+                        : Failure(result.Error);
+                }
+            case "getAuditTargets":
+                {
+                    if (command.AuditSequence is not > 0 || command.AfterOrdinal < 0)
+                    {
+                        return new(false, "InvalidRequest", "Enter the audit event number, and a non-negative position to continue after.");
+                    }
+
+                    if (command.Limit is < 1 or > AdministrationCommand.MaximumAuditTargetPageSize)
+                    {
+                        return new(false, "InvalidRequest", "The audit target page size must be between 1 and 250.");
+                    }
+
+                    if ((store as ILabelAuditTargetStore ?? administration as ILabelAuditTargetStore) is not { } targetStore)
+                    {
+                        return new(false, "NotSupported", "This label store does not record audit targets.");
+                    }
+
+                    LabelServiceResult<IReadOnlyList<LabelAuditTarget>> result = await targetStore.ReadAuditTargetsAsync(
+                        caller: caller,
+                        auditSequence: command.AuditSequence.Value,
+                        afterOrdinal: command.AfterOrdinal,
+                        limit: command.Limit,
+                        cancellationToken: token).ConfigureAwait(false);
+                    return result.Succeeded
+                        ? new(true, AuditTargets: [.. result.Result.Select(AuditTargetView)])
                         : Failure(result.Error);
                 }
             case "changeTeam":
@@ -741,7 +768,31 @@ internal sealed partial class AdministrationDispatcher(
             Action: receipt.Action,
             Reason: receipt.Reason,
             Succeeded: receipt.Succeeded,
-            CreatedAt: receipt.CreatedAt);
+            CreatedAt: receipt.CreatedAt)
+        {
+            Target = receipt.Target,
+            TargetCid = receipt.TargetCid,
+            TargetRequested = receipt.TargetRequested ? true : null,
+            LabelValue = receipt.LabelValue,
+            Changed = receipt.Changed,
+            LabelSequence = receipt.LabelSequence,
+            TargetCount = receipt.TargetCount,
+            FirstLabelSequence = receipt.FirstLabelSequence,
+            LastLabelSequence = receipt.LastLabelSequence
+        };
+
+    /// <summary>Projects one recorded audit target into its wire representation.</summary>
+    internal static AdministrationAuditTargetView AuditTargetView(LabelAuditTarget target) =>
+        new(
+            Ordinal: target.Ordinal,
+            Target: target.Target,
+            Repository: target.Repository,
+            Cid: target.Cid,
+            Value: target.Value,
+            LabelSequence: target.LabelSequence,
+            Changed: target.Changed,
+            Requested: target.Requested,
+            Succeeded: target.EventSucceeded);
 
     /// <summary>Surfaces only classified operational errors at the transport boundary.</summary>
     private static AdministrationResponse Failure(LabelServiceError error) =>
@@ -773,9 +824,12 @@ internal sealed record AdministrationCommand(
     string? Attestation = null,
     string? Inventory = null,
     Guid? HostInstanceId = null,
-    long[]? ExpectedLabelSequences = null)
+    long[]? ExpectedLabelSequences = null,
+    long? AuditSequence = null,
+    int AfterOrdinal = 0)
 {
     internal const int MaximumAuditPageSize = 16;
+    internal const int MaximumAuditTargetPageSize = 250;
 
     /// <summary>Rejects JSON nulls explicitly on every supported target framework.</summary>
     internal void Validate()
@@ -804,7 +858,8 @@ internal sealed record AdministrationResponse(
     long? PageNumber = null,
     AdministrationAuthorSummaryView[]? AuthorSummaries = null,
     string? Target = null,
-    LabelRetirementView? Retirement = null);
+    LabelRetirementView? Retirement = null,
+    AdministrationAuditTargetView[]? AuditTargets = null);
 
 /// <summary>Contains the protocol receipt fields exposed by issuance operations.</summary>
 /// <param name="OperationId">The durable operation identifier.</param>
@@ -833,7 +888,53 @@ internal sealed record AdministrationMemberView(
     bool Removed,
     string? NotificationEmail = null);
 /// <summary>Contains authorized audit inspection fields.</summary>
-internal sealed record AdministrationAuditView(long Sequence, string OperationId, string? Actor, string? LocalIdentity, string Action, string Reason, bool Succeeded, DateTimeOffset? CreatedAt = null);
+/// <remarks><para>Target and outcome fields are absent for events recorded before targets were tracked, and for actions that
+/// do not affect labels. A batch event reports its target count and label sequence range; read its targets with
+/// <c>getAuditTargets</c>.</para></remarks>
+internal sealed record AdministrationAuditView(long Sequence, string OperationId, string? Actor, string? LocalIdentity, string Action, string Reason, bool Succeeded, DateTimeOffset? CreatedAt = null)
+{
+    /// <summary>Gets the account DID or record URI the event concerned, when it concerned exactly one.</summary>
+    public string? Target { get; init; }
+
+    /// <summary>Gets the record version the label was pinned to, when one was.</summary>
+    public string? TargetCid { get; init; }
+
+    /// <summary>Gets <see langword="true"/> when the target is the unresolved one requested, recorded because the request was denied.</summary>
+    public bool? TargetRequested { get; init; }
+
+    /// <summary>Gets the label value issued or withdrawn.</summary>
+    public string? LabelValue { get; init; }
+
+    /// <summary>Gets whether a new signed label was created, or <see langword="null"/> when no decision was recorded.</summary>
+    public bool? Changed { get; init; }
+
+    /// <summary>Gets the created label's sequence, or the matching existing label's sequence when nothing changed.</summary>
+    public long? LabelSequence { get; init; }
+
+    /// <summary>Gets how many targets a batch event recorded.</summary>
+    public int? TargetCount { get; init; }
+
+    /// <summary>Gets the lowest label sequence a batch event appended.</summary>
+    public long? FirstLabelSequence { get; init; }
+
+    /// <summary>Gets the highest label sequence a batch event appended.</summary>
+    public long? LastLabelSequence { get; init; }
+
+    /// <summary>Gets every target a batch event recorded; populated only in audit downloads.</summary>
+    public AdministrationAuditTargetView[]? Targets { get; init; }
+}
+
+/// <summary>Contains one target recorded for an audit event, in the order it was recorded.</summary>
+internal sealed record AdministrationAuditTargetView(
+    int Ordinal,
+    string Target,
+    string Repository,
+    string? Cid,
+    string? Value,
+    long? LabelSequence,
+    bool Changed,
+    bool Requested,
+    bool Succeeded);
 /// <summary>Contains authorized publication and lifecycle checkpoints.</summary>
 internal sealed record AdministrationPublicationView(
     Guid StreamId,
@@ -877,6 +978,7 @@ internal sealed record AdministrationMaintenanceHostView(
 [JsonSerializable(typeof(IssuanceOperationReceiptResponse))]
 [JsonSerializable(typeof(IssuanceAvailableLabelsResponse))]
 [JsonSerializable(typeof(AdministrationAuditView))]
+[JsonSerializable(typeof(AdministrationAuditTargetView))]
 internal sealed partial class AdministrationJsonContext : JsonSerializerContext;
 
 /// <summary>Bounds messages independently from untrusted content-length values.</summary>

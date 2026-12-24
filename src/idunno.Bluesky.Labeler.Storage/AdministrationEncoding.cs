@@ -72,6 +72,42 @@ internal sealed record AdministrationAudit(
     /// <summary>Gets the denial-retention fence captured when an export starts.</summary>
     public long DenialRetentionSequence { get; init; }
 
+    /// <summary>Gets the single target of a label event, absent from batch, non-label and legacy events.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Target { get; init; }
+
+    /// <summary>Gets the record version of the single target, when pinned.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? TargetCid { get; init; }
+
+    /// <summary>Gets a value that indicates whether the single target is the caller's unresolved input.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool TargetRequested { get; init; }
+
+    /// <summary>Gets the label value of the single target.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? LabelValue { get; init; }
+
+    /// <summary>Gets whether a single-target event appended a label, absent when the outcome was not recorded.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? Changed { get; init; }
+
+    /// <summary>Gets the label sequence the single-target event created or matched.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? LabelSequence { get; init; }
+
+    /// <summary>Gets the number of labels a batch event recorded in <c>label_audit_targets</c>.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? TargetCount { get; init; }
+
+    /// <summary>Gets the first label sequence a batch event appended.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? FirstLabelSequence { get; init; }
+
+    /// <summary>Gets the last label sequence a batch event appended.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? LastLabelSequence { get; init; }
+
     /// <summary>Projects persisted primitive values into the typed public audit result.</summary>
     internal LabelAdministrationReceipt ToReceipt() => new(
         Sequence,
@@ -82,7 +118,16 @@ internal sealed record AdministrationAudit(
         Reason,
         Succeeded)
     {
-        CreatedAt = CreatedAt
+        CreatedAt = CreatedAt,
+        Target = Target,
+        TargetCid = TargetCid,
+        TargetRequested = TargetRequested,
+        LabelValue = LabelValue,
+        Changed = Changed,
+        LabelSequence = LabelSequence,
+        TargetCount = TargetCount,
+        FirstLabelSequence = FirstLabelSequence,
+        LastLabelSequence = LastLabelSequence
     };
 }
 

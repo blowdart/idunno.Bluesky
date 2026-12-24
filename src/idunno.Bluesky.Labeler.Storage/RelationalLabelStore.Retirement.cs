@@ -195,6 +195,7 @@ internal abstract partial class RelationalLabelStore : ILabelRetirementStore
         action is "beginRetirement" or "purgeRetiredData" or "requestKeyRemoval" or "attestKeyRemoval" or "completeRetirement" or "confirmRetirementHostStopped";
 
     /// <summary>Records retirement administrative outcomes in the same transaction as their mutations.</summary>
+    /// <remarks><para>Supplied targets are always recorded as a batch, including a batch of one.</para></remarks>
     private Task<LabelAdministrationReceipt> AuditRetirementAsync(
         DbConnection connection,
         DbTransaction transaction,
@@ -204,7 +205,8 @@ internal abstract partial class RelationalLabelStore : ILabelRetirementStore
         string action,
         string reason,
         bool succeeded,
-        CancellationToken token) =>
+        CancellationToken token,
+        IReadOnlyList<LabelAuditTarget>? targets = null) =>
         AuditAdministrationAsync(
             connection: connection,
             transaction: transaction,
@@ -215,7 +217,9 @@ internal abstract partial class RelationalLabelStore : ILabelRetirementStore
             action: action,
             reason: reason,
             succeeded: succeeded,
-            token: token);
+            token: token,
+            targets: targets,
+            batch: targets is not null);
 
     /// <summary>Inspects progress and optionally issues a bounded, action-specific confirmation challenge.</summary>
     Task<LabelServiceResult<LabelRetirementView>> ILabelRetirementStore.InspectRetirementAsync(

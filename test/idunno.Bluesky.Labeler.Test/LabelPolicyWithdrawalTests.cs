@@ -304,6 +304,40 @@ public abstract class LabelPolicyWithdrawalTests : LabelPolicyWithdrawalTestBase
             Assert.True(item.SignedLabel.Label.CreationTimestamp > now.AddDays(1));
         });
         Assert.Equal(2, generated.Count(item => item.SignedLabel.Label.Cid is not null));
+        ILabelAdministrationStore administration = (ILabelAdministrationStore)fixture.NewStore();
+        ILabelAuditTargetStore auditTargets = (ILabelAuditTargetStore)administration;
+        List<LabelAdministrationReceipt> batchEvents = [];
+        long auditCursor = 0;
+        while (Success(await administration.GetAdministrationAuditAsync(caller, auditCursor, cancellationToken: token)) is { Count: > 0 } auditPage)
+        {
+            batchEvents.AddRange(auditPage.Where(entry => entry.Action is "policy-withdrawal-batch" or "policy-withdrawal-complete"));
+            auditCursor = auditPage[^1].Sequence;
+        }
+
+        List<(long Event, LabelAuditTarget Row)> recorded = [];
+        foreach (LabelAdministrationReceipt batchEvent in batchEvents.Where(entry => entry.TargetCount is not null))
+        {
+            IReadOnlyList<LabelAuditTarget> rows = Success(await auditTargets.ReadAuditTargetsAsync(caller, batchEvent.Sequence, 0, 250, token));
+            Assert.Equal(batchEvent.TargetCount, rows.Count);
+            Assert.Equal(Enumerable.Range(1, rows.Count), rows.Select(row => row.Ordinal));
+            Assert.Equal((batchEvent.FirstLabelSequence, batchEvent.LastLabelSequence), (rows[0].LabelSequence, rows[^1].LabelSequence));
+            Assert.Null(batchEvent.Target);
+            recorded.AddRange(rows.Select(row => (batchEvent.Sequence, row)));
+        }
+
+        Assert.Contains(batchEvents, entry => entry.TargetCount is null);
+        Assert.Equal(
+            generated.Select(item => (item.Sequence, item.SignedLabel.Label.Uri.ToString(), item.SignedLabel.Label.Cid?.ToString(), item.SignedLabel.Label.Value)),
+            recorded.Select(item => (item.Row.LabelSequence!.Value, item.Row.Target, item.Row.Cid, item.Row.Value!)));
+        Assert.All(recorded, item => Assert.True(item.Row.Changed && !item.Row.Requested));
+        Assert.Equal("did:plc:author", Assert.Single(recorded, item => item.Row.Cid == s_cid.ToString()).Row.Repository);
+        LabelTablePage authorEvents = Success(await ((ILabelTableStore)administration).ReadTableAsync(
+            caller,
+            new(LabelTableKind.Audit, Sort: LabelTableSort.Number, Ascending: true, AuditTarget: "did:plc:author", AuditIncludeRecords: true),
+            token));
+        Assert.Equal(
+            recorded.Where(item => item.Row.Repository == "did:plc:author").Select(item => item.Event).Distinct(),
+            authorEvents.Audit!.Select(entry => entry.Sequence));
         LabelPolicyState activated = (await policies.ReadPolicyStateAsync(token))!;
         Success(await policies.SavePolicyAsync(
             caller: caller,

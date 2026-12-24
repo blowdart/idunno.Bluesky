@@ -492,7 +492,7 @@ internal static partial class Program
         string encodedAudience = Uri.EscapeDataString(audience.ToString());
         string[] methods =
         [
-            "getTeam", "getAudit", "changeTeam", "enroll", "issueLabel", "negateLabel",
+            "getTeam", "getAudit", "getAuditTargets", "changeTeam", "enroll", "issueLabel", "negateLabel",
             "getOperation", "getPublicationState", "getMaintenanceState", "authorizeMaintenance",
             "beginRetirement", "advanceRetirement", "beginGracePeriod", "completeRetirement",
             "getRetirementState", "prepareRetirement", "pauseRetirement", "resumeRetirement",
