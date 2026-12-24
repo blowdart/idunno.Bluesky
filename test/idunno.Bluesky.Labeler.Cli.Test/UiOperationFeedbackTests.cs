@@ -71,6 +71,18 @@ public class UiOperationFeedbackTests
     }
 
     [Theory]
+    [InlineData("""{"actor":"did:web:actor.invalid","target":"did:web:subject.invalid","targetRequested":true}""", "did:web:actor.invalid")]
+    [InlineData("""{"target":"did:web:subject.invalid","targetRequested":false}""", "did:web:subject.invalid")]
+    [InlineData("""[{"target":"did:web:subject.invalid","requested":true},{"target":"did:web:other.invalid","requested":false}]""", "did:web:other.invalid")]
+    public void IdentityWarmingSkipsUnverifiedRequestedTargets(string json, string expected)
+    {
+        using JsonDocument document = JsonDocument.Parse(json);
+        HashSet<AtProto.Did> identities = [];
+        UiPageHelpers.CollectIdentities(document.RootElement, identities);
+        Assert.Equal([expected], identities.Select(did => did.Value));
+    }
+
+    [Theory]
     [InlineData("beginRetirement", "permanent retirement")]
     [InlineData("purgeRetiredData", "deleting retained label history")]
     [InlineData("confirmRetirementHostStopped", "recording that this server process has stopped")]

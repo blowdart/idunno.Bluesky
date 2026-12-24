@@ -215,7 +215,7 @@ internal static class UiPageHelpers
     }
 
     /// <summary>Warms only structured identity fields concurrently so a table does not serialize network waits.</summary>
-    private static void CollectIdentities(JsonElement element, HashSet<Did> identities)
+    internal static void CollectIdentities(JsonElement element, HashSet<Did> identities)
     {
         if (element.ValueKind == JsonValueKind.Array)
         {
@@ -226,12 +226,14 @@ internal static class UiPageHelpers
         }
         else if (element.ValueKind == JsonValueKind.Object)
         {
+            bool requestedTarget = IsTrue(element, "targetRequested") || IsTrue(element, "requested");
             foreach (JsonProperty property in element.EnumerateObject())
             {
                 if (property.Value.ValueKind == JsonValueKind.String &&
                     property.Name is "did" or "assignee" or "actor" or "initiator" or "issuer" or "src" or "uri" or "target")
                 {
-                    if (new IdentityDisplayModel(property.Value.GetString()).Did is Did did)
+                    if (!(requestedTarget && property.Name == "target") &&
+                        new IdentityDisplayModel(property.Value.GetString()).Did is Did did)
                     {
                         identities.Add(did);
                     }
@@ -243,6 +245,14 @@ internal static class UiPageHelpers
             }
         }
     }
+
+    /// <summary>
+    /// Checks a boolean marker on an audit projection. Requested targets were never verified and render as raw text,
+    /// so warming their identities would only add network waits.
+    /// </summary>
+    private static bool IsTrue(JsonElement element, string name) =>
+        element.TryGetProperty(name, out JsonElement value) && value.ValueKind == JsonValueKind.True;
+
     /// <summary>Creates a source-generated JSON projection for server-rendered tables and details.</summary>
     internal static JsonElement ToElement(AdministrationResponse response) =>
         JsonSerializer.SerializeToElement(response, AdministrationJsonContext.Default.AdministrationResponse);
