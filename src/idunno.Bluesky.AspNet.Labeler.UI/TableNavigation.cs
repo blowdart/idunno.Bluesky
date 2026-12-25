@@ -52,6 +52,7 @@ internal sealed class TableNavigation(LabelTableQuery query, HttpRequest request
             string outcome = values["Outcome"].ToString();
             string target = values["Target"].ToString().Trim();
             string includeRecords = values["IncludeRecords"].ToString();
+            string operation = values["Operation"].ToString().Trim();
             string basis = values["TimeBasis"].ToString();
             TimeZoneInfo zone = TimeZoneInfo.Utc;
             if (basis is not ("" or "UTC" or "Local"))
@@ -73,6 +74,7 @@ internal sealed class TableNavigation(LabelTableQuery query, HttpRequest request
             if (actor.Length > 2048 || outcome is not ("" or "Succeeded" or "Failed" or "Unchanged") ||
                 target.Length > LabelTableQuery.MaximumAuditTargetLength ||
                 includeRecords is not ("" or "true" or "false") ||
+                operation.Length > LabelTableQuery.MaximumAuditOperationLength ||
                 !TryAuditTime(values["From"].ToString(), zone, out DateTimeOffset? from) ||
                 !TryAuditTime(values["To"].ToString(), zone, out DateTimeOffset? to) ||
                 from is not null && to is not null && from > to)
@@ -87,6 +89,7 @@ internal sealed class TableNavigation(LabelTableQuery query, HttpRequest request
                 AuditUnchanged = outcome == "Unchanged",
                 AuditTarget = target.Length == 0 ? null : target,
                 AuditIncludeRecords = target.Length != 0 && includeRecords == "true",
+                AuditOperation = operation.Length == 0 ? null : operation,
                 AuditFrom = from,
                 AuditTo = to
             };
@@ -205,6 +208,7 @@ internal sealed class TableNavigation(LabelTableQuery query, HttpRequest request
             };
             values["Target"] = request.Query["Target"].ToString();
             values["IncludeRecords"] = Query.AuditIncludeRecords ? "true" : null;
+            values["Operation"] = Query.AuditOperation;
             values["From"] = request.Query["From"].ToString();
             values["To"] = request.Query["To"].ToString();
             values["TimeBasis"] = request.Query["TimeBasis"].ToString();

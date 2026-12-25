@@ -471,6 +471,12 @@ public class LabelPolicyStoreTests
         Assert.Equal(s_cid, verified.VerifiedCid);
         Assert.Equal(pending.DatabaseTime.AddMinutes(30), verified.VerifiedUntil);
         Assert.Contains("\"extension\":{\"preserve\":true}", verified.Policy!.DeclarationJson, StringComparison.Ordinal);
+        IReadOnlyList<LabelAdministrationReceipt> policyAudit = Success(await ((ILabelAdministrationStore)fixture.Store)
+            .GetAdministrationAuditAsync(administrator, cancellationToken: token));
+        Assert.Contains(policyAudit, entry => entry.Action == "policy-observation" && entry.Succeeded);
+        Assert.All(
+            policyAudit.Where(entry => entry.Action is "policy-publication" or "policy-observation"),
+            entry => Assert.Equal(($"at://{StoreFixture.s_issuer}/app.bsky.labeler.service/self", "v1"), (entry.Target, entry.PolicyVersion)));
         ILabelPolicyAlertStore restartedAlerts = (ILabelPolicyAlertStore)fixture.NewStore();
         LabelPolicyAlertDelivery published = Assert.IsType<LabelPolicyAlertDelivery>(await restartedAlerts.ClaimPendingAlertAsync(
             leaseId: "published",

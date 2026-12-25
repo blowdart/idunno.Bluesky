@@ -2,11 +2,11 @@
 @model idunno.Bluesky.AspNet.Labeler.UI.Areas.Xenon.Pages.Audit.DetailModel
 @using System.Text.Json
 @{
-    ViewData["Title"] = "Audit event labels";
+    ViewData["Title"] = "Audit event targets";
     JsonElement? targets = Model.Data.ValueKind == JsonValueKind.Object &&
         Model.Data.TryGetProperty("auditTargets", out JsonElement values) ? values : null;
 }
-<h1>Labels recorded by audit event @Model.Sequence</h1>
+<h1>Targets recorded by audit event @Model.Sequence</h1>
 <p><a asp-area="Xenon" asp-page="/Audit/Index">Back to administration history</a></p>
 @if (targets is { ValueKind: JsonValueKind.Array } list && list.GetArrayLength() > 0)
 {
@@ -50,7 +50,8 @@
                         {
                             (true, { } created) => $"Created label #{created}",
                             (false, { } existing) => $"Matched existing label #{existing} (no change)",
-                            (false, null) => "No change",
+                            (false, null) when target.TryGetProperty("value", out _) => "No change",
+                            (false, null) => "Recorded",
                             _ => "Created label"
                         })</td>
                     </tr>
@@ -59,11 +60,11 @@
         </table>
         @if (Model.NextAfter is { } next)
         {
-            <p><a asp-area="Xenon" asp-page="/Audit/Detail" asp-route-sequence="@Model.Sequence" asp-route-after="@next">Next @DetailModel.PageSize labels</a></p>
+            <p><a asp-area="Xenon" asp-page="/Audit/Detail" asp-route-sequence="@Model.Sequence" asp-route-after="@next">Next @DetailModel.PageSize targets</a></p>
         }
     </section>
 }
 else if (ViewData["Error"] is null)
 {
-    <p class="panel">This audit event did not record any labels. Events recorded before this labeler was upgraded have no recorded labels.</p>
+    <p class="panel">This audit event did not record any targets. Events recorded before this labeler was upgraded have no recorded targets.</p>
 }

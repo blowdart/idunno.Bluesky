@@ -445,6 +445,11 @@ public partial class LabelCaseDecisionTests
             restarted.Labels.Select(label => label.Label!.SignedLabel.GetJsonBytes()));
         Assert.Equal(LabelServiceErrorCode.IdempotencyConflict, (await service.ExecuteCaseDecisionAsync(
             caller, Decision(moderationCase, request.Actions, reason: "Changed reason."), token)).Error!.Code);
+        IReadOnlyList<LabelAdministrationReceipt> decisions = [.. Success(await ((ILabelAdministrationStore)fixture.Store)
+            .GetAdministrationAuditAsync(caller, cancellationToken: token))
+            .Where(entry => entry.Action == "case-decision")];
+        Assert.Contains(decisions, entry => entry.Succeeded);
+        Assert.All(decisions, entry => Assert.Equal(moderationCase.Subject.Subject, entry.Target));
     }
 
     [Theory]

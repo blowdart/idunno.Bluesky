@@ -157,12 +157,16 @@ internal sealed record LabelTableQuery(
     string? AuditTarget = null,
     bool AuditIncludeRecords = false,
     bool AuditUnchanged = false,
-    string? AuditRequestedTarget = null)
+    string? AuditRequestedTarget = null,
+    string? AuditOperation = null)
 {
     internal const int PageSize = 16;
 
     /// <summary>Gets the longest target filter accepted, matching the largest stored label subject.</summary>
     internal const int MaximumAuditTargetLength = 8192;
+
+    /// <summary>Gets the longest tracking ID filter accepted, matching the longest operation ID callers may supply.</summary>
+    internal const int MaximumAuditOperationLength = 256;
 
     /// <summary>Gets the sortable columns supported by this dataset.</summary>
     internal LabelTableSort[] Columns => Kind switch
@@ -184,6 +188,7 @@ internal sealed record LabelTableQuery(
             AuditActor is { Length: > 2048 } ||
             AuditTarget is { Length: 0 or > MaximumAuditTargetLength } ||
             AuditRequestedTarget is { Length: 0 or > MaximumAuditTargetLength } ||
+            AuditOperation is { Length: 0 or > MaximumAuditOperationLength } ||
             AuditIncludeRecords && AuditTarget is null && AuditRequestedTarget is null ||
             AuditUnchanged && AuditSucceeded is not null ||
             TeamMember is not null && !idunno.AtProto.Did.TryParse(TeamMember, out _) ||

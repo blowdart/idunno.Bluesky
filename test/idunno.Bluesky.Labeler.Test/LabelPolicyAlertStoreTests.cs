@@ -426,6 +426,10 @@ public class LabelPolicyAlertStoreTests
         ILabelPolicyAlertStore alerts = (ILabelPolicyAlertStore)fixture.Store;
         await alerts.RecordVerificationFailureAsync("Unavailable", token);
         await alerts.RecordVerificationFailureAsync("Timeout", token);
+        LabelAdministrationReceipt failure = Assert.Single(
+            (await administration.GetAdministrationAuditAsync(administrator, cancellationToken: token)).Result!,
+            entry => entry.Action == "policy-verification-failed");
+        Assert.Equal($"at://{StoreFixture.s_issuer}/app.bsky.labeler.service/self", failure.Target);
 
         ILabelPolicyAlertStore restarted = (ILabelPolicyAlertStore)fixture.NewStore();
         LabelPolicyAlertDelivery first = (await restarted.ClaimPendingAlertAsync(

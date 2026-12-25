@@ -252,6 +252,9 @@ public abstract class LabelRetirementTests : LabelRetirementTestBase
         LabelRetirementView paused = Success(await restarted.InspectRetirementAsync(caller, null, token));
         Assert.False(paused.Running);
         Assert.StartsWith("StorageUnavailable:", paused.PauseReason);
+        LabelTablePage pauses = Success(await ((ILabelTableStore)fixture.NewStore()).ReadTableAsync(
+            caller, new(LabelTableKind.Audit, AuditTarget: StoreFixture.s_issuer.Value), token));
+        Assert.Contains(pauses.Audit!, entry => entry.Action == "retirement-paused" && !entry.Succeeded);
         Assert.Null(Success(await restarted.ReadRetirementBatchAsync(token)).OperationId);
         Success(await restarted.ExecuteRetirementAsync(caller, new("resumeRetirement", "resume", "Recover explicitly."), token));
         await restarted.PauseRetirementCheckpointAsync(checkpoint, "A stale worker must not override recovery.", token);
@@ -624,6 +627,13 @@ public abstract class LabelRetirementTests : LabelRetirementTestBase
         state = Success(await ((ILabelRetirementStore)fixture.NewStore()).InspectRetirementAsync(caller, null, token));
         Assert.Equal("Purged", state.Phase);
         Assert.NotEmpty(Success(await ((ILabelAdministrationStore)fixture.Store).GetAdministrationAuditAsync(caller, cancellationToken: token)));
+        LabelTablePage labelerEvents = Success(await ((ILabelTableStore)fixture.NewStore()).ReadTableAsync(
+            caller, new(LabelTableKind.Audit, AuditTarget: StoreFixture.s_issuer.Value), token));
+        Assert.Contains(labelerEvents.Audit!, entry => entry.Action == "retirement-purge-batch" && entry.Succeeded);
+        Assert.Contains(labelerEvents.Audit!, entry => entry.Action == "retirement-inspection");
+        LabelTablePage purgeEvents = Success(await ((ILabelTableStore)fixture.NewStore()).ReadTableAsync(
+            caller, new(LabelTableKind.Audit, AuditTarget: StoreFixture.s_issuer.Value, AuditOperation: "purge"), token));
+        Assert.Contains(purgeEvents.Audit!, entry => entry.Action == "purgeRetiredData" && entry.Succeeded);
     }
 }
 

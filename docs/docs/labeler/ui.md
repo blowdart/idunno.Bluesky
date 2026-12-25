@@ -662,20 +662,59 @@ shortened record version (hover for the full CID). The label value appears
 beside the action. The outcome says whether a label was created
 (**Created label #44**), the request matched an existing label without creating
 one (**Matched existing label #4 (no change)**), or there was nothing to withdraw.
-Denied requests show the target as **Requested:** because it was never verified.
+Unresolved label targets on denied requests show as **Requested:**.
+Other events show the account or post they concerned:
+
+- Team membership, role, ownership, local access and notification-email changes
+  show the affected member's DID, not their email address or credential.
+- Case actions, case decisions, Ozone events (including mutes), deleted-post
+  closures, received reports and report policy checks show the reported account
+  or post, and its version when one was reported.
+- Automatic case assignment lists each case it assigned.
+- Policy publication, abandonment, checks, verification failures and paused or
+  resumed withdrawals show the labeler's declaration record
+  (`at://<labeler DID>/app.bsky.labeler.service/self`) and the policy version
+  they concerned. Policy drafts, deletions and inspections also show the version.
+- Retirement events, including status inspections, paused retirement and
+  retained-history deletion batches, show the labeler's DID.
+- Case reads, case history and record resolution show the case's reported
+  account or post, including when the read was denied. Subject label reads show
+  the subject.
+
+Sign-ins, other inspections and rejected appeals have no target.
 Policy withdrawal and retirement batches show how many labels they recorded and
-link to a page listing each one. Label events recorded before the upgrade
-that added targets show **Not recorded**; they are not backfilled.
+link to a page listing each one. Events recorded before the upgrade that added
+targets are not backfilled; label events among them show **Not recorded**.
+
+Actions have specific names. Case changes show what happened (**Case opened**,
+**Case assignment changed**, **Case note added**, **Case resolved** and so on)
+rather than a generic case action, and reads are named for what was read
+(**Case viewed**, **Policy viewed**, **Case decision viewed**). Older events keep
+their original names.
+
+Permission checks are shown as **Permission check: moderate** (or inspect,
+manage team, maintain, manage policy) with an **Allowed** or **Denied** outcome,
+never as a label outcome. Label issues and withdrawals record their permission
+checks with the operation's tracking ID; a successful check on a specific
+account or post records that target. On each page, checks are collapsed under
+the action they authorized as **N permission checks**; expand it to see each
+check's outcome and time. Checks whose action is on another page, and checks
+made outside a label operation, appear as their own rows.
+
+Select an entry's tracking ID, or enter one in the **Tracking ID** filter, to
+show every event recorded for that operation, including all its permission
+checks. Tracking ID filtering compares stored event details and is slower than
+the other filters on very large audit histories.
 
 Filter by **Target** with an account DID or handle, or a record `at://` URI. A
 handle is resolved to its DID, and the filter also matches denied requests that
 recorded the handle itself because they were denied before it was resolved. If the
 handle can't be verified, only those denied requests are shown. An
-account target matches only labels on the account itself unless you select
-**Include labels on this account's posts and other records**, which also matches labels on its posts and
-other records. The **Matched an existing label (no change)** outcome finds
+account target matches events about that account. Select
+**Include this account's posts and other records** to also match events about its posts
+and other records. The **Matched an existing label (no change)** outcome finds
 successful requests that created nothing. Downloads include these fields, and
-each batch event lists all its labels in `targets`.
+each batch event lists all its targets in `targets`.
 
 Boundary authentication and malformed/insecure invocation denials retain the latest 256
 events across all clients in the built-in stores. Older boundary denials expire, leaving

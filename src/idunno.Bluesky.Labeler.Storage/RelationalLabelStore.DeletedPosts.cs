@@ -4,6 +4,7 @@
 using System.Data.Common;
 using System.Globalization;
 
+using idunno.Bluesky.Labeler.Administration;
 using idunno.Bluesky.Labeler.Moderation;
 
 namespace idunno.Bluesky.Labeler.Storage;
@@ -192,7 +193,8 @@ internal abstract partial class RelationalLabelStore
                 connection: connection, transaction: transaction,
                 administration: await ReadAdministrationAsync(connection, transaction, cancellationToken).ConfigureAwait(false),
                 actor: state.Issuer, localIdentity: "system:deleted-post", operationId: operation,
-                action: "post-deleted", reason: reason, succeeded: true, token: cancellationToken).ConfigureAwait(false);
+                action: "post-deleted", reason: reason, succeeded: true, token: cancellationToken,
+                targets: [LabelAuditTarget.Subject(current.ToCase().Subject)]).ConfigureAwait(false);
             return LabelServiceResult<LabelDeletedPostCheck>.Success(new(current.Id, true));
         }, cancellationToken);
 }

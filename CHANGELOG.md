@@ -49,7 +49,7 @@
 
 #### idunno.Bluesky.Labeler
 
-* `LabelAdministrationReceipt` records what a label issue or negate event concerned and its outcome: `Target`, `TargetCid`, `TargetRequested`, `LabelValue`, `Changed` and `LabelSequence`. A request that matched an existing label is distinguishable from one that created a label. Policy withdrawal and retirement batch events report `TargetCount`, `FirstLabelSequence` and `LastLabelSequence`.
+* `LabelAdministrationReceipt` records what a label issue or negate event concerned and its outcome: `Target`, `TargetCid`, `TargetRequested`, `LabelValue`, `Changed` and `LabelSequence`. A request that matched an existing label is distinguishable from one that created a label. Policy withdrawal and retirement batch events report `TargetCount`, `FirstLabelSequence` and `LastLabelSequence`, and policy events report `PolicyVersion`.
 
 #### idunno.Bluesky.Labeler.SQLite / PostgreSQL / MySQL
 
@@ -57,11 +57,14 @@
 
 #### idunno.Bluesky.AspNet.Labeler
 
-* `getAudit` entries include the label target, pinned CID, label value, whether a label was created and its sequence, and batch summaries. The new `getAuditTargets` method pages through every label a batch event recorded.
+* `getAudit` entries include the label target, pinned CID, label value, whether a label was created and its sequence, batch summaries and the policy version. The new `getAuditTargets` method pages through every label a batch event recorded.
 
 #### idunno.Bluesky.AspNet.Labeler.UI
 
 * The Audit page shows each label event's target, label value, and whether it created a label or matched an existing one. It can filter by target, optionally including an account's records, and by requests that changed nothing. Batch events link to a page listing every label they recorded, and downloads include targets.
+* Team, case, report, Ozone, deleted-post, policy and retirement audit events record the account or post they concerned, can be filtered by it, and show it in the Target column. Automatic case assignment lists each assigned case. Older events are not backfilled.
+* Audit actions have specific names: case changes say what changed, reads say what was read, and permission checks show as allowed or denied rather than as a label outcome. Policy events show the policy version.
+* Label operations link their permission checks by tracking ID. Each page collapses those checks under the action they authorized, and a new **Tracking ID** filter (also reached by selecting an entry's tracking ID) shows every event for one operation.
 
 #### idunno.Bluesky.Labeler.Cli
 

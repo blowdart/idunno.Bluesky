@@ -617,7 +617,8 @@ public partial class XenonTestHostTests
                 "From=not-a-date", "From=2026-02-01T00:00&To=2026-01-01T00:00", "Outcome=Unknown",
                 "TimeBasis=Unknown", "TimeBasis=Local&TimeZone=Invalid",
                 "TimeBasis=Local&TimeZone=America%2FLos_Angeles&From=2026-03-08T02:30",
-                "TimeBasis=Local&TimeZone=America%2FLos_Angeles&From=2026-11-01T01:30"
+                "TimeBasis=Local&TimeZone=America%2FLos_Angeles&From=2026-11-01T01:30",
+                "Operation=" + new string('a', 257)
             })
             {
                 using HttpRequestMessage invalid = new(HttpMethod.Get, "/Xenon/Audit?" + invalidFilter);
@@ -651,6 +652,16 @@ public partial class XenonTestHostTests
                 Assert.Contains(">Target</th>", html, StringComparison.Ordinal);
                 Assert.Contains(string.Create(CultureInfo.InvariantCulture, $"label #{issued.LabelSequence}"), html, StringComparison.Ordinal);
             }
+            using (HttpRequestMessage tracked = new(HttpMethod.Get, "/Xenon/Audit?Operation=" + Uri.EscapeDataString(issued.OperationId)))
+            {
+                tracked.Headers.Add("X-Test-Authenticated", "true");
+                using HttpResponseMessage response = await client.SendAsync(tracked, token);
+                string html = WebUtility.HtmlDecode(await response.Content.ReadAsStringAsync(token));
+                Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+                Assert.Contains("permission checks</summary>", html, StringComparison.Ordinal);
+                Assert.Contains("Permission check: moderate: Allowed", html, StringComparison.Ordinal);
+                Assert.Contains(string.Create(CultureInfo.InvariantCulture, $"label #{issued.LabelSequence}"), html, StringComparison.Ordinal);
+            }
             foreach (string filter in new[] { "Outcome=Unchanged", "Target=did%3Aweb%3Ano-target.invalid&IncludeRecords=true" })
             {
                 using HttpRequestMessage request = new(HttpMethod.Get, "/Xenon/Audit?" + filter);
@@ -667,7 +678,7 @@ public partial class XenonTestHostTests
                 string html = await response.Content.ReadAsStringAsync(token);
                 Assert.Equal(HttpStatusCode.OK, response.StatusCode);
                 Assert.DoesNotContain("class=\"audit-table\"", html, StringComparison.Ordinal);
-                Assert.DoesNotContain("did not record any labels", html, StringComparison.Ordinal);
+                Assert.DoesNotContain("did not record any targets", html, StringComparison.Ordinal);
             }
             await VerifyAuditDownloadsAsync(client, team, caller, token);
             foreach (string notice in new[] { "Terms", "Privacy" })

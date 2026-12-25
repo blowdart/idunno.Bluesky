@@ -97,7 +97,9 @@ internal abstract partial class RelationalLabelStore : ILabelPolicyWithdrawalSto
                     action: "policy-withdrawal-paused",
                     reason: message,
                     succeeded: false,
-                    token: token).ConfigureAwait(false);
+                    token: token,
+                    targets: [LabelAuditTarget.LabelerDeclaration(state.Issuer)],
+                    policyVersion: gate.Policy?.Version).ConfigureAwait(false);
             }
             return CaseFailure<LabelPolicyWithdrawalBatch>(LabelServiceErrorCode.Unauthorized, message);
         }
@@ -322,7 +324,8 @@ internal abstract partial class RelationalLabelStore : ILabelPolicyWithdrawalSto
                 succeeded: true,
                 token: cancellationToken,
                 targets: BatchAuditTargets(state, signed),
-                batch: true).ConfigureAwait(false);
+                batch: true,
+                policyVersion: gate.Policy?.Version).ConfigureAwait(false);
             return LabelServiceResult<LabelPolicyState>.Success(next.ToState(now));
         }, cancellationToken);
     }
@@ -336,6 +339,7 @@ internal abstract partial class RelationalLabelStore : ILabelPolicyWithdrawalSto
     {
         LabelInput.ValidateText(operationId, nameof(operationId), 256);
         LabelInput.ValidateText(reason, nameof(reason), 4096);
+        string? resumedVersion = null;
         return ModerationAsync(
             caller: caller,
             permission: LabelAdministrationPermission.ManagePolicy,
@@ -344,6 +348,7 @@ internal abstract partial class RelationalLabelStore : ILabelPolicyWithdrawalSto
             action: async (connection, transaction, _) =>
             {
                 ModerationPolicyGate? gate = await ReadPolicyGateAsync(connection, transaction, cancellationToken).ConfigureAwait(false);
+                resumedVersion = gate?.Policy?.Version;
                 if (gate?.Phase != LabelPolicyPhase.Withdrawing || gate.PublicationOperationId != operationId ||
                     gate.Withdrawal is not { } withdrawal)
                 {
@@ -368,7 +373,9 @@ internal abstract partial class RelationalLabelStore : ILabelPolicyWithdrawalSto
                     await DatabaseTimeAsync(connection, transaction, cancellationToken).ConfigureAwait(false)));
             },
             token: cancellationToken,
-            auditAction: "policy-withdrawal-resume");
+            auditAction: "policy-withdrawal-resume",
+            auditTarget: state => LabelAuditTarget.LabelerDeclaration(state.Issuer),
+            auditPolicyVersion: () => resumedVersion);
     }
 
     /// <summary>Reconstitutes provider evidence solely from the previously authorized durable publication intent.</summary>

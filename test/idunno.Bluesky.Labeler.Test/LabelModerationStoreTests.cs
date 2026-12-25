@@ -498,6 +498,14 @@ public abstract class LabelModerationStoreTests : LabelModerationStoreTestBase
         LabelCaseReceipt automatic = Success(await restarted.GetCaseHistoryAsync(administrator, first.Id, cancellationToken: token))[^1];
         Assert.Equal(LabelCaseAction.Assign, automatic.Action);
         Assert.Contains("Automatically assigned", automatic.Reason, StringComparison.Ordinal);
+        LabelAdministrationReceipt assignment = Assert.Single(
+            Success(await team.GetAdministrationAuditAsync(administrator, cancellationToken: token)),
+            entry => entry.Action == "automatic-assignment");
+        IReadOnlyList<LabelAuditTarget> assigned = Success(await ((ILabelAuditTargetStore)restarted).ReadAuditTargetsAsync(
+            administrator, assignment.Sequence, 0, 250, token));
+        Assert.Equal(assignment.TargetCount, assigned.Count);
+        Assert.Equal(opened.Skip(1).Select(receipt => receipt.Case.Subject.Subject), assigned.Select(target => target.Target));
+        Assert.All(assigned, target => Assert.Null(target.Value));
         Success(await team.ChangeTeamAsync(administrator, suspend, token));
         Assert.Equal(2, Success(await restarted.GetCaseHistoryAsync(administrator, first.Id, cancellationToken: token)).Count);
 
@@ -706,9 +714,25 @@ public sealed class LabelModerationStoreOtherTests : LabelModerationStoreTestBas
         Assert.Equal(LabelServiceErrorCode.Unauthorized, (await store.GetCasesAsync(member, cancellationToken: token)).Error!.Code);
         Assert.Equal(LabelServiceErrorCode.Unauthorized, (await store.GetCaseHistoryAsync(member, created.Id, cancellationToken: token)).Error!.Code);
         Assert.Equal(LabelServiceErrorCode.Unauthorized, (await store.ChangeCaseAsync(member, Open("revoked"), token)).Error!.Code);
+        IReadOnlyList<LabelAdministrationReceipt> caseAudit = Success(await team.GetAdministrationAuditAsync(administrator, cancellationToken: token));
         Assert.Contains(
-            Success(await team.GetAdministrationAuditAsync(administrator, cancellationToken: token)),
-            receipt => receipt.Action == "moderation-case" && receipt.Actor == s_member && !receipt.Succeeded);
+            caseAudit,
+            receipt => receipt.Action == "case-open" && receipt.Actor == s_member && !receipt.Succeeded &&
+                receipt.Target == Open("revoked").Subject.Subject);
+        Assert.All(
+            caseAudit.Where(receipt => receipt.Action is "case-open" or "case-note" && receipt.OperationId is "open" or "member-note" or "revoked"),
+            receipt => Assert.Equal((created.Subject.Subject, (string?)null, (bool?)null), (receipt.Target, receipt.LabelValue, receipt.Changed)));
+        Assert.DoesNotContain(caseAudit, receipt => receipt.Action == "moderation-case");
+        LabelAdministrationReceipt[] deniedReads = [.. caseAudit.Where(receipt =>
+            receipt.Action == "case-inspection" && receipt.Actor == s_member && !receipt.Succeeded)];
+        Assert.Equal(
+            [
+                ("Inspect a moderation case.", (string?)created.Subject.Subject),
+                ("Recover a moderation case operation.", null),
+                ("Inspect moderation cases.", null),
+                ("Inspect moderation case history.", created.Subject.Subject)
+            ],
+            deniedReads.Select(receipt => (receipt.Reason, receipt.Target)));
     }
 }
 

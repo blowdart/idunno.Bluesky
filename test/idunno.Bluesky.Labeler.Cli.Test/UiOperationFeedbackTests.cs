@@ -49,6 +49,10 @@ public class UiOperationFeedbackTests
     [InlineData("remote-administration-enabled", "Remote administration enabled")]
     [InlineData("maintenance-AwaitingHostAcknowledgement", "Maintenance Awaiting Host Acknowledgement")]
     [InlineData("custom-action", "Custom action")]
+    [InlineData("Moderate", "Permission check: moderate")]
+    [InlineData("ManageTeam", "Permission check: manage team")]
+    [InlineData("case-assign", "Case assignment changed")]
+    [InlineData("case-inspection", "Case viewed")]
     [InlineData("beginRetirement", "Begin Retirement")]
     [InlineData("HTTPStatus", "HTTP Status")]
     [InlineData("", "")]
@@ -64,10 +68,34 @@ public class UiOperationFeedbackTests
     [InlineData("""{"succeeded":false,"changed":false,"labelSequence":4}""", "Denied/failed")]
     [InlineData("""{"succeeded":true,"targetCount":1,"firstLabelSequence":7,"lastLabelSequence":7}""", "Created 1 label (#7)")]
     [InlineData("""{"succeeded":true,"targetCount":3,"firstLabelSequence":7,"lastLabelSequence":9}""", "Created 3 labels (#7–#9)")]
+    [InlineData("""{"succeeded":true,"action":"automatic-assignment","targetCount":2}""", "Assigned 2 cases")]
+    [InlineData("""{"succeeded":true,"action":"Moderate","target":"did:web:subject.invalid","labelValue":"spam"}""", "Allowed")]
+    [InlineData("""{"succeeded":false,"action":"Moderate"}""", "Denied")]
     public void AuditOutcomesDistinguishCreatedFromMatchedLabels(string json, string expected)
     {
         using JsonDocument entry = JsonDocument.Parse(json);
         Assert.Equal(expected, UiPageHelpers.FormatAuditOutcome(entry.RootElement));
+    }
+
+    [Fact]
+    public void PermissionChecksAreGroupedUnderTheActionWithTheirTrackingId()
+    {
+        using JsonDocument page = JsonDocument.Parse("""
+            [
+                {"sequence":5,"operationId":"issue-1","action":"Issue"},
+                {"sequence":4,"operationId":"issue-1","action":"Moderate"},
+                {"sequence":3,"operationId":"issue-1","action":"Moderate"},
+                {"sequence":2,"operationId":"","action":"Inspect"},
+                {"sequence":1,"operationId":"orphan","action":"Moderate"}
+            ]
+            """);
+
+        IReadOnlyList<AuditRow> rows = UiPageHelpers.GroupAuditEvents(page.RootElement);
+
+        Assert.Equal(
+            ["5:4,3", "2:", "1:"],
+            rows.Select(row => row.Entry.GetProperty("sequence").GetInt64().ToString(System.Globalization.CultureInfo.InvariantCulture) + ":" +
+                string.Join(',', row.PermissionChecks.Select(check => check.GetProperty("sequence").GetInt64()))));
     }
 
     [Theory]

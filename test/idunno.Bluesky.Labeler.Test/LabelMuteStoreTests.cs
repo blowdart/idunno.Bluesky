@@ -276,6 +276,9 @@ public class LabelMuteStoreTests
             policyRevision: policy.Revision,
             labels: [],
             cancellationToken: token));
+        Assert.Equal(s_subject.Subject, Assert.Single(
+            Success(await ((ILabelAdministrationStore)fixture.Store).GetAdministrationAuditAsync(caller, cancellationToken: token)),
+            item => item.Action == "ozone-event").Target);
         ILabelOzoneStore restarted = (ILabelOzoneStore)fixture.NewStore();
         LabelMuteEntry entry = Assert.Single(Success(await restarted.ReadMutesAsync(caller, 0, 100, token)));
         Assert.Equal(muted.Id, entry.EventId);

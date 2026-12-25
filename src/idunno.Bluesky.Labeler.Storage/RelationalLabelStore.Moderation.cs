@@ -195,8 +195,25 @@ internal abstract partial class RelationalLabelStore
                     intent: intent, operationNamespace: "case", token: cancellationToken).ConfigureAwait(false);
                 return LabelServiceResult<LabelCaseReceipt>.Success(result.ToReceipt());
             },
-            token: cancellationToken);
+            token: cancellationToken,
+            auditAction: CaseAuditAction(change.Action),
+            auditTarget: _ => LabelAuditTarget.Subject(change.Subject));
     }
+
+    /// <summary>Names a case change's audit event after its specific action, such as <c>case-assign</c>.</summary>
+    private static string CaseAuditAction(LabelCaseAction action) => action switch
+    {
+        LabelCaseAction.Open => "case-open",
+        LabelCaseAction.StartReview => "case-start-review",
+        LabelCaseAction.Assign => "case-assign",
+        LabelCaseAction.Note => "case-note",
+        LabelCaseAction.Resolve => "case-resolve",
+        LabelCaseAction.Reopen => "case-reopen",
+        LabelCaseAction.Decide => "case-decide",
+        LabelCaseAction.OpenAppeal => "case-open-appeal",
+        LabelCaseAction.Escalate => "case-escalate",
+        _ => "moderation-case"
+    };
 
     public Task<LabelServiceResult<LabelModerationCase>> GetCaseAsync(
         LabelAdministrationCaller caller,
@@ -215,7 +232,8 @@ internal abstract partial class RelationalLabelStore
                 return result is null ? CaseFailure<LabelModerationCase>(LabelServiceErrorCode.CaseNotFound, "The case was not found.")
                     : LabelServiceResult<LabelModerationCase>.Success(result.ToCase());
             },
-            token: cancellationToken);
+            token: cancellationToken,
+            auditCaseId: caseId);
     }
 
     public Task<LabelServiceResult<IReadOnlyList<LabelModerationCase>>> GetCasesAsync(
@@ -300,7 +318,8 @@ internal abstract partial class RelationalLabelStore
 
                 return LabelServiceResult<IReadOnlyList<LabelCaseReceipt>>.Success(history.AsReadOnly());
             },
-            token: cancellationToken);
+            token: cancellationToken,
+            auditCaseId: caseId);
     }
 
     public Task<LabelServiceResult<LabelCaseReceipt>> GetCaseOperationAsync(
@@ -340,6 +359,11 @@ internal abstract partial class RelationalLabelStore
     }
 
     /// <summary>Checks live authority under the issuer lock and couples denials and mutations to administrative audit.</summary>
+    /// <remarks><para><paramref name="auditTarget"/> and <paramref name="auditPolicyVersion"/> are evaluated after <paramref name="action"/>
+    /// completes or is denied, so an action can capture a subject or version it only learns while running, such as a case read by ID.
+    /// When neither supplies a target, <paramref name="auditCaseId"/> identifies a case whose subject is recorded, including on denial.</para>
+    /// <para>Without an explicit <paramref name="auditAction"/>, inspections are recorded as <c>case-inspection</c> and changes as
+    /// <c>moderation-case</c>, so failed reads cannot be mistaken for failed changes.</para></remarks>
     private Task<LabelServiceResult<T>> ModerationAsync<T>(
         LabelAdministrationCaller caller,
         LabelAdministrationPermission permission,
@@ -347,7 +371,10 @@ internal abstract partial class RelationalLabelStore
         string reason,
         Func<DbConnection, DbTransaction, AdministrationState, Task<LabelServiceResult<T>>> action,
         CancellationToken token,
-        string auditAction = "moderation-case") where T : class
+        string? auditAction = null,
+        Func<LabelStoreState, LabelAuditTarget?>? auditTarget = null,
+        Func<string?>? auditPolicyVersion = null,
+        long? auditCaseId = null) where T : class
     {
         ArgumentNullException.ThrowIfNull(caller);
         return AdministrationAsync(async (connection, transaction, state) =>
@@ -364,10 +391,20 @@ internal abstract partial class RelationalLabelStore
                 : CaseFailure<T>(LabelServiceErrorCode.Unauthorized, "Current team authority is required.");
             if (!result.Succeeded || permission != LabelAdministrationPermission.Inspect)
             {
+                LabelAuditTarget? target = auditTarget?.Invoke(state);
+                if (target is null && auditCaseId is { } caseId &&
+                    await ReadCaseAsync(connection, transaction, caseId, token).ConfigureAwait(false) is { } auditedCase)
+                {
+                    target = LabelAuditTarget.Subject(auditedCase.ToCase().Subject);
+                }
+
                 await AuditAdministrationAsync(
                     connection: connection, transaction: transaction, administration: team,
                     actor: caller.Actor, localIdentity: caller.LocalIdentity, operationId: operationId,
-                    action: auditAction, reason: reason, succeeded: result.Succeeded, token: token).ConfigureAwait(false);
+                    action: auditAction ?? (permission == LabelAdministrationPermission.Inspect ? "case-inspection" : "moderation-case"),
+                    reason: reason, succeeded: result.Succeeded, token: token,
+                    targets: target is null ? null : [target],
+                    policyVersion: auditPolicyVersion?.Invoke()).ConfigureAwait(false);
             }
 
             return result;

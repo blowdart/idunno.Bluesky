@@ -11,6 +11,8 @@ idunno.Bluesky.Labeler.Administration.LabelAdministrationReceipt.LabelValue.get 
 idunno.Bluesky.Labeler.Administration.LabelAdministrationReceipt.LabelValue.init -> void
 idunno.Bluesky.Labeler.Administration.LabelAdministrationReceipt.LastLabelSequence.get -> long?
 idunno.Bluesky.Labeler.Administration.LabelAdministrationReceipt.LastLabelSequence.init -> void
+idunno.Bluesky.Labeler.Administration.LabelAdministrationReceipt.PolicyVersion.get -> string?
+idunno.Bluesky.Labeler.Administration.LabelAdministrationReceipt.PolicyVersion.init -> void
 idunno.Bluesky.Labeler.Administration.LabelAdministrationReceipt.Target.get -> string?
 idunno.Bluesky.Labeler.Administration.LabelAdministrationReceipt.Target.init -> void
 idunno.Bluesky.Labeler.Administration.LabelAdministrationReceipt.TargetCid.get -> string?
