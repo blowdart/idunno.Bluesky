@@ -706,7 +706,12 @@ for a retry, so a denied request, or a later retry that only returned the
 original result, is not shown as part of the action that succeeded. Checks whose
 action is on another page, denied checks, checks from attempts that recorded no
 label action, checks made by a different caller, and checks made outside a label
-operation appear as their own rows.
+operation appear as their own rows. Each attempt begins with a check that records
+no target, so when a page boundary or date filter leaves that check out, the
+attempt's checks also appear as their own rows rather than being guessed at.
+Checks are not collapsed at all when the page is filtered by **Target** or to
+unchanged labels, which leave those checks out, or sorted by anything other
+than time or number, which can split an attempt across pages.
 
 Select an entry's tracking ID, or enter one in the **Tracking ID** filter, to
 show every event recorded for that operation, including all its permission

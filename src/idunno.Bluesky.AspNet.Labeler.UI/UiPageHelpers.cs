@@ -6,6 +6,7 @@ using System.Text;
 using System.Text.Json;
 
 using idunno.AtProto;
+using idunno.Bluesky.Labeler.Administration;
 
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.Extensions.DependencyInjection;
@@ -116,21 +117,38 @@ internal static class UiPageHelpers
     internal static bool IsPermissionCheckAction(string? action) =>
         action is "Inspect" or "Moderate" or "ManageTeam" or "Maintain" or "ManagePolicy";
 
+    /// <summary>Determines whether an audit page keeps every event of each attempt it shows, so permission checks can be grouped.</summary>
+    /// <param name="query">The query that produced the page.</param>
+    /// <returns><see langword="true"/> when the page is ordered by time or number and no filter can omit an attempt's admission check;
+    /// otherwise, <see langword="false"/>.</returns>
+    /// <remarks><para>Target and unchanged-label filters omit admission checks, which record no target. Showing only failed events leaves no
+    /// decisions to group, while showing only successful events omits denied checks, which end their own attempt anyway. Date, sequence,
+    /// actor, tracking ID and view filters keep or drop every event of a caller and tracking ID together, or cut a range at its edges.
+    /// Sorting by any other column can interleave events from different times, splitting an attempt across pages.</para></remarks>
+    internal static bool IsContiguousAuditPage(LabelTableQuery query) =>
+        query is { AuditTarget: null, AuditRequestedTarget: null, AuditUnchanged: false, AuditSucceeded: null or true, Sort: LabelTableSort.Received or LabelTableSort.Number };
+
     /// <summary>Groups one page of audit events so permission checks appear under the action they guarded.</summary>
     /// <param name="events">The page's <c>getAudit</c> events, in display order.</param>
+    /// <param name="contiguous"><see langword="true"/> when, for each caller and tracking ID, the page contains every event between the
+    /// first and last shown, as <see cref="IsContiguousAuditPage"/> determines; otherwise, <see langword="false"/> and no checks are collapsed.</param>
     /// <returns>The rows to display, in the original order of their primary events.</returns>
     /// <remarks><para>Only label decisions record their permission checks under a tracking ID. A caller can reuse one tracking ID across
     /// several attempts, such as a denied request, the request that succeeded and later retries that only recover its result, and only
     /// the successful attempt records an <c>Issue</c> or <c>Negate</c> event. So events with the same tracking ID, actor and local identity
     /// are split into attempts in sequence order: each attempt starts with the allowed admission check, which records no target, and a
     /// denied check ends the attempt it belongs to. Allowed <c>Moderate</c> checks are collapsed only under the label decision within
-    /// their own attempt. Denied checks, checks from attempts with no decision on the page, and checks whose attempt cannot be
-    /// determined remain rows of their own so nothing is misattributed or hidden.</para></remarks>
-    internal static IReadOnlyList<AuditRow> GroupAuditEvents(JsonElement events)
+    /// their own attempt.</para>
+    /// <para>Attempt boundaries are only known when no event between them is missing. A target filter omits admission checks, and sorting
+    /// by another column can split one attempt across pages, so a later retry's checks would look like part of an earlier attempt; such
+    /// pages are not grouped. On a contiguous page only its first and last attempts can be cut by the page boundary, so an attempt is
+    /// grouped only when its admission check is on the page. Denied checks, checks from attempts with no decision on the page, and
+    /// checks whose attempt cannot be determined remain rows of their own so nothing is misattributed or hidden.</para></remarks>
+    internal static IReadOnlyList<AuditRow> GroupAuditEvents(JsonElement events, bool contiguous)
     {
         List<JsonElement> entries = [.. events.EnumerateArray()];
         Dictionary<(string Operation, string? Actor, string? LocalIdentity), List<int>> operations = [];
-        for (int index = 0; index < entries.Count; index++)
+        for (int index = 0; contiguous && index < entries.Count; index++)
         {
             string? action = Property(entries[index], "action");
             if ((action == "Moderate" || IsLabelAuditAction(action)) &&
@@ -154,15 +172,17 @@ internal static class UiPageHelpers
             indexes.Sort((left, right) => Sequence(entries[left]).CompareTo(Sequence(entries[right])));
             List<int> attempt = [];
             int? decision = null;
+            bool started = false;
             foreach (int index in indexes)
             {
                 JsonElement entry = entries[index];
                 bool check = Property(entry, "action") == "Moderate";
                 bool allowed = entry.TryGetProperty("succeeded", out JsonElement succeeded) && succeeded.ValueKind == JsonValueKind.True;
-                if (check && allowed && Property(entry, "target") is null || !check && decision is not null)
+                bool admission = check && allowed && Property(entry, "target") is null;
+                if (admission || !check && decision is not null)
                 {
-                    Attach(attempt, decision);
-                    (attempt, decision) = ([], null);
+                    Attach(attempt, decision, started);
+                    (attempt, decision, started) = ([], null, admission);
                 }
 
                 if (!check)
@@ -175,12 +195,12 @@ internal static class UiPageHelpers
                 }
                 else
                 {
-                    Attach(attempt, decision);
-                    (attempt, decision) = ([], null);
+                    Attach(attempt, decision, started);
+                    (attempt, decision, started) = ([], null, false);
                 }
             }
 
-            Attach(attempt, decision);
+            Attach(attempt, decision, started);
         }
 
         List<AuditRow> rows = [];
@@ -194,9 +214,9 @@ internal static class UiPageHelpers
 
         return rows.AsReadOnly();
 
-        void Attach(List<int> attempt, int? decision)
+        void Attach(List<int> attempt, int? decision, bool started)
         {
-            if (decision is not { } primary || attempt.Count == 0)
+            if (!started || decision is not { } primary || attempt.Count == 0)
             {
                 return;
             }

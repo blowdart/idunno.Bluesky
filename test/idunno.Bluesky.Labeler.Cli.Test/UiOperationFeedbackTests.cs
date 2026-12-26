@@ -102,12 +102,46 @@ public class UiOperationFeedbackTests
             ]
             """);
 
-        IReadOnlyList<AuditRow> rows = UiPageHelpers.GroupAuditEvents(page.RootElement);
+        IReadOnlyList<AuditRow> rows = UiPageHelpers.GroupAuditEvents(page.RootElement, contiguous: true);
 
         Assert.Equal(
             ["20:", "19:", "18:", "17:15,16", "14:", "12:10,11,13", "9:", "8:", "7:", "6:", "2:", "1:"],
             rows.Select(row => row.Entry.GetProperty("sequence").GetInt64().ToString(System.Globalization.CultureInfo.InvariantCulture) + ":" +
                 string.Join(',', row.PermissionChecks.Select(check => check.GetProperty("sequence").GetInt64()))));
+    }
+
+    [Fact]
+    public void PermissionChecksAreNotGroupedWhenTheirAttemptStartIsBeyondThePageEdge()
+    {
+        using JsonDocument page = JsonDocument.Parse("""
+            [
+                {"sequence":17,"operationId":"retry","action":"Issue","actor":"did:web:a.invalid","succeeded":true,"target":"did:web:s.invalid"},
+                {"sequence":16,"operationId":"retry","action":"Moderate","actor":"did:web:a.invalid","succeeded":true,"target":"did:web:s.invalid"}
+            ]
+            """);
+
+        IReadOnlyList<AuditRow> rows = UiPageHelpers.GroupAuditEvents(page.RootElement, contiguous: true);
+
+        Assert.Equal([17L, 16L], rows.Select(row => row.Entry.GetProperty("sequence").GetInt64()));
+        Assert.All(rows, row => Assert.Empty(row.PermissionChecks));
+    }
+
+    [Fact]
+    public void PermissionChecksAreNotGroupedWhenThePageOmitsEventsWithinAnAttempt()
+    {
+        using JsonDocument page = JsonDocument.Parse("""
+            [
+                {"sequence":19,"operationId":"retry","action":"Moderate","actor":"did:web:a.invalid","succeeded":true,"target":"did:web:s.invalid"},
+                {"sequence":17,"operationId":"retry","action":"Issue","actor":"did:web:a.invalid","succeeded":true,"target":"did:web:s.invalid"},
+                {"sequence":16,"operationId":"retry","action":"Moderate","actor":"did:web:a.invalid","succeeded":true,"target":"did:web:s.invalid"},
+                {"sequence":15,"operationId":"retry","action":"Moderate","actor":"did:web:a.invalid","succeeded":true}
+            ]
+            """);
+
+        IReadOnlyList<AuditRow> rows = UiPageHelpers.GroupAuditEvents(page.RootElement, contiguous: false);
+
+        Assert.Equal([19L, 17L, 16L, 15L], rows.Select(row => row.Entry.GetProperty("sequence").GetInt64()));
+        Assert.All(rows, row => Assert.Empty(row.PermissionChecks));
     }
 
     [Theory]
