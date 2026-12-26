@@ -14,7 +14,7 @@
         <form method="post" asp-page-handler="Download"
               asp-route-Actor="@Request.Query["Actor"]" asp-route-Outcome="@Request.Query["Outcome"]"
               asp-route-Target="@Request.Query["Target"]" asp-route-IncludeRecords="@Request.Query["IncludeRecords"]"
-              asp-route-Operation="@Request.Query["Operation"]"
+              asp-route-Operation="@Request.Query["Operation"]" asp-route-IncludeViews="@Request.Query["IncludeViews"]"
               asp-route-From="@Request.Query["From"]" asp-route-To="@Request.Query["To"]"
               asp-route-TimeBasis="@Request.Query["TimeBasis"]" asp-route-TimeZone="@Request.Query["TimeZone"]">
             <button type="submit" aria-label="Download matching audit events as JSON" title="Download matching audit events as JSON"><span class="fa-icon fa-download" aria-hidden="true"></span></button>
@@ -38,6 +38,8 @@
     <label for="operation">Tracking ID</label>
     <input id="operation" name="Operation" value="@Request.Query["Operation"]" maxlength="256" aria-describedby="audit-operation-help" />
     <p id="audit-operation-help" class="muted">Show every event recorded for one request, including the permission checks that guarded it.</p>
+    <label><input type="checkbox" name="IncludeViews" value="true" checked="@(Request.Query["IncludeViews"] == "true")" aria-describedby="audit-views-help" /> Include views</label>
+    <p id="audit-views-help" class="muted">Also show who successfully viewed cases, case history and case decisions. Views are always recorded; denied views are always shown.</p>
     <label for="outcome">Outcome</label>
     <select id="outcome" name="Outcome">
         <option value="">All</option>

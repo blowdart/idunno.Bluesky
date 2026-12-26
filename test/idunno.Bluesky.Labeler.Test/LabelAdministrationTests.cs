@@ -1285,6 +1285,7 @@ public abstract class LabelAdministrationTests : LabelAdministrationTestBase
         await fixture.Store.PublishAsync(cancellationToken: TestContext.Current.CancellationToken);
         LabelStoreState before = await fixture.Store.GetStateAsync(TestContext.Current.CancellationToken);
         await fixture.ExecuteAsync("""
+            DROP TABLE label_audit_views;
             DROP TABLE label_audit_targets;
             DROP TABLE label_audit_queries;
             DROP TABLE label_admin_tokens;

@@ -531,7 +531,11 @@ public abstract class LabelRetirementTests : LabelRetirementTestBase
         }
 
         Assert.Contains(retirementEvents, entry => entry.Action == "retirement-scan");
-        Assert.All(retirementEvents.Where(entry => entry.Action == "retirement-scan"), entry => Assert.Null(entry.TargetCount));
+        Assert.All(retirementEvents.Where(entry => entry.Action == "retirement-scan"), entry =>
+        {
+            Assert.Null(entry.TargetCount);
+            Assert.Equal(StoreFixture.s_issuer.Value, entry.Target);
+        });
         List<LabelAuditTarget> recorded = [];
         foreach (LabelAdministrationReceipt batchEvent in retirementEvents.Where(entry => entry.TargetCount is not null))
         {

@@ -311,7 +311,8 @@ internal abstract partial class RelationalLabelStore
             },
             token: cancellationToken,
             auditAction: "case-decision",
-            auditTarget: _ => auditTarget);
+            auditTarget: _ => auditTarget,
+            auditCaseId: request.CaseId);
     }
 
     /// <summary>Handles explicitly selected report scope in bounded batches under the atomic decision lock, preserving original evidence.</summary>
@@ -467,7 +468,18 @@ internal abstract partial class RelationalLabelStore
                     : CaseFailure<LabelCaseDecisionReceipt>(LabelServiceErrorCode.OperationNotFound, "The case decision was not found.");
             },
             token: cancellationToken,
-            auditAction: "case-decision-inspection");
+            auditAction: "case-decision-inspection",
+            auditLookup: async (connection, transaction, _) =>
+            {
+                ModerationDecisionData? decision = await ReadCaseDecisionAsync(connection, transaction, operationId, cancellationToken).ConfigureAwait(false);
+                return new(
+                    Target: decision is not null && decision.OperationId == operationId &&
+                        await ReadCaseAsync(connection, transaction, decision.Intent.CaseId, cancellationToken).ConfigureAwait(false) is { } decided
+                        ? LabelAuditTarget.Subject(decided.ToCase().Subject)
+                        : null,
+                    PolicyVersion: null);
+            },
+            auditViews: true);
     }
 
     /// <summary>Rejects any preparation that changes exact case identity, action ordering or authenticated intent.</summary>

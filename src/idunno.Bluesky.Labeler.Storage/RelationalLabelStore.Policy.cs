@@ -352,7 +352,18 @@ internal abstract partial class RelationalLabelStore
                         await DatabaseTimeAsync(connection, transaction, cancellationToken).ConfigureAwait(false)));
             },
             token: cancellationToken,
-            auditAction: "policy-inspection");
+            auditAction: "policy-inspection",
+            auditLookup: (connection, transaction, state) => CurrentPolicyAuditAsync(connection, transaction, state, cancellationToken));
+
+    /// <summary>Identifies the labeler declaration and the selected policy version for a policy inspection, including a denied one.</summary>
+    private static async Task<ModerationAuditDetails> CurrentPolicyAuditAsync(
+        DbConnection connection,
+        DbTransaction transaction,
+        LabelStoreState state,
+        CancellationToken token) =>
+        new(
+            Target: LabelAuditTarget.LabelerDeclaration(state.Issuer),
+            PolicyVersion: (await ReadPolicyGateAsync(connection, transaction, token).ConfigureAwait(false))?.Policy?.Version);
 
     public Task<LabelPolicyState?> ReadPolicyStateAsync(CancellationToken cancellationToken = default) =>
         RunAsync<LabelPolicyState?>(

@@ -569,7 +569,7 @@ public abstract class LabelModerationStoreTests : LabelModerationStoreTestBase
 
 
     [Fact]
-    public async Task CaseAndHistoryPagesAreBoundedAndSuccessfulReadsDoNotExtendAudit()
+    public async Task CaseAndHistoryPagesAreBoundedAndOnlySensitiveReadsAreAuditedAsViews()
     {
         string engine = Engine;
         await using StoreFixture fixture = await StoreFixture.CreateModerationAsync(engine);
@@ -593,7 +593,11 @@ public abstract class LabelModerationStoreTests : LabelModerationStoreTestBase
         Assert.Equal(note.Sequence, second.Sequence);
         Assert.Empty(Success(await store.GetCaseHistoryAsync(
             caller: administrator, caseId: created.Id, afterSequence: second.Sequence, limit: 1, cancellationToken: token)));
-        Assert.Equal(count, Success(await team.GetAdministrationAuditAsync(administrator, cancellationToken: token)).Count);
+        IReadOnlyList<LabelAdministrationReceipt> views = [.. Success(await team.GetAdministrationAuditAsync(administrator, cancellationToken: token)).Skip(count)];
+        Assert.Equal(3, views.Count);
+        Assert.All(views, view => Assert.Equal(
+            ("case-inspection", true, (string?)created.Subject.Subject, "Inspect moderation case history."),
+            (view.Action, view.Succeeded, view.Target, view.Reason)));
     }
 
 
@@ -733,6 +737,19 @@ public sealed class LabelModerationStoreOtherTests : LabelModerationStoreTestBas
                 ("Inspect moderation case history.", created.Subject.Subject)
             ],
             deniedReads.Select(receipt => (receipt.Reason, receipt.Target)));
+        LabelAdministrationReceipt view = Assert.Single(
+            caseAudit,
+            receipt => receipt.Action == "case-inspection" && receipt.Actor == s_member && receipt.Succeeded);
+        Assert.Equal((created.Subject.Subject, (bool?)null), (view.Target, view.Changed));
+        ILabelTableStore tables = (ILabelTableStore)fixture.Store;
+        LabelTableQuery subjectEvents = new(LabelTableKind.Audit, Sort: LabelTableSort.Number, Ascending: true, AuditTarget: created.Subject.Subject);
+        Assert.Contains(
+            view.Sequence,
+            Success(await tables.ReadTableAsync(administrator, subjectEvents, token)).Audit!.Select(receipt => receipt.Sequence));
+        LabelTablePage withoutViews = Success(await tables.ReadTableAsync(administrator, subjectEvents with { AuditExcludeViews = true }, token));
+        Assert.DoesNotContain(withoutViews.Audit!, receipt => receipt.Succeeded && receipt.Action == "case-inspection");
+        Assert.Contains(withoutViews.Audit!, receipt => !receipt.Succeeded && receipt.Action == "case-inspection");
+        Assert.Equal(withoutViews.Audit!.Count, withoutViews.Total);
     }
 }
 

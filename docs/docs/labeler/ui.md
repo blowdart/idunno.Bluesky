@@ -675,11 +675,11 @@ Other events show the account or post they concerned:
   resumed withdrawals show the labeler's declaration record
   (`at://<labeler DID>/app.bsky.labeler.service/self`) and the policy version
   they concerned. Policy drafts, deletions and inspections also show the version.
-- Retirement events, including status inspections, paused retirement and
-  retained-history deletion batches, show the labeler's DID.
-- Case reads, case history and record resolution show the case's reported
-  account or post, including when the read was denied. Subject label reads show
-  the subject.
+- Retirement events, including status inspections, scans that recorded no labels,
+  paused retirement and retained-history deletion batches, show the labeler's DID.
+- Case reads, case history, case decisions and their reads, and record
+  resolution show the case's reported account or post, including when the
+  request was denied. Subject label reads show the subject.
 
 Sign-ins, other inspections and rejected appeals have no target.
 Policy withdrawal and retirement batches show how many labels they recorded and
@@ -705,6 +705,14 @@ Select an entry's tracking ID, or enter one in the **Tracking ID** filter, to
 show every event recorded for that operation, including all its permission
 checks. Tracking ID filtering compares stored event details and is slower than
 the other filters on very large audit histories.
+
+Successful reads of a case, its history or activity, or a case decision are
+recorded as **Case viewed**, **Case activity viewed** or **Case decision viewed**,
+with the case's account or post as the target. This includes those reads made through the Ozone
+compatibility endpoints, which can record one view per case in a queue listing.
+Views are hidden by default; select **Include views** to show them, for example
+with a **Target** filter to see who viewed a case. Denied reads are always shown.
+Downloads follow the same setting.
 
 Filter by **Target** with an account DID or handle, or a record `at://` URI. A
 handle is resolved to its DID, and the filter also matches denied requests that

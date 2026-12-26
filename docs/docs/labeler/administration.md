@@ -649,7 +649,8 @@ an explicit nonblank reason.
 Successful audit reads do not append audit events to their own feed, so a traversal can reach an
 empty page when other administrative activity is idle, including with `limit=1`. Denied audit reads
 remain durably audited. Pages are live, not a fixed snapshot; concurrent administrative activity can
-add new events while a traversal is in progress.
+add new events while a traversal is in progress. `getAudit` returns every event, including the
+successful case, case history and case decision views that Xenon hides by default.
 
 Label issue and negate events record what they concerned. `getAudit` entries include `target`
 (an account DID or record `at://` URI), `targetCid` when the label was pinned to a record

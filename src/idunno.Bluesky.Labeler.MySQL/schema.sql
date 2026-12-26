@@ -308,4 +308,8 @@ CREATE TABLE IF NOT EXISTS label_audit_targets (
     INDEX label_audit_targets_target(target_hash,audit_seq),
     INDEX label_audit_targets_repository(repository_hash,audit_seq)
 ) ENGINE=InnoDB;
+CREATE TABLE IF NOT EXISTS label_audit_views (
+    seq BIGINT PRIMARY KEY,
+    FOREIGN KEY(seq) REFERENCES label_admin_audit(seq) ON DELETE CASCADE
+) ENGINE=InnoDB;
 INSERT INTO label_schema(id, version) VALUES(1, 20) ON DUPLICATE KEY UPDATE id=id;

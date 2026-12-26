@@ -158,7 +158,8 @@ internal sealed record LabelTableQuery(
     bool AuditIncludeRecords = false,
     bool AuditUnchanged = false,
     string? AuditRequestedTarget = null,
-    string? AuditOperation = null)
+    string? AuditOperation = null,
+    bool AuditExcludeViews = false)
 {
     internal const int PageSize = 16;
 

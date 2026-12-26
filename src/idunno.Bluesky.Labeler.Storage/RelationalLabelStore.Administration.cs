@@ -103,7 +103,9 @@ internal abstract partial class RelationalLabelStore
     /// A single non-batch target is also summarized in the event payload; a batch is summarized by its count and
     /// appended sequence range. Rows are never updated, so they record what was known when the event occurred.</para>
     /// <para>Set <paramref name="recordOutcome"/> to <see langword="false"/> when a single target only identifies what an event
-    /// concerned, such as a permission check that precedes the decision, so its label value is not reported as unchanged.</para></remarks>
+    /// concerned, such as a permission check that precedes the decision, so its label value is not reported as unchanged.</para>
+    /// <para>Set <paramref name="view"/> for a successful read of sensitive moderation data. It is indexed in
+    /// <c>label_audit_views</c> so routine views can be hidden from the audit history without scanning payloads.</para></remarks>
     private async Task<LabelAdministrationReceipt> AuditAdministrationAsync(
         DbConnection connection,
         DbTransaction transaction,
@@ -119,12 +121,18 @@ internal abstract partial class RelationalLabelStore
         IReadOnlyList<LabelAuditTarget>? targets = null,
         bool batch = false,
         bool recordOutcome = true,
-        string? policyVersion = null)
+        string? policyVersion = null,
+        bool view = false)
     {
         administration.Sequence = checked(administration.Sequence + 1);
         if (!batch && targets is { Count: > 1 })
         {
             throw new ArgumentException("Only batch audit events can record more than one target.", nameof(targets));
+        }
+
+        if (view && !succeeded)
+        {
+            throw new ArgumentException("Only successful reads are recorded as views.", nameof(view));
         }
 
         LabelAuditTarget? single = !batch && targets is { Count: 1 } ? targets[0] : null;
@@ -181,6 +189,15 @@ internal abstract partial class RelationalLabelStore
                     ("@changed", target.Changed ? 1 : 0),
                     ("@requested", target.Requested ? 1 : 0)).ConfigureAwait(false);
             }
+        }
+        if (view)
+        {
+            await ExecuteAsync(
+                connection: connection,
+                transaction: transaction,
+                sql: "INSERT INTO label_audit_views(seq) VALUES(@seq)",
+                token: token,
+                ("@seq", audit.Sequence)).ConfigureAwait(false);
         }
         if (!succeeded && action is "invocation-denied" or "authenticate")
         {

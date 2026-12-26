@@ -618,7 +618,8 @@ public partial class XenonTestHostTests
                 "TimeBasis=Unknown", "TimeBasis=Local&TimeZone=Invalid",
                 "TimeBasis=Local&TimeZone=America%2FLos_Angeles&From=2026-03-08T02:30",
                 "TimeBasis=Local&TimeZone=America%2FLos_Angeles&From=2026-11-01T01:30",
-                "Operation=" + new string('a', 257)
+                "Operation=" + new string('a', 257),
+                "IncludeViews=yes"
             })
             {
                 using HttpRequestMessage invalid = new(HttpMethod.Get, "/Xenon/Audit?" + invalidFilter);
@@ -661,6 +662,14 @@ public partial class XenonTestHostTests
                 Assert.Contains("permission checks</summary>", html, StringComparison.Ordinal);
                 Assert.Contains("Permission check: moderate: Allowed", html, StringComparison.Ordinal);
                 Assert.Contains(string.Create(CultureInfo.InvariantCulture, $"label #{issued.LabelSequence}"), html, StringComparison.Ordinal);
+            }
+            using (HttpRequestMessage padded = new(HttpMethod.Get, "/Xenon/Audit?Operation=" + Uri.EscapeDataString(" " + issued.OperationId)))
+            {
+                padded.Headers.Add("X-Test-Authenticated", "true");
+                using HttpResponseMessage response = await client.SendAsync(padded, token);
+                string html = WebUtility.HtmlDecode(await response.Content.ReadAsStringAsync(token));
+                Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+                Assert.DoesNotContain(string.Create(CultureInfo.InvariantCulture, $"label #{issued.LabelSequence}"), html, StringComparison.Ordinal);
             }
             foreach (string filter in new[] { "Outcome=Unchanged", "Target=did%3Aweb%3Ano-target.invalid&IncludeRecords=true" })
             {
@@ -948,6 +957,17 @@ public partial class XenonTestHostTests
                 Assert.Contains("class=\"subject-icon fa-user\" aria-hidden=\"true\"></span> Labels for this profile</legend>", html, StringComparison.Ordinal);
                 Assert.DoesNotContain("Select labels to apply. Clear an applied label", html, StringComparison.Ordinal);
                 Assert.DoesNotContain("name=\"policyVersion\"", html, StringComparison.Ordinal);
+            }
+
+            foreach ((string query, bool shown) in new[] { ("Sort=Received", false), ("Sort=Received&IncludeViews=true", true) })
+            {
+                using HttpRequestMessage views = new(HttpMethod.Get, "/Xenon/Audit?" + query);
+                views.Headers.Add("X-Test-Authenticated", "true");
+                using HttpResponseMessage rendered = await client.SendAsync(views, token);
+                string html = WebUtility.HtmlDecode(await rendered.Content.ReadAsStringAsync(token));
+                Assert.Equal(HttpStatusCode.OK, rendered.StatusCode);
+                Assert.Equal(shown, html.Contains("Case viewed", StringComparison.Ordinal));
+                Assert.Equal(shown, html.Contains("name=\"IncludeViews\" value=\"true\" checked", StringComparison.Ordinal));
             }
 
             foreach ((int id, string kind) in new[] { (1, "profile"), (3, "post") })

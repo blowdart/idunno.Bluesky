@@ -54,6 +54,7 @@
 #### idunno.Bluesky.Labeler.SQLite / PostgreSQL / MySQL
 
 * Storage schema version 20 records every label an audit event concerned in a new `label_audit_targets` table. Upgrading applies the change automatically; events recorded earlier are not backfilled.
+* A new `label_audit_views` table indexes successful case views so they can be hidden from the audit history without reading event payloads.
 
 #### idunno.Bluesky.AspNet.Labeler
 
@@ -65,12 +66,17 @@
 * Team, case, report, Ozone, deleted-post, policy and retirement audit events record the account or post they concerned, can be filtered by it, and show it in the Target column. Automatic case assignment lists each assigned case. Older events are not backfilled.
 * Audit actions have specific names: case changes say what changed, reads say what was read, and permission checks show as allowed or denied rather than as a label outcome. Policy events show the policy version.
 * Label operations link their permission checks by tracking ID. Each page collapses those checks under the action they authorized, and a new **Tracking ID** filter (also reached by selecting an entry's tracking ID) shows every event for one operation.
+* Successful case views are hidden by default; **Include views** shows them, for example to see who viewed a case.
 
 #### idunno.Bluesky.Labeler.Cli
 
 * Added `audit-targets` to list the labels a batch audit event recorded. Remote sign-in now also requests the `getAuditTargets` permission, so cached sign-ins may need to be approved again.
 
 ### 🟢 Changed
+
+#### idunno.Bluesky.Labeler.SQLite / PostgreSQL / MySQL
+
+* Successful reads of a case, its history or activity, or a case decision are now audited as views with the case's account or post as the target, including reads made through the Ozone compatibility endpoints. Other successful inspections are still not audited.
 
 #### idunno.Bluesky.BotSdk
 

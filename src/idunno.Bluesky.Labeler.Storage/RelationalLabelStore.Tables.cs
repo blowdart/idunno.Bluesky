@@ -184,7 +184,8 @@ internal abstract partial class RelationalLabelStore
             },
             token: cancellationToken,
             auditAction: "case-activity",
-            auditCaseId: caseId);
+            auditCaseId: caseId,
+            auditViews: true);
     }
 
     /// <summary>Handles omitted fields and MySQL's text representation of an explicit JSON null identically.</summary>
@@ -288,7 +289,7 @@ internal abstract partial class RelationalLabelStore
                     operationId: "audit-export/" + Guid.NewGuid().ToString("N"),
                     action: "audit-export-started",
                     reason: string.Create(CultureInfo.InvariantCulture,
-                        $"JSON download started; completion is not confirmed. Through sequence: {cutoff}; actor: {query.AuditActor ?? "(all)"}; succeeded: {query.AuditSucceeded?.ToString() ?? "(all)"}; unchanged only: {query.AuditUnchanged}; target: {query.AuditTarget ?? "(all)"}; requested target: {query.AuditRequestedTarget ?? "(none)"}; include account records: {query.AuditIncludeRecords}; tracking ID: {query.AuditOperation ?? "(all)"}; from UTC: {query.AuditFrom?.ToUniversalTime():O}; to UTC: {query.AuditTo?.ToUniversalTime():O}."),
+                        $"JSON download started; completion is not confirmed. Through sequence: {cutoff}; actor: {query.AuditActor ?? "(all)"}; succeeded: {query.AuditSucceeded?.ToString() ?? "(all)"}; unchanged only: {query.AuditUnchanged}; target: {query.AuditTarget ?? "(all)"}; requested target: {query.AuditRequestedTarget ?? "(none)"}; include account records: {query.AuditIncludeRecords}; tracking ID: {query.AuditOperation ?? "(all)"}; include views: {!query.AuditExcludeViews}; from UTC: {query.AuditFrom?.ToUniversalTime():O}; to UTC: {query.AuditTo?.ToUniversalTime():O}."),
                     succeeded: true,
                     token: cancellationToken).ConfigureAwait(false);
                 return LabelServiceResult<LabelAdministrationReceipt>.Success(receipt);
@@ -740,6 +741,10 @@ internal abstract partial class RelationalLabelStore
             {
                 // Tracking IDs are not projected, so this explicit drill-down reads each candidate's payload.
                 filters.Add($"{TableJsonField("OperationId")}=@auditOperation");
+            }
+            if (query.AuditExcludeViews)
+            {
+                filters.Add("NOT EXISTS(SELECT 1 FROM label_audit_views v WHERE v.seq=q.seq)");
             }
             return filters.Count == 0 ? "1=1" : string.Join(" AND ", filters);
         }
