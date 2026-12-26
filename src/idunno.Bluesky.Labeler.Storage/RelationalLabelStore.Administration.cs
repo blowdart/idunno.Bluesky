@@ -105,7 +105,9 @@ internal abstract partial class RelationalLabelStore
     /// <para>Set <paramref name="recordOutcome"/> to <see langword="false"/> when a single target only identifies what an event
     /// concerned, such as a permission check that precedes the decision, so its label value is not reported as unchanged.</para>
     /// <para>Set <paramref name="view"/> for a successful read of sensitive moderation data. It is indexed in
-    /// <c>label_audit_views</c> so routine views can be hidden from the audit history without scanning payloads.</para></remarks>
+    /// <c>label_audit_views</c> so routine views can be hidden from the audit history without scanning payloads.</para>
+    /// <para>Pass the caller's <paramref name="invocation"/> for permission checks and label decisions, so audit views can attribute
+    /// each check to the decision recorded by the same request even when requests share a tracking ID.</para></remarks>
     private async Task<LabelAdministrationReceipt> AuditAdministrationAsync(
         DbConnection connection,
         DbTransaction transaction,
@@ -122,7 +124,8 @@ internal abstract partial class RelationalLabelStore
         bool batch = false,
         bool recordOutcome = true,
         string? policyVersion = null,
-        bool view = false)
+        bool view = false,
+        string? invocation = null)
     {
         administration.Sequence = checked(administration.Sequence + 1);
         if (!batch && targets is { Count: > 1 })
@@ -150,6 +153,7 @@ internal abstract partial class RelationalLabelStore
             Changed = succeeded && recordOutcome && single?.Value is not null ? single.Changed : null,
             LabelSequence = succeeded && recordOutcome ? single?.LabelSequence : null,
             PolicyVersion = policyVersion,
+            Invocation = invocation,
             TargetCount = summarizeBatch ? targets!.Count : null,
             FirstLabelSequence = summarizeBatch ? targets!.Min(target => target.LabelSequence) : null,
             LastLabelSequence = summarizeBatch ? targets!.Max(target => target.LabelSequence) : null
@@ -648,7 +652,8 @@ internal abstract partial class RelationalLabelStore
                 connection: connection, transaction: transaction, administration: team, actor: caller.Actor,
                 localIdentity: caller.LocalIdentity, operationId: operationId ?? string.Empty, action: permission.ToString(),
                 reason: reason, succeeded: allowed, token: cancellationToken,
-                targets: target is null || allowed && target.Requested ? null : [target], recordOutcome: false).ConfigureAwait(false);
+                targets: target is null || allowed && target.Requested ? null : [target], recordOutcome: false,
+                invocation: caller.Invocation).ConfigureAwait(false);
             return allowed ? LabelServiceResult<LabelAuthorizationGrant>.Success(new(audit.Sequence.ToString(CultureInfo.InvariantCulture))
             {
                 AdministrationCaller = caller

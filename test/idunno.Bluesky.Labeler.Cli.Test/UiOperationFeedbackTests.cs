@@ -78,70 +78,40 @@ public class UiOperationFeedbackTests
     }
 
     [Fact]
-    public void PermissionChecksAreGroupedOnlyUnderTheLabelActionOfTheirOwnAttempt()
+    public void PermissionChecksAreGroupedOnlyUnderTheLabelActionOfTheirOwnRequest()
     {
         using JsonDocument page = JsonDocument.Parse("""
             [
-                {"sequence":20,"operationId":"retry","action":"Moderate","actor":"did:web:a.invalid","succeeded":false,"target":"did:web:s.invalid","targetRequested":true},
-                {"sequence":19,"operationId":"retry","action":"Moderate","actor":"did:web:a.invalid","succeeded":true,"target":"did:web:s.invalid"},
-                {"sequence":18,"operationId":"retry","action":"Moderate","actor":"did:web:a.invalid","succeeded":true},
-                {"sequence":17,"operationId":"retry","action":"Issue","actor":"did:web:a.invalid","succeeded":true,"target":"did:web:s.invalid"},
-                {"sequence":16,"operationId":"retry","action":"Moderate","actor":"did:web:a.invalid","succeeded":true,"target":"did:web:s.invalid"},
-                {"sequence":15,"operationId":"retry","action":"Moderate","actor":"did:web:a.invalid","succeeded":true},
-                {"sequence":14,"operationId":"retry","action":"Moderate","actor":"did:web:a.invalid","succeeded":false,"target":"did:web:s.invalid","targetRequested":true},
-                {"sequence":13,"operationId":"nothing","action":"Moderate","actor":"did:web:a.invalid","succeeded":true,"target":"at://did:web:s.invalid/app.bsky.feed.post/p"},
-                {"sequence":12,"operationId":"nothing","action":"Negate","actor":"did:web:a.invalid","succeeded":true,"target":"at://did:web:s.invalid/app.bsky.feed.post/p"},
-                {"sequence":11,"operationId":"nothing","action":"Moderate","actor":"did:web:a.invalid","succeeded":true,"target":"at://did:web:s.invalid/app.bsky.feed.post/p"},
-                {"sequence":10,"operationId":"nothing","action":"Moderate","actor":"did:web:a.invalid","succeeded":true},
-                {"sequence":9,"operationId":"shared","action":"case-assign","actor":"did:web:a.invalid","succeeded":true},
-                {"sequence":8,"operationId":"shared","action":"Moderate","actor":"did:web:a.invalid","succeeded":true},
-                {"sequence":7,"operationId":"nothing","action":"Moderate","actor":"did:web:b.invalid","succeeded":true},
-                {"sequence":6,"operationId":"nothing","action":"Moderate","actor":"did:web:a.invalid","localIdentity":"system:other","succeeded":true},
-                {"sequence":2,"operationId":"","action":"Inspect","actor":"did:web:a.invalid","succeeded":true},
-                {"sequence":1,"operationId":"orphan","action":"Moderate","actor":"did:web:a.invalid","succeeded":true}
+                {"sequence":30,"operationId":"overlap","action":"Moderate","actor":"did:web:a.invalid","invocation":"b","succeeded":true,"target":"did:web:s.invalid"},
+                {"sequence":29,"operationId":"overlap","action":"Issue","actor":"did:web:a.invalid","invocation":"a","succeeded":true,"target":"did:web:s.invalid"},
+                {"sequence":28,"operationId":"overlap","action":"Moderate","actor":"did:web:a.invalid","invocation":"a","succeeded":true,"target":"did:web:s.invalid"},
+                {"sequence":27,"operationId":"overlap","action":"Moderate","actor":"did:web:a.invalid","invocation":"b","succeeded":true},
+                {"sequence":26,"operationId":"overlap","action":"Moderate","actor":"did:web:a.invalid","invocation":"a","succeeded":true},
+                {"sequence":25,"operationId":"overlap","action":"Moderate","actor":"did:web:a.invalid","invocation":"c","succeeded":false,"target":"did:web:s.invalid","targetRequested":true},
+                {"sequence":24,"operationId":"filtered","action":"Moderate","actor":"did:web:a.invalid","invocation":"d","succeeded":true,"target":"did:web:s.invalid"},
+                {"sequence":22,"operationId":"filtered","action":"Negate","actor":"did:web:a.invalid","invocation":"d","succeeded":true,"target":"did:web:s.invalid"},
+                {"sequence":21,"operationId":"filtered","action":"Moderate","actor":"did:web:a.invalid","invocation":"d","succeeded":false,"target":"did:web:s.invalid"},
+                {"sequence":20,"operationId":"twice","action":"Negate","actor":"did:web:a.invalid","invocation":"e","succeeded":true},
+                {"sequence":19,"operationId":"twice","action":"Negate","actor":"did:web:a.invalid","invocation":"e","succeeded":true},
+                {"sequence":18,"operationId":"twice","action":"Moderate","actor":"did:web:a.invalid","invocation":"e","succeeded":true},
+                {"sequence":17,"operationId":"legacy","action":"Issue","actor":"did:web:a.invalid","succeeded":true},
+                {"sequence":16,"operationId":"legacy","action":"Moderate","actor":"did:web:a.invalid","succeeded":true},
+                {"sequence":15,"operationId":"caller","action":"Issue","actor":"did:web:a.invalid","invocation":"f","succeeded":true},
+                {"sequence":14,"operationId":"caller","action":"Moderate","actor":"did:web:b.invalid","invocation":"f","succeeded":true},
+                {"sequence":13,"operationId":"caller","action":"Moderate","actor":"did:web:a.invalid","localIdentity":"system:other","invocation":"f","succeeded":true},
+                {"sequence":12,"operationId":"shared","action":"case-assign","actor":"did:web:a.invalid","invocation":"g","succeeded":true},
+                {"sequence":11,"operationId":"shared","action":"Moderate","actor":"did:web:a.invalid","invocation":"g","succeeded":true},
+                {"sequence":2,"operationId":"","action":"Inspect","actor":"did:web:a.invalid","invocation":"h","succeeded":true},
+                {"sequence":1,"operationId":"orphan","action":"Moderate","actor":"did:web:a.invalid","invocation":"i","succeeded":true}
             ]
             """);
 
-        IReadOnlyList<AuditRow> rows = UiPageHelpers.GroupAuditEvents(page.RootElement, contiguous: true);
+        IReadOnlyList<AuditRow> rows = UiPageHelpers.GroupAuditEvents(page.RootElement);
 
         Assert.Equal(
-            ["20:", "19:", "18:", "17:15,16", "14:", "12:10,11,13", "9:", "8:", "7:", "6:", "2:", "1:"],
+            ["30:", "29:26,28", "27:", "25:", "22:24", "21:", "20:", "19:", "18:", "17:", "16:", "15:", "14:", "13:", "12:", "11:", "2:", "1:"],
             rows.Select(row => row.Entry.GetProperty("sequence").GetInt64().ToString(System.Globalization.CultureInfo.InvariantCulture) + ":" +
                 string.Join(',', row.PermissionChecks.Select(check => check.GetProperty("sequence").GetInt64()))));
-    }
-
-    [Fact]
-    public void PermissionChecksAreNotGroupedWhenTheirAttemptStartIsBeyondThePageEdge()
-    {
-        using JsonDocument page = JsonDocument.Parse("""
-            [
-                {"sequence":17,"operationId":"retry","action":"Issue","actor":"did:web:a.invalid","succeeded":true,"target":"did:web:s.invalid"},
-                {"sequence":16,"operationId":"retry","action":"Moderate","actor":"did:web:a.invalid","succeeded":true,"target":"did:web:s.invalid"}
-            ]
-            """);
-
-        IReadOnlyList<AuditRow> rows = UiPageHelpers.GroupAuditEvents(page.RootElement, contiguous: true);
-
-        Assert.Equal([17L, 16L], rows.Select(row => row.Entry.GetProperty("sequence").GetInt64()));
-        Assert.All(rows, row => Assert.Empty(row.PermissionChecks));
-    }
-
-    [Fact]
-    public void PermissionChecksAreNotGroupedWhenThePageOmitsEventsWithinAnAttempt()
-    {
-        using JsonDocument page = JsonDocument.Parse("""
-            [
-                {"sequence":19,"operationId":"retry","action":"Moderate","actor":"did:web:a.invalid","succeeded":true,"target":"did:web:s.invalid"},
-                {"sequence":17,"operationId":"retry","action":"Issue","actor":"did:web:a.invalid","succeeded":true,"target":"did:web:s.invalid"},
-                {"sequence":16,"operationId":"retry","action":"Moderate","actor":"did:web:a.invalid","succeeded":true,"target":"did:web:s.invalid"},
-                {"sequence":15,"operationId":"retry","action":"Moderate","actor":"did:web:a.invalid","succeeded":true}
-            ]
-            """);
-
-        IReadOnlyList<AuditRow> rows = UiPageHelpers.GroupAuditEvents(page.RootElement, contiguous: false);
-
-        Assert.Equal([19L, 17L, 16L, 15L], rows.Select(row => row.Entry.GetProperty("sequence").GetInt64()));
-        Assert.All(rows, row => Assert.Empty(row.PermissionChecks));
     }
 
     [Theory]

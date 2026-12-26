@@ -1110,7 +1110,8 @@ internal abstract partial class RelationalLabelStore(ILogger logger, StoreMetric
                                 target: decision.ResolvedTarget,
                                 value: request.Value,
                                 labelSequence: null,
-                                changed: false)]).ConfigureAwait(false);
+                                changed: false)],
+                            invocation: caller.Invocation).ConfigureAwait(false);
                         return AdminFailure<LabelOperationReceipt>("The team or credential grant is no longer valid.");
                     }
                 }

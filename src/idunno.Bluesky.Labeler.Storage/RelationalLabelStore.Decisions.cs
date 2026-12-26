@@ -245,7 +245,8 @@ internal abstract partial class RelationalLabelStore
                     target: decision.ResolvedTarget,
                     value: request.Value,
                     labelSequence: outcome?.Sequence,
-                    changed: changed)]).ConfigureAwait(false);
+                    changed: changed)],
+                invocation: caller.Invocation).ConfigureAwait(false);
         }
 
         return receipt;
@@ -366,7 +367,8 @@ internal abstract partial class RelationalLabelStore
                                         target: request.Target,
                                         value: request.Value,
                                         labelSequence: null,
-                                        changed: false)]).ConfigureAwait(false);
+                                        changed: false)],
+                                    invocation: caller.Invocation).ConfigureAwait(false);
                                 return AdminFailure<LabelOperationReceipt>("The team or credential grant is no longer valid.");
                             }
                         }

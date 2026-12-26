@@ -6,7 +6,6 @@ using System.Text;
 using System.Text.Json;
 
 using idunno.AtProto;
-using idunno.Bluesky.Labeler.Administration;
 
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.Extensions.DependencyInjection;
@@ -117,90 +116,58 @@ internal static class UiPageHelpers
     internal static bool IsPermissionCheckAction(string? action) =>
         action is "Inspect" or "Moderate" or "ManageTeam" or "Maintain" or "ManagePolicy";
 
-    /// <summary>Determines whether an audit page keeps every event of each attempt it shows, so permission checks can be grouped.</summary>
-    /// <param name="query">The query that produced the page.</param>
-    /// <returns><see langword="true"/> when the page is ordered by time or number and no filter can omit an attempt's admission check;
-    /// otherwise, <see langword="false"/>.</returns>
-    /// <remarks><para>Target and unchanged-label filters omit admission checks, which record no target. Showing only failed events leaves no
-    /// decisions to group, while showing only successful events omits denied checks, which end their own attempt anyway. Date, sequence,
-    /// actor, tracking ID and view filters keep or drop every event of a caller and tracking ID together, or cut a range at its edges.
-    /// Sorting by any other column can interleave events from different times, splitting an attempt across pages.</para></remarks>
-    internal static bool IsContiguousAuditPage(LabelTableQuery query) =>
-        query is { AuditTarget: null, AuditRequestedTarget: null, AuditUnchanged: false, AuditSucceeded: null or true, Sort: LabelTableSort.Received or LabelTableSort.Number };
-
     /// <summary>Groups one page of audit events so permission checks appear under the action they guarded.</summary>
     /// <param name="events">The page's <c>getAudit</c> events, in display order.</param>
-    /// <param name="contiguous"><see langword="true"/> when, for each caller and tracking ID, the page contains every event between the
-    /// first and last shown, as <see cref="IsContiguousAuditPage"/> determines; otherwise, <see langword="false"/> and no checks are collapsed.</param>
     /// <returns>The rows to display, in the original order of their primary events.</returns>
     /// <remarks><para>Only label decisions record their permission checks under a tracking ID. A caller can reuse one tracking ID across
-    /// several attempts, such as a denied request, the request that succeeded and later retries that only recover its result, and only
-    /// the successful attempt records an <c>Issue</c> or <c>Negate</c> event. So events with the same tracking ID, actor and local identity
-    /// are split into attempts in sequence order: each attempt starts with the allowed admission check, which records no target, and a
-    /// denied check ends the attempt it belongs to. Allowed <c>Moderate</c> checks are collapsed only under the label decision within
-    /// their own attempt.</para>
-    /// <para>Attempt boundaries are only known when no event between them is missing. A target filter omits admission checks, and sorting
-    /// by another column can split one attempt across pages, so a later retry's checks would look like part of an earlier attempt; such
-    /// pages are not grouped. On a contiguous page only its first and last attempts can be cut by the page boundary, so an attempt is
-    /// grouped only when its admission check is on the page. Denied checks, checks from attempts with no decision on the page, and
-    /// checks whose attempt cannot be determined remain rows of their own so nothing is misattributed or hidden.</para></remarks>
-    internal static IReadOnlyList<AuditRow> GroupAuditEvents(JsonElement events, bool contiguous)
+    /// several requests, including requests that overlap, such as a denied request, the request that succeeded and retries that only
+    /// recover its result, so neither the tracking ID nor sequence order identifies which request a check belongs to. Each request
+    /// records an invocation identifier on its checks and decision instead. Allowed <c>Moderate</c> checks are collapsed under the
+    /// <c>Issue</c> or <c>Negate</c> event with the same tracking ID, actor, local identity and invocation, whatever the page's filters
+    /// or sort order. Denied checks, checks whose decision is not on the page, checks recorded without an invocation, and checks of a
+    /// request that recorded more than one decision under the tracking ID remain rows of their own so nothing is misattributed or
+    /// hidden.</para></remarks>
+    internal static IReadOnlyList<AuditRow> GroupAuditEvents(JsonElement events)
     {
         List<JsonElement> entries = [.. events.EnumerateArray()];
-        Dictionary<(string Operation, string? Actor, string? LocalIdentity), List<int>> operations = [];
-        for (int index = 0; contiguous && index < entries.Count; index++)
+        Dictionary<(string Operation, string? Actor, string? LocalIdentity, string Invocation), (List<int> Checks, List<int> Decisions)> requests = [];
+        for (int index = 0; index < entries.Count; index++)
         {
-            string? action = Property(entries[index], "action");
-            if ((action == "Moderate" || IsLabelAuditAction(action)) &&
-                Key(entries[index]) is { } key &&
-                entries[index].TryGetProperty("sequence", out JsonElement sequence) &&
+            JsonElement entry = entries[index];
+            string? action = Property(entry, "action");
+            bool check = action == "Moderate" &&
+                entry.TryGetProperty("succeeded", out JsonElement succeeded) && succeeded.ValueKind == JsonValueKind.True;
+            if ((check || IsLabelAuditAction(action)) &&
+                Property(entry, "operationId") is { Length: > 0 } operation &&
+                Property(entry, "invocation") is { Length: > 0 } invocation &&
+                entry.TryGetProperty("sequence", out JsonElement sequence) &&
                 sequence.ValueKind == JsonValueKind.Number)
             {
-                if (!operations.TryGetValue(key, out List<int>? indexes))
+                (string, string?, string?, string) key = (operation, Property(entry, "actor"), Property(entry, "localIdentity"), invocation);
+                if (!requests.TryGetValue(key, out (List<int> Checks, List<int> Decisions) request))
                 {
-                    operations[key] = indexes = [];
+                    requests[key] = request = ([], []);
                 }
 
-                indexes.Add(index);
+                (check ? request.Checks : request.Decisions).Add(index);
             }
         }
 
         List<JsonElement>?[] checks = new List<JsonElement>?[entries.Count];
         bool[] attached = new bool[entries.Count];
-        foreach (List<int> indexes in operations.Values)
+        foreach ((List<int> requestChecks, List<int> decisions) in requests.Values)
         {
-            indexes.Sort((left, right) => Sequence(entries[left]).CompareTo(Sequence(entries[right])));
-            List<int> attempt = [];
-            int? decision = null;
-            bool started = false;
-            foreach (int index in indexes)
+            if (decisions.Count != 1 || requestChecks.Count == 0)
             {
-                JsonElement entry = entries[index];
-                bool check = Property(entry, "action") == "Moderate";
-                bool allowed = entry.TryGetProperty("succeeded", out JsonElement succeeded) && succeeded.ValueKind == JsonValueKind.True;
-                bool admission = check && allowed && Property(entry, "target") is null;
-                if (admission || !check && decision is not null)
-                {
-                    Attach(attempt, decision, started);
-                    (attempt, decision, started) = ([], null, admission);
-                }
-
-                if (!check)
-                {
-                    decision = index;
-                }
-                else if (allowed)
-                {
-                    attempt.Add(index);
-                }
-                else
-                {
-                    Attach(attempt, decision, started);
-                    (attempt, decision, started) = ([], null, false);
-                }
+                continue;
             }
 
-            Attach(attempt, decision, started);
+            requestChecks.Sort((left, right) => Sequence(entries[left]).CompareTo(Sequence(entries[right])));
+            checks[decisions[0]] = [.. requestChecks.Select(index => entries[index])];
+            foreach (int index in requestChecks)
+            {
+                attached[index] = true;
+            }
         }
 
         List<AuditRow> rows = [];
@@ -214,29 +181,10 @@ internal static class UiPageHelpers
 
         return rows.AsReadOnly();
 
-        void Attach(List<int> attempt, int? decision, bool started)
-        {
-            if (!started || decision is not { } primary || attempt.Count == 0)
-            {
-                return;
-            }
-
-            checks[primary] = [.. attempt.Select(index => entries[index])];
-            foreach (int index in attempt)
-            {
-                attached[index] = true;
-            }
-        }
-
         static long Sequence(JsonElement entry) => entry.GetProperty("sequence").GetInt64();
 
         static string? Property(JsonElement entry, string name) =>
             entry.TryGetProperty(name, out JsonElement value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
-
-        static (string Operation, string? Actor, string? LocalIdentity)? Key(JsonElement entry) =>
-            Property(entry, "operationId") is { Length: > 0 } operation
-                ? (operation, Property(entry, "actor"), Property(entry, "localIdentity"))
-                : null;
     }
 
     /// <summary>Abbreviates a record version for display; the full value remains available to the caller.</summary>

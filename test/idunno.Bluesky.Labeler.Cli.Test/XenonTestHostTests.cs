@@ -653,8 +653,7 @@ public partial class XenonTestHostTests
                 Assert.Contains(">Target</th>", html, StringComparison.Ordinal);
                 Assert.Contains(string.Create(CultureInfo.InvariantCulture, $"label #{issued.LabelSequence}"), html, StringComparison.Ordinal);
                 Assert.Contains("Operation=" + Uri.EscapeDataString(issued.OperationId) + "&IncludeViews=true\"", html, StringComparison.Ordinal);
-                Assert.Contains("Permission check: moderate", html, StringComparison.Ordinal);
-                Assert.DoesNotContain("permission checks</summary>", html, StringComparison.Ordinal);
+                Assert.Contains("<summary>1 permission check</summary>", html, StringComparison.Ordinal);
             }
             using (HttpRequestMessage sorted = new(HttpMethod.Get, "/Xenon/Audit?Sort=Action&Operation=" + Uri.EscapeDataString(issued.OperationId)))
             {
@@ -662,8 +661,7 @@ public partial class XenonTestHostTests
                 using HttpResponseMessage response = await client.SendAsync(sorted, token);
                 string html = WebUtility.HtmlDecode(await response.Content.ReadAsStringAsync(token));
                 Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-                Assert.Contains("Permission check: moderate", html, StringComparison.Ordinal);
-                Assert.DoesNotContain("permission checks</summary>", html, StringComparison.Ordinal);
+                Assert.Contains("<summary>2 permission checks</summary>", html, StringComparison.Ordinal);
             }
             using (HttpRequestMessage tracked = new(HttpMethod.Get, "/Xenon/Audit?Operation=" + Uri.EscapeDataString(issued.OperationId)))
             {
@@ -671,7 +669,7 @@ public partial class XenonTestHostTests
                 using HttpResponseMessage response = await client.SendAsync(tracked, token);
                 string html = WebUtility.HtmlDecode(await response.Content.ReadAsStringAsync(token));
                 Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-                Assert.Contains("permission checks</summary>", html, StringComparison.Ordinal);
+                Assert.Contains("<summary>2 permission checks</summary>", html, StringComparison.Ordinal);
                 Assert.Contains("Permission check: moderate: Allowed", html, StringComparison.Ordinal);
                 Assert.Contains(string.Create(CultureInfo.InvariantCulture, $"label #{issued.LabelSequence}"), html, StringComparison.Ordinal);
             }

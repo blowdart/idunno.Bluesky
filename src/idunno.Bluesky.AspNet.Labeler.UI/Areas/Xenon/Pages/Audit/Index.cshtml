@@ -83,7 +83,7 @@
                 <th scope="col">Reason</th>
             </tr></thead>
             <tbody>
-                @foreach (AuditRow row in UiPageHelpers.GroupAuditEvents(list, Model.Table is { } table && UiPageHelpers.IsContiguousAuditPage(table.Query)))
+                @foreach (AuditRow row in UiPageHelpers.GroupAuditEvents(list))
                 {
                     JsonElement entry = row.Entry;
                     string? operationId = entry.GetProperty("operationId").GetString();

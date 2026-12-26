@@ -779,7 +779,8 @@ internal sealed partial class AdministrationDispatcher(
             TargetCount = receipt.TargetCount,
             FirstLabelSequence = receipt.FirstLabelSequence,
             LastLabelSequence = receipt.LastLabelSequence,
-            PolicyVersion = receipt.PolicyVersion
+            PolicyVersion = receipt.PolicyVersion,
+            Invocation = receipt.Invocation
         };
 
     /// <summary>Projects one recorded audit target into its wire representation.</summary>
@@ -924,6 +925,11 @@ internal sealed record AdministrationAuditView(long Sequence, string OperationId
 
     /// <summary>Gets the policy version a policy event concerned.</summary>
     public string? PolicyVersion { get; init; }
+
+    /// <summary>Gets the identifier of the request that recorded a permission check or label decision.</summary>
+    /// <remarks><para>Checks and decisions with the same tracking ID, caller and invocation were recorded by one request, even
+    /// when other requests reused the tracking ID.</para></remarks>
+    public string? Invocation { get; init; }
 
     /// <summary>Gets every target a batch event recorded; populated only in audit downloads.</summary>
     public AdministrationAuditTargetView[]? Targets { get; init; }

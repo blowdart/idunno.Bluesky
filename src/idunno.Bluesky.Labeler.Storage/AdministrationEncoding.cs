@@ -111,6 +111,11 @@ internal sealed record AdministrationAudit(
     /// <summary>Gets the policy version a policy event concerned.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? PolicyVersion { get; init; }
+
+    /// <summary>Gets the identifier of the administrative invocation that recorded the event, absent when none was recorded.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Invocation { get; init; }
+
     internal LabelAdministrationReceipt ToReceipt() => new(
         Sequence,
         OperationId,
@@ -130,7 +135,8 @@ internal sealed record AdministrationAudit(
         TargetCount = TargetCount,
         FirstLabelSequence = FirstLabelSequence,
         LastLabelSequence = LastLabelSequence,
-        PolicyVersion = PolicyVersion
+        PolicyVersion = PolicyVersion,
+        Invocation = Invocation
     };
 }
 

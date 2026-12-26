@@ -58,14 +58,14 @@
 
 #### idunno.Bluesky.AspNet.Labeler
 
-* `getAudit` entries include the label target, pinned CID, label value, whether a label was created and its sequence, batch summaries and the policy version. The new `getAuditTargets` method pages through every label a batch event recorded, with the recording event's action.
+* `getAudit` entries include the label target, pinned CID, label value, whether a label was created and its sequence, batch summaries and the policy version. Permission checks and label decisions also include an `invocation` identifier for the request that recorded them. The new `getAuditTargets` method pages through every label a batch event recorded, with the recording event's action.
 
 #### idunno.Bluesky.AspNet.Labeler.UI
 
 * The Audit page shows each label event's target, label value, and whether it created a label or matched an existing one. It can filter by target, optionally including an account's records, and by requests that changed nothing. Batch events link to a page listing every label they recorded, and downloads include targets.
 * Team, case, report, Ozone, deleted-post, policy and retirement audit events record the account or post they concerned, can be filtered by it, and show it in the Target column. Automatic case assignment lists each assigned case. Older events are not backfilled.
 * Audit actions have specific names: case changes say what changed, reads say what was read, and permission checks show as allowed or denied rather than as a label outcome. Policy events show the policy version.
-* Label operations link their permission checks by tracking ID. Each page collapses those checks under the label action by the same caller that they authorized, and a new **Tracking ID** filter (also reached by selecting an entry's tracking ID, which includes views) shows every event for one operation.
+* Label operations link their permission checks by tracking ID. Each page collapses those checks under the label action that the same request authorized, even when requests reuse a tracking ID, and a new **Tracking ID** filter (also reached by selecting an entry's tracking ID, which includes views) shows every event for one operation.
 * Successful case views are hidden by default; **Include views** shows them, for example to see who viewed a case.
 
 #### idunno.Bluesky.Labeler.Cli

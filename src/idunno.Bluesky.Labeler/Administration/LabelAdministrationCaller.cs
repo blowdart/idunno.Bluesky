@@ -38,4 +38,11 @@ public sealed class LabelAdministrationCaller
     internal long Generation { get; }
     internal string Credential { get; }
     internal DateTimeOffset ExpiresAt { get; }
+
+    /// <summary>Gets a random identifier for this invocation, recorded on the audit events it causes.</summary>
+    /// <value>A 32-character lowercase hexadecimal identifier, unique to this evidence instance.</value>
+    /// <remarks><para>Callers can reuse a tracking ID across overlapping requests, so audit views use this identifier, not
+    /// sequence order, to attribute permission checks to the action recorded by the same invocation. It carries no
+    /// authentication material.</para></remarks>
+    internal string Invocation { get; } = Guid.NewGuid().ToString("N");
 }

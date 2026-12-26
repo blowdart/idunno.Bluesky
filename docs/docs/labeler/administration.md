@@ -668,6 +668,10 @@ the event's `sequence`, an exclusive `afterOrdinal` (default 0) and `limit` (1-2
 denied request has `succeeded: false`, whether or not its target was resolved. A permission check's
 targets (`eventAction` such as `Moderate`) identify what the check guarded, so their `changed` value is not a label
 outcome. A missing event returns `OperationNotFound`.
+Permission checks and label issue and negate events also include `invocation`, a random identifier
+for the request that recorded them. A caller can reuse a tracking ID across requests, including
+requests that overlap, so the events of one request are those with the same `operationId`, caller
+and `invocation`. Events recorded before `invocation` was introduced omit it.
 Events recorded before upgrading to storage schema version 20 have no recorded targets;
 they are not backfilled, and their fields are omitted.
 Responses contain `succeeded`, classified `error`/`message`, and the applicable bounded result.
