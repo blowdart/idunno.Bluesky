@@ -1234,7 +1234,9 @@ public abstract class LabelAdministrationTests : LabelAdministrationTestBase
 
         ILabelAuditTargetStore targets = (ILabelAuditTargetStore)fixture.NewStore();
         LabelAuditTarget target = Assert.Single((await targets.ReadAuditTargetsAsync(administrator, matched.Sequence, 0, 10, token)).Result!);
-        Assert.Equal(new LabelAuditTarget(account.Value, account.Value, null, "spam", accountSequence, false) { Ordinal = 1 }, target);
+        Assert.Equal(new LabelAuditTarget(account.Value, account.Value, null, "spam", accountSequence, false) { Ordinal = 1, EventAction = "Issue" }, target);
+        LabelAuditTarget checkTarget = Assert.Single((await targets.ReadAuditTargetsAsync(administrator, accountCheck, 0, 10, token)).Result!);
+        Assert.Equal(("Moderate", true), (checkTarget.EventAction, checkTarget.EventSucceeded));
         Assert.Equal(post.Authority.ToString(),
             Assert.Single((await targets.ReadAuditTargetsAsync(administrator, pinned.Sequence, 0, 10, token)).Result!).Repository);
         Assert.Empty((await targets.ReadAuditTargetsAsync(administrator, matched.Sequence, 1, 10, token)).Result!);

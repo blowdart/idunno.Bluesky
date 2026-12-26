@@ -664,8 +664,10 @@ event, report `targetCount`, `firstLabelSequence` and `lastLabelSequence` rather
 single target. Page through every label a batch recorded with `getAuditTargets`, which takes
 the event's `sequence`, an exclusive `afterOrdinal` (default 0) and `limit` (1-250, default
 16 like other paged methods), and returns `auditTargets` with each `ordinal`, `target`, `repository`, `cid`, `value`,
-`labelSequence`, `changed`, `requested` and the event's `succeeded`. A target recorded by a
-denied request has `succeeded: false`, whether or not its target was resolved. A missing event returns `OperationNotFound`.
+`labelSequence`, `changed`, `requested`, the event's `succeeded` and its `eventAction`. A target recorded by a
+denied request has `succeeded: false`, whether or not its target was resolved. A permission check's
+targets (`eventAction` such as `Moderate`) identify what the check guarded, so their `changed` value is not a label
+outcome. A missing event returns `OperationNotFound`.
 Events recorded before upgrading to storage schema version 20 have no recorded targets;
 they are not backfilled, and their fields are omitted.
 Responses contain `succeeded`, classified `error`/`message`, and the applicable bounded result.

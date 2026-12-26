@@ -671,10 +671,11 @@ Other events show the account or post they concerned:
   closures, received reports and report policy checks show the reported account
   or post, and its version when one was reported.
 - Automatic case assignment lists each case it assigned.
-- Policy publication, abandonment, checks, verification failures and paused or
-  resumed withdrawals show the labeler's declaration record
+- Policy publication, abandonment, checks, verification failures, paused or
+  resumed withdrawals, withdrawal steps that withdrew no labels, and draft saves
+  and deletions show the labeler's declaration record
   (`at://<labeler DID>/app.bsky.labeler.service/self`) and the policy version
-  they concerned. Policy drafts, deletions and inspections also show the version.
+  they concerned. Policy inspections also show the version.
 - Retirement events, including status inspections, scans that recorded no labels,
   paused retirement and retained-history deletion batches, show the labeler's DID.
 - Case reads, case history, case decisions and their reads, and record

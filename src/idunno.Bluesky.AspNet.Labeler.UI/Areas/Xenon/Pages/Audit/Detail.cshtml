@@ -23,6 +23,8 @@
                 {
                     bool requested = target.GetProperty("requested").GetBoolean();
                     bool changed = target.GetProperty("changed").GetBoolean();
+                    bool permissionCheck = UiPageHelpers.IsPermissionCheckAction(
+                        target.TryGetProperty("eventAction", out JsonElement eventAction) ? eventAction.GetString() : null);
                     long? sequence = target.TryGetProperty("labelSequence", out JsonElement labelSequence) ? labelSequence.GetInt64() : null;
                     <tr>
                         <td>@target.GetProperty("ordinal").GetInt32()</td>
@@ -46,13 +48,19 @@
                                 <code>@value.GetString()</code>
                             }
                         </td>
-                        <td>@(!target.GetProperty("succeeded").GetBoolean() ? "Denied/failed" : (changed, sequence) switch
+                        <td>@((target.GetProperty("succeeded").GetBoolean(), permissionCheck) switch
                         {
-                            (true, { } created) => $"Created label #{created}",
-                            (false, { } existing) => $"Matched existing label #{existing} (no change)",
-                            (false, null) when target.TryGetProperty("value", out _) => "No change",
-                            (false, null) => "Recorded",
-                            _ => "Created label"
+                            (true, true) => "Allowed",
+                            (false, true) => "Denied",
+                            (false, false) => "Denied/failed",
+                            _ => (changed, sequence) switch
+                            {
+                                (true, { } created) => $"Created label #{created}",
+                                (false, { } existing) => $"Matched existing label #{existing} (no change)",
+                                (false, null) when target.TryGetProperty("value", out _) => "No change",
+                                (false, null) => "Recorded",
+                                _ => "Created label"
+                            }
                         })</td>
                     </tr>
                 }

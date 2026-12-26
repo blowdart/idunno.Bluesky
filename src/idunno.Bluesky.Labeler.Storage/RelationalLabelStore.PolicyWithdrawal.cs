@@ -323,8 +323,9 @@ internal abstract partial class RelationalLabelStore : ILabelPolicyWithdrawalSto
                 reason: withdrawal.Reason,
                 succeeded: true,
                 token: cancellationToken,
-                targets: BatchAuditTargets(state, signed),
-                batch: true,
+                // A checkpoint that signed nothing, such as a scan past labels that need no withdrawal, still concerns the policy.
+                targets: signed.Length != 0 ? BatchAuditTargets(state, signed) : [LabelAuditTarget.LabelerDeclaration(state.Issuer)],
+                batch: signed.Length != 0,
                 policyVersion: gate.Policy?.Version).ConfigureAwait(false);
             return LabelServiceResult<LabelPolicyState>.Success(next.ToState(now));
         }, cancellationToken);

@@ -690,6 +690,19 @@ public partial class XenonTestHostTests
                 Assert.DoesNotContain("class=\"audit-table\"", html, StringComparison.Ordinal);
                 Assert.DoesNotContain("did not record any targets", html, StringComparison.Ordinal);
             }
+            LabelAdministrationReceipt? check = initialAudit.FirstOrDefault(
+                entry => entry.Action == "Moderate" && entry.Succeeded && entry.Target is not null);
+            Assert.NotNull(check);
+            using (HttpRequestMessage checkDetail = new(HttpMethod.Get,
+                string.Create(CultureInfo.InvariantCulture, $"/Xenon/Audit/Detail?Sequence={check.Sequence}")))
+            {
+                checkDetail.Headers.Add("X-Test-Authenticated", "true");
+                using HttpResponseMessage response = await client.SendAsync(checkDetail, token);
+                string html = await response.Content.ReadAsStringAsync(token);
+                Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+                Assert.Contains("<td>Allowed</td>", html, StringComparison.Ordinal);
+                Assert.DoesNotContain("No change", html, StringComparison.Ordinal);
+            }
             await VerifyAuditDownloadsAsync(client, team, caller, token);
             foreach (string notice in new[] { "Terms", "Privacy" })
             {

@@ -325,7 +325,9 @@ public abstract class LabelPolicyWithdrawalTests : LabelPolicyWithdrawalTestBase
             recorded.AddRange(rows.Select(row => (batchEvent.Sequence, row)));
         }
 
+        string declarationTarget = $"at://{StoreFixture.s_issuer}/app.bsky.labeler.service/self";
         Assert.Contains(batchEvents, entry => entry.TargetCount is null);
+        Assert.All(batchEvents.Where(entry => entry.TargetCount is null), entry => Assert.Equal(declarationTarget, entry.Target));
         Assert.Equal(
             generated.Select(item => (item.Sequence, item.SignedLabel.Label.Uri.ToString(), item.SignedLabel.Label.Cid?.ToString(), item.SignedLabel.Label.Value)),
             recorded.Select(item => (item.Row.LabelSequence!.Value, item.Row.Target, item.Row.Cid, item.Row.Value!)));

@@ -793,7 +793,8 @@ internal sealed partial class AdministrationDispatcher(
             LabelSequence: target.LabelSequence,
             Changed: target.Changed,
             Requested: target.Requested,
-            Succeeded: target.EventSucceeded);
+            Succeeded: target.EventSucceeded,
+            EventAction: target.EventAction);
 
     /// <summary>Surfaces only classified operational errors at the transport boundary.</summary>
     private static AdministrationResponse Failure(LabelServiceError error) =>
@@ -938,7 +939,8 @@ internal sealed record AdministrationAuditTargetView(
     long? LabelSequence,
     bool Changed,
     bool Requested,
-    bool Succeeded);
+    bool Succeeded,
+    string? EventAction = null);
 /// <summary>Contains authorized publication and lifecycle checkpoints.</summary>
 internal sealed record AdministrationPublicationView(
     Guid StreamId,

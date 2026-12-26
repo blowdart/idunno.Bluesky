@@ -146,6 +146,7 @@ internal abstract partial class RelationalLabelStore
             },
             token: cancellationToken,
             auditAction: "policy-draft",
+            auditTarget: state => LabelAuditTarget.LabelerDeclaration(state.Issuer),
             auditPolicyVersion: () => draft.Version);
     }
 
@@ -756,6 +757,7 @@ internal abstract partial class RelationalLabelStore
             },
             token: cancellationToken,
             auditAction: "policy-draft-delete",
+            auditTarget: state => LabelAuditTarget.LabelerDeclaration(state.Issuer),
             auditPolicyVersion: () => version);
     }
 }

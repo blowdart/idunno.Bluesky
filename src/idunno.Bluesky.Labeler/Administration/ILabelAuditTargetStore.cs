@@ -72,6 +72,12 @@ internal sealed record LabelAuditTarget(
     /// <remarks><para>A request denied after its target was resolved records <see cref="Requested"/> as <see langword="false"/>, so only the event outcome identifies the denial.</para></remarks>
     public bool EventSucceeded { get; init; } = true;
 
+    /// <summary>Gets the action of the audit event that recorded this target.</summary>
+    /// <value>The event's action, or <see langword="null"/> before the target has been recorded.</value>
+    /// <remarks><para>A permission check records the target it guarded without a label outcome, so its targets are described
+    /// by the check's result rather than as unchanged labels.</para></remarks>
+    public string? EventAction { get; init; }
+
     /// <summary>Creates an account target without label details, such as the member a team action concerns.</summary>
     /// <param name="account">The account DID the action concerns.</param>
     /// <returns>The audit target.</returns>

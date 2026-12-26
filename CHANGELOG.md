@@ -58,7 +58,7 @@
 
 #### idunno.Bluesky.AspNet.Labeler
 
-* `getAudit` entries include the label target, pinned CID, label value, whether a label was created and its sequence, batch summaries and the policy version. The new `getAuditTargets` method pages through every label a batch event recorded.
+* `getAudit` entries include the label target, pinned CID, label value, whether a label was created and its sequence, batch summaries and the policy version. The new `getAuditTargets` method pages through every label a batch event recorded, with the recording event's action.
 
 #### idunno.Bluesky.AspNet.Labeler.UI
 
