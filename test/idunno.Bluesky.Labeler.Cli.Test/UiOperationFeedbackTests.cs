@@ -78,26 +78,34 @@ public class UiOperationFeedbackTests
     }
 
     [Fact]
-    public void PermissionChecksAreGroupedUnderTheSameCallersLabelActionWithTheirTrackingId()
+    public void PermissionChecksAreGroupedOnlyUnderTheLabelActionOfTheirOwnAttempt()
     {
         using JsonDocument page = JsonDocument.Parse("""
             [
-                {"sequence":9,"operationId":"shared","action":"case-assign","actor":"did:web:a.invalid"},
-                {"sequence":8,"operationId":"shared","action":"Moderate","actor":"did:web:a.invalid"},
-                {"sequence":7,"operationId":"issue-1","action":"Moderate","actor":"did:web:b.invalid"},
-                {"sequence":6,"operationId":"issue-1","action":"Moderate","actor":"did:web:a.invalid","localIdentity":"system:other"},
-                {"sequence":5,"operationId":"issue-1","action":"Issue","actor":"did:web:a.invalid"},
-                {"sequence":4,"operationId":"issue-1","action":"Moderate","actor":"did:web:a.invalid"},
-                {"sequence":3,"operationId":"issue-1","action":"Moderate","actor":"did:web:a.invalid"},
-                {"sequence":2,"operationId":"","action":"Inspect","actor":"did:web:a.invalid"},
-                {"sequence":1,"operationId":"orphan","action":"Moderate","actor":"did:web:a.invalid"}
+                {"sequence":20,"operationId":"retry","action":"Moderate","actor":"did:web:a.invalid","succeeded":false,"target":"did:web:s.invalid","targetRequested":true},
+                {"sequence":19,"operationId":"retry","action":"Moderate","actor":"did:web:a.invalid","succeeded":true,"target":"did:web:s.invalid"},
+                {"sequence":18,"operationId":"retry","action":"Moderate","actor":"did:web:a.invalid","succeeded":true},
+                {"sequence":17,"operationId":"retry","action":"Issue","actor":"did:web:a.invalid","succeeded":true,"target":"did:web:s.invalid"},
+                {"sequence":16,"operationId":"retry","action":"Moderate","actor":"did:web:a.invalid","succeeded":true,"target":"did:web:s.invalid"},
+                {"sequence":15,"operationId":"retry","action":"Moderate","actor":"did:web:a.invalid","succeeded":true},
+                {"sequence":14,"operationId":"retry","action":"Moderate","actor":"did:web:a.invalid","succeeded":false,"target":"did:web:s.invalid","targetRequested":true},
+                {"sequence":13,"operationId":"nothing","action":"Moderate","actor":"did:web:a.invalid","succeeded":true,"target":"at://did:web:s.invalid/app.bsky.feed.post/p"},
+                {"sequence":12,"operationId":"nothing","action":"Negate","actor":"did:web:a.invalid","succeeded":true,"target":"at://did:web:s.invalid/app.bsky.feed.post/p"},
+                {"sequence":11,"operationId":"nothing","action":"Moderate","actor":"did:web:a.invalid","succeeded":true,"target":"at://did:web:s.invalid/app.bsky.feed.post/p"},
+                {"sequence":10,"operationId":"nothing","action":"Moderate","actor":"did:web:a.invalid","succeeded":true},
+                {"sequence":9,"operationId":"shared","action":"case-assign","actor":"did:web:a.invalid","succeeded":true},
+                {"sequence":8,"operationId":"shared","action":"Moderate","actor":"did:web:a.invalid","succeeded":true},
+                {"sequence":7,"operationId":"nothing","action":"Moderate","actor":"did:web:b.invalid","succeeded":true},
+                {"sequence":6,"operationId":"nothing","action":"Moderate","actor":"did:web:a.invalid","localIdentity":"system:other","succeeded":true},
+                {"sequence":2,"operationId":"","action":"Inspect","actor":"did:web:a.invalid","succeeded":true},
+                {"sequence":1,"operationId":"orphan","action":"Moderate","actor":"did:web:a.invalid","succeeded":true}
             ]
             """);
 
         IReadOnlyList<AuditRow> rows = UiPageHelpers.GroupAuditEvents(page.RootElement);
 
         Assert.Equal(
-            ["9:", "8:", "7:", "6:", "5:4,3", "2:", "1:"],
+            ["20:", "19:", "18:", "17:15,16", "14:", "12:10,11,13", "9:", "8:", "7:", "6:", "2:", "1:"],
             rows.Select(row => row.Entry.GetProperty("sequence").GetInt64().ToString(System.Globalization.CultureInfo.InvariantCulture) + ":" +
                 string.Join(',', row.PermissionChecks.Select(check => check.GetProperty("sequence").GetInt64()))));
     }

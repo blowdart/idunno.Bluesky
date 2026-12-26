@@ -119,36 +119,71 @@ internal static class UiPageHelpers
     /// <summary>Groups one page of audit events so permission checks appear under the action they guarded.</summary>
     /// <param name="events">The page's <c>getAudit</c> events, in display order.</param>
     /// <returns>The rows to display, in the original order of their primary events.</returns>
-    /// <remarks><para>Only label decisions record their permission check under a tracking ID, so a <c>Moderate</c> check is attached to
-    /// the first <c>Issue</c> or <c>Negate</c> event on the page with the same non-empty tracking ID, actor and local identity.
-    /// Tracking IDs are chosen by callers, so another caller, or another kind of action, may reuse one; such checks, and checks
-    /// whose action is not on the page, remain rows of their own so nothing is misattributed or hidden.</para></remarks>
+    /// <remarks><para>Only label decisions record their permission checks under a tracking ID. A caller can reuse one tracking ID across
+    /// several attempts, such as a denied request, the request that succeeded and later retries that only recover its result, and only
+    /// the successful attempt records an <c>Issue</c> or <c>Negate</c> event. So events with the same tracking ID, actor and local identity
+    /// are split into attempts in sequence order: each attempt starts with the allowed admission check, which records no target, and a
+    /// denied check ends the attempt it belongs to. Allowed <c>Moderate</c> checks are collapsed only under the label decision within
+    /// their own attempt. Denied checks, checks from attempts with no decision on the page, and checks whose attempt cannot be
+    /// determined remain rows of their own so nothing is misattributed or hidden.</para></remarks>
     internal static IReadOnlyList<AuditRow> GroupAuditEvents(JsonElement events)
     {
         List<JsonElement> entries = [.. events.EnumerateArray()];
-        Dictionary<(string Operation, string? Actor, string? LocalIdentity), int> primaries = [];
-        List<AuditRow> rows = [];
+        Dictionary<(string Operation, string? Actor, string? LocalIdentity), List<int>> operations = [];
         for (int index = 0; index < entries.Count; index++)
         {
-            if (IsLabelAuditAction(Property(entries[index], "action")) && Key(entries[index]) is { } key)
+            string? action = Property(entries[index], "action");
+            if ((action == "Moderate" || IsLabelAuditAction(action)) &&
+                Key(entries[index]) is { } key &&
+                entries[index].TryGetProperty("sequence", out JsonElement sequence) &&
+                sequence.ValueKind == JsonValueKind.Number)
             {
-                primaries.TryAdd(key, index);
+                if (!operations.TryGetValue(key, out List<int>? indexes))
+                {
+                    operations[key] = indexes = [];
+                }
+
+                indexes.Add(index);
             }
         }
 
         List<JsonElement>?[] checks = new List<JsonElement>?[entries.Count];
         bool[] attached = new bool[entries.Count];
-        for (int index = 0; index < entries.Count; index++)
+        foreach (List<int> indexes in operations.Values)
         {
-            if (Property(entries[index], "action") == "Moderate" &&
-                Key(entries[index]) is { } key &&
-                primaries.TryGetValue(key, out int primary))
+            indexes.Sort((left, right) => Sequence(entries[left]).CompareTo(Sequence(entries[right])));
+            List<int> attempt = [];
+            int? decision = null;
+            foreach (int index in indexes)
             {
-                (checks[primary] ??= []).Add(entries[index]);
-                attached[index] = true;
+                JsonElement entry = entries[index];
+                bool check = Property(entry, "action") == "Moderate";
+                bool allowed = entry.TryGetProperty("succeeded", out JsonElement succeeded) && succeeded.ValueKind == JsonValueKind.True;
+                if (check && allowed && Property(entry, "target") is null || !check && decision is not null)
+                {
+                    Attach(attempt, decision);
+                    (attempt, decision) = ([], null);
+                }
+
+                if (!check)
+                {
+                    decision = index;
+                }
+                else if (allowed)
+                {
+                    attempt.Add(index);
+                }
+                else
+                {
+                    Attach(attempt, decision);
+                    (attempt, decision) = ([], null);
+                }
             }
+
+            Attach(attempt, decision);
         }
 
+        List<AuditRow> rows = [];
         for (int index = 0; index < entries.Count; index++)
         {
             if (!attached[index])
@@ -158,6 +193,22 @@ internal static class UiPageHelpers
         }
 
         return rows.AsReadOnly();
+
+        void Attach(List<int> attempt, int? decision)
+        {
+            if (decision is not { } primary || attempt.Count == 0)
+            {
+                return;
+            }
+
+            checks[primary] = [.. attempt.Select(index => entries[index])];
+            foreach (int index in attempt)
+            {
+                attached[index] = true;
+            }
+        }
+
+        static long Sequence(JsonElement entry) => entry.GetProperty("sequence").GetInt64();
 
         static string? Property(JsonElement entry, string name) =>
             entry.TryGetProperty(name, out JsonElement value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
