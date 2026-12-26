@@ -723,6 +723,10 @@ public abstract class LabelAppealStoreTests : LabelAppealStoreTestBase
         Assert.Equal(LabelServiceErrorCode.Unauthorized, (await policies.GetPolicyOperationAsync(viewer, "publish", token)).Error!.Code);
         Assert.Equal(LabelServiceErrorCode.Unauthorized, (await policies.GetPolicyStateAsync(viewer, token)).Error!.Code);
         Assert.Equal(LabelServiceErrorCode.Unauthorized, (await policies.GetPolicyVersionAsync(viewer, "unknown", token)).Error!.Code);
+        Assert.Equal(LabelServiceErrorCode.Unauthorized, (await policies.AbandonPolicyPublicationAsync(
+            caller: viewer, operationId: "viewer-abandon", expectedRevision: 1, reason: "Viewer cannot abandon.", cancellationToken: token)).Error!.Code);
+        Assert.Equal(LabelServiceErrorCode.Unauthorized, (await ((ILabelPolicyWithdrawalStore)fixture.Store).ResumePolicyWithdrawalAsync(
+            viewer, "publish", "Viewer cannot resume.", token)).Error!.Code);
         string declaration = $"at://{StoreFixture.s_issuer}/app.bsky.labeler.service/self";
         Assert.Equal(
             [
@@ -736,6 +740,11 @@ public abstract class LabelAppealStoreTests : LabelAppealStoreTestBase
             Success(await team.GetAdministrationAuditAsync(caller, cancellationToken: token))
                 .Where(entry => entry.Action == "policy-inspection" && !entry.Succeeded)
                 .Select(entry => (entry.Reason, entry.Target, entry.PolicyVersion)));
+        Assert.Equal(
+            [("policy-abandon", declaration, (string?)"v1"), ("policy-withdrawal-resume", declaration, "v1")],
+            Success(await team.GetAdministrationAuditAsync(caller, cancellationToken: token))
+                .Where(entry => entry.Action is "policy-abandon" or "policy-withdrawal-resume" && !entry.Succeeded)
+                .Select(entry => (entry.Action, entry.Target, entry.PolicyVersion)));
     }
 
 

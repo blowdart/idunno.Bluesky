@@ -1219,6 +1219,7 @@ public abstract class LabelAdministrationTests : LabelAdministrationTestBase
             (defaults with { AuditTarget = account.Value, AuditRequestedTarget = deniedHandle },
                 [.. accountEvents.Append(deniedByHandle.Sequence).Order()]),
             (defaults with { AuditOperation = "account" }, [admission.Sequence, accountCheck, created.Sequence]),
+            (defaults with { AuditOperation = "account " }, []),
             (defaults with { AuditOperation = "account' OR 1=1 --" }, [])
         })
         {

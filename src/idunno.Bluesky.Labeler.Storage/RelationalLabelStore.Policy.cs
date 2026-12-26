@@ -332,7 +332,24 @@ internal abstract partial class RelationalLabelStore
             token: cancellationToken,
             auditAction: "policy-abandon",
             auditTarget: state => LabelAuditTarget.LabelerDeclaration(state.Issuer),
-            auditPolicyVersion: () => abandonedVersion);
+            auditPolicyVersion: () => abandonedVersion,
+            auditLookup: async (connection, transaction, state) =>
+            {
+                // A denied request never runs the action, so resolve the version it would have abandoned the same way.
+                LabelServiceResult<ModerationPolicyOperation>? recovered = await ReadPolicyOperationAsync(
+                    connection: connection,
+                    transaction: transaction,
+                    operationId: operationId,
+                    intent: intent,
+                    token: cancellationToken).ConfigureAwait(false);
+                if (recovered is null)
+                {
+                    return await CurrentPolicyAuditAsync(connection, transaction, state, cancellationToken).ConfigureAwait(false);
+                }
+
+                string? version = recovered.Succeeded ? recovered.Result.Gate?.Policy?.Version : null;
+                return new(Target: LabelAuditTarget.LabelerDeclaration(state.Issuer), PolicyVersion: version);
+            });
     }
 
     public Task<LabelServiceResult<LabelPolicyState>> GetPolicyStateAsync(

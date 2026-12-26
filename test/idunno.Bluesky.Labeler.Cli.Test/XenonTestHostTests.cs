@@ -652,6 +652,7 @@ public partial class XenonTestHostTests
                 Assert.Contains("<caption>", html, StringComparison.Ordinal);
                 Assert.Contains(">Target</th>", html, StringComparison.Ordinal);
                 Assert.Contains(string.Create(CultureInfo.InvariantCulture, $"label #{issued.LabelSequence}"), html, StringComparison.Ordinal);
+                Assert.Contains("Operation=" + Uri.EscapeDataString(issued.OperationId) + "&IncludeViews=true\"", html, StringComparison.Ordinal);
             }
             using (HttpRequestMessage tracked = new(HttpMethod.Get, "/Xenon/Audit?Operation=" + Uri.EscapeDataString(issued.OperationId)))
             {

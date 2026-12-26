@@ -119,18 +119,20 @@ internal static class UiPageHelpers
     /// <summary>Groups one page of audit events so permission checks appear under the action they guarded.</summary>
     /// <param name="events">The page's <c>getAudit</c> events, in display order.</param>
     /// <returns>The rows to display, in the original order of their primary events.</returns>
-    /// <remarks><para>A permission check is attached to the first non-check event on the page with the same non-empty tracking ID.
-    /// Checks with no tracking ID, or whose action is not on the page, remain rows of their own so nothing is hidden.</para></remarks>
+    /// <remarks><para>Only label decisions record their permission check under a tracking ID, so a <c>Moderate</c> check is attached to
+    /// the first <c>Issue</c> or <c>Negate</c> event on the page with the same non-empty tracking ID, actor and local identity.
+    /// Tracking IDs are chosen by callers, so another caller, or another kind of action, may reuse one; such checks, and checks
+    /// whose action is not on the page, remain rows of their own so nothing is misattributed or hidden.</para></remarks>
     internal static IReadOnlyList<AuditRow> GroupAuditEvents(JsonElement events)
     {
         List<JsonElement> entries = [.. events.EnumerateArray()];
-        Dictionary<string, int> primaries = [];
+        Dictionary<(string Operation, string? Actor, string? LocalIdentity), int> primaries = [];
         List<AuditRow> rows = [];
         for (int index = 0; index < entries.Count; index++)
         {
-            if (!IsPermissionCheckAction(Action(entries[index])) && OperationId(entries[index]) is { Length: > 0 } operation)
+            if (IsLabelAuditAction(Property(entries[index], "action")) && Key(entries[index]) is { } key)
             {
-                primaries.TryAdd(operation, index);
+                primaries.TryAdd(key, index);
             }
         }
 
@@ -138,9 +140,9 @@ internal static class UiPageHelpers
         bool[] attached = new bool[entries.Count];
         for (int index = 0; index < entries.Count; index++)
         {
-            if (IsPermissionCheckAction(Action(entries[index])) &&
-                OperationId(entries[index]) is { Length: > 0 } operation &&
-                primaries.TryGetValue(operation, out int primary))
+            if (Property(entries[index], "action") == "Moderate" &&
+                Key(entries[index]) is { } key &&
+                primaries.TryGetValue(key, out int primary))
             {
                 (checks[primary] ??= []).Add(entries[index]);
                 attached[index] = true;
@@ -157,11 +159,13 @@ internal static class UiPageHelpers
 
         return rows.AsReadOnly();
 
-        static string? Action(JsonElement entry) =>
-            entry.TryGetProperty("action", out JsonElement value) ? value.GetString() : null;
+        static string? Property(JsonElement entry, string name) =>
+            entry.TryGetProperty(name, out JsonElement value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
 
-        static string? OperationId(JsonElement entry) =>
-            entry.TryGetProperty("operationId", out JsonElement value) ? value.GetString() : null;
+        static (string Operation, string? Actor, string? LocalIdentity)? Key(JsonElement entry) =>
+            Property(entry, "operationId") is { Length: > 0 } operation
+                ? (operation, Property(entry, "actor"), Property(entry, "localIdentity"))
+                : null;
     }
 
     /// <summary>Abbreviates a record version for display; the full value remains available to the caller.</summary>

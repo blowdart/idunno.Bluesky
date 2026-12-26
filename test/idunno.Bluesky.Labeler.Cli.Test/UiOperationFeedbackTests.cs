@@ -78,22 +78,26 @@ public class UiOperationFeedbackTests
     }
 
     [Fact]
-    public void PermissionChecksAreGroupedUnderTheActionWithTheirTrackingId()
+    public void PermissionChecksAreGroupedUnderTheSameCallersLabelActionWithTheirTrackingId()
     {
         using JsonDocument page = JsonDocument.Parse("""
             [
-                {"sequence":5,"operationId":"issue-1","action":"Issue"},
-                {"sequence":4,"operationId":"issue-1","action":"Moderate"},
-                {"sequence":3,"operationId":"issue-1","action":"Moderate"},
-                {"sequence":2,"operationId":"","action":"Inspect"},
-                {"sequence":1,"operationId":"orphan","action":"Moderate"}
+                {"sequence":9,"operationId":"shared","action":"case-assign","actor":"did:web:a.invalid"},
+                {"sequence":8,"operationId":"shared","action":"Moderate","actor":"did:web:a.invalid"},
+                {"sequence":7,"operationId":"issue-1","action":"Moderate","actor":"did:web:b.invalid"},
+                {"sequence":6,"operationId":"issue-1","action":"Moderate","actor":"did:web:a.invalid","localIdentity":"system:other"},
+                {"sequence":5,"operationId":"issue-1","action":"Issue","actor":"did:web:a.invalid"},
+                {"sequence":4,"operationId":"issue-1","action":"Moderate","actor":"did:web:a.invalid"},
+                {"sequence":3,"operationId":"issue-1","action":"Moderate","actor":"did:web:a.invalid"},
+                {"sequence":2,"operationId":"","action":"Inspect","actor":"did:web:a.invalid"},
+                {"sequence":1,"operationId":"orphan","action":"Moderate","actor":"did:web:a.invalid"}
             ]
             """);
 
         IReadOnlyList<AuditRow> rows = UiPageHelpers.GroupAuditEvents(page.RootElement);
 
         Assert.Equal(
-            ["5:4,3", "2:", "1:"],
+            ["9:", "8:", "7:", "6:", "5:4,3", "2:", "1:"],
             rows.Select(row => row.Entry.GetProperty("sequence").GetInt64().ToString(System.Globalization.CultureInfo.InvariantCulture) + ":" +
                 string.Join(',', row.PermissionChecks.Select(check => check.GetProperty("sequence").GetInt64()))));
     }

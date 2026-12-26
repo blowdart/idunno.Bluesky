@@ -698,13 +698,19 @@ never as a label outcome. Label issues and withdrawals record their permission
 checks with the operation's tracking ID; a successful check on a specific
 account or post records that target. On each page, checks are collapsed under
 the action they authorized as **N permission checks**; expand it to see each
-check's outcome and time. Checks whose action is on another page, and checks
-made outside a label operation, appear as their own rows.
+check's outcome and time. A check is collapsed only under a label issue or
+withdrawal made by the same account (and local identity) with the same tracking
+ID, because callers choose tracking IDs and another caller or another kind of
+action may reuse one. Checks whose action is on another page, checks made by a
+different caller, and checks made outside a label operation appear as their own
+rows.
 
 Select an entry's tracking ID, or enter one in the **Tracking ID** filter, to
 show every event recorded for that operation, including all its permission
-checks. Tracking ID filtering compares stored event details and is slower than
-the other filters on very large audit histories.
+checks. Selecting a tracking ID also selects **Include views**, so reads made
+under that tracking ID are shown. Tracking ID filtering compares stored event
+details exactly, and is slower than the other filters on very large audit
+histories.
 
 Successful reads of a case, its history or activity, or a case decision are
 recorded as **Case viewed**, **Case activity viewed** or **Case decision viewed**,

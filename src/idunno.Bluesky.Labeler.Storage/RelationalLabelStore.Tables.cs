@@ -739,8 +739,11 @@ internal abstract partial class RelationalLabelStore
             }
             if (query.AuditOperation is not null)
             {
-                // Tracking IDs are not projected, so this explicit drill-down reads each candidate's payload.
-                filters.Add($"{TableJsonField("OperationId")}=@auditOperation");
+                // Tracking IDs are not projected, so this explicit drill-down reads each candidate's payload. MySQL compares
+                // bytes because its binary collation still ignores trailing spaces, which would merge distinct tracking IDs.
+                filters.Add(Provider == "mysql"
+                    ? $"CAST({TableJsonField("OperationId")} AS BINARY)=CAST(@auditOperation AS BINARY)"
+                    : $"{TableJsonField("OperationId")}=@auditOperation");
             }
             if (query.AuditExcludeViews)
             {

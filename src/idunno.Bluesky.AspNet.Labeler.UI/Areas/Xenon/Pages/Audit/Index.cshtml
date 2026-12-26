@@ -101,7 +101,7 @@
                         <td class="audit-operation">
                             @if (!string.IsNullOrEmpty(operationId) && Model.Table!.Query.AuditOperation != operationId)
                             {
-                                <a asp-area="Xenon" asp-page="/Audit/Index" asp-route-Operation="@operationId" title="Show every event for this tracking ID"><code>@operationId</code></a>
+                                <a asp-area="Xenon" asp-page="/Audit/Index" asp-route-Operation="@operationId" asp-route-IncludeViews="true" title="Show every event for this tracking ID"><code>@operationId</code></a>
                             }
                             else
                             {

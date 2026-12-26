@@ -339,7 +339,6 @@ internal abstract partial class RelationalLabelStore : ILabelPolicyWithdrawalSto
     {
         LabelInput.ValidateText(operationId, nameof(operationId), 256);
         LabelInput.ValidateText(reason, nameof(reason), 4096);
-        string? resumedVersion = null;
         return ModerationAsync(
             caller: caller,
             permission: LabelAdministrationPermission.ManagePolicy,
@@ -348,7 +347,6 @@ internal abstract partial class RelationalLabelStore : ILabelPolicyWithdrawalSto
             action: async (connection, transaction, _) =>
             {
                 ModerationPolicyGate? gate = await ReadPolicyGateAsync(connection, transaction, cancellationToken).ConfigureAwait(false);
-                resumedVersion = gate?.Policy?.Version;
                 if (gate?.Phase != LabelPolicyPhase.Withdrawing || gate.PublicationOperationId != operationId ||
                     gate.Withdrawal is not { } withdrawal)
                 {
@@ -374,8 +372,8 @@ internal abstract partial class RelationalLabelStore : ILabelPolicyWithdrawalSto
             },
             token: cancellationToken,
             auditAction: "policy-withdrawal-resume",
-            auditTarget: state => LabelAuditTarget.LabelerDeclaration(state.Issuer),
-            auditPolicyVersion: () => resumedVersion);
+            // Resuming never changes the selected policy, so the gate identifies its version whether or not the request was denied.
+            auditLookup: (connection, transaction, state) => CurrentPolicyAuditAsync(connection, transaction, state, cancellationToken));
     }
 
     /// <summary>Reconstitutes provider evidence solely from the previously authorized durable publication intent.</summary>
