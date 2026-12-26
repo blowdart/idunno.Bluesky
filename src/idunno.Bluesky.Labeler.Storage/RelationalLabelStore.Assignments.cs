@@ -23,7 +23,9 @@ internal abstract partial class RelationalLabelStore
     /// <summary>Reconciles existing unresolved assignments under the issuer lock, atomically with team changes or authorized inspection.</summary>
     /// <remarks><para>Reads bounded batches and persists each revision and history entry in the same transaction.
     /// Cancellation or restart rolls back the transaction; the next authorized operation can safely retry it.
-    /// Resolved cases and immutable operation receipts are never rewritten.</para></remarks>
+    /// Resolved cases and immutable operation receipts are never rewritten.</para>
+    /// <para>Each batch is audited as its own <c>automatic-assignment</c> event listing the cases it assigned, so the targets
+    /// held in memory are bounded by the batch size rather than growing with the unassigned backlog.</para></remarks>
     private async Task ReconcileAssignmentsAsync(
         DbConnection connection,
         DbTransaction transaction,
@@ -36,8 +38,6 @@ internal abstract partial class RelationalLabelStore
             return;
         }
 
-        long changed = 0;
-        List<LabelAuditTarget> assigned = [];
         DateTimeOffset timestamp = DateTimeOffset.FromUnixTimeMilliseconds(
             await DatabaseTimeAsync(connection, transaction, token).ConfigureAwait(false));
         while (true)
@@ -68,6 +68,7 @@ internal abstract partial class RelationalLabelStore
                 break;
             }
 
+            List<LabelAuditTarget> assigned = [with(cases.Count)];
             foreach (ModerationCaseData current in cases)
             {
                 ModerationCaseData next = current with
@@ -97,12 +98,8 @@ internal abstract partial class RelationalLabelStore
                     operationNamespace: "automatic-assignment",
                     token: token).ConfigureAwait(false);
                 assigned.Add(LabelAuditTarget.Subject(current.ToCase().Subject));
-                changed++;
             }
-        }
 
-        if (changed > 0)
-        {
             await AuditAdministrationAsync(
                 connection: connection,
                 transaction: transaction,
@@ -111,7 +108,7 @@ internal abstract partial class RelationalLabelStore
                 localIdentity: caller.LocalIdentity,
                 operationId: string.Empty,
                 action: "automatic-assignment",
-                reason: $"Assigned {changed.ToString(CultureInfo.InvariantCulture)} unresolved cases to the sole active moderator.",
+                reason: $"Assigned {assigned.Count.ToString(CultureInfo.InvariantCulture)} unresolved cases to the sole active moderator.",
                 succeeded: true,
                 token: token,
                 targets: assigned,

@@ -498,12 +498,19 @@ public abstract class LabelModerationStoreTests : LabelModerationStoreTestBase
         LabelCaseReceipt automatic = Success(await restarted.GetCaseHistoryAsync(administrator, first.Id, cancellationToken: token))[^1];
         Assert.Equal(LabelCaseAction.Assign, automatic.Action);
         Assert.Contains("Automatically assigned", automatic.Reason, StringComparison.Ordinal);
-        LabelAdministrationReceipt assignment = Assert.Single(
-            Success(await team.GetAdministrationAuditAsync(administrator, cancellationToken: token)),
-            entry => entry.Action == "automatic-assignment");
-        IReadOnlyList<LabelAuditTarget> assigned = Success(await ((ILabelAuditTargetStore)restarted).ReadAuditTargetsAsync(
-            administrator, assignment.Sequence, 0, 250, token));
-        Assert.Equal(assignment.TargetCount, assigned.Count);
+        LabelAdministrationReceipt[] assignments = [.. Success(await team.GetAdministrationAuditAsync(administrator, cancellationToken: token))
+            .Where(entry => entry.Action == "automatic-assignment")];
+        Assert.Equal([4, 1], assignments.Select(entry => entry.TargetCount));
+        List<LabelAuditTarget> assigned = [];
+        foreach (LabelAdministrationReceipt assignment in assignments)
+        {
+            IReadOnlyList<LabelAuditTarget> batch = Success(await ((ILabelAuditTargetStore)restarted).ReadAuditTargetsAsync(
+                administrator, assignment.Sequence, 0, 250, token));
+            Assert.Equal(assignment.TargetCount, batch.Count);
+            Assert.Contains(batch.Count.ToString(System.Globalization.CultureInfo.InvariantCulture), assignment.Reason, StringComparison.Ordinal);
+            assigned.AddRange(batch);
+        }
+
         Assert.Equal(opened.Skip(1).Select(receipt => receipt.Case.Subject.Subject), assigned.Select(target => target.Target));
         Assert.All(assigned, target => Assert.Null(target.Value));
         Success(await team.ChangeTeamAsync(administrator, suspend, token));

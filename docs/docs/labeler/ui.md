@@ -559,7 +559,9 @@ in history and stale revisions rejected.
 With one active moderator/administrator, new cases are automatically assigned to
 that member. Existing unresolved cases are reconciled during team changes or the
 next authorized inspection, including after an upgrade/restart. Changes persist
-with revision increments and explicit automatic-assignment history/audit; resolved
+with revision increments and explicit automatic-assignment history/audit, with
+one audit event for each batch of up to 128 cases that lists the cases it
+assigned; resolved
 cases and original receipts remain unchanged. Assignment controls are hidden while
 there is only one eligible member. Adding another eligible member restores manual
 routing without unassigning existing cases.
