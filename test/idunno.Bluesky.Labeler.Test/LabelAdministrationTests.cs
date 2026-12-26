@@ -1055,7 +1055,7 @@ public abstract class LabelAdministrationTests : LabelAdministrationTestBase
             administrator, cancellationToken: TestContext.Current.CancellationToken)).Result!;
         foreach (string operation in new[] { "first-label", "no-op-label" })
         {
-            LabelAdministrationReceipt receipt = Assert.Single(audit, entry => entry.OperationId == operation);
+            LabelAdministrationReceipt receipt = Assert.Single(audit, entry => entry.OperationId == operation && entry.Action == "Issue");
             Assert.True(receipt.Succeeded);
             Assert.Equal(s_member, receipt.Actor);
             Assert.Equal("uid:1", receipt.LocalIdentity);
@@ -1069,6 +1069,47 @@ public abstract class LabelAdministrationTests : LabelAdministrationTestBase
         Assert.Equal(LabelServiceErrorCode.Unauthorized, recovered.Error!.Code);
     }
 
+
+    [Fact]
+    public async Task AuditFiltersTeamChangesByMemberWithoutReportingLabelOutcomes()
+    {
+        CancellationToken token = TestContext.Current.CancellationToken;
+        await using StoreFixture fixture = await StoreFixture.CreateAsync(Engine);
+        ILabelAdministrationStore store = (ILabelAdministrationStore)fixture.Store;
+        LabelAdministrationCaller administrator = await BootstrapAsync(store);
+        LabelTeamChange enrollment = Change(LabelTeamAction.Enroll, "enroll");
+        LabelAdministrationReceipt enrolled = (await store.ChangeTeamAsync(administrator, enrollment, token)).Result!;
+        Assert.Equal(s_member.Value, enrolled.Target);
+        ILabelAdministrationStore reopened = (ILabelAdministrationStore)fixture.NewStore();
+        Assert.Equal(enrolled, (await reopened.ChangeTeamAsync(administrator, enrollment, token)).Result);
+        Assert.True((await store.ChangeTeamAsync(administrator, Change(LabelTeamAction.BindLocal, "bind", credential: "uid:1"), token)).Succeeded);
+
+        LabelAdministrationCaller member = (await store.AuthenticateLocalAsync("uid:1", token)).Result!;
+        Assert.False((await store.ChangeTeamAsync(member, Change(LabelTeamAction.SetRole, "denied", LabelTeamRole.Administrator), token)).Succeeded);
+        LabelTeamNotificationEmailChange email = new(
+            operationId: "notification-email",
+            target: s_member,
+            notificationEmail: "alerts@example.com",
+            reason: "Configure policy alerts.");
+        Assert.False((await store.SetTeamNotificationEmailAsync(administrator, email, token)).Succeeded);
+        Assert.True((await store.ChangeTeamAsync(administrator, Change(LabelTeamAction.SetRole, "promote", LabelTeamRole.Administrator), token)).Succeeded);
+        Assert.True((await store.SetTeamNotificationEmailAsync(administrator, email, token)).Succeeded);
+
+        ILabelTableStore tables = (ILabelTableStore)reopened;
+        LabelTableQuery query = new(LabelTableKind.Audit, Sort: LabelTableSort.Number, Ascending: true, AuditTarget: s_member.Value);
+        LabelTablePage page = (await tables.ReadTableAsync(administrator, query, token)).Result!;
+        (string, bool)[] expected =
+            [("enroll", true), ("bind", true), ("denied", false), ("notification-email", false), ("promote", true), ("notification-email", true)];
+        Assert.Equal(expected, page.Audit!.Select(entry => (entry.OperationId, entry.Succeeded)));
+        Assert.All(page.Audit!, entry =>
+        {
+            Assert.Equal(s_member.Value, entry.Target);
+            Assert.False(entry.TargetRequested);
+            Assert.Null(entry.Changed);
+            Assert.Null(entry.LabelValue);
+        });
+        Assert.Equal(0, (await tables.ReadTableAsync(administrator, query with { AuditUnchanged = true }, token)).Result!.Total);
+    }
 
     [Fact]
     public async Task AuditRecordsDecisionTargetsAndWhetherALabelWasCreated()
@@ -1142,24 +1183,43 @@ public abstract class LabelAdministrationTests : LabelAdministrationTestBase
             (denied.Action, denied.Target, denied.TargetRequested, denied.LabelValue, denied.Changed));
         LabelAdministrationReceipt deniedByHandle = Assert.Single(audit, entry => !entry.Succeeded && entry.Target == deniedHandle);
         Assert.True(deniedByHandle.TargetRequested);
-        Assert.All(audit.Where(entry => entry.Succeeded && entry.Action is "Moderate"), entry => Assert.Null(entry.Target));
+        long[] Checks(string operation)
+        {
+            LabelAdministrationReceipt[] checks = [.. audit.Where(
+                entry => entry.Succeeded && entry.Action == "Moderate" && entry.OperationId == operation && entry.Target is not null)];
+            Assert.NotEmpty(checks);
+            Assert.All(checks, check => Assert.Equal(("spam", false, (bool?)null, (long?)null),
+                (check.LabelValue, check.TargetRequested, check.Changed, check.LabelSequence)));
+            return [.. checks.Select(check => check.Sequence)];
+        }
+
+        LabelAdministrationReceipt admission = Assert.Single(
+            audit,
+            entry => entry.Succeeded && entry.Action == "Moderate" && entry.OperationId == "account" && entry.Target is null);
+        long accountCheck = Assert.Single(Checks("account"));
+        Assert.Equal(account.Value, audit.Single(entry => entry.Sequence == accountCheck).Target);
+        Assert.Equal(2, Checks("withdraw-nothing").Length);
 
         ILabelTableStore tables = (ILabelTableStore)fixture.NewStore();
         LabelTableQuery defaults = new(LabelTableKind.Audit, Sort: LabelTableSort.Number, Ascending: true);
+        long[] accountEvents = [.. Checks("account"), created.Sequence, .. Checks("account-again"), matched.Sequence, denied.Sequence];
+        long[] postEvents = [.. Checks("post"), pinned.Sequence];
         foreach ((LabelTableQuery query, long[] expected) in new (LabelTableQuery, long[])[]
         {
-            (defaults with { AuditTarget = account.Value }, [created.Sequence, matched.Sequence, denied.Sequence]),
+            (defaults with { AuditTarget = account.Value }, accountEvents),
             (defaults with { AuditTarget = account.Value, AuditIncludeRecords = true },
-                [created.Sequence, matched.Sequence, pinned.Sequence, nothing.Sequence, denied.Sequence]),
-            (defaults with { AuditTarget = post.ToString() }, [pinned.Sequence]),
-            (defaults with { AuditTarget = post.ToString(), AuditIncludeRecords = true }, [pinned.Sequence]),
+                [.. accountEvents.Concat(postEvents).Concat(Checks("withdraw-nothing")).Append(nothing.Sequence).Order()]),
+            (defaults with { AuditTarget = post.ToString() }, postEvents),
+            (defaults with { AuditTarget = post.ToString(), AuditIncludeRecords = true }, postEvents),
             (defaults with { AuditTarget = "did:plc:unknown' OR 1=1 --", AuditIncludeRecords = true }, []),
             (defaults with { AuditUnchanged = true }, [matched.Sequence]),
             (defaults with { AuditUnchanged = true, AuditTarget = post.ToString() }, []),
             (defaults with { AuditRequestedTarget = deniedHandle }, [deniedByHandle.Sequence]),
             (defaults with { AuditRequestedTarget = account.Value }, [denied.Sequence]),
             (defaults with { AuditTarget = account.Value, AuditRequestedTarget = deniedHandle },
-                [created.Sequence, matched.Sequence, denied.Sequence, deniedByHandle.Sequence])
+                [.. accountEvents.Append(deniedByHandle.Sequence).Order()]),
+            (defaults with { AuditOperation = "account" }, [admission.Sequence, accountCheck, created.Sequence]),
+            (defaults with { AuditOperation = "account' OR 1=1 --" }, [])
         })
         {
             LabelServiceResult<LabelTablePage> result = await tables.ReadTableAsync(administrator, query, token);
@@ -1225,6 +1285,7 @@ public abstract class LabelAdministrationTests : LabelAdministrationTestBase
         await fixture.Store.PublishAsync(cancellationToken: TestContext.Current.CancellationToken);
         LabelStoreState before = await fixture.Store.GetStateAsync(TestContext.Current.CancellationToken);
         await fixture.ExecuteAsync("""
+            DROP TABLE label_audit_views;
             DROP TABLE label_audit_targets;
             DROP TABLE label_audit_queries;
             DROP TABLE label_admin_tokens;

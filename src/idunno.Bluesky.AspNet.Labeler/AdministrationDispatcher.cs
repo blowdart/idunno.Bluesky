@@ -778,7 +778,8 @@ internal sealed partial class AdministrationDispatcher(
             LabelSequence = receipt.LabelSequence,
             TargetCount = receipt.TargetCount,
             FirstLabelSequence = receipt.FirstLabelSequence,
-            LastLabelSequence = receipt.LastLabelSequence
+            LastLabelSequence = receipt.LastLabelSequence,
+            PolicyVersion = receipt.PolicyVersion
         };
 
     /// <summary>Projects one recorded audit target into its wire representation.</summary>
@@ -919,6 +920,9 @@ internal sealed record AdministrationAuditView(long Sequence, string OperationId
 
     /// <summary>Gets the highest label sequence a batch event appended.</summary>
     public long? LastLabelSequence { get; init; }
+
+    /// <summary>Gets the policy version a policy event concerned.</summary>
+    public string? PolicyVersion { get; init; }
 
     /// <summary>Gets every target a batch event recorded; populated only in audit downloads.</summary>
     public AdministrationAuditTargetView[]? Targets { get; init; }

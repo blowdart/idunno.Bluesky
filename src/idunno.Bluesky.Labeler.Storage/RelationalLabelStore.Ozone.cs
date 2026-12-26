@@ -341,7 +341,8 @@ internal abstract partial class RelationalLabelStore
                 return LabelServiceResult<LabelOzoneEvent>.Success(result);
             },
             token: cancellationToken,
-            auditAction: "ozone-event");
+            auditAction: "ozone-event",
+            auditTarget: _ => LabelAuditTarget.Subject(request.Subject));
     }
 
     /// <inheritdoc/>

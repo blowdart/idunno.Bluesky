@@ -94,6 +94,13 @@ public class LabelDeletedPostTests
         }
 
         Assert.Empty(Success(await ((ILabelDeletedPostStore)restarted).ReadDeletedPostBatchAsync(token)).Entries);
+        IReadOnlyList<LabelAdministrationReceipt> deletedAudit = Success(await ((ILabelAdministrationStore)restarted)
+            .GetAdministrationAuditAsync(caller, cancellationToken: token));
+        foreach (LabelDeletedPostCandidate candidate in batch.Entries)
+        {
+            string subject = Success(await cases.GetCaseAsync(caller, candidate.CaseId, token)).Subject.Subject;
+            Assert.Contains(deletedAudit, entry => entry.Action == "post-deleted" && entry.Target == subject);
+        }
         Assert.Equal(2, Success(await ((ILabelTableStore)restarted).ReadNavigationCountsAsync(caller, token)).Reports);
         Assert.Equal(accepted.Count + 2, Success(await ((ILabelSearchStore)restarted).SearchAsync(caller, "Post deleted", 1, token)).Total);
     }

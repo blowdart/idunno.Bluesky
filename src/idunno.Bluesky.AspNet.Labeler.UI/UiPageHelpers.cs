@@ -62,6 +62,12 @@ internal static class UiPageHelpers
     /// <returns>The operator-facing outcome; events recorded before outcomes were tracked show only success or failure.</returns>
     internal static string FormatAuditOutcome(JsonElement entry)
     {
+        string? action = entry.TryGetProperty("action", out JsonElement actionValue) ? actionValue.GetString() : null;
+        if (IsPermissionCheckAction(action))
+        {
+            return entry.GetProperty("succeeded").GetBoolean() ? "Allowed" : "Denied";
+        }
+
         if (!entry.GetProperty("succeeded").GetBoolean())
         {
             return "Denied/failed";
@@ -70,11 +76,12 @@ internal static class UiPageHelpers
         long? sequence = OptionalInt64(entry, "labelSequence");
         if (OptionalInt64(entry, "targetCount") is { } count)
         {
-            string labels = count == 1 ? "1 label" : string.Create(CultureInfo.InvariantCulture, $"{count} labels");
+            string labels = FormatAuditTargetCount(action, count);
             return (OptionalInt64(entry, "firstLabelSequence"), OptionalInt64(entry, "lastLabelSequence")) switch
             {
                 ({ } first, { } last) when first == last => string.Create(CultureInfo.InvariantCulture, $"Created {labels} (#{first})"),
                 ({ } first, { } last) => string.Create(CultureInfo.InvariantCulture, $"Created {labels} (#{first}–#{last})"),
+                _ when action == "automatic-assignment" => string.Create(CultureInfo.InvariantCulture, $"Assigned {labels}"),
                 _ => string.Create(CultureInfo.InvariantCulture, $"Recorded {labels}")
             };
         }
@@ -92,8 +99,70 @@ internal static class UiPageHelpers
     private static long? OptionalInt64(JsonElement entry, string name) =>
         entry.TryGetProperty(name, out JsonElement value) && value.ValueKind == JsonValueKind.Number ? value.GetInt64() : null;
 
+    /// <summary>Counts the targets a batch audit event recorded, naming them as cases or labels according to the action.</summary>
+    /// <param name="action">The audit action identifier.</param>
+    /// <param name="count">The number of recorded targets.</param>
+    /// <returns>A phrase such as <c>1 label</c> or <c>3 cases</c>.</returns>
+    internal static string FormatAuditTargetCount(string? action, long count)
+    {
+        string noun = action == "automatic-assignment" ? "case" : "label";
+        return count == 1 ? $"1 {noun}" : string.Create(CultureInfo.InvariantCulture, $"{count} {noun}s");
+    }
+
     /// <summary>Identifies label decisions, the actions whose missing target means it was not recorded rather than not applicable.</summary>
     internal static bool IsLabelAuditAction(string? action) => action is "Issue" or "Negate";
+
+    /// <summary>Identifies permission-check events, which are recorded under the name of the permission checked.</summary>
+    internal static bool IsPermissionCheckAction(string? action) =>
+        action is "Inspect" or "Moderate" or "ManageTeam" or "Maintain" or "ManagePolicy";
+
+    /// <summary>Groups one page of audit events so permission checks appear under the action they guarded.</summary>
+    /// <param name="events">The page's <c>getAudit</c> events, in display order.</param>
+    /// <returns>The rows to display, in the original order of their primary events.</returns>
+    /// <remarks><para>A permission check is attached to the first non-check event on the page with the same non-empty tracking ID.
+    /// Checks with no tracking ID, or whose action is not on the page, remain rows of their own so nothing is hidden.</para></remarks>
+    internal static IReadOnlyList<AuditRow> GroupAuditEvents(JsonElement events)
+    {
+        List<JsonElement> entries = [.. events.EnumerateArray()];
+        Dictionary<string, int> primaries = [];
+        List<AuditRow> rows = [];
+        for (int index = 0; index < entries.Count; index++)
+        {
+            if (!IsPermissionCheckAction(Action(entries[index])) && OperationId(entries[index]) is { Length: > 0 } operation)
+            {
+                primaries.TryAdd(operation, index);
+            }
+        }
+
+        List<JsonElement>?[] checks = new List<JsonElement>?[entries.Count];
+        bool[] attached = new bool[entries.Count];
+        for (int index = 0; index < entries.Count; index++)
+        {
+            if (IsPermissionCheckAction(Action(entries[index])) &&
+                OperationId(entries[index]) is { Length: > 0 } operation &&
+                primaries.TryGetValue(operation, out int primary))
+            {
+                (checks[primary] ??= []).Add(entries[index]);
+                attached[index] = true;
+            }
+        }
+
+        for (int index = 0; index < entries.Count; index++)
+        {
+            if (!attached[index])
+            {
+                rows.Add(new(entries[index], checks[index]?.AsReadOnly() ?? (IReadOnlyList<JsonElement>)[]));
+            }
+        }
+
+        return rows.AsReadOnly();
+
+        static string? Action(JsonElement entry) =>
+            entry.TryGetProperty("action", out JsonElement value) ? value.GetString() : null;
+
+        static string? OperationId(JsonElement entry) =>
+            entry.TryGetProperty("operationId", out JsonElement value) ? value.GetString() : null;
+    }
 
     /// <summary>Abbreviates a record version for display; the full value remains available to the caller.</summary>
     internal static string ShortCid(string? cid) =>
@@ -110,7 +179,7 @@ internal static class UiPageHelpers
         "invocation-denied" => "Request denied",
         "audit-export-started" => "Audit download started",
         "audit-read" => "Audit log viewed",
-        "audit-targets-read" => "Audit event labels viewed",
+        "audit-targets-read" => "Audit event targets viewed",
         "team-read" => "Team viewed",
         "set-team-notification-email" => "Policy alert email updated",
         "policy-observation" => "Public policy checked",
@@ -123,6 +192,26 @@ internal static class UiPageHelpers
         "report-policy-not-applicable" or "report-not-applicable" => "Report outside policy",
         "automatic-assignment" => "Case assigned automatically",
         "moderation-case" => "Case action",
+        "case-open" => "Case opened",
+        "case-start-review" => "Case review started",
+        "case-assign" => "Case assignment changed",
+        "case-note" => "Case note added",
+        "case-resolve" => "Case resolved",
+        "case-reopen" => "Case reopened",
+        "case-decide" => "Case decided",
+        "case-open-appeal" => "Appeal review opened",
+        "case-escalate" => "Case escalated",
+        "case-decision" => "Case decision",
+        "case-inspection" => "Case viewed",
+        "case-decision-inspection" => "Case decision viewed",
+        "case-activity" => "Case activity viewed",
+        "record-resolution" => "Reported record version resolved",
+        "policy-inspection" => "Policy viewed",
+        "Inspect" => "Permission check: inspect",
+        "Moderate" => "Permission check: moderate",
+        "ManageTeam" => "Permission check: manage team",
+        "Maintain" => "Permission check: maintain",
+        "ManagePolicy" => "Permission check: manage policy",
         "post-deleted" => "Deleted post review",
         "publication" => "Policy publication",
         "deleteDraft" => "Draft deletion",
@@ -279,3 +368,8 @@ internal static class UiPageHelpers
         return form[key] == "true";
     }
 }
+
+/// <summary>Contains one displayed audit event and the permission checks recorded for it under the same tracking ID.</summary>
+/// <param name="Entry">The audit event shown as the row.</param>
+/// <param name="PermissionChecks">The permission checks that guarded it, in display order.</param>
+internal sealed record AuditRow(JsonElement Entry, IReadOnlyList<JsonElement> PermissionChecks);

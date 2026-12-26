@@ -14,6 +14,7 @@
         <form method="post" asp-page-handler="Download"
               asp-route-Actor="@Request.Query["Actor"]" asp-route-Outcome="@Request.Query["Outcome"]"
               asp-route-Target="@Request.Query["Target"]" asp-route-IncludeRecords="@Request.Query["IncludeRecords"]"
+              asp-route-Operation="@Request.Query["Operation"]" asp-route-IncludeViews="@Request.Query["IncludeViews"]"
               asp-route-From="@Request.Query["From"]" asp-route-To="@Request.Query["To"]"
               asp-route-TimeBasis="@Request.Query["TimeBasis"]" asp-route-TimeZone="@Request.Query["TimeZone"]">
             <button type="submit" aria-label="Download matching audit events as JSON" title="Download matching audit events as JSON"><span class="fa-icon fa-download" aria-hidden="true"></span></button>
@@ -26,14 +27,19 @@
     <input type="hidden" name="Ascending" value="@((Model.Table?.Query.Ascending ?? false).ToString())" />
     <label for="actor">Who took the action (handle or account ID)</label>
     <input id="actor" name="Actor" value="@Request.Query["Actor"]" maxlength="2048" placeholder="DID or handle" />
-    <label for="target">What the label was for (account or post)</label>
+    <label for="target">Which account or post the action concerned</label>
     <input id="target" name="Target" value="@Request.Query["Target"]" maxlength="8192" placeholder="DID, handle or at:// URI" aria-describedby="audit-target-help" />
-    <label><input type="checkbox" name="IncludeRecords" value="true" checked="@(Request.Query["IncludeRecords"] == "true")" /> Include labels on this account's posts and other records</label>
-    <p id="audit-target-help" class="muted">Targets are recorded for label changes made after this labeler was upgraded. Earlier events show "Not recorded" and never match a target filter.</p>
+    <label><input type="checkbox" name="IncludeRecords" value="true" checked="@(Request.Query["IncludeRecords"] == "true")" /> Include this account's posts and other records</label>
+    <p id="audit-target-help" class="muted">Find label, case, report, team and policy events by target. Older events written without a target never match this filter.</p>
     @if (ViewData["TargetNotice"] is string targetNotice)
     {
         <p class="muted" role="status">@targetNotice</p>
     }
+    <label for="operation">Tracking ID</label>
+    <input id="operation" name="Operation" value="@Request.Query["Operation"]" maxlength="256" aria-describedby="audit-operation-help" />
+    <p id="audit-operation-help" class="muted">Show every event recorded for one request, including the permission checks that guarded it.</p>
+    <label><input type="checkbox" name="IncludeViews" value="true" checked="@(Request.Query["IncludeViews"] == "true")" aria-describedby="audit-views-help" /> Include views</label>
+    <p id="audit-views-help" class="muted">Also show who successfully viewed cases, case history and case decisions. Views are always recorded; denied views are always shown.</p>
     <label for="outcome">Outcome</label>
     <select id="outcome" name="Outcome">
         <option value="">All</option>
@@ -77,8 +83,10 @@
                 <th scope="col">Reason</th>
             </tr></thead>
             <tbody>
-                @foreach (JsonElement entry in list.EnumerateArray())
+                @foreach (AuditRow row in UiPageHelpers.GroupAuditEvents(list))
                 {
+                    JsonElement entry = row.Entry;
+                    string? operationId = entry.GetProperty("operationId").GetString();
                     <tr>
                         <td>
                             @if (entry.TryGetProperty("createdAt", out JsonElement createdAt) && createdAt.ValueKind == JsonValueKind.String)
@@ -90,7 +98,16 @@
                                 <span class="muted">Time unavailable</span>
                             }
                         </td>
-                        <td class="audit-operation"><code>@entry.GetProperty("operationId").GetString()</code></td>
+                        <td class="audit-operation">
+                            @if (!string.IsNullOrEmpty(operationId) && Model.Table!.Query.AuditOperation != operationId)
+                            {
+                                <a asp-area="Xenon" asp-page="/Audit/Index" asp-route-Operation="@operationId" title="Show every event for this tracking ID"><code>@operationId</code></a>
+                            }
+                            else
+                            {
+                                <code>@operationId</code>
+                            }
+                        </td>
                         <td class="audit-actor">
                             @await Html.PartialAsync("_Identity", new IdentityDisplayModel(entry.TryGetProperty("actor", out JsonElement actor) ? actor.GetString() : null))
                             @if (entry.TryGetProperty("localIdentity", out JsonElement identity) &&
@@ -105,11 +122,33 @@
                             {
                                 <code class="audit-label-value">@labelValue.GetString()</code>
                             }
+                            @if (entry.TryGetProperty("policyVersion", out JsonElement policyVersion))
+                            {
+                                <span class="muted">Policy <code>@policyVersion.GetString()</code></span>
+                            }
+                            @if (row.PermissionChecks.Count > 0)
+                            {
+                                <details class="audit-permission-checks">
+                                    <summary>@(row.PermissionChecks.Count == 1 ? "1 permission check" : $"{row.PermissionChecks.Count} permission checks")</summary>
+                                    <ul>
+                                        @foreach (JsonElement check in row.PermissionChecks)
+                                        {
+                                            <li>
+                                                @UiPageHelpers.FormatAuditAction(check.GetProperty("action").GetString()): @UiPageHelpers.FormatAuditOutcome(check)
+                                                @if (check.TryGetProperty("createdAt", out JsonElement checkedAt) && checkedAt.ValueKind == JsonValueKind.String)
+                                                {
+                                                    <time data-relative-time datetime="@checkedAt.GetDateTimeOffset().ToString("O")">@checkedAt.GetDateTimeOffset().ToString("u")</time>
+                                                }
+                                            </li>
+                                        }
+                                    </ul>
+                                </details>
+                            }
                         </td>
                         <td class="audit-target">
                             @if (entry.TryGetProperty("targetCount", out JsonElement targetCount))
                             {
-                                <a asp-area="Xenon" asp-page="/Audit/Detail" asp-route-sequence="@entry.GetProperty("sequence").GetInt64()">@(targetCount.GetInt32() == 1 ? "1 label" : $"{targetCount.GetInt32()} labels")</a>
+                                <a asp-area="Xenon" asp-page="/Audit/Detail" asp-route-sequence="@entry.GetProperty("sequence").GetInt64()">@UiPageHelpers.FormatAuditTargetCount(entry.GetProperty("action").GetString(), targetCount.GetInt64())</a>
                             }
                             else if (entry.TryGetProperty("target", out JsonElement target))
                             {

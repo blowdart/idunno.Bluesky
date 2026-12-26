@@ -37,6 +37,7 @@ internal abstract partial class RelationalLabelStore
         }
 
         long changed = 0;
+        List<LabelAuditTarget> assigned = [];
         DateTimeOffset timestamp = DateTimeOffset.FromUnixTimeMilliseconds(
             await DatabaseTimeAsync(connection, transaction, token).ConfigureAwait(false));
         while (true)
@@ -95,6 +96,7 @@ internal abstract partial class RelationalLabelStore
                     intent: Intent(sole),
                     operationNamespace: "automatic-assignment",
                     token: token).ConfigureAwait(false);
+                assigned.Add(LabelAuditTarget.Subject(current.ToCase().Subject));
                 changed++;
             }
         }
@@ -111,7 +113,9 @@ internal abstract partial class RelationalLabelStore
                 action: "automatic-assignment",
                 reason: $"Assigned {changed.ToString(CultureInfo.InvariantCulture)} unresolved cases to the sole active moderator.",
                 succeeded: true,
-                token: token).ConfigureAwait(false);
+                token: token,
+                targets: assigned,
+                batch: true).ConfigureAwait(false);
         }
     }
 }

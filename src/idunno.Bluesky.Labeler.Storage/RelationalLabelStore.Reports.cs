@@ -189,7 +189,8 @@ internal abstract partial class RelationalLabelStore
                 action: "report-intake",
                 reason: auditReason,
                 succeeded: result.Succeeded,
-                token: cancellationToken).ConfigureAwait(false);
+                token: cancellationToken,
+                targets: [LabelAuditTarget.Subject(submission.Subject)]).ConfigureAwait(false);
             return result;
         }, cancellationToken);
     }
@@ -284,7 +285,8 @@ internal abstract partial class RelationalLabelStore
                         action: "report-policy-not-applicable",
                         reason: "The active policy does not allow this report subject.",
                         succeeded: true,
-                        token: cancellationToken).ConfigureAwait(false);
+                        token: cancellationToken,
+                        targets: [LabelAuditTarget.Subject(submission.Subject)]).ConfigureAwait(false);
                     processed++;
                     continue;
                 }
@@ -321,7 +323,8 @@ internal abstract partial class RelationalLabelStore
                     action: "report-policy-verified",
                     reason: "Report passed the active policy subject-scope check and entered ordinary case review.",
                     succeeded: true,
-                    token: cancellationToken).ConfigureAwait(false);
+                    token: cancellationToken,
+                    targets: [LabelAuditTarget.Subject(submission.Subject)]).ConfigureAwait(false);
                 processed++;
             }
 
@@ -379,7 +382,8 @@ internal abstract partial class RelationalLabelStore
                 connection: connection, transaction: transaction, administration: team, actor: authentication.Reporter,
                 localIdentity: null, operationId: result.Succeeded ? "report/" + result.Result.Id.ToString(CultureInfo.InvariantCulture) : string.Empty,
                 action: "report-intake", reason: result.Succeeded ? "Report accepted." : "Report intake rejected.",
-                succeeded: result.Succeeded, token: cancellationToken).ConfigureAwait(false);
+                succeeded: result.Succeeded, token: cancellationToken,
+                targets: [LabelAuditTarget.Subject(submission.Subject)]).ConfigureAwait(false);
             return result;
         }, cancellationToken);
     }
@@ -698,7 +702,8 @@ internal abstract partial class RelationalLabelStore
                 action: "report-not-applicable",
                 reason: "Not Applicable",
                 succeeded: true,
-                token: token).ConfigureAwait(false);
+                token: token,
+                targets: [LabelAuditTarget.Subject(submission.Subject)]).ConfigureAwait(false);
         }
         if (challenges is not null)
         {

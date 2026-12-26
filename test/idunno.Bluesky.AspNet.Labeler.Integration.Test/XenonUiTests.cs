@@ -453,6 +453,14 @@ public partial class XenonUiTests
             .Contains("name=\"action\" value=\"TransferOwnership\"", StringComparison.Ordinal));
         Assert.Equal(accepted, (await newOwnerPage.Content.ReadAsStringAsync(token))
             .Contains("name=\"action\" value=\"TransferOwnership\"", StringComparison.Ordinal));
+
+        using HttpResponseMessage audit = await GetAsAsync(fixture, s_administrator, $"/Xenon/Audit?Target={Uri.EscapeDataString(s_member.Value)}");
+        audit.EnsureSuccessStatusCode();
+        string auditHtml = await audit.Content.ReadAsStringAsync(token);
+        Assert.Contains("<code>ownership-enroll</code>", auditHtml, StringComparison.Ordinal);
+        Assert.Contains("<code>did:plc:xenon-member</code>", auditHtml, StringComparison.Ordinal);
+        Assert.DoesNotContain("<code>ownership-bootstrap</code>", auditHtml, StringComparison.Ordinal);
+        Assert.DoesNotContain("No change: nothing to withdraw", auditHtml, StringComparison.Ordinal);
     }
 
     [Fact]

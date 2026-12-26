@@ -582,12 +582,15 @@ public class LabelReportStoreTests
         Assert.Equal(LabelServiceErrorCode.Unauthorized,
             (await restarted.SubmitReportAsync(authentication, submission, policy.Revision, token)).Error!.Code);
         Assert.Equal(0, (await fixture.Store.GetStateAsync(token)).IssuedThrough);
-        LabelAdministrationReceipt automatic = Assert.Single(Success(await ((ILabelAdministrationStore)fixture.Store)
-            .GetAdministrationAuditAsync(administrator, cancellationToken: token)),
-            entry => entry.Action == "report-not-applicable");
+        IReadOnlyList<LabelAdministrationReceipt> reportAudit = Success(await ((ILabelAdministrationStore)fixture.Store)
+            .GetAdministrationAuditAsync(administrator, cancellationToken: token));
+        LabelAdministrationReceipt automatic = Assert.Single(reportAudit, entry => entry.Action == "report-not-applicable");
         Assert.Equal(StoreFixture.s_issuer, automatic.Actor);
         Assert.Equal("system:report-reason", automatic.LocalIdentity);
         Assert.Equal("Not Applicable", automatic.Reason);
+        Assert.Equal(s_account.Subject, automatic.Target);
+        Assert.Contains(reportAudit, entry => entry.Action == "report-intake" && entry.Succeeded && entry.Target == s_account.Subject);
+        Assert.Contains(reportAudit, entry => entry.Action == "report-intake" && !entry.Succeeded && entry.Target == s_account.Subject);
         IReadOnlyList<LabelAppeal> appeals = Success(await ((ILabelAppealStore)fixture.Store)
             .GetAppealsAsync(administrator, cancellationToken: token));
         if (existingCase)

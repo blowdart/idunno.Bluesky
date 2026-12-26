@@ -72,7 +72,7 @@ internal sealed record AdministrationAudit(
     /// <summary>Gets the denial-retention fence captured when an export starts.</summary>
     public long DenialRetentionSequence { get; init; }
 
-    /// <summary>Gets the single target of a label event, absent from batch, non-label and legacy events.</summary>
+    /// <summary>Gets the single account or record target when the event records one.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Target { get; init; }
 
@@ -108,7 +108,9 @@ internal sealed record AdministrationAudit(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public long? LastLabelSequence { get; init; }
 
-    /// <summary>Projects persisted primitive values into the typed public audit result.</summary>
+    /// <summary>Gets the policy version a policy event concerned.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? PolicyVersion { get; init; }
     internal LabelAdministrationReceipt ToReceipt() => new(
         Sequence,
         OperationId,
@@ -127,7 +129,8 @@ internal sealed record AdministrationAudit(
         LabelSequence = LabelSequence,
         TargetCount = TargetCount,
         FirstLabelSequence = FirstLabelSequence,
-        LastLabelSequence = LastLabelSequence
+        LastLabelSequence = LastLabelSequence,
+        PolicyVersion = PolicyVersion
     };
 }
 
