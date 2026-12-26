@@ -1112,7 +1112,7 @@ public abstract class LabelAdministrationTests : LabelAdministrationTestBase
     }
 
     [Fact]
-    public async Task PermissionChecksAndDecisionsRecordTheInvocationThatMadeThem()
+    public async Task PermissionChecksAndDecisionsRecordTheOperationThatMadeThemWhenTheCallerIsReused()
     {
         string engine = Engine;
         CancellationToken token = TestContext.Current.CancellationToken;
@@ -1123,36 +1123,37 @@ public abstract class LabelAdministrationTests : LabelAdministrationTestBase
         using LabelSigningKey key = LabelSigningKey.Generate(LabelSigningCurve.P256);
         using HttpClient http = new(new TargetResolutionHandler());
         Did account = new(TargetResolutionHandler.SubjectDid);
-        LabelAdministrationCaller[] requests = new LabelAdministrationCaller[2];
-        for (int index = 0; index < requests.Length; index++)
+        LabelAdministrationCaller caller = (await store.AuthenticateLocalAsync("uid:1", token)).Result!;
+        LabelIssuanceService service = new(
+            issuer: StoreFixture.s_issuer,
+            signingKey: key,
+            store: fixture.Store,
+            authorizer: new LabelTeamAuthorizer(store, caller),
+            policyProvider: new TestLabelIssuancePolicyProvider(new("policy", ["spam"], true, true)),
+            httpClient: http);
+        for (int attempt = 0; attempt < 2; attempt++)
         {
-            requests[index] = (await store.AuthenticateLocalAsync("uid:1", token)).Result!;
-            LabelIssuanceService service = new(
-                issuer: StoreFixture.s_issuer,
-                signingKey: key,
-                store: fixture.Store,
-                authorizer: new LabelTeamAuthorizer(store, requests[index]),
-                policyProvider: new TestLabelIssuancePolicyProvider(new("policy", ["spam"], true, true)),
-                httpClient: http);
             LabelServiceResult<LabelOperationReceipt> result = await service.ExecuteAsync(
-                LabelOperationRequest.Issue("reused", LabelTarget.Account(account), "spam", new(requests[index].Actor, "Account label.")),
+                LabelOperationRequest.Issue("reused", LabelTarget.Account(account), "spam", new(caller.Actor, "Account label.")),
                 token);
             Assert.True(result.Succeeded, result.Error?.Message);
         }
 
-        Assert.NotEqual(requests[0].Invocation, requests[1].Invocation);
         LabelAdministrationReceipt[] audit = [.. (await store.GetAdministrationAuditAsync(administrator, cancellationToken: token)).Result!
             .Where(entry => entry.OperationId == "reused")];
+        Assert.All(audit, entry => Assert.NotNull(entry.Invocation));
+        string[] attempts = [.. audit.Select(entry => entry.Invocation!).Distinct()];
+        Assert.Equal(2, attempts.Length);
         LabelAdministrationReceipt decision = Assert.Single(audit, entry => entry.Action == "Issue");
-        Assert.Equal(requests[0].Invocation, decision.Invocation);
-        foreach (LabelAdministrationCaller request in requests)
+        Assert.Contains(decision.Invocation, attempts);
+        foreach (string attempt in attempts)
         {
-            LabelAdministrationReceipt[] checks = [.. audit.Where(entry => entry.Action == "Moderate" && entry.Invocation == request.Invocation)];
+            LabelAdministrationReceipt[] checks = [.. audit.Where(entry => entry.Action == "Moderate" && entry.Invocation == attempt)];
             Assert.Contains(checks, check => check.Target is null);
             Assert.Contains(checks, check => check.Target == account.Value);
         }
 
-        Assert.All(audit, entry => Assert.Contains(entry.Invocation, requests.Select(request => request.Invocation)));
+        Assert.Null(LabelAuditInvocation.Current);
     }
 
     [Fact]

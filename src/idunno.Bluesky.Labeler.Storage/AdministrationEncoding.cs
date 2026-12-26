@@ -112,7 +112,7 @@ internal sealed record AdministrationAudit(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? PolicyVersion { get; init; }
 
-    /// <summary>Gets the identifier of the administrative invocation that recorded the event, absent when none was recorded.</summary>
+    /// <summary>Gets the identifier of the label operation that recorded the event, absent when none was recorded.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Invocation { get; init; }
 

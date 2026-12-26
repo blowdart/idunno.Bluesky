@@ -68,9 +68,9 @@ public sealed record LabelAdministrationReceipt(
     /// <value>The policy version, or <see langword="null"/> when the event does not concern a specific policy version.</value>
     public string? PolicyVersion { get; init; }
 
-    /// <summary>Gets the identifier of the administrative invocation that recorded the event.</summary>
-    /// <value>The invocation identifier, or <see langword="null"/> for events recorded without one.</value>
-    /// <remarks><para>Permission checks and label decisions recorded by the same invocation share this value, which identifies
-    /// one request even when several requests reuse a tracking ID.</para></remarks>
+    /// <summary>Gets the identifier of the label operation that recorded the event.</summary>
+    /// <value>The invocation identifier, or <see langword="null"/> for events recorded outside a label operation.</value>
+    /// <remarks><para>Permission checks and label decisions recorded by the same label operation share this value, which
+    /// identifies one request even when several requests reuse a tracking ID or an authenticated caller.</para></remarks>
     internal string? Invocation { get; init; }
 }

@@ -669,9 +669,12 @@ denied request has `succeeded: false`, whether or not its target was resolved. A
 targets (`eventAction` such as `Moderate`) identify what the check guarded, so their `changed` value is not a label
 outcome. A missing event returns `OperationNotFound`.
 Permission checks and label issue and negate events also include `invocation`, a random identifier
-for the request that recorded them. A caller can reuse a tracking ID across requests, including
-requests that overlap, so the events of one request are those with the same `operationId`, caller
-and `invocation`. Events recorded before `invocation` was introduced omit it.
+for the label operation that recorded them. Each call that issues or withdraws labels, or decides a case
+or Ozone event, gets a new identifier, even when an application reuses one authenticated caller or
+issuance service across calls. A caller can reuse a tracking ID across requests, including requests that
+overlap, so the events of one request are those with the same `operationId`, caller and `invocation`.
+Permission checks made outside a label operation, and events recorded before `invocation` was introduced,
+omit it.
 Events recorded before upgrading to storage schema version 20 have no recorded targets;
 they are not backfilled, and their fields are omitted.
 Responses contain `succeeded`, classified `error`/`message`, and the applicable bounded result.

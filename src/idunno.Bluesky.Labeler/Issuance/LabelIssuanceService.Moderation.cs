@@ -27,6 +27,7 @@ public sealed partial class LabelIssuanceService
         ArgumentNullException.ThrowIfNull(caller);
         ArgumentNullException.ThrowIfNull(request);
         cancellationToken.ThrowIfCancellationRequested();
+        using LabelAuditInvocation.Scope invocation = LabelAuditInvocation.Begin();
         LabelServiceResult<LabelCaseDecisionReceipt> result = await ExecuteCaseDecisionCoreAsync(
             caller, request, expectedLabelSequences: null, cancellationToken).ConfigureAwait(false);
         return Report(result, "case-decision");
@@ -54,6 +55,7 @@ public sealed partial class LabelIssuanceService
         }
 
         cancellationToken.ThrowIfCancellationRequested();
+        using LabelAuditInvocation.Scope invocation = LabelAuditInvocation.Begin();
         LabelServiceResult<LabelCaseDecisionReceipt> result = await ExecuteCaseDecisionCoreAsync(
             caller,
             request,

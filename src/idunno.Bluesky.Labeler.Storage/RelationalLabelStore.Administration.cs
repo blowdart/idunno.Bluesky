@@ -653,7 +653,7 @@ internal abstract partial class RelationalLabelStore
                 localIdentity: caller.LocalIdentity, operationId: operationId ?? string.Empty, action: permission.ToString(),
                 reason: reason, succeeded: allowed, token: cancellationToken,
                 targets: target is null || allowed && target.Requested ? null : [target], recordOutcome: false,
-                invocation: caller.Invocation).ConfigureAwait(false);
+                invocation: LabelAuditInvocation.Current).ConfigureAwait(false);
             return allowed ? LabelServiceResult<LabelAuthorizationGrant>.Success(new(audit.Sequence.ToString(CultureInfo.InvariantCulture))
             {
                 AdministrationCaller = caller
