@@ -215,21 +215,25 @@ internal sealed class StoreFixture : IAsyncDisposable
 
     internal void SetCommitHooks(
         Func<DbConnection, DbTransaction, CancellationToken, Task>? beforeCommit = null,
-        Func<DbConnection, CancellationToken, Task>? afterCommit = null)
+        Func<DbConnection, CancellationToken, Task>? afterCommit = null,
+        Func<int, CancellationToken, Task>? beforeAttempt = null)
     {
         switch (Store)
         {
             case SqliteLabelStore sqlite:
                 sqlite.BeforeCommitAsync = beforeCommit;
                 sqlite.AfterCommitAsync = afterCommit;
+                sqlite.BeforeAttemptAsync = beforeAttempt;
                 break;
             case PostgreSqlLabelStore postgresql:
                 postgresql.BeforeCommitAsync = beforeCommit;
                 postgresql.AfterCommitAsync = afterCommit;
+                postgresql.BeforeAttemptAsync = beforeAttempt;
                 break;
             case MySqlLabelStore mysql:
                 mysql.BeforeCommitAsync = beforeCommit;
                 mysql.AfterCommitAsync = afterCommit;
+                mysql.BeforeAttemptAsync = beforeAttempt;
                 break;
             default:
                 throw new InvalidOperationException("Unknown test store.");

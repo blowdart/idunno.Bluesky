@@ -365,11 +365,12 @@ internal abstract partial class RelationalLabelStore
     }
 
     /// <summary>Checks live authority under the issuer lock and couples denials and mutations to administrative audit.</summary>
-    /// <remarks><para><paramref name="auditTarget"/> and <paramref name="auditPolicyVersion"/> are evaluated after <paramref name="action"/>
-    /// completes or is denied, so an action can capture a subject or version it only learns while running, such as a case read by ID.
-    /// When neither supplies a target, <paramref name="auditCaseId"/> identifies a case whose subject is recorded, including on denial.
-    /// <paramref name="auditLookup"/> reads details under the same lock when they must be found without running the action, and
-    /// fills only what the other arguments left unset.</para>
+    /// <remarks><para><paramref name="auditTarget"/> and <paramref name="auditPolicyVersion"/> supply details the request already
+    /// carries. A transaction is retried after contention, so they must not return values an earlier attempt's action captured: a
+    /// rolled-back attempt's state would be recorded against a retry that never ran the action. Details learned under the lock come
+    /// from <paramref name="auditCaseId"/>, which identifies a case whose subject is recorded, including on denial, or from
+    /// <paramref name="auditLookup"/>, which reads them within the attempt that writes the audit and fills only what the other
+    /// arguments left unset.</para>
     /// <para>Every read should name what it reads in <paramref name="auditAction"/>. Without one, inspections are recorded as the
     /// neutral <c>inspection</c> and changes as <c>moderation-case</c>, so a denied read is never presented as a case view or a
     /// failed change.</para>

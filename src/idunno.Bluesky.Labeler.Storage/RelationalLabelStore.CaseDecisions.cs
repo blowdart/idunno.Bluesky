@@ -23,7 +23,6 @@ internal abstract partial class RelationalLabelStore
         LabelCaseDecision request = decision.Request;
         ModerationDecisionIntent intent = ModerationDecisionIntent.FromDecision(decision.Caller.Actor, request);
         byte[] intentBytes = JsonSerializer.SerializeToUtf8Bytes(intent, ModerationJsonContext.Default.ModerationDecisionIntent);
-        LabelAuditTarget? auditTarget = null;
         return ModerationAsync(
             caller: decision.Caller,
             permission: LabelAdministrationPermission.Moderate,
@@ -32,7 +31,6 @@ internal abstract partial class RelationalLabelStore
             action: async (connection, transaction, _) =>
             {
                 ModerationCaseData? current = await ReadCaseAsync(connection, transaction, request.CaseId, cancellationToken).ConfigureAwait(false);
-                auditTarget = current is null ? null : LabelAuditTarget.Subject(current.ToCase().Subject);
                 ModerationDecisionData? previous = await ReadCaseDecisionAsync(
                     connection, transaction, request.OperationId, cancellationToken).ConfigureAwait(false);
                 if (previous is not null)
@@ -311,7 +309,6 @@ internal abstract partial class RelationalLabelStore
             },
             token: cancellationToken,
             auditAction: "case-decision",
-            auditTarget: _ => auditTarget,
             auditCaseId: request.CaseId);
     }
 

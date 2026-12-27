@@ -1237,6 +1237,81 @@ public class LabelPolicyStoreTests
     }
 
     /// <summary>Requires a successful classified result without losing failure diagnostics.</summary>
+    [Theory]
+    [InlineData("sqlite")]
+    [InlineData("postgresql")]
+    [InlineData("mysql")]
+    public async Task DeniedAbandonRetryRecordsTheGateVersionItSawNotOneFromARolledBackAttempt(string engine)
+    {
+        await using StoreFixture fixture = await StoreFixture.CreateModerationAsync(engine);
+        CancellationToken token = TestContext.Current.CancellationToken;
+        LabelAdministrationCaller administrator = await BootstrapAsync(fixture);
+        ILabelPolicyStore store = (ILabelPolicyStore)fixture.Store;
+        ILabelAdministrationStore team = (ILabelAdministrationStore)fixture.Store;
+        Did memberDid = new("did:plc:policy-member");
+        Success(await team.ChangeTeamAsync(
+            administrator,
+            new(operationId: "enroll", action: LabelTeamAction.Enroll, target: memberDid, reason: "Enroll.", role: LabelTeamRole.Administrator),
+            token));
+        Success(await team.ChangeTeamAsync(
+            administrator,
+            new(operationId: "bind", action: LabelTeamAction.BindLocal, target: memberDid, reason: "Bind.", credential: "uid:1"),
+            token));
+        LabelAdministrationCaller member = Success(await team.AuthenticateLocalAsync("uid:1", token));
+        LabelPolicyState initial = await store.InitializePolicyAsync(cancellationToken: token);
+        Success(await store.SavePolicyAsync(administrator, "draft", Policy(), "Draft.", token));
+        using JsonDocument declaration = JsonDocument.Parse(Declaration);
+        Success(await store.SavePolicyAsync(
+            caller: administrator,
+            operationId: "draft-v2",
+            policy: new(version: "v2", declaration: declaration.RootElement, allowAccounts: true, allowRecords: true, rules: "Second."),
+            reason: "Draft.",
+            cancellationToken: token));
+        LabelPolicyState publishing = Success(await store.BeginPolicyPublicationAsync(
+            caller: administrator, operationId: "publish", version: "v1", expectedRevision: initial.Revision,
+            previousCid: null, reason: "Publish.", cancellationToken: token));
+        ILabelPolicyStore other = (ILabelPolicyStore)fixture.NewStore();
+        bool rolledBack = false;
+        fixture.SetCommitHooks(
+            beforeCommit: async (connection, transaction, hookToken) =>
+            {
+                if (!rolledBack)
+                {
+                    rolledBack = true;
+                    await ProviderConformanceTestBase.InjectTransientFailureAsync(engine, connection, transaction, hookToken);
+                }
+            },
+            beforeAttempt: async (attempt, hookToken) =>
+            {
+                if (attempt == 1)
+                {
+                    LabelPolicyState conflict = Success(await other.AbandonPolicyPublicationAsync(
+                        caller: administrator, operationId: "other-abandon", expectedRevision: publishing.Revision,
+                        reason: "Another administrator abandons v1.", cancellationToken: hookToken));
+                    Success(await other.BeginPolicyPublicationAsync(
+                        caller: administrator, operationId: "publish-v2", version: "v2", expectedRevision: conflict.Revision,
+                        previousCid: null, reason: "Publish v2.", cancellationToken: hookToken));
+                    Success(await ((ILabelAdministrationStore)other).ChangeTeamAsync(
+                        administrator,
+                        new(operationId: "suspend", action: LabelTeamAction.Suspend, target: memberDid, reason: "Suspend."),
+                        hookToken));
+                }
+            });
+
+        LabelServiceResult<LabelPolicyState> denied = await store.AbandonPolicyPublicationAsync(
+            caller: member, operationId: "member-abandon", expectedRevision: publishing.Revision,
+            reason: "Member abandons v1.", cancellationToken: token);
+
+        fixture.SetCommitHooks();
+        Assert.True(rolledBack);
+        Assert.Equal(LabelServiceErrorCode.Unauthorized, denied.Error!.Code);
+        LabelAdministrationReceipt audit = Assert.Single(
+            Success(await team.GetAdministrationAuditAsync(administrator, cancellationToken: token)),
+            entry => entry.OperationId == "member-abandon");
+        Assert.False(audit.Succeeded);
+        Assert.Equal("v2", audit.PolicyVersion);
+    }
+
     private static T Success<T>(LabelServiceResult<T> result) where T : class
     {
         Assert.True(result.Succeeded, result.Error?.Message);

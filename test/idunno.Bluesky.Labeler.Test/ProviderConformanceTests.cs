@@ -86,7 +86,7 @@ public abstract class ProviderConformanceTestBase
     }
 
 
-    private protected static async Task InjectTransientFailureAsync(string engine, DbConnection connection,
+    internal static async Task InjectTransientFailureAsync(string engine, DbConnection connection,
         DbTransaction? transaction, CancellationToken token)
     {
         if (engine == "sqlite")

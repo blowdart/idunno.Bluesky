@@ -282,7 +282,6 @@ internal abstract partial class RelationalLabelStore
             Draft: null,
             Gate: null);
         byte[] intent = EncodePolicyOperation(operation);
-        string? abandonedVersion = null;
         return ModerationAsync(
             caller: caller,
             permission: LabelAdministrationPermission.ManagePolicy,
@@ -299,14 +298,12 @@ internal abstract partial class RelationalLabelStore
                     token: cancellationToken).ConfigureAwait(false);
                 if (recovered is not null)
                 {
-                    abandonedVersion = recovered.Succeeded ? recovered.Result.Gate?.Policy?.Version : null;
                     return recovered.Succeeded
                         ? LabelServiceResult<LabelPolicyState>.Success(recovered.Result.Gate!.ToState(now))
                         : LabelServiceResult<LabelPolicyState>.Failure(recovered.Error);
                 }
 
                 ModerationPolicyGate? gate = await ReadPolicyGateAsync(connection, transaction, cancellationToken).ConfigureAwait(false);
-                abandonedVersion = gate?.Policy?.Version;
                 if (gate is null || gate.Revision != expectedRevision ||
                     gate.Phase is not (LabelPolicyPhase.Publishing or LabelPolicyPhase.Withdrawing))
                 {
@@ -333,10 +330,11 @@ internal abstract partial class RelationalLabelStore
             token: cancellationToken,
             auditAction: "policy-abandon",
             auditTarget: state => LabelAuditTarget.LabelerDeclaration(state.Issuer),
-            auditPolicyVersion: () => abandonedVersion,
             auditLookup: async (connection, transaction, state) =>
             {
-                // A denied request never runs the action, so resolve the version it would have abandoned the same way.
+                // Resolved inside the attempt that writes the audit, never from state left by a rolled-back attempt.
+                // A recorded operation, including one this attempt just saved, names the version it abandoned;
+                // otherwise the version is the one the gate holds now, which is also what a denied request would abandon.
                 LabelServiceResult<ModerationPolicyOperation>? recovered = await ReadPolicyOperationAsync(
                     connection: connection,
                     transaction: transaction,
