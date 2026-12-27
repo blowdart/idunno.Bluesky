@@ -145,7 +145,9 @@ internal abstract partial class RelationalLabelStore
                 return LabelServiceResult<LabelPolicyDefinition>.Success(policy);
             },
             token: cancellationToken,
-            auditAction: "policy-draft");
+            auditAction: "policy-draft",
+            auditTarget: state => LabelAuditTarget.LabelerDeclaration(state.Issuer),
+            auditPolicyVersion: () => draft.Version);
     }
 
     public Task<LabelServiceResult<LabelPolicyState>> BeginPolicyPublicationAsync(
@@ -254,7 +256,9 @@ internal abstract partial class RelationalLabelStore
                 return LabelServiceResult<LabelPolicyState>.Success(next.ToState(now));
             },
             token: cancellationToken,
-            auditAction: "policy-publication");
+            auditAction: "policy-publication",
+            auditTarget: state => LabelAuditTarget.LabelerDeclaration(state.Issuer),
+            auditPolicyVersion: () => version);
     }
 
     public Task<LabelServiceResult<LabelPolicyState>> AbandonPolicyPublicationAsync(
@@ -324,7 +328,27 @@ internal abstract partial class RelationalLabelStore
                 return LabelServiceResult<LabelPolicyState>.Success(next.ToState(now));
             },
             token: cancellationToken,
-            auditAction: "policy-abandon");
+            auditAction: "policy-abandon",
+            auditTarget: state => LabelAuditTarget.LabelerDeclaration(state.Issuer),
+            auditLookup: async (connection, transaction, state) =>
+            {
+                // Resolved inside the attempt that writes the audit, never from state left by a rolled-back attempt.
+                // A recorded operation, including one this attempt just saved, names the version it abandoned;
+                // otherwise the version is the one the gate holds now, which is also what a denied request would abandon.
+                LabelServiceResult<ModerationPolicyOperation>? recovered = await ReadPolicyOperationAsync(
+                    connection: connection,
+                    transaction: transaction,
+                    operationId: operationId,
+                    intent: intent,
+                    token: cancellationToken).ConfigureAwait(false);
+                if (recovered is null)
+                {
+                    return await CurrentPolicyAuditAsync(connection, transaction, state, cancellationToken).ConfigureAwait(false);
+                }
+
+                string? version = recovered.Succeeded ? recovered.Result.Gate?.Policy?.Version : null;
+                return new(Target: LabelAuditTarget.LabelerDeclaration(state.Issuer), PolicyVersion: version);
+            });
     }
 
     public Task<LabelServiceResult<LabelPolicyState>> GetPolicyStateAsync(
@@ -343,7 +367,19 @@ internal abstract partial class RelationalLabelStore
                     : LabelServiceResult<LabelPolicyState>.Success(gate.ToState(
                         await DatabaseTimeAsync(connection, transaction, cancellationToken).ConfigureAwait(false)));
             },
-            token: cancellationToken);
+            token: cancellationToken,
+            auditAction: "policy-inspection",
+            auditLookup: (connection, transaction, state) => CurrentPolicyAuditAsync(connection, transaction, state, cancellationToken));
+
+    /// <summary>Identifies the labeler declaration and the selected policy version for a policy inspection, including a denied one.</summary>
+    private static async Task<ModerationAuditDetails> CurrentPolicyAuditAsync(
+        DbConnection connection,
+        DbTransaction transaction,
+        LabelStoreState state,
+        CancellationToken token) =>
+        new(
+            Target: LabelAuditTarget.LabelerDeclaration(state.Issuer),
+            PolicyVersion: (await ReadPolicyGateAsync(connection, transaction, token).ConfigureAwait(false))?.Policy?.Version);
 
     public Task<LabelPolicyState?> ReadPolicyStateAsync(CancellationToken cancellationToken = default) =>
         RunAsync<LabelPolicyState?>(
@@ -458,7 +494,9 @@ internal abstract partial class RelationalLabelStore
                     succeeded: phase == LabelPolicyPhase.VerifiedActive, token: cancellationToken,
                     changeDescription: gate.Phase == LabelPolicyPhase.Publishing && phase == LabelPolicyPhase.VerifiedActive
                         ? $"Policy {gate.Policy.Version} was published and its public policy was checked."
-                        : null).ConfigureAwait(false);
+                        : null,
+                    targets: [LabelAuditTarget.LabelerDeclaration(gate.Issuer)],
+                    policyVersion: gate.Policy.Version).ConfigureAwait(false);
             }
 
             return LabelServiceResult<LabelPolicyState>.Success(next.ToState(now));
@@ -716,6 +754,8 @@ internal abstract partial class RelationalLabelStore
                 return LabelServiceResult<LabelPolicyDefinition>.Success(draft.ToPolicy());
             },
             token: cancellationToken,
-            auditAction: "policy-draft-delete");
+            auditAction: "policy-draft-delete",
+            auditTarget: state => LabelAuditTarget.LabelerDeclaration(state.Issuer),
+            auditPolicyVersion: () => version);
     }
 }

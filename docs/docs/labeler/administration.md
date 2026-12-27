@@ -649,7 +649,8 @@ an explicit nonblank reason.
 Successful audit reads do not append audit events to their own feed, so a traversal can reach an
 empty page when other administrative activity is idle, including with `limit=1`. Denied audit reads
 remain durably audited. Pages are live, not a fixed snapshot; concurrent administrative activity can
-add new events while a traversal is in progress.
+add new events while a traversal is in progress. `getAudit` returns every event, including the
+successful case, case history and case decision views that Xenon hides by default.
 
 Label issue and negate events record what they concerned. `getAudit` entries include `target`
 (an account DID or record `at://` URI), `targetCid` when the label was pinned to a record
@@ -663,8 +664,17 @@ event, report `targetCount`, `firstLabelSequence` and `lastLabelSequence` rather
 single target. Page through every label a batch recorded with `getAuditTargets`, which takes
 the event's `sequence`, an exclusive `afterOrdinal` (default 0) and `limit` (1-250, default
 16 like other paged methods), and returns `auditTargets` with each `ordinal`, `target`, `repository`, `cid`, `value`,
-`labelSequence`, `changed`, `requested` and the event's `succeeded`. A target recorded by a
-denied request has `succeeded: false`, whether or not its target was resolved. A missing event returns `OperationNotFound`.
+`labelSequence`, `changed`, `requested`, the event's `succeeded` and its `eventAction`. A target recorded by a
+denied request has `succeeded: false`, whether or not its target was resolved. A permission check's
+targets (`eventAction` such as `Moderate`) identify what the check guarded, so their `changed` value is not a label
+outcome. A missing event returns `OperationNotFound`.
+Permission checks and label issue and negate events also include `invocation`, a random identifier
+for the label operation that recorded them. Each call that issues or withdraws labels, or decides a case
+or Ozone event, gets a new identifier, even when an application reuses one authenticated caller or
+issuance service across calls. A caller can reuse a tracking ID across requests, including requests that
+overlap, so the events of one request are those with the same `operationId`, caller and `invocation`.
+Permission checks made outside a label operation, and events recorded before `invocation` was introduced,
+omit it.
 Events recorded before upgrading to storage schema version 20 have no recorded targets;
 they are not backfilled, and their fields are omitted.
 Responses contain `succeeded`, classified `error`/`message`, and the applicable bounded result.

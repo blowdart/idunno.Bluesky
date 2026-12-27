@@ -126,6 +126,7 @@ public sealed partial class LabelIssuanceService
     {
         ArgumentNullException.ThrowIfNull(request);
         cancellationToken.ThrowIfCancellationRequested();
+        using LabelAuditInvocation.Scope invocation = LabelAuditInvocation.Begin();
         LabelServiceResult<LabelOperationReceipt> result = await ExecuteCoreAsync(request, cancellationToken).ConfigureAwait(false);
         return Report(result, request.Kind.ToString());
     }
@@ -145,6 +146,7 @@ public sealed partial class LabelIssuanceService
         CancellationToken cancellationToken,
         IReadOnlyCollection<long>? expectedLabelSequences = null)
     {
+        using LabelAuditInvocation.Scope invocation = LabelAuditInvocation.Begin();
         LabelServiceResult<LabelOperationReceipt> result = await ExecuteCoreAsync(
             request,
             cancellationToken,

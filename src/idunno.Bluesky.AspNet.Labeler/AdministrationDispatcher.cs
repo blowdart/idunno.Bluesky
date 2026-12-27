@@ -778,7 +778,9 @@ internal sealed partial class AdministrationDispatcher(
             LabelSequence = receipt.LabelSequence,
             TargetCount = receipt.TargetCount,
             FirstLabelSequence = receipt.FirstLabelSequence,
-            LastLabelSequence = receipt.LastLabelSequence
+            LastLabelSequence = receipt.LastLabelSequence,
+            PolicyVersion = receipt.PolicyVersion,
+            Invocation = receipt.Invocation
         };
 
     /// <summary>Projects one recorded audit target into its wire representation.</summary>
@@ -792,7 +794,8 @@ internal sealed partial class AdministrationDispatcher(
             LabelSequence: target.LabelSequence,
             Changed: target.Changed,
             Requested: target.Requested,
-            Succeeded: target.EventSucceeded);
+            Succeeded: target.EventSucceeded,
+            EventAction: target.EventAction);
 
     /// <summary>Surfaces only classified operational errors at the transport boundary.</summary>
     private static AdministrationResponse Failure(LabelServiceError error) =>
@@ -920,6 +923,14 @@ internal sealed record AdministrationAuditView(long Sequence, string OperationId
     /// <summary>Gets the highest label sequence a batch event appended.</summary>
     public long? LastLabelSequence { get; init; }
 
+    /// <summary>Gets the policy version a policy event concerned.</summary>
+    public string? PolicyVersion { get; init; }
+
+    /// <summary>Gets the identifier of the request that recorded a permission check or label decision.</summary>
+    /// <remarks><para>Checks and decisions with the same tracking ID, caller and invocation were recorded by one request, even
+    /// when other requests reused the tracking ID.</para></remarks>
+    public string? Invocation { get; init; }
+
     /// <summary>Gets every target a batch event recorded; populated only in audit downloads.</summary>
     public AdministrationAuditTargetView[]? Targets { get; init; }
 }
@@ -934,7 +945,8 @@ internal sealed record AdministrationAuditTargetView(
     long? LabelSequence,
     bool Changed,
     bool Requested,
-    bool Succeeded);
+    bool Succeeded,
+    string? EventAction = null);
 /// <summary>Contains authorized publication and lifecycle checkpoints.</summary>
 internal sealed record AdministrationPublicationView(
     Guid StreamId,

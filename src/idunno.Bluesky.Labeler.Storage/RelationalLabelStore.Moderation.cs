@@ -195,8 +195,25 @@ internal abstract partial class RelationalLabelStore
                     intent: intent, operationNamespace: "case", token: cancellationToken).ConfigureAwait(false);
                 return LabelServiceResult<LabelCaseReceipt>.Success(result.ToReceipt());
             },
-            token: cancellationToken);
+            token: cancellationToken,
+            auditAction: CaseAuditAction(change.Action),
+            auditTarget: _ => LabelAuditTarget.Subject(change.Subject));
     }
+
+    /// <summary>Names a case change's audit event after its specific action, such as <c>case-assign</c>.</summary>
+    private static string CaseAuditAction(LabelCaseAction action) => action switch
+    {
+        LabelCaseAction.Open => "case-open",
+        LabelCaseAction.StartReview => "case-start-review",
+        LabelCaseAction.Assign => "case-assign",
+        LabelCaseAction.Note => "case-note",
+        LabelCaseAction.Resolve => "case-resolve",
+        LabelCaseAction.Reopen => "case-reopen",
+        LabelCaseAction.Decide => "case-decide",
+        LabelCaseAction.OpenAppeal => "case-open-appeal",
+        LabelCaseAction.Escalate => "case-escalate",
+        _ => "moderation-case"
+    };
 
     public Task<LabelServiceResult<LabelModerationCase>> GetCaseAsync(
         LabelAdministrationCaller caller,
@@ -215,7 +232,10 @@ internal abstract partial class RelationalLabelStore
                 return result is null ? CaseFailure<LabelModerationCase>(LabelServiceErrorCode.CaseNotFound, "The case was not found.")
                     : LabelServiceResult<LabelModerationCase>.Success(result.ToCase());
             },
-            token: cancellationToken);
+            token: cancellationToken,
+            auditAction: "case-inspection",
+            auditCaseId: caseId,
+            auditViews: true);
     }
 
     public Task<LabelServiceResult<IReadOnlyList<LabelModerationCase>>> GetCasesAsync(
@@ -255,7 +275,8 @@ internal abstract partial class RelationalLabelStore
 
                 return LabelServiceResult<IReadOnlyList<LabelModerationCase>>.Success(cases.AsReadOnly());
             },
-            token: cancellationToken);
+            token: cancellationToken,
+            auditAction: "case-inspection");
     }
 
     public Task<LabelServiceResult<IReadOnlyList<LabelCaseReceipt>>> GetCaseHistoryAsync(
@@ -300,7 +321,10 @@ internal abstract partial class RelationalLabelStore
 
                 return LabelServiceResult<IReadOnlyList<LabelCaseReceipt>>.Success(history.AsReadOnly());
             },
-            token: cancellationToken);
+            token: cancellationToken,
+            auditAction: "case-inspection",
+            auditCaseId: caseId,
+            auditViews: true);
     }
 
     public Task<LabelServiceResult<LabelCaseReceipt>> GetCaseOperationAsync(
@@ -336,10 +360,22 @@ internal abstract partial class RelationalLabelStore
 
                 return LabelServiceResult<LabelCaseReceipt>.Success(DecodeCaseEvent((byte[])reader.GetValue(1)).ToReceipt());
             },
-            token: cancellationToken);
+            token: cancellationToken,
+            auditAction: "case-inspection");
     }
 
     /// <summary>Checks live authority under the issuer lock and couples denials and mutations to administrative audit.</summary>
+    /// <remarks><para><paramref name="auditTarget"/> and <paramref name="auditPolicyVersion"/> supply details the request already
+    /// carries. A transaction is retried after contention, so they must not return values an earlier attempt's action captured: a
+    /// rolled-back attempt's state would be recorded against a retry that never ran the action. Details learned under the lock come
+    /// from <paramref name="auditCaseId"/>, which identifies a case whose subject is recorded, including on denial, or from
+    /// <paramref name="auditLookup"/>, which reads them within the attempt that writes the audit and fills only what the other
+    /// arguments left unset.</para>
+    /// <para>Every read should name what it reads in <paramref name="auditAction"/>. Without one, inspections are recorded as the
+    /// neutral <c>inspection</c> and changes as <c>moderation-case</c>, so a denied read is never presented as a case view or a
+    /// failed change.</para>
+    /// <para>Successful inspections are not audited unless <paramref name="auditViews"/> is set for a read that exposes sensitive
+    /// case data, which is then recorded as a view.</para></remarks>
     private Task<LabelServiceResult<T>> ModerationAsync<T>(
         LabelAdministrationCaller caller,
         LabelAdministrationPermission permission,
@@ -347,7 +383,12 @@ internal abstract partial class RelationalLabelStore
         string reason,
         Func<DbConnection, DbTransaction, AdministrationState, Task<LabelServiceResult<T>>> action,
         CancellationToken token,
-        string auditAction = "moderation-case") where T : class
+        string? auditAction = null,
+        Func<LabelStoreState, LabelAuditTarget?>? auditTarget = null,
+        Func<string?>? auditPolicyVersion = null,
+        long? auditCaseId = null,
+        Func<DbConnection, DbTransaction, LabelStoreState, Task<ModerationAuditDetails>>? auditLookup = null,
+        bool auditViews = false) where T : class
     {
         ArgumentNullException.ThrowIfNull(caller);
         return AdministrationAsync(async (connection, transaction, state) =>
@@ -362,17 +403,42 @@ internal abstract partial class RelationalLabelStore
             }
             LabelServiceResult<T> result = allowed ? await action(connection, transaction, team).ConfigureAwait(false)
                 : CaseFailure<T>(LabelServiceErrorCode.Unauthorized, "Current team authority is required.");
-            if (!result.Succeeded || permission != LabelAdministrationPermission.Inspect)
+            bool view = result.Succeeded && permission == LabelAdministrationPermission.Inspect;
+            if (!view || auditViews)
             {
+                LabelAuditTarget? target = auditTarget?.Invoke(state);
+                string? policyVersion = auditPolicyVersion?.Invoke();
+                if (target is null && auditCaseId is { } caseId &&
+                    await ReadCaseAsync(connection, transaction, caseId, token).ConfigureAwait(false) is { } auditedCase)
+                {
+                    target = LabelAuditTarget.Subject(auditedCase.ToCase().Subject);
+                }
+
+                if (auditLookup is not null && (target is null || policyVersion is null))
+                {
+                    ModerationAuditDetails details = await auditLookup(connection, transaction, state).ConfigureAwait(false);
+                    target ??= details.Target;
+                    policyVersion ??= details.PolicyVersion;
+                }
+
                 await AuditAdministrationAsync(
                     connection: connection, transaction: transaction, administration: team,
                     actor: caller.Actor, localIdentity: caller.LocalIdentity, operationId: operationId,
-                    action: auditAction, reason: reason, succeeded: result.Succeeded, token: token).ConfigureAwait(false);
+                    action: auditAction ?? (permission == LabelAdministrationPermission.Inspect ? "inspection" : "moderation-case"),
+                    reason: reason, succeeded: result.Succeeded, token: token,
+                    targets: target is null ? null : [target],
+                    policyVersion: policyVersion,
+                    view: view).ConfigureAwait(false);
             }
 
             return result;
         }, token);
     }
+
+    /// <summary>Carries audit details a moderation operation reads under its lock rather than receiving from the caller.</summary>
+    /// <param name="Target">The account, post or labeler declaration the event concerned, if known.</param>
+    /// <param name="PolicyVersion">The policy version the event concerned, if known.</param>
+    private sealed record ModerationAuditDetails(LabelAuditTarget? Target, string? PolicyVersion);
 
     /// <summary>Reads an exact unresolved subject while retaining collision checks independently of its hash.</summary>
     private static async Task<ModerationCaseData?> OpenCaseAsync(

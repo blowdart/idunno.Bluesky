@@ -561,7 +561,10 @@ When enabled, the shared label store must also implement
 alerts remain disabled.
 
 Audit is application-append-only and atomic with mutations. Successful
-inspection does not append another audit entry; denied operations remain
+inspection does not append another audit entry, except reads of a case, its
+history or activity, or a case decision, which expose reporter details and are
+recorded as views in the same transaction as the read. This includes those reads
+made by the Ozone compatibility endpoints. Denied operations remain
 audited. Successful team reads for page authorization or online-presence polling
 do not create audit entries; actual team changes and denied team reads do.
 Database administrators and backup custody remain trusted. There is

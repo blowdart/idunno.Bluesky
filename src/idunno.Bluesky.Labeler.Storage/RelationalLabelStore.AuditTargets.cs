@@ -4,6 +4,7 @@
 using System.Data.Common;
 using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
+using System.Text.Json;
 
 using idunno.AtProto.Labels;
 using idunno.Bluesky.Labeler.Administration;
@@ -100,17 +101,21 @@ internal abstract partial class RelationalLabelStore
             reason: "Inspect the labels recorded by an audit event.",
             action: async (connection, transaction, _) =>
             {
-                if (await ScalarAsync(
+                object? payload = await ScalarAsync(
                     connection: connection,
                     transaction: transaction,
-                    sql: "SELECT 1 FROM label_admin_audit WHERE seq=@seq",
+                    sql: "SELECT payload FROM label_admin_audit WHERE seq=@seq",
                     token: cancellationToken,
-                    ("@seq", auditSequence)).ConfigureAwait(false) is null)
+                    ("@seq", auditSequence)).ConfigureAwait(false);
+                if (payload is null)
                 {
                     return CaseFailure<IReadOnlyList<LabelAuditTarget>>(
                         LabelServiceErrorCode.OperationNotFound,
                         "No audit event has that number.");
                 }
+
+                string? eventAction = JsonSerializer.Deserialize(
+                    (byte[])payload, AdministrationJsonContext.Default.AdministrationAudit)?.Action;
 
                 DbCommand command = Command(
                     connection: connection,
@@ -137,7 +142,8 @@ internal abstract partial class RelationalLabelStore
                         Requested: Integer(reader.GetValue(7)) == 1)
                     {
                         Ordinal = checked((int)Integer(reader.GetValue(0))),
-                        EventSucceeded = Integer(reader.GetValue(8)) == 1
+                        EventSucceeded = Integer(reader.GetValue(8)) == 1,
+                        EventAction = eventAction
                     });
                 }
 

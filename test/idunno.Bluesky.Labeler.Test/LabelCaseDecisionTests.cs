@@ -445,6 +445,35 @@ public partial class LabelCaseDecisionTests
             restarted.Labels.Select(label => label.Label!.SignedLabel.GetJsonBytes()));
         Assert.Equal(LabelServiceErrorCode.IdempotencyConflict, (await service.ExecuteCaseDecisionAsync(
             caller, Decision(moderationCase, request.Actions, reason: "Changed reason."), token)).Error!.Code);
+        IReadOnlyList<LabelAdministrationReceipt> decisions = [.. Success(await ((ILabelAdministrationStore)fixture.Store)
+            .GetAdministrationAuditAsync(caller, cancellationToken: token))
+            .Where(entry => entry.Action == "case-decision")];
+        Assert.Contains(decisions, entry => entry.Succeeded);
+        Assert.All(decisions, entry => Assert.Equal(moderationCase.Subject.Subject, entry.Target));
+        ILabelAdministrationStore team = (ILabelAdministrationStore)fixture.Store;
+        Did viewer = new("did:plc:viewer");
+        Success(await team.ChangeTeamAsync(
+            caller,
+            new(operationId: "enroll", action: LabelTeamAction.Enroll, target: viewer, reason: "Enroll viewer.", role: LabelTeamRole.Viewer),
+            token));
+        Success(await team.ChangeTeamAsync(
+            caller,
+            new(operationId: "bind", action: LabelTeamAction.BindLocal, target: viewer, reason: "Bind viewer.", credential: "uid:1"),
+            token));
+        LabelAdministrationCaller suspended = Success(await team.AuthenticateLocalAsync("uid:1", token));
+        Success(await team.ChangeTeamAsync(
+            caller,
+            new(operationId: "suspend", action: LabelTeamAction.Suspend, target: viewer, reason: "Revoke inspection."),
+            token));
+        Assert.Equal(LabelServiceErrorCode.Unauthorized, (await ((ILabelModerationStore)fixture.Store).GetCaseDecisionAsync(
+            suspended, request.OperationId, token)).Error!.Code);
+        Assert.Equal(LabelServiceErrorCode.Unauthorized, (await ((ILabelModerationStore)fixture.Store).GetCaseDecisionAsync(
+            suspended, "missing-decision", token)).Error!.Code);
+        Assert.Equal(
+            [(request.OperationId, (string?)moderationCase.Subject.Subject), ("missing-decision", null)],
+            Success(await team.GetAdministrationAuditAsync(caller, cancellationToken: token))
+                .Where(entry => entry.Action == "case-decision-inspection" && !entry.Succeeded && entry.Actor == viewer)
+                .Select(entry => (entry.OperationId, entry.Target)));
     }
 
     [Theory]
@@ -915,6 +944,10 @@ public partial class LabelCaseDecisionTests
         {
             Assert.Equal(LabelServiceErrorCode.Unauthorized, (await ((ILabelModerationStore)fixture.Store).GetCaseDecisionAsync(
                 moderator, request.OperationId, token)).Error!.Code);
+            LabelAdministrationReceipt denied = Assert.Single(
+                Success(await team.GetAdministrationAuditAsync(administrator, cancellationToken: token)),
+                entry => entry.Action == "case-decision" && !entry.Succeeded);
+            Assert.Equal(moderationCase.Subject.Subject, denied.Target);
         }
     }
 

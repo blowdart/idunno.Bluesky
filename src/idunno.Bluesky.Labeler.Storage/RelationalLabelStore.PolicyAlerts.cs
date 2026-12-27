@@ -60,7 +60,9 @@ internal abstract partial class RelationalLabelStore
                         action: "policy-verification-failed",
                         reason: "Independent active-policy verification failed.",
                         succeeded: false,
-                        token: cancellationToken).ConfigureAwait(false);
+                        token: cancellationToken,
+                        targets: [LabelAuditTarget.LabelerDeclaration(state.Issuer)],
+                        policyVersion: (await ReadPolicyGateAsync(connection, transaction, cancellationToken).ConfigureAwait(false))?.Policy?.Version).ConfigureAwait(false);
                 }
 
                 return true;

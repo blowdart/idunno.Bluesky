@@ -30,6 +30,10 @@ internal abstract partial class RelationalLabelStore(ILogger logger, StoreMetric
     private static readonly UTF8Encoding s_strictUtf8 = new(false, true);
     /// <summary>Gets or sets the test hook for failures known to occur before commit submission.</summary>
     internal Func<DbConnection, DbTransaction, CancellationToken, Task>? BeforeCommitAsync { get; set; }
+    /// <summary>Gets or sets the test hook run before each transaction attempt opens, with the zero-based attempt number.</summary>
+    /// <remarks><para>Runs without a connection or the issuer lock, so a test can change shared state between a rolled-back
+    /// attempt and its retry.</para></remarks>
+    internal Func<int, CancellationToken, Task>? BeforeAttemptAsync { get; set; }
     /// <summary>Gets or sets the test hook for a lost acknowledgement after the database accepted a commit.</summary>
     internal Func<DbConnection, CancellationToken, Task>? AfterCommitAsync { get; set; }
     /// <summary>Gets or sets the internal test clock replacing database-time samples across this store instance.</summary>
@@ -282,6 +286,11 @@ internal abstract partial class RelationalLabelStore(ILogger logger, StoreMetric
                 bool committing = false;
                 try
                 {
+                    if (BeforeAttemptAsync is { } beforeAttempt)
+                    {
+                        await beforeAttempt(attempt, token).ConfigureAwait(false);
+                    }
+
                     DbConnection connection = CreateConnection();
                     await using ConfiguredAsyncDisposable connectionDisposal = connection.ConfigureAwait(false);
                     await connection.OpenAsync(token).ConfigureAwait(false);
@@ -1110,7 +1119,8 @@ internal abstract partial class RelationalLabelStore(ILogger logger, StoreMetric
                                 target: decision.ResolvedTarget,
                                 value: request.Value,
                                 labelSequence: null,
-                                changed: false)]).ConfigureAwait(false);
+                                changed: false)],
+                            invocation: LabelAuditInvocation.Current).ConfigureAwait(false);
                         return AdminFailure<LabelOperationReceipt>("The team or credential grant is no longer valid.");
                     }
                 }

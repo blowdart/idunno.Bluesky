@@ -280,4 +280,7 @@ CREATE TABLE IF NOT EXISTS label_audit_targets (
 );
 CREATE INDEX IF NOT EXISTS label_audit_targets_target ON label_audit_targets(target_hash,audit_seq);
 CREATE INDEX IF NOT EXISTS label_audit_targets_repository ON label_audit_targets(repository_hash,audit_seq);
+CREATE TABLE IF NOT EXISTS label_audit_views (
+    seq BIGINT PRIMARY KEY REFERENCES label_admin_audit(seq) ON DELETE CASCADE
+);
 INSERT INTO label_schema(id, version) VALUES(1, 20) ON CONFLICT DO NOTHING;
