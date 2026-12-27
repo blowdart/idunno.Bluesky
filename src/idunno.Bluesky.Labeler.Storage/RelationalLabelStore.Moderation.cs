@@ -233,6 +233,7 @@ internal abstract partial class RelationalLabelStore
                     : LabelServiceResult<LabelModerationCase>.Success(result.ToCase());
             },
             token: cancellationToken,
+            auditAction: "case-inspection",
             auditCaseId: caseId,
             auditViews: true);
     }
@@ -274,7 +275,8 @@ internal abstract partial class RelationalLabelStore
 
                 return LabelServiceResult<IReadOnlyList<LabelModerationCase>>.Success(cases.AsReadOnly());
             },
-            token: cancellationToken);
+            token: cancellationToken,
+            auditAction: "case-inspection");
     }
 
     public Task<LabelServiceResult<IReadOnlyList<LabelCaseReceipt>>> GetCaseHistoryAsync(
@@ -320,6 +322,7 @@ internal abstract partial class RelationalLabelStore
                 return LabelServiceResult<IReadOnlyList<LabelCaseReceipt>>.Success(history.AsReadOnly());
             },
             token: cancellationToken,
+            auditAction: "case-inspection",
             auditCaseId: caseId,
             auditViews: true);
     }
@@ -357,7 +360,8 @@ internal abstract partial class RelationalLabelStore
 
                 return LabelServiceResult<LabelCaseReceipt>.Success(DecodeCaseEvent((byte[])reader.GetValue(1)).ToReceipt());
             },
-            token: cancellationToken);
+            token: cancellationToken,
+            auditAction: "case-inspection");
     }
 
     /// <summary>Checks live authority under the issuer lock and couples denials and mutations to administrative audit.</summary>
@@ -366,8 +370,9 @@ internal abstract partial class RelationalLabelStore
     /// When neither supplies a target, <paramref name="auditCaseId"/> identifies a case whose subject is recorded, including on denial.
     /// <paramref name="auditLookup"/> reads details under the same lock when they must be found without running the action, and
     /// fills only what the other arguments left unset.</para>
-    /// <para>Without an explicit <paramref name="auditAction"/>, inspections are recorded as <c>case-inspection</c> and changes as
-    /// <c>moderation-case</c>, so failed reads cannot be mistaken for failed changes.</para>
+    /// <para>Every read should name what it reads in <paramref name="auditAction"/>. Without one, inspections are recorded as the
+    /// neutral <c>inspection</c> and changes as <c>moderation-case</c>, so a denied read is never presented as a case view or a
+    /// failed change.</para>
     /// <para>Successful inspections are not audited unless <paramref name="auditViews"/> is set for a read that exposes sensitive
     /// case data, which is then recorded as a view.</para></remarks>
     private Task<LabelServiceResult<T>> ModerationAsync<T>(
@@ -418,7 +423,7 @@ internal abstract partial class RelationalLabelStore
                 await AuditAdministrationAsync(
                     connection: connection, transaction: transaction, administration: team,
                     actor: caller.Actor, localIdentity: caller.LocalIdentity, operationId: operationId,
-                    action: auditAction ?? (permission == LabelAdministrationPermission.Inspect ? "case-inspection" : "moderation-case"),
+                    action: auditAction ?? (permission == LabelAdministrationPermission.Inspect ? "inspection" : "moderation-case"),
                     reason: reason, succeeded: result.Succeeded, token: token,
                     targets: target is null ? null : [target],
                     policyVersion: policyVersion,

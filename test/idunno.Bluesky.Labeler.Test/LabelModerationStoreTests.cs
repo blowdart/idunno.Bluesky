@@ -724,6 +724,9 @@ public sealed class LabelModerationStoreOtherTests : LabelModerationStoreTestBas
         Assert.Equal(LabelServiceErrorCode.Unauthorized, (await store.GetCaseOperationAsync(member, "open", token)).Error!.Code);
         Assert.Equal(LabelServiceErrorCode.Unauthorized, (await store.GetCasesAsync(member, cancellationToken: token)).Error!.Code);
         Assert.Equal(LabelServiceErrorCode.Unauthorized, (await store.GetCaseHistoryAsync(member, created.Id, cancellationToken: token)).Error!.Code);
+        ILabelOzoneStore ozone = (ILabelOzoneStore)fixture.Store;
+        Assert.Equal(LabelServiceErrorCode.Unauthorized, (await ozone.ReadOzoneEventsAsync(member, 0, 10, token)).Error!.Code);
+        Assert.Equal(LabelServiceErrorCode.Unauthorized, (await ozone.ReadOzoneOperationAsync(member, "open", token)).Error!.Code);
         Assert.Equal(LabelServiceErrorCode.Unauthorized, (await store.ChangeCaseAsync(member, Open("revoked"), token)).Error!.Code);
         IReadOnlyList<LabelAdministrationReceipt> caseAudit = Success(await team.GetAdministrationAuditAsync(administrator, cancellationToken: token));
         Assert.Contains(
@@ -744,6 +747,10 @@ public sealed class LabelModerationStoreOtherTests : LabelModerationStoreTestBas
                 ("Inspect moderation case history.", created.Subject.Subject)
             ],
             deniedReads.Select(receipt => (receipt.Reason, receipt.Target)));
+        Assert.Equal(
+            ["Inspect Ozone moderation events.", "Inspect an Ozone operation."],
+            caseAudit.Where(receipt => receipt.Action == "ozone-inspection" && receipt.Actor == s_member && !receipt.Succeeded)
+                .Select(receipt => receipt.Reason));
         LabelAdministrationReceipt view = Assert.Single(
             caseAudit,
             receipt => receipt.Action == "case-inspection" && receipt.Actor == s_member && receipt.Succeeded);

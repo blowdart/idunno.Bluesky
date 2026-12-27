@@ -692,8 +692,10 @@ targets are not backfilled; label events among them show **Not recorded**.
 Actions have specific names. Case changes show what happened (**Case opened**,
 **Case assignment changed**, **Case note added**, **Case resolved** and so on)
 rather than a generic case action, and reads are named for what was read
-(**Case viewed**, **Policy viewed**, **Case decision viewed**). Older events keep
-their original names.
+(**Case viewed**, **Report viewed**, **Appeal viewed**, **Policy viewed**, **Mutes viewed**,
+**Ozone events viewed**, **Audit download page read** and so on). Every read records its own name,
+so a denied read is recorded under the name of what it tried to read; a denied Ozone event read,
+for example, is never shown as a case view. Older events keep their original names.
 
 Permission checks are shown as **Permission check: moderate** (or inspect,
 manage team, maintain, manage policy) with an **Allowed** or **Denied** outcome,

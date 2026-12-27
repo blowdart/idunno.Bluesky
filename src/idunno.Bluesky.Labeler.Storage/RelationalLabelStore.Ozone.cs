@@ -378,7 +378,8 @@ internal abstract partial class RelationalLabelStore
 
                 return LabelServiceResult<IReadOnlyList<LabelOzoneEvent>>.Success(events);
             },
-            token: cancellationToken);
+            token: cancellationToken,
+            auditAction: "ozone-inspection");
     }
 
     /// <inheritdoc/>
@@ -404,7 +405,8 @@ internal abstract partial class RelationalLabelStore
                         ?? throw new InvalidDataException("The stored Ozone event is null.")];
                 return LabelServiceResult<IReadOnlyList<LabelOzoneEvent>>.Success(found);
             },
-            token: cancellationToken);
+            token: cancellationToken,
+            auditAction: "ozone-inspection");
 
     /// <summary>Checks outstanding reports after selected closures without changing their original subjects.</summary>
     private static async Task<bool> HasOpenOzoneReportsAsync(
