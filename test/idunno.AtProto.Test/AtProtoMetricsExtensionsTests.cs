@@ -3,7 +3,9 @@
 
 using System.Diagnostics.Metrics;
 
+using idunno.AtProto.DidPlcDirectory;
 using idunno.AtProto.Firehose;
+using idunno.AtProto.Plc;
 using idunno.AtProto.Space;
 
 using OpenTelemetry;
@@ -49,6 +51,26 @@ public class AtProtoMetricsExtensionsTests
         Assert.True(provider.ForceFlush());
         Assert.Contains("test.firehose.messages", exporter.MetricNames);
         Assert.DoesNotContain("test.unregistered.messages", exporter.MetricNames);
+    }
+
+    [Fact]
+    public void AddPlcDirectoryStreamMetricsCollectsStreamMetricsButNotDirectoryRequests()
+    {
+        using RecordingMetricExporter exporter = new();
+        using PeriodicExportingMetricReader reader = new(exporter);
+        using MeterProvider provider = Sdk.CreateMeterProviderBuilder()
+            .AddPlcDirectoryStreamMetrics()
+            .AddReader(reader)
+            .Build();
+        PlcDirectoryStream stream = new();
+        DirectoryMetrics directory = new(meterFactory: null);
+
+        stream.Metrics.MessagesReceived.Add(1);
+        directory.TotalRequests.Add(1);
+
+        Assert.True(provider.ForceFlush());
+        Assert.Contains("idunno.atproto.directorystream.total.messages", exporter.MetricNames);
+        Assert.DoesNotContain("idunno.atproto.directory.requests.total", exporter.MetricNames);
     }
 
     [Fact]

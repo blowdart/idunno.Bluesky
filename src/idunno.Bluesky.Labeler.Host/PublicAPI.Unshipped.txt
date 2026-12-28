@@ -1,1 +1,2 @@
 #nullable enable
+idunno.Bluesky.Labeler.Host.ILabelerHostAuthenticationPersistence.DeleteUnencryptedKeysAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<int>!

@@ -60,8 +60,9 @@ public class XenonAuthenticationPersistenceTests
                 correlationId: correlationId);
             string cookie;
             Guid recordKey;
-            using (ServiceProvider first = CreateServices(database, directory))
+            using (ServiceProvider first = await CreateServices(database, directory, token))
             {
+                Assert.Equal(0, await first.GetRequiredService<SqliteXmlRepository>().DeleteUnencryptedKeysAsync(token));
                 BlueskyAuthenticationOptions options = Options(first);
                 Assert.IsType<SqliteIdentityStore>(options.IdentityStore);
                 Assert.IsType<SqliteCorrelationStateCache>(options.CorrelationStateCache);
@@ -98,8 +99,9 @@ public class XenonAuthenticationPersistenceTests
             }
 
             await TestProgram.InitializeAuthenticationAsync(database, token);
-            using (ServiceProvider second = CreateServices(database, directory))
+            using (ServiceProvider second = await CreateServices(database, directory, token))
             {
+                Assert.Equal(0, await second.GetRequiredService<SqliteXmlRepository>().DeleteUnencryptedKeysAsync(token));
                 BlueskyAuthenticationOptions options = Options(second);
                 AuthenticationTicket ticket = Assert.IsType<AuthenticationTicket>(options.TicketDataFormat.Unprotect(cookie));
                 string recordKeyValue = Assert.IsType<string>(ticket.Principal.FindFirst("urn:bluesky:aspnet:record-key")?.Value);
@@ -121,7 +123,8 @@ public class XenonAuthenticationPersistenceTests
                 await options.IdentityStore.Remove(recordKey, token);
             }
 
-            using ServiceProvider third = CreateServices(database, directory);
+            using ServiceProvider third = await CreateServices(database, directory, token);
+            Assert.Equal(0, await third.GetRequiredService<SqliteXmlRepository>().DeleteUnencryptedKeysAsync(token));
             Assert.Null(await Options(third).CorrelationStateCache!.TakeOAuthLoginState(correlationId, token));
             Assert.Null(await Options(third).IdentityStore!.GetIdentity(recordKey, token));
         }
@@ -132,7 +135,7 @@ public class XenonAuthenticationPersistenceTests
     }
 
     [Fact]
-    public void ExistingFileKeysMigrateOnceAndRevocationSurvivesRestart()
+    public async Task DeletesPlaintextFileKeysAndRevocationSurvivesRestart()
     {
         string directory = Path.Combine(Path.GetTempPath(), "xenon_keys_" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
@@ -149,17 +152,37 @@ public class XenonAuthenticationPersistenceTests
                 protectedValue = legacy.GetRequiredService<IDataProtectionProvider>().CreateProtector("restart").Protect("retained");
             }
 
-            using (ServiceProvider first = CreateServices(database, directory))
+            string legacyKeyFile = Assert.Single(Directory.EnumerateFiles(directory, "key-*.xml"));
+            using (ServiceProvider first = await CreateServices(database, directory, TestContext.Current.CancellationToken))
             {
-                Assert.Equal("retained", first.GetRequiredService<IDataProtectionProvider>().CreateProtector("restart").Unprotect(protectedValue));
+                Assert.False(File.Exists(legacyKeyFile));
                 SqliteXmlRepository repository = first.GetRequiredService<SqliteXmlRepository>();
+                using SqliteConnection connection = new($"Data Source={database};Pooling=False");
+                connection.Open();
+                SeedAuthenticationRows(connection);
+                AssertAuthenticationRowCounts(connection, 1);
+                Assert.Equal(1, await repository.DeleteUnencryptedKeysAsync(TestContext.Current.CancellationToken));
+                AssertAuthenticationRowCounts(connection, 0);
+                IDataProtector firstProtector = first.GetRequiredService<IDataProtectionProvider>().CreateProtector("restart");
+                Assert.Throws<CryptographicException>(() => firstProtector.Unprotect(protectedValue));
+                string newProtectedValue = firstProtector.Protect("retained");
                 int count = repository.GetAllElements().Count;
                 repository.Initialize(directory, NullLoggerFactory.Instance);
                 Assert.Equal(count, repository.GetAllElements().Count);
+                SeedAuthenticationRows(connection);
+                Assert.Equal(0, await repository.DeleteUnencryptedKeysAsync(TestContext.Current.CancellationToken));
+                AssertAuthenticationRowCounts(connection, 1);
+                XElement key = Assert.Single(
+                    repository.GetAllElements(),
+                    element => element.Name.LocalName == "key");
+                Assert.Contains(key.Descendants(), element => element.Name.LocalName == "encryptedSecret");
+                Assert.DoesNotContain(key.Descendants(), element => element.Name.LocalName == "masterKey");
                 first.GetRequiredService<IKeyManager>().RevokeAllKeys(DateTimeOffset.MaxValue, "Test revocation");
+                protectedValue = newProtectedValue;
             }
 
-            using ServiceProvider second = CreateServices(database, directory);
+            using ServiceProvider second = await CreateServices(database, directory, TestContext.Current.CancellationToken);
+            Assert.Equal(0, await second.GetRequiredService<SqliteXmlRepository>().DeleteUnencryptedKeysAsync(TestContext.Current.CancellationToken));
             IDataProtector protector = second.GetRequiredService<IDataProtectionProvider>().CreateProtector("restart");
             Assert.Throws<CryptographicException>(() => protector.Unprotect(protectedValue));
         }
@@ -178,7 +201,7 @@ public class XenonAuthenticationPersistenceTests
         {
             SqliteXmlRepository repository = new(Path.Combine(directory, "xenon.db"));
             repository.Initialize(directory, NullLoggerFactory.Instance);
-            repository.StoreElement(new XElement("key", new XAttribute("id", "one")), "same-name");
+            repository.StoreElement(new XElement("test", new XAttribute("id", "one")), "same-name");
             repository.StoreElement(new XElement("revocation", new XAttribute("id", "two")), "same-name");
             IReadOnlyCollection<XElement> original = repository.GetAllElements();
             Assert.Equal(2, original.Count);
@@ -193,16 +216,58 @@ public class XenonAuthenticationPersistenceTests
         }
     }
 
+    /// <summary>Seeds opaque rows in the current and legacy stores without generating a Data Protection key.</summary>
+    private static void SeedAuthenticationRows(SqliteConnection connection)
+    {
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = """
+            INSERT INTO idunno_bluesky_identities (Did, Identity, ExpiresAtUtcTicks)
+                VALUES ('did:plc:persistence', X'01', 3155378975999999999);
+            INSERT INTO idunno_bluesky_refresh_locks (Did, LockToken, ExpiresAtUtcTicks)
+                VALUES ('did:plc:persistence', 'legacy-lock', 3155378975999999999);
+            INSERT INTO idunno_bluesky_sign_in_records (RecordKey, Identity, Revision, ExpiresAtUtcTicks)
+                VALUES ('00000000000000000000000000000001', X'01', 1, 3155378975999999999);
+            INSERT INTO idunno_bluesky_record_refresh_locks (RecordKey, LockToken, ExpiresAtUtcTicks)
+                VALUES ('00000000000000000000000000000001', 'current-lock', 3155378975999999999);
+            INSERT INTO idunno_bluesky_correlation_states (CorrelationId, State, ExpiresAtUtcTicks)
+                VALUES (X'00000000000000000000000000000001', 'state', 3155378975999999999);
+            """;
+        Assert.Equal(5, command.ExecuteNonQuery());
+    }
+
+    /// <summary>Checks each authentication table independently so a missed deletion identifies the affected table.</summary>
+    private static void AssertAuthenticationRowCounts(SqliteConnection connection, long expected)
+    {
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT 'idunno_bluesky_identities', COUNT(*) FROM idunno_bluesky_identities
+            UNION ALL SELECT 'idunno_bluesky_refresh_locks', COUNT(*) FROM idunno_bluesky_refresh_locks
+            UNION ALL SELECT 'idunno_bluesky_sign_in_records', COUNT(*) FROM idunno_bluesky_sign_in_records
+            UNION ALL SELECT 'idunno_bluesky_record_refresh_locks', COUNT(*) FROM idunno_bluesky_record_refresh_locks
+            UNION ALL SELECT 'idunno_bluesky_correlation_states', COUNT(*) FROM idunno_bluesky_correlation_states
+            """;
+        using SqliteDataReader reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            long actual = reader.GetInt64(1);
+            Assert.True(actual == expected, $"{reader.GetString(0)}: expected {expected} rows, found {actual}.");
+        }
+    }
+
     /// <summary>Builds a fresh application container with the same named authentication configuration as the host.</summary>
-    private static ServiceProvider CreateServices(string database, string directory)
+    private static async Task<ServiceProvider> CreateServices(string database, string directory, CancellationToken cancellationToken)
     {
         IServiceCollection services = WebApplication.CreateBuilder().Services;
         FakeTimeProvider clock = new(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
         services.AddOptions<BlueskyAuthenticationOptions>(BlueskyAuthenticationDefaults.AuthenticationScheme)
             .Configure(options => options.TimeProvider = clock);
-        TestProgram.AddPersistentAuthentication(services, database);
+        TestProgram.AddPersistentAuthentication(
+            services,
+            database,
+            DataProtectionTestCertificates.CreateConfiguration("TestHost:DataProtection"));
         idunno.Bluesky.Labeler.Host.Program.AddWebsiteAuthentication(services, new Uri("https://xenon-test.example"));
         ServiceProvider provider = services.BuildServiceProvider();
+        await TestProgram.InitializeAuthenticationAsync(database, cancellationToken);
         provider.GetRequiredService<SqliteXmlRepository>().Initialize(directory, NullLoggerFactory.Instance);
         return provider;
     }

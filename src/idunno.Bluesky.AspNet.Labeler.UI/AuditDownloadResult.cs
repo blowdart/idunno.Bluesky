@@ -107,7 +107,9 @@ internal sealed class AuditDownloadResult(LabelTableQuery query) : IActionResult
 
                         await JsonSerializer.SerializeAsync(
                             utf8Json: output,
-                            value: entry,
+                            value: entry.TargetCount is > 0
+                                ? entry with { Targets = await ReadTargetsAsync(administration, http, entry.Sequence, token).ConfigureAwait(false) }
+                                : entry,
                             jsonTypeInfo: AdministrationJsonContext.Default.AdministrationAuditView,
                             cancellationToken: token).ConfigureAwait(false);
                         first = false;
@@ -132,6 +134,39 @@ internal sealed class AuditDownloadResult(LabelTableQuery query) : IActionResult
             if (!complete)
             {
                 http.Abort();
+            }
+        }
+    }
+
+    /// <summary>Reads every target of one batch event in recorded order, under the same live authorization as the export.</summary>
+    /// <exception cref="InvalidOperationException">Thrown when authorization or storage access fails, so the download is aborted rather than left incomplete.</exception>
+    private static async Task<AdministrationAuditTargetView[]> ReadTargetsAsync(
+        LabelerUiAdministration administration,
+        HttpContext http,
+        long sequence,
+        CancellationToken token)
+    {
+        List<AdministrationAuditTargetView> targets = [];
+        while (true)
+        {
+            AdministrationResponse page = await administration.DispatchAsync(
+                principal: http.User,
+                command: new AdministrationCommand(
+                    Method: "getAuditTargets",
+                    Reason: "Audit JSON download.",
+                    Limit: AdministrationCommand.MaximumAuditTargetPageSize,
+                    AuditSequence: sequence,
+                    AfterOrdinal: targets.Count == 0 ? 0 : targets[^1].Ordinal),
+                cancellationToken: token).ConfigureAwait(false);
+            if (!page.Succeeded)
+            {
+                throw new InvalidOperationException("The audit download stopped because live authorization or storage access failed.");
+            }
+
+            targets.AddRange(page.AuditTargets!);
+            if (page.AuditTargets!.Length < AdministrationCommand.MaximumAuditTargetPageSize)
+            {
+                return [.. targets];
             }
         }
     }

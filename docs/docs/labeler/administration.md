@@ -470,6 +470,9 @@ Restrict direct network access to the application so clients cannot bypass the t
 Configure each trusted proxy to discard untrusted incoming forwarding headers and emit accurate
 address/protocol pairs. See
 [Configure ASP.NET Core to work with proxy servers and load balancers](https://learn.microsoft.com/aspnet/core/host-and-deploy/proxy-load-balancer).
+The standalone host also requires matching forwarded-header value counts by default. If a trusted
+proxy emits asymmetric values, see the [deployment guidance](deployment.md#native-oauth-and-tls-forwarding)
+for the opt-out setting and its security implications.
 
 Set `LabelerAdministration:RemoteMode` to `Disabled` in the standalone host to keep remote routes unavailable while
 leaving a configured local pipe/socket available. The effective default is disabled.
@@ -616,7 +619,7 @@ is more than five seconds in the future is rejected rather than admitted early.
 
 ## Commands, revocation and audit
 
-GET methods are `getTeam`, `getAudit`, `getOperation`, and `getPublicationState`; other methods use
+GET methods are `getTeam`, `getAudit`, `getAuditTargets`, `getOperation`, and `getPublicationState`; other methods use
 POST with JSON. Prefix each with `dev.idunno.labeler.admin.` on HTTPS. Local JSON includes `method`.
 POST bodies may omit `method` or match the route exactly. Unknown JSON fields and null required
 strings are rejected; actor identity is never accepted from the body.
@@ -646,7 +649,34 @@ an explicit nonblank reason.
 Successful audit reads do not append audit events to their own feed, so a traversal can reach an
 empty page when other administrative activity is idle, including with `limit=1`. Denied audit reads
 remain durably audited. Pages are live, not a fixed snapshot; concurrent administrative activity can
-add new events while a traversal is in progress.
+add new events while a traversal is in progress. `getAudit` returns every event, including the
+successful case, case history and case decision views that Xenon hides by default.
+
+Label issue and negate events record what they concerned. `getAudit` entries include `target`
+(an account DID or record `at://` URI), `targetCid` when the label was pinned to a record
+version, and `labelValue`. When the event succeeded, `changed` is `true` and `labelSequence`
+is the new label's sequence when a label was created. `changed` is `false` with the
+matching existing label's `labelSequence` when the request matched an existing label and
+created nothing, and `false` without a sequence when there was nothing to withdraw.
+Denied requests record the requested, unresolved target with `targetRequested: true` and no
+outcome fields. Policy withdrawal and retirement batches, which withdraw many labels in one
+event, report `targetCount`, `firstLabelSequence` and `lastLabelSequence` rather than a
+single target. Page through every label a batch recorded with `getAuditTargets`, which takes
+the event's `sequence`, an exclusive `afterOrdinal` (default 0) and `limit` (1-250, default
+16 like other paged methods), and returns `auditTargets` with each `ordinal`, `target`, `repository`, `cid`, `value`,
+`labelSequence`, `changed`, `requested`, the event's `succeeded` and its `eventAction`. A target recorded by a
+denied request has `succeeded: false`, whether or not its target was resolved. A permission check's
+targets (`eventAction` such as `Moderate`) identify what the check guarded, so their `changed` value is not a label
+outcome. A missing event returns `OperationNotFound`.
+Permission checks and label issue and negate events also include `invocation`, a random identifier
+for the label operation that recorded them. Each call that issues or withdraws labels, or decides a case
+or Ozone event, gets a new identifier, even when an application reuses one authenticated caller or
+issuance service across calls. A caller can reuse a tracking ID across requests, including requests that
+overlap, so the events of one request are those with the same `operationId`, caller and `invocation`.
+Permission checks made outside a label operation, and events recorded before `invocation` was introduced,
+omit it.
+Events recorded before upgrading to storage schema version 20 have no recorded targets;
+they are not backfilled, and their fields are omitted.
 Responses contain `succeeded`, classified `error`/`message`, and the applicable bounded result.
 HTTPS distinguishes invalid authentication (401), insufficient live authority (403), malformed
 input (400), and dependency/audit or response-size unavailability (503). Local responses use the

@@ -183,7 +183,9 @@ internal abstract partial class RelationalLabelStore
                 return LabelServiceResult<LabelCaseActivityPage>.Success(new(current, total, entries));
             },
             token: cancellationToken,
-            auditAction: "case-activity");
+            auditAction: "case-activity",
+            auditCaseId: caseId,
+            auditViews: true);
     }
 
     /// <summary>Handles omitted fields and MySQL's text representation of an explicit JSON null identically.</summary>
@@ -220,7 +222,8 @@ internal abstract partial class RelationalLabelStore
                     now: await DatabaseTimeAsync(connection, transaction, cancellationToken).ConfigureAwait(false),
                     token: cancellationToken).ConfigureAwait(false),
             token: cancellationToken,
-            auditAction: "subject-labels");
+            auditAction: "subject-labels",
+            auditTarget: _ => LabelAuditTarget.Subject(subject));
 
     /// <summary>Counts open work without loading confidential payloads or relying on stale browser authority.</summary>
     Task<LabelServiceResult<LabelNavigationCounts>> ILabelTableStore.ReadNavigationCountsAsync(
@@ -286,7 +289,7 @@ internal abstract partial class RelationalLabelStore
                     operationId: "audit-export/" + Guid.NewGuid().ToString("N"),
                     action: "audit-export-started",
                     reason: string.Create(CultureInfo.InvariantCulture,
-                        $"JSON download started; completion is not confirmed. Through sequence: {cutoff}; actor: {query.AuditActor ?? "(all)"}; succeeded: {query.AuditSucceeded?.ToString() ?? "(all)"}; from UTC: {query.AuditFrom?.ToUniversalTime():O}; to UTC: {query.AuditTo?.ToUniversalTime():O}."),
+                        $"JSON download started; completion is not confirmed. Through sequence: {cutoff}; actor: {query.AuditActor ?? "(all)"}; succeeded: {query.AuditSucceeded?.ToString() ?? "(all)"}; unchanged only: {query.AuditUnchanged}; target: {query.AuditTarget ?? "(all)"}; requested target: {query.AuditRequestedTarget ?? "(none)"}; include account records: {query.AuditIncludeRecords}; tracking ID: {query.AuditOperation ?? "(all)"}; include views: {!query.AuditExcludeViews}; from UTC: {query.AuditFrom?.ToUniversalTime():O}; to UTC: {query.AuditTo?.ToUniversalTime():O}."),
                     succeeded: true,
                     token: cancellationToken).ConfigureAwait(false);
                 return LabelServiceResult<LabelAdministrationReceipt>.Success(receipt);
@@ -341,6 +344,11 @@ internal abstract partial class RelationalLabelStore
                     ("@auditSucceeded", query.AuditSucceeded switch { true => "true", false => "false", null => null }),
                     ("@auditFrom", AuditLowerBound(query.AuditFrom)),
                     ("@auditTo", query.AuditTo?.ToUnixTimeMilliseconds()),
+                    ("@auditTarget", query.AuditTarget),
+                    ("@auditTargetHash", AuditTargetFilterHash(query.AuditTarget)),
+                    ("@auditRequested", query.AuditRequestedTarget),
+                    ("@auditRequestedHash", AuditTargetFilterHash(query.AuditRequestedTarget)),
+                    ("@auditOperation", query.AuditOperation),
                     ("@auditAfter", query.AuditAfterSequence),
                     ("@auditThrough", query.AuditThroughSequence),
                     ("@limit", LabelTableQuery.PageSize));
@@ -451,6 +459,11 @@ internal abstract partial class RelationalLabelStore
                     ("@auditSucceeded", query.AuditSucceeded switch { true => "true", false => "false", null => null }),
                     ("@auditFrom", AuditLowerBound(query.AuditFrom)),
                     ("@auditTo", query.AuditTo?.ToUnixTimeMilliseconds()),
+                    ("@auditTarget", query.AuditTarget),
+                    ("@auditTargetHash", AuditTargetFilterHash(query.AuditTarget)),
+                    ("@auditRequested", query.AuditRequestedTarget),
+                    ("@auditRequestedHash", AuditTargetFilterHash(query.AuditRequestedTarget)),
+                    ("@auditOperation", query.AuditOperation),
                     ("@status", query.AppealStatus is { } status ? (int)status : null)).ConfigureAwait(false);
                 long total = Convert.ToInt64(count, CultureInfo.InvariantCulture);
                 long current = ClampTablePage(query.Page, total);
@@ -509,6 +522,11 @@ internal abstract partial class RelationalLabelStore
                     ("@auditSucceeded", query.AuditSucceeded switch { true => "true", false => "false", null => null }),
                     ("@auditFrom", AuditLowerBound(query.AuditFrom)),
                     ("@auditTo", query.AuditTo?.ToUnixTimeMilliseconds()),
+                    ("@auditTarget", query.AuditTarget),
+                    ("@auditTargetHash", AuditTargetFilterHash(query.AuditTarget)),
+                    ("@auditRequested", query.AuditRequestedTarget),
+                    ("@auditRequestedHash", AuditTargetFilterHash(query.AuditRequestedTarget)),
+                    ("@auditOperation", query.AuditOperation),
                     ("@status", query.AppealStatus is { } selected ? (int)selected : null),
                     ("@limit", LabelTableQuery.PageSize),
                     ("@offset", (current - 1) * LabelTableQuery.PageSize));
@@ -710,6 +728,26 @@ internal abstract partial class RelationalLabelStore
             if (query.AuditTo is not null)
             {
                 filters.Add($"{milliseconds}<=@auditTo");
+            }
+            if (query.AuditTarget is not null || query.AuditRequestedTarget is not null)
+            {
+                filters.Add(AuditTargetFilter(query));
+            }
+            if (query.AuditUnchanged)
+            {
+                filters.Add("q.succeeded=1 AND EXISTS(SELECT 1 FROM label_audit_targets x WHERE x.audit_seq=q.seq AND x.changed=0 AND x.requested=0 AND x.label_seq IS NOT NULL)");
+            }
+            if (query.AuditOperation is not null)
+            {
+                // Tracking IDs are not projected, so this explicit drill-down reads each candidate's payload. MySQL compares
+                // bytes because its binary collation still ignores trailing spaces, which would merge distinct tracking IDs.
+                filters.Add(Provider == "mysql"
+                    ? $"CAST({TableJsonField("OperationId")} AS BINARY)=CAST(@auditOperation AS BINARY)"
+                    : $"{TableJsonField("OperationId")}=@auditOperation");
+            }
+            if (query.AuditExcludeViews)
+            {
+                filters.Add("NOT EXISTS(SELECT 1 FROM label_audit_views v WHERE v.seq=q.seq)");
             }
             return filters.Count == 0 ? "1=1" : string.Join(" AND ", filters);
         }

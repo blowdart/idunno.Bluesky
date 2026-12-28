@@ -72,7 +72,50 @@ internal sealed record AdministrationAudit(
     /// <summary>Gets the denial-retention fence captured when an export starts.</summary>
     public long DenialRetentionSequence { get; init; }
 
-    /// <summary>Projects persisted primitive values into the typed public audit result.</summary>
+    /// <summary>Gets the single account or record target when the event records one.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Target { get; init; }
+
+    /// <summary>Gets the record version of the single target, when pinned.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? TargetCid { get; init; }
+
+    /// <summary>Gets a value that indicates whether the single target is the caller's unresolved input.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool TargetRequested { get; init; }
+
+    /// <summary>Gets the label value of the single target.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? LabelValue { get; init; }
+
+    /// <summary>Gets whether a single-target event appended a label, absent when the outcome was not recorded.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? Changed { get; init; }
+
+    /// <summary>Gets the label sequence the single-target event created or matched.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? LabelSequence { get; init; }
+
+    /// <summary>Gets the number of labels a batch event recorded in <c>label_audit_targets</c>.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? TargetCount { get; init; }
+
+    /// <summary>Gets the first label sequence a batch event appended.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? FirstLabelSequence { get; init; }
+
+    /// <summary>Gets the last label sequence a batch event appended.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? LastLabelSequence { get; init; }
+
+    /// <summary>Gets the policy version a policy event concerned.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? PolicyVersion { get; init; }
+
+    /// <summary>Gets the identifier of the label operation that recorded the event, absent when none was recorded.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Invocation { get; init; }
+
     internal LabelAdministrationReceipt ToReceipt() => new(
         Sequence,
         OperationId,
@@ -82,7 +125,18 @@ internal sealed record AdministrationAudit(
         Reason,
         Succeeded)
     {
-        CreatedAt = CreatedAt
+        CreatedAt = CreatedAt,
+        Target = Target,
+        TargetCid = TargetCid,
+        TargetRequested = TargetRequested,
+        LabelValue = LabelValue,
+        Changed = Changed,
+        LabelSequence = LabelSequence,
+        TargetCount = TargetCount,
+        FirstLabelSequence = FirstLabelSequence,
+        LastLabelSequence = LastLabelSequence,
+        PolicyVersion = PolicyVersion,
+        Invocation = Invocation
     };
 }
 

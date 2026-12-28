@@ -18,7 +18,8 @@ internal sealed partial class DeletedPostReviewService(
     ILoggerFactory loggerFactory,
     TimeProvider clock)
 {
-    /// <summary>Checks one bounded persisted batch; missing AppView previews and generic HTTP errors never count as deletion.</summary>
+    /// <summary>Checks one bounded persisted batch; missing AppView previews and generic HTTP errors never count as deletion
+    /// unless the author's PDS or the PLC directory confirms the account itself was deleted.</summary>
     internal async Task<LabelServiceResult<LabelDeletedPostBatch>> RunBatchAsync(CancellationToken token)
     {
         if (store is not ILabelDeletedPostStore reviews)
@@ -46,8 +47,11 @@ internal sealed partial class DeletedPostReviewService(
                     LabelTarget.Record(candidate.Uri), lookupCancellation.Token).ConfigureAwait(false);
                 if (!lookup.Succeeded)
                 {
-                    deleted = lookup.Error.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.NotFound &&
-                        lookup.Error.AtErrorDetail?.Error == "RecordNotFound";
+                    // Records of a deleted account are never reported as RecordNotFound; the resolver
+                    // confirms the account deletion with its PDS or the PLC directory instead.
+                    deleted = (lookup.Error.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.NotFound &&
+                        lookup.Error.AtErrorDetail?.Error == "RecordNotFound") ||
+                        lookup.Error.Code == LabelServiceErrorCode.TargetAccountDeleted;
                     if (!deleted)
                     {
                         CheckUnavailable(logger, candidate.CaseId, lookup.Error.Message);

@@ -43,5 +43,7 @@ internal abstract partial class RelationalLabelStore
                     token: cancellationToken).ConfigureAwait(false);
                 return LabelServiceResult<LabelModerationCase>.Success(next.ToCase());
             },
-            token: cancellationToken);
+            token: cancellationToken,
+            auditAction: "record-resolution",
+            auditCaseId: caseId);
 }

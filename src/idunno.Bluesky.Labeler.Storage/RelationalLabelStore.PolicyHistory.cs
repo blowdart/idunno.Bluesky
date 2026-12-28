@@ -36,7 +36,9 @@ internal abstract partial class RelationalLabelStore
                     : LabelServiceResult<LabelPolicyDefinition>.Success(draft.ToPolicy());
             },
             token: cancellationToken,
-            auditAction: "policy-inspection");
+            auditAction: "policy-inspection",
+            auditTarget: state => LabelAuditTarget.LabelerDeclaration(state.Issuer),
+            auditPolicyVersion: () => version);
     }
 
     public Task<LabelServiceResult<IReadOnlyList<LabelPolicyDefinition>>> GetPolicyVersionsAsync(
@@ -89,7 +91,8 @@ internal abstract partial class RelationalLabelStore
                 return LabelServiceResult<IReadOnlyList<LabelPolicyDefinition>>.Success(result.AsReadOnly());
             },
             token: cancellationToken,
-            auditAction: "policy-inspection");
+            auditAction: "policy-inspection",
+            auditLookup: (connection, transaction, state) => CurrentPolicyAuditAsync(connection, transaction, state, cancellationToken));
     }
 
     public Task<LabelServiceResult<IReadOnlyList<LabelPolicyHistoryEntry>>> GetPolicyHistoryAsync(
@@ -124,7 +127,8 @@ internal abstract partial class RelationalLabelStore
                 return LabelServiceResult<IReadOnlyList<LabelPolicyHistoryEntry>>.Success(result.AsReadOnly());
             },
             token: cancellationToken,
-            auditAction: "policy-inspection");
+            auditAction: "policy-inspection",
+            auditLookup: (connection, transaction, state) => CurrentPolicyAuditAsync(connection, transaction, state, cancellationToken));
     }
 
     public Task<LabelServiceResult<LabelPolicyHistoryEntry>> GetPolicyOperationAsync(
@@ -157,7 +161,20 @@ internal abstract partial class RelationalLabelStore
                     : CaseFailure<LabelPolicyHistoryEntry>(LabelServiceErrorCode.IdempotencyConflict, "The saved tracking information does not match this request. Preserve the diagnostics and ask an administrator to investigate.");
             },
             token: cancellationToken,
-            auditAction: "policy-inspection");
+            auditAction: "policy-inspection",
+            auditLookup: async (connection, transaction, state) =>
+            {
+                object? payload = await ScalarAsync(
+                    connection: connection,
+                    transaction: transaction,
+                    sql: "SELECT payload FROM label_policy_history WHERE operation_hash=@hash",
+                    token: cancellationToken,
+                    ("@hash", OperationHash(operationId))).ConfigureAwait(false);
+                ModerationPolicyHistory? history = payload is byte[] bytes ? DecodePolicyHistory(bytes) : null;
+                return new(
+                    Target: LabelAuditTarget.LabelerDeclaration(state.Issuer),
+                    PolicyVersion: history?.OperationId == operationId ? history.Draft?.Version ?? history.Gate?.Policy?.Version : null);
+            });
     }
 
     /// <summary>Appends immutable administration and authoritative observations with their original database time.</summary>

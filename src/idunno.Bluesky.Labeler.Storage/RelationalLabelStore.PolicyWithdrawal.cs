@@ -97,7 +97,9 @@ internal abstract partial class RelationalLabelStore : ILabelPolicyWithdrawalSto
                     action: "policy-withdrawal-paused",
                     reason: message,
                     succeeded: false,
-                    token: token).ConfigureAwait(false);
+                    token: token,
+                    targets: [LabelAuditTarget.LabelerDeclaration(state.Issuer)],
+                    policyVersion: gate.Policy?.Version).ConfigureAwait(false);
             }
             return CaseFailure<LabelPolicyWithdrawalBatch>(LabelServiceErrorCode.Unauthorized, message);
         }
@@ -320,7 +322,11 @@ internal abstract partial class RelationalLabelStore : ILabelPolicyWithdrawalSto
                 action: complete ? "policy-withdrawal-complete" : "policy-withdrawal-batch",
                 reason: withdrawal.Reason,
                 succeeded: true,
-                token: cancellationToken).ConfigureAwait(false);
+                token: cancellationToken,
+                // A checkpoint that signed nothing, such as a scan past labels that need no withdrawal, still concerns the policy.
+                targets: signed.Length != 0 ? BatchAuditTargets(state, signed) : [LabelAuditTarget.LabelerDeclaration(state.Issuer)],
+                batch: signed.Length != 0,
+                policyVersion: gate.Policy?.Version).ConfigureAwait(false);
             return LabelServiceResult<LabelPolicyState>.Success(next.ToState(now));
         }, cancellationToken);
     }
@@ -366,7 +372,9 @@ internal abstract partial class RelationalLabelStore : ILabelPolicyWithdrawalSto
                     await DatabaseTimeAsync(connection, transaction, cancellationToken).ConfigureAwait(false)));
             },
             token: cancellationToken,
-            auditAction: "policy-withdrawal-resume");
+            auditAction: "policy-withdrawal-resume",
+            // Resuming never changes the selected policy, so the gate identifies its version whether or not the request was denied.
+            auditLookup: (connection, transaction, state) => CurrentPolicyAuditAsync(connection, transaction, state, cancellationToken));
     }
 
     /// <summary>Reconstitutes provider evidence solely from the previously authorized durable publication intent.</summary>

@@ -45,6 +45,7 @@ internal sealed class SqliteXmlRepository(string database) : IXmlRepository
         }
 
         transaction.Commit();
+        DeleteLegacyUnencryptedKeys(directory);
     }
 
     /// <inheritdoc/>
@@ -70,13 +71,110 @@ internal sealed class SqliteXmlRepository(string database) : IXmlRepository
         return elements.AsReadOnly();
     }
 
+    /// <summary>Deletes plaintext keys and invalidates persisted sign-ins that depend on the old key ring.</summary>
+    /// <param name="cancellationToken">The cancellation token for deletion.</param>
+    /// <returns>The number of plaintext keys deleted.</returns>
+    internal async Task<int> DeleteUnencryptedKeysAsync(CancellationToken cancellationToken)
+    {
+        await using SqliteConnection connection = new(_connectionString);
+        await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
+        using SqliteTransaction transaction = connection.BeginTransaction();
+        List<long> ids = [];
+        await using (SqliteCommand select = connection.CreateCommand())
+        {
+            select.Transaction = transaction;
+            select.CommandText = "SELECT id, xml FROM xenon_data_protection_keys ORDER BY id";
+            await using SqliteDataReader reader = await select.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+            while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+            {
+                using StringReader text = new(reader.GetString(1));
+                using XmlReader xml = XmlReader.Create(text, new XmlReaderSettings
+                {
+                    DtdProcessing = DtdProcessing.Prohibit,
+                    XmlResolver = null
+                });
+                if (IsUnencryptedKey(XElement.Load(xml)))
+                {
+                    ids.Add(reader.GetInt64(0));
+                }
+            }
+        }
+
+        if (ids.Count == 0)
+        {
+            transaction.Commit();
+            return 0;
+        }
+
+        await using (SqliteCommand delete = connection.CreateCommand())
+        {
+            delete.Transaction = transaction;
+            delete.CommandText = "DELETE FROM xenon_data_protection_keys WHERE id = $id";
+            SqliteParameter idParameter = delete.Parameters.Add("$id", SqliteType.Integer);
+            foreach (long id in ids)
+            {
+                idParameter.Value = id;
+                await delete.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+            }
+        }
+
+        await using SqliteCommand invalidate = connection.CreateCommand();
+        invalidate.Transaction = transaction;
+        invalidate.CommandText = """DELETE FROM "idunno_bluesky_sign_in_records" """;
+        await invalidate.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        invalidate.CommandText = """DELETE FROM "idunno_bluesky_record_refresh_locks" """;
+        await invalidate.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        invalidate.CommandText = """DELETE FROM "idunno_bluesky_identities" """;
+        await invalidate.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        invalidate.CommandText = """DELETE FROM "idunno_bluesky_refresh_locks" """;
+        await invalidate.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        invalidate.CommandText = """DELETE FROM "idunno_bluesky_correlation_states" """;
+        await invalidate.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+
+        transaction.Commit();
+        return ids.Count;
+    }
+
     /// <inheritdoc/>
     public void StoreElement(XElement element, string friendlyName)
     {
         ArgumentNullException.ThrowIfNull(element);
+        if (IsUnencryptedKey(element))
+        {
+            throw new InvalidOperationException("Data Protection keys must be encrypted before they are stored.");
+        }
         using SqliteConnection connection = new(_connectionString);
         connection.Open();
         Insert(connection: connection, transaction: null, element: element, friendlyName: friendlyName);
+    }
+
+    /// <summary>Identifies key XML that contains a plaintext master key instead of an encrypted secret.</summary>
+    private static bool IsUnencryptedKey(XElement element) =>
+        element.Name.LocalName == "key" &&
+        (element.Descendants().Any(child => child.Name.LocalName == "masterKey") ||
+         !element.Descendants().Any(child => child.Name.LocalName == "encryptedSecret"));
+
+    /// <summary>Removes legacy plaintext key files after their unencrypted database copies are purged.</summary>
+    private static void DeleteLegacyUnencryptedKeys(string directory)
+    {
+        foreach (string file in Directory.EnumerateFiles(directory, "*.xml", SearchOption.TopDirectoryOnly))
+        {
+            XElement element;
+            using (FileStream stream = File.OpenRead(file))
+            using (XmlReader xml = XmlReader.Create(stream, new XmlReaderSettings
+            {
+                DtdProcessing = DtdProcessing.Prohibit,
+                XmlResolver = null
+            }))
+            {
+                element = XElement.Load(xml);
+            }
+
+            if (IsUnencryptedKey(element))
+            {
+                File.Delete(file);
+            }
+        }
     }
 
     /// <summary>Appends an XML element without replacing existing keys or revocation records.</summary>

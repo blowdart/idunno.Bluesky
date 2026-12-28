@@ -532,9 +532,11 @@ form and offers an unchanged retry rather than issuing a new decision.
 
 While moderation is enabled, a shared background worker also checks open post
 reports and pending appeals at the author's authoritative PDS. Only an explicit
-`RecordNotFound` response closes work with the exact resolution reason
-`Post deleted`; missing AppView previews, generic 404s, unavailable servers and
-timeouts do not. Existing labels remain unchanged. Pending appeals become
+`RecordNotFound` response, or confirmation from the PDS or PLC directory that the
+author's account was deleted, closes work with the exact resolution reason
+`Post deleted`; missing AppView previews, generic 404s, unavailable servers,
+deactivated or taken-down accounts and timeouts do not. Existing labels remain
+unchanged. Pending appeals become
 Superseded, unresolved reports are handled, and the case resolves atomically.
 The history identifies the action as automatic deleted-post review rather than
 attributing it to a human moderator. Checks are revision-fenced, persisted and
@@ -557,7 +559,9 @@ in history and stale revisions rejected.
 With one active moderator/administrator, new cases are automatically assigned to
 that member. Existing unresolved cases are reconciled during team changes or the
 next authorized inspection, including after an upgrade/restart. Changes persist
-with revision increments and explicit automatic-assignment history/audit; resolved
+with revision increments and explicit automatic-assignment history/audit, with
+one audit event for each batch of up to 128 cases that lists the cases it
+assigned; resolved
 cases and original receipts remain unchanged. Assignment controls are hidden while
 there is only one eligible member. Adding another eligible member restores manual
 routing without unassigning existing cases.
@@ -653,6 +657,87 @@ sequence numbers remain internal ordering tie-breakers.
 Handles are verified and resolved to DIDs before filtering or exporting; local OS
 identities and system identifiers are not accepted as actor filters. Resolution
 failures are shown explicitly rather than returning an unfiltered log.
+
+The **Target** column shows what each label issue or withdrawal concerned: the
+account, or the post or record and, when the label was pinned to one version, a
+shortened record version (hover for the full CID). The label value appears
+beside the action. The outcome says whether a label was created
+(**Created label #44**), the request matched an existing label without creating
+one (**Matched existing label #4 (no change)**), or there was nothing to withdraw.
+Unresolved label targets on denied requests show as **Requested:**.
+Other events show the account or post they concerned:
+
+- Team membership, role, ownership, local access and notification-email changes
+  show the affected member's DID, not their email address or credential.
+- Case actions, case decisions, Ozone events (including mutes), deleted-post
+  closures, received reports and report policy checks show the reported account
+  or post, and its version when one was reported.
+- Automatic case assignment lists each case it assigned.
+- Policy publication, abandonment, checks, verification failures, paused or
+  resumed withdrawals, withdrawal steps that withdrew no labels, and draft saves
+  and deletions show the labeler's declaration record
+  (`at://<labeler DID>/app.bsky.labeler.service/self`) and the policy version
+  they concerned. Policy inspections also show the version.
+- Retirement events, including status inspections, scans that recorded no labels,
+  paused retirement and retained-history deletion batches, show the labeler's DID.
+- Case reads, case history, case decisions and their reads, and record
+  resolution show the case's reported account or post, including when the
+  request was denied. Subject label reads show the subject.
+
+Sign-ins, other inspections and rejected appeals have no target.
+Policy withdrawal and retirement batches show how many labels they recorded and
+link to a page listing each one. Events recorded before the upgrade that added
+targets are not backfilled; label events among them show **Not recorded**.
+
+Actions have specific names. Case changes show what happened (**Case opened**,
+**Case assignment changed**, **Case note added**, **Case resolved** and so on)
+rather than a generic case action, and reads are named for what was read
+(**Case viewed**, **Report viewed**, **Appeal viewed**, **Policy viewed**, **Mutes viewed**,
+**Ozone events viewed**, **Audit download page read** and so on). Every read records its own name,
+so a denied read is recorded under the name of what it tried to read; a denied Ozone event read,
+for example, is never shown as a case view. Older events keep their original names.
+
+Permission checks are shown as **Permission check: moderate** (or inspect,
+manage team, maintain, manage policy) with an **Allowed** or **Denied** outcome,
+never as a label outcome. Label issues and withdrawals record their permission
+checks with the operation's tracking ID; a successful check on a specific
+account or post records that target. On each page, checks are collapsed under
+the action they authorized as **N permission checks**; expand it to see each
+check's outcome and time. A check is collapsed only under the label issue or
+withdrawal it authorized: the same account (and local identity), the same
+tracking ID and the same request. Callers choose tracking IDs and can reuse one
+for a retry, even while the first request is still running, so each request
+records its own identifier and a denied request, or a retry that only returned
+the original result, is not shown as part of the action that succeeded. Checks
+whose action is on another page or filtered out, denied checks, checks from
+requests that recorded no label action, checks made by a different caller,
+checks made outside a label operation, and checks recorded before request
+identifiers were introduced appear as their own rows.
+
+Select an entry's tracking ID, or enter one in the **Tracking ID** filter, to
+show every event recorded for that operation, including all its permission
+checks. Selecting a tracking ID also selects **Include views**, so reads made
+under that tracking ID are shown. Tracking ID filtering compares stored event
+details exactly, and is slower than the other filters on very large audit
+histories.
+
+Successful reads of a case, its history or activity, or a case decision are
+recorded as **Case viewed**, **Case activity viewed** or **Case decision viewed**,
+with the case's account or post as the target. This includes those reads made through the Ozone
+compatibility endpoints, which can record one view per case in a queue listing.
+Views are hidden by default; select **Include views** to show them, for example
+with a **Target** filter to see who viewed a case. Denied reads are always shown.
+Downloads follow the same setting.
+
+Filter by **Target** with an account DID or handle, or a record `at://` URI. A
+handle is resolved to its DID, and the filter also matches denied requests that
+recorded the handle itself because they were denied before it was resolved. If the
+handle can't be verified, only those denied requests are shown. An
+account target matches events about that account. Select
+**Include this account's posts and other records** to also match events about its posts
+and other records. The **Matched an existing label (no change)** outcome finds
+successful requests that created nothing. Downloads include these fields, and
+each batch event lists all its targets in `targets`.
 
 Boundary authentication and malformed/insecure invocation denials retain the latest 256
 events across all clients in the built-in stores. Older boundary denials expire, leaving
@@ -855,20 +940,31 @@ is an error, not permission to silently replace the signing identity.
 Browser authentication also persists in `xenon.db`: an internal SQLite
 `IXmlRepository` retains the Data Protection key ring, and the existing SQLite
 authentication providers retain encrypted OAuth identities, refresh locks and
-single-use login state. Restarting with the same data directory and OS user no
-longer discards the credentials referenced by a valid browser cookie. Normal
-cookie expiry, sign-out, token revocation and live team authorization still apply.
-Sessions already lost by the previous in-memory store require one new sign-in.
+single-use login state. Windows protects keys with DPAPI. The certificate
+settings are not used on Windows: its key ring can only be
+decrypted under the same Windows user profile, including that profile's DPAPI
+master keys. Copying the data directory to another account or machine is not
+sufficient for recovery. On other platforms, configure
+`TestHost:DataProtection:Certificate` as a base64-encoded PKCS#12
+bundle containing a dedicated RSA private key, and optionally set
+`TestHost:DataProtection:CertificatePassword`. For rotation, configure
+`TestHost:DataProtection:PreviousCertificates:<index>` with certificates that
+can decrypt existing keys. Keep these secrets outside the database and test data
+directory, and use a certificate distinct from the test label-signing key.
+Normal cookie expiry, sign-out, token revocation and live team authorization
+still apply.
 
 On the first start after this change, the repository imports existing XML
 Data Protection keys and revocation records from the test data directory in one
-transaction, without deleting the original files. Subsequent starts use the
-database key ring and do not reimport those files. Back up the entire private data
-directory. New keys are protected with current-user DPAPI on Windows, so restoring
-the database alone under a different Windows account is not sufficient. On other
-platforms, this development harness relies on the private directory's permissions
-to protect the key ring; database access also grants access to the authentication
-data it protects. No additional database server or NuGet dependency is required.
+transaction. Any unencrypted key is then deleted from both the database and the
+legacy XML files; when any are found, all stored identities, login state and
+refresh locks are cleared, and users must sign in again. Encrypted keys and
+revocation records are retained. Subsequent starts use the database key ring and
+do not reimport those files. Back up the private data directory. On non-Windows
+systems, retain the certificate secret separately so the key ring can be
+decrypted after restoration; on Windows, restore under the same Windows user
+profile.
+No additional database server or NuGet dependency is required.
 
 ### CLI access
 

@@ -105,6 +105,7 @@
     <File Path="docs/docs/cursorsAndPagination.md" />
     <File Path="docs/docs/customLexiconsAndRecords.md" />
     <File Path="docs/docs/didHandleCache.md" />
+    <File Path="docs/docs/directoryStream.md" />
     <File Path="docs/docs/drafts.md" />
     <File Path="docs/docs/endpointStatus.md" />
     <File Path="docs/docs/firehose.md" />
@@ -410,6 +411,12 @@
       <Build Solution="Release|*" Project="false" />
     </Project>
     <Project Path="samples/Samples.BotSdk/Samples.BotSdk.csproj">
+      <Build Solution="CodeQL|*" Project="false" />
+      <Build Solution="Release|*" Project="false" />
+    </Project>
+  </Folder>
+  <Folder Name="/samples/PLC/">
+    <Project Path="samples/Samples.DirectoryStream/Samples.DirectoryStream.csproj">
       <Build Solution="CodeQL|*" Project="false" />
       <Build Solution="Release|*" Project="false" />
     </Project>

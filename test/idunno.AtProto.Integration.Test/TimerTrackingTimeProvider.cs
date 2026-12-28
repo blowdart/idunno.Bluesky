@@ -7,14 +7,16 @@ using Microsoft.Extensions.Time.Testing;
 
 namespace idunno.AtProto.Integration.Test;
 
-internal sealed class TimerTrackingTimeProvider(TimeSpan watchedDueTime) : FakeTimeProvider
+/// <summary>Signals when selected timer durations have been registered with the fake clock.</summary>
+/// <param name="watchedDueTimes">The timer durations to signal.</param>
+internal sealed class TimerTrackingTimeProvider(params TimeSpan[] watchedDueTimes) : FakeTimeProvider
 {
     private readonly Channel<bool> _timers = Channel.CreateUnbounded<bool>();
 
     public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
     {
         ITimer timer = base.CreateTimer(callback, state, dueTime, period);
-        if (dueTime == watchedDueTime)
+        if (watchedDueTimes.Contains(dueTime))
         {
             Assert.True(_timers.Writer.TryWrite(true));
         }

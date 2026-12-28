@@ -73,5 +73,17 @@ public enum LabelServiceErrorCode
     InvalidCursor,
 
     /// <summary>The durable pending report queue has reached its configured capacity.</summary>
-    PendingReportQueueFull
+    PendingReportQueueFull,
+
+    /// <summary>The target's account was deleted: its <c>did:plc</c> is unregistered or tombstoned in the PLC directory, or its
+    /// account server reports the repository as not found or deleted.</summary>
+    /// <remarks><para>This is permanent; retrying the same request will not succeed. A record target's PDS is asked for the
+    /// account's repository status only after its record lookup fails with a client error other than a record-not-found
+    /// response.</para></remarks>
+    TargetAccountDeleted,
+
+    /// <summary>The target account's server reports its repository as deactivated, suspended or taken down.</summary>
+    /// <remarks><para>The account or its host may reverse this, so retrying won't succeed until the account is restored.
+    /// Account targets don't check repository status, so this is reported only for record targets.</para></remarks>
+    TargetAccountUnavailable
 }

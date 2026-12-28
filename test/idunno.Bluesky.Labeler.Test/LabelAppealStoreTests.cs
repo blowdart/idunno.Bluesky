@@ -721,6 +721,36 @@ public abstract class LabelAppealStoreTests : LabelAppealStoreTestBase
         Assert.Equal(LabelServiceErrorCode.Unauthorized, (await policies.GetPolicyVersionsAsync(viewer, cancellationToken: token)).Error!.Code);
         Assert.Equal(LabelServiceErrorCode.Unauthorized, (await policies.GetPolicyHistoryAsync(viewer, cancellationToken: token)).Error!.Code);
         Assert.Equal(LabelServiceErrorCode.Unauthorized, (await policies.GetPolicyOperationAsync(viewer, "publish", token)).Error!.Code);
+        Assert.Equal(LabelServiceErrorCode.Unauthorized, (await policies.GetPolicyStateAsync(viewer, token)).Error!.Code);
+        Assert.Equal(LabelServiceErrorCode.Unauthorized, (await policies.GetPolicyVersionAsync(viewer, "unknown", token)).Error!.Code);
+        Assert.Equal(LabelServiceErrorCode.Unauthorized, (await policies.AbandonPolicyPublicationAsync(
+            caller: viewer, operationId: "viewer-abandon", expectedRevision: 1, reason: "Viewer cannot abandon.", cancellationToken: token)).Error!.Code);
+        Assert.Equal(LabelServiceErrorCode.Unauthorized, (await ((ILabelPolicyWithdrawalStore)fixture.Store).ResumePolicyWithdrawalAsync(
+            viewer, "publish", "Viewer cannot resume.", token)).Error!.Code);
+        Assert.Equal(LabelServiceErrorCode.Unauthorized, (await ((ILabelTableStore)fixture.Store).DeletePolicyDraftAsync(
+            viewer, "viewer-delete", "v1", "Viewer cannot delete drafts.", token)).Error!.Code);
+        string declaration = $"at://{StoreFixture.s_issuer}/app.bsky.labeler.service/self";
+        Assert.Equal(
+            [
+                ("Inspect a retained policy version.", declaration, (string?)"v1"),
+                ("Inspect retained policy versions.", declaration, "v1"),
+                ("Inspect retained policy history.", declaration, "v1"),
+                ("Recover a retained policy operation.", declaration, "v1"),
+                ("Inspect the policy gate.", declaration, "v1"),
+                ("Inspect a retained policy version.", declaration, "unknown")
+            ],
+            Success(await team.GetAdministrationAuditAsync(caller, cancellationToken: token))
+                .Where(entry => entry.Action == "policy-inspection" && !entry.Succeeded)
+                .Select(entry => (entry.Reason, entry.Target, entry.PolicyVersion)));
+        Assert.Equal(
+            [("policy-abandon", declaration, (string?)"v1"), ("policy-withdrawal-resume", declaration, "v1"), ("policy-draft-delete", declaration, "v1")],
+            Success(await team.GetAdministrationAuditAsync(caller, cancellationToken: token))
+                .Where(entry => entry.Action is "policy-abandon" or "policy-withdrawal-resume" or "policy-draft-delete" && !entry.Succeeded)
+                .Select(entry => (entry.Action, entry.Target, entry.PolicyVersion)));
+        IReadOnlyList<LabelAdministrationReceipt> drafts = [.. Success(await team.GetAdministrationAuditAsync(caller, cancellationToken: token))
+            .Where(entry => entry.Action == "policy-draft" && entry.Succeeded)];
+        Assert.NotEmpty(drafts);
+        Assert.All(drafts, entry => Assert.Equal(declaration, entry.Target));
     }
 
 
@@ -1063,7 +1093,7 @@ public abstract class LabelAppealStoreTests : LabelAppealStoreTestBase
             operationId: request.ActionOperationId(0), target: LabelTarget.Account(s_owner), value: "spam",
             context: new(caller.Actor, request.Reason)), token, expectedSequence: challengedSequence));
         ILabelAdministrationStore team = (ILabelAdministrationStore)fixture.Store;
-        int auditCount = Success(await team.GetAdministrationAuditAsync(caller, cancellationToken: token)).Count;
+        int auditCount = NonViewCount(await team.GetAdministrationAuditAsync(caller, cancellationToken: token));
         if (afterCommit)
         {
             fixture.SetCommitHooks(afterCommit: (_, _) => throw new SqliteException("Lost acknowledgement.", 10));
@@ -1088,15 +1118,19 @@ public abstract class LabelAppealStoreTests : LabelAppealStoreTestBase
         {
             LabelCaseDecisionReceipt receipt = Success(await ((ILabelModerationStore)restarted).GetCaseDecisionAsync(caller, request.OperationId, token));
             Assert.Equal(prepared.SignedLabel!.GetJsonBytes(), Assert.Single(receipt.Labels).Label!.SignedLabel.GetJsonBytes());
-            Assert.Equal(auditCount + 1, Success(await team.GetAdministrationAuditAsync(caller, cancellationToken: token)).Count);
+            Assert.Equal(auditCount + 1, NonViewCount(await team.GetAdministrationAuditAsync(caller, cancellationToken: token)));
         }
         else
         {
-            Assert.Equal(auditCount, Success(await team.GetAdministrationAuditAsync(caller, cancellationToken: token)).Count);
+            Assert.Equal(auditCount, NonViewCount(await team.GetAdministrationAuditAsync(caller, cancellationToken: token)));
             Assert.Equal(LabelServiceErrorCode.OperationNotFound,
                 (await ((ILabelModerationStore)restarted).GetCaseDecisionAsync(caller, request.OperationId, token)).Error!.Code);
         }
     }
+
+    /// <summary>Counts audit events other than successful case views, which reads in these tests add independently of the operation under test.</summary>
+    private static int NonViewCount(LabelServiceResult<IReadOnlyList<LabelAdministrationReceipt>> audit) =>
+        Success(audit).Count(entry => !(entry.Succeeded && entry.Action is "case-inspection" or "case-decision-inspection" or "case-activity"));
 
 
     [Fact]

@@ -913,6 +913,37 @@ public partial class AdministrationTests
     }
 
     [Theory]
+    [InlineData("?sequence=1", HttpStatusCode.OK)]
+    [InlineData("?sequence=1&afterOrdinal=0&limit=250", HttpStatusCode.OK)]
+    [InlineData("?sequence=1&afterSequence=0", HttpStatusCode.BadRequest)]
+    [InlineData("?sequence=1&limit=251", HttpStatusCode.BadRequest)]
+    [InlineData("?sequence=one", HttpStatusCode.BadRequest)]
+    public async Task RemoteAuditTargetReadsAcceptOnlyTheirQueryParameters(string query, HttpStatusCode expected)
+    {
+        using LabelSigningKey key = LabelSigningKey.Generate(LabelSigningCurve.P256);
+        using HttpClient identity = new(new IdentityHandler(key.ExportPublicKeyMultibase()));
+        await using TestServerBuilder fixture = await CreateAsync(key, identity);
+        ILabelAdministrationStore team = fixture.Services.GetRequiredService<ILabelAdministrationStore>();
+        Assert.True((await team.BootstrapAsync(s_actor, "uid:0", "bootstrap", TestContext.Current.CancellationToken)).Succeeded);
+        DateTimeOffset now = await DatabaseNowAsync(fixture);
+        fixture.Clock.SetUtcNow(now);
+        using HttpRequestMessage request = new(HttpMethod.Get, "http://localhost/xrpc/dev.idunno.labeler.admin.getAuditTargets" + query);
+        request.Headers.TryAddWithoutValidation("X-Test-Remote-IP", "::1");
+        request.Headers.TryAddWithoutValidation("X-Forwarded-For", "198.51.100.10");
+        request.Headers.TryAddWithoutValidation("X-Forwarded-Proto", "https");
+        request.Headers.Authorization = new AuthenticationHeaderValue(
+            "Bearer", Token(key, now, method: "dev.idunno.labeler.admin.getAuditTargets"));
+
+        using HttpResponseMessage response = await fixture.Client.SendAsync(request, TestContext.Current.CancellationToken);
+        Assert.Equal(expected, response.StatusCode);
+        if (expected == HttpStatusCode.OK)
+        {
+            using JsonDocument body = JsonDocument.Parse(await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+            Assert.Equal(0, body.RootElement.GetProperty("auditTargets").GetArrayLength());
+        }
+    }
+
+    [Theory]
     [InlineData("issueLabel", "valid", HttpStatusCode.OK, null)]
     [InlineData("enroll", "valid", HttpStatusCode.OK, null)]
     [InlineData("changeTeam", "valid", HttpStatusCode.OK, null)]
@@ -1481,6 +1512,87 @@ public partial class AdministrationTests
             administrator, cancellationToken: TestContext.Current.CancellationToken)).Result!;
         Assert.Contains(audit, receipt => !receipt.Succeeded && receipt.LocalIdentity == "uid:42");
         Assert.DoesNotContain(audit, receipt => receipt.Reason == "Malformed local administrative invocation.");
+    }
+
+    [Fact]
+    public async Task AuditReportsLabelTargetsAndWhetherIssuanceCreatedALabel()
+    {
+        CancellationToken token = TestContext.Current.CancellationToken;
+        using LabelSigningKey key = LabelSigningKey.Generate(LabelSigningCurve.P256);
+        using HttpClient identity = new(new IdentityHandler(key.ExportPublicKeyMultibase()));
+        string endpoint = LocalEndpoint();
+        await using TestServerBuilder fixture = await CreateAsync(key, identity, endpoint);
+        Assert.True((await fixture.Services.BootstrapLocalAdministratorAsync(s_actor, "bootstrap", token)).Succeeded);
+        long? created = null;
+        foreach (string operation in new[] { "created", "matched" })
+        {
+            using JsonDocument issued = JsonDocument.Parse(await LabelerLocalAdministration.SendLocalCommandAsync(
+                endpoint, $$"""{"method":"issueLabel","operationId":"{{operation}}","target":"did:plc:subject","value":"spam","reason":"Audit target."}""",
+                token));
+            Assert.True(issued.RootElement.GetProperty("succeeded").GetBoolean());
+            created ??= issued.RootElement.GetProperty("sequence").GetInt64();
+        }
+
+        Dictionary<string, JsonElement> decisions = [];
+        long after = 0;
+        while (true)
+        {
+            using JsonDocument page = JsonDocument.Parse(await LabelerLocalAdministration.SendLocalCommandAsync(
+                endpoint, $$"""{"method":"getAudit","afterSequence":{{after}},"limit":16}""", token));
+            JsonElement entries = page.RootElement.GetProperty("audit");
+            if (entries.GetArrayLength() == 0)
+            {
+                break;
+            }
+
+            foreach (JsonElement entry in entries.EnumerateArray())
+            {
+                if (entry.GetProperty("action").GetString() == "Issue")
+                {
+                    decisions[entry.GetProperty("operationId").GetString()!] = entry.Clone();
+                }
+
+                after = entry.GetProperty("sequence").GetInt64();
+            }
+        }
+
+        JsonElement first = decisions["created"];
+        JsonElement second = decisions["matched"];
+        Assert.Equal(("did:plc:subject", "spam", true, created), (
+            first.GetProperty("target").GetString(),
+            first.GetProperty("labelValue").GetString(),
+            first.GetProperty("changed").GetBoolean(),
+            (long?)first.GetProperty("labelSequence").GetInt64()));
+        Assert.Equal((false, created), (second.GetProperty("changed").GetBoolean(), (long?)second.GetProperty("labelSequence").GetInt64()));
+        Assert.False(second.TryGetProperty("targetCid", out _));
+        Assert.False(second.TryGetProperty("targetRequested", out _));
+        Assert.False(second.TryGetProperty("targetCount", out _));
+
+        long matchedSequence = second.GetProperty("sequence").GetInt64();
+        using JsonDocument targets = JsonDocument.Parse(await LabelerLocalAdministration.SendLocalCommandAsync(
+            endpoint, $$"""{"method":"getAuditTargets","auditSequence":{{matchedSequence}}}""", token));
+        Assert.True(targets.RootElement.GetProperty("succeeded").GetBoolean());
+        JsonElement target = Assert.Single(targets.RootElement.GetProperty("auditTargets").EnumerateArray());
+        Assert.Equal((1, "did:plc:subject", "did:plc:subject", "spam", created, false, false), (
+            target.GetProperty("ordinal").GetInt32(),
+            target.GetProperty("target").GetString(),
+            target.GetProperty("repository").GetString(),
+            target.GetProperty("value").GetString(),
+            (long?)target.GetProperty("labelSequence").GetInt64(),
+            target.GetProperty("changed").GetBoolean(),
+            target.GetProperty("requested").GetBoolean()));
+
+        foreach ((string command, string error) in new[]
+        {
+            ("""{"method":"getAuditTargets"}""", "InvalidRequest"),
+            ($$"""{"method":"getAuditTargets","auditSequence":{{matchedSequence}},"limit":251}""", "InvalidRequest"),
+            ($$"""{"method":"getAuditTargets","auditSequence":{{matchedSequence}},"afterOrdinal":-1}""", "InvalidRequest"),
+            ("""{"method":"getAuditTargets","auditSequence":999999}""", "OperationNotFound")
+        })
+        {
+            using JsonDocument rejected = JsonDocument.Parse(await LabelerLocalAdministration.SendLocalCommandAsync(endpoint, command, token));
+            Assert.Equal(error, rejected.RootElement.GetProperty("error").GetString());
+        }
     }
 
     [Fact]

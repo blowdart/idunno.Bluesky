@@ -115,13 +115,35 @@ The Data Protection application name is stable and bound to the configured publi
 origin, so signed-in sessions survive container replacement at that origin.
 Changing the origin intentionally changes the protection boundary.
 
-Identity and OAuth state payloads are protected with Data Protection. The database
-key ring is not separately encrypted by default: database access and backups must
-be restricted as secrets, because access to both keys and payloads permits
-decryption. Back up these tables together with the labeler database; do not delete
-old keys or revocation records. Existing sessions lost by the earlier ephemeral
-configuration require one new sign-in. PostgreSQL and MySQL use their respective existing
-OAuth stores; refresh locks and single-use correlation state remain database-coordinated.
+Identity and OAuth state payloads and the persisted Data Protection key ring are
+protected with Data Protection. When the Xenon UI is enabled, configure
+`Labeler:DataProtection:Certificate` as a base64-encoded PKCS#12 bundle containing
+a dedicated RSA certificate and private key. Configure its optional password with
+`Labeler:DataProtection:CertificatePassword`. Supply both through a protected
+runtime secret provider; never put the certificate, private key or password in the
+image, database or source control. This certificate must be distinct from the
+database TLS CA and label-signing keys. The host fails startup if the certificate
+is missing, malformed, lacks its private key or is not RSA.
+
+For certificate rotation, first deploy the new certificate everywhere as
+`Labeler:DataProtection:PreviousCertificates:0` while leaving the old certificate
+current. Then deploy the new certificate as current and retain the old certificate
+as a previous certificate for decryption. Keep each previous private key available
+while its encrypted Data Protection keys remain in the database. PostgreSQL and
+MySQL use the same certificate configuration and cleanup behavior.
+
+At startup the host transactionally deletes any unencrypted Data Protection keys
+it finds, and removes persisted identities, login state and refresh locks that
+depend on the old key ring. All website users must sign in again; existing sign-ins
+are intentionally not preserved. Encrypted keys and revocation records are
+retained. Provider implementations expose
+`ILabelerHostAuthenticationPersistence.DeleteUnencryptedKeysAsync` for this
+cleanup. The host rejects attempts to write an unencrypted key.
+
+This cleanup does not erase older database backups, PostgreSQL WAL, MySQL binlogs,
+or other copies containing plaintext keys and the identity/OAuth state they
+protected. Protect or expire those copies under the incident-response policy and
+revoke affected Bluesky OAuth grants when the old data may have been exposed.
 
 Set the following configuration values through environment variables, a protected secret
 provider, or a host-owned configuration file:
@@ -132,6 +154,9 @@ provider, or a host-owned configuration file:
 | `Labeler:PublicEndpoint` | The externally published HTTPS origin; never inferred from `Host` |
 | `Labeler:DatabaseProvider` | Optional compatibility check: must match the chosen variant (`postgresql` or `mysql`); it cannot change providers |
 | `Labeler:ConnectionString` | Dedicated external PostgreSQL or MySQL database, matching the executable/image |
+| `Labeler:DataProtection:Certificate` | Required when Xenon is enabled: base64-encoded PKCS#12 bundle with a dedicated RSA private key |
+| `Labeler:DataProtection:CertificatePassword` | Optional password for the PKCS#12 bundle; use the same secret for current and previous certificates |
+| `Labeler:DataProtection:PreviousCertificates:<index>` | Optional base64-encoded PKCS#12 certificates used only to decrypt keys during certificate rotation |
 | `Labeler:SigningKeyProvider` | `environment` (default) or explicit opt-in `pem`; configure only the selected provider |
 | `Labeler:SigningKeyDirectory` | PEM provider: read-only directory containing one `<key-id>.pem` per preinstalled key; defaults to `/run/labeler-keys` |
 | `Labeler:ActiveKeyPath` | PEM provider: writable persistent file containing the active key ID; defaults to `/data/active-key` |
@@ -155,6 +180,7 @@ provider, or a host-owned configuration file:
 | `Labeler:TrustedProxies` | Optional array of exact proxy IP addresses trusted to forward client IP and HTTPS scheme |
 | `Labeler:TrustedNetworks` | Optional array of IPv4 or IPv6 CIDR networks trusted to forward client IP and HTTPS scheme |
 | `Labeler:ForwardLimit` | Positive maximum forwarding hops; defaults to `1` when trusted proxies or networks are configured |
+| `Labeler:RequireForwardedHeaderSymmetry` | Requires equal `X-Forwarded-For` and `X-Forwarded-Proto` value counts; defaults to `true`. Set to `false` only for a trusted proxy that emits asymmetric headers. Disabling it without trusted proxies or networks fails startup |
 
 The host also configures a protected local endpoint. Its default is the Windows named pipe
 `idunno-labeler-admin` or the Linux Unix socket `/run/labeler/admin.sock`. The socket and
@@ -215,6 +241,32 @@ are processed when both trusted-proxy settings are empty; arbitrary client addre
 Without a TLS-terminating proxy, configure Kestrel HTTPS directly. Do not enable the
 ASP.NET Core environment shortcut that trusts all forwarded headers.
 
+The standalone host requires equal forwarded-value counts by default. ASP.NET Core performs this
+symmetry check before applying `ForwardLimit`, so reducing the limit does not resolve a mismatch.
+If a trusted proxy emits different counts, set `Labeler:RequireForwardedHeaderSymmetry` to `false`
+only after verifying and restricting the immediate peer. The setting defaults to `true`, disabling
+it without `TrustedProxies` or `TrustedNetworks` fails startup, and the host logs a warning when it
+is disabled. With symmetry disabled, a trusted proxy can supply independently shaped headers; the
+trust boundary remains the configured peer/network and the forwarding limit.
+
+For DigitalOcean App Platform deployments where the observed immediate peer is in
+`100.127.0.0/16`, use the actual trusted network and start with `ForwardLimit=1`:
+
+```text
+Labeler__TrustedNetworks__0=100.127.0.0/16
+Labeler__ForwardLimit=1
+Labeler__RequireForwardedHeaderSymmetry=false
+```
+
+With Cloudflare in front of App Platform, this applies the HTTPS scheme and leaves the remote
+address at the Cloudflare edge. Admission limits and audit records are consequently coarse: clients
+sharing an edge address can share limits. Prefer this over treating every request as one of the
+small number of App Platform ingress addresses. If the real client address is required, setting
+`ForwardLimit=2` also requires trusting Cloudflare's published address ranges. Those ranges are
+shared across Cloudflare customers (including Workers), are not a fully trusted client identity,
+and change over time; they must be maintained. Restrict direct access to the host to the configured
+trusted network in either setup.
+
 To verify the proxy configuration, sign in to Xenon as a team member and browse directly to
 `/Xenon/ForwardedHeaders`; the page is not linked from the menu. It compares the scheme,
 remote IP and selected proxy headers received by the host before forwarding with their
@@ -223,6 +275,11 @@ headers are `X-Forwarded-For`, `X-Forwarded-Proto`,
 `X-Original-For`, `X-Original-Proto`, `CF-Connecting-IP`, `X-Azure-ClientIP`,
 `X-Azure-SocketIP`, `X-Azure-Ref`, `X-Azure-RequestChain` and `X-Azure-FDID`.
 Capture occurs only for GET requests to this page and lasts for that request.
+When the received `X-Forwarded-For` and `X-Forwarded-Proto` value counts differ, the page displays
+their counts and points to `Labeler:RequireForwardedHeaderSymmetry`. The
+`Parameter count mismatch between X-Forwarded-For and X-Forwarded-Proto` middleware log indicates
+that forwarding was skipped because of this symmetry check; compare the received values with the
+trusted proxy chain before disabling it.
 
 Headers beginning with `CF-` are Cloudflare-specific. `CF-Connecting-IP` is shown for
 diagnostics only and does not configure forwarding.

@@ -29,6 +29,11 @@ namespace idunno.Bluesky.Labeler.Host;
 /// <summary>Configures the canonical labeler application and its isolated readiness probe.</summary>
 internal static partial class Program
 {
+    [LoggerMessage(
+        Level = LogLevel.Warning,
+        Message = "Deleted {Count} unencrypted Data Protection keys and invalidated persisted website sign-ins. Users must sign in again.")]
+    private static partial void LogUnencryptedDataProtectionKeysRemoved(ILogger logger, int count);
+
     /// <summary>Runs either the standalone labeler host or an isolated readiness probe.</summary>
     internal static Task<int> Main(string[] args) => RunAsync(args, configureStorage: null);
 
@@ -133,6 +138,13 @@ internal static partial class Program
         {
             throw new InvalidOperationException("Enable LabelerModeration before enabling the Xenon web UI.");
         }
+        if (uiEnabled)
+        {
+            DataProtectionCertificateSet.Configure(
+                builder.Services,
+                builder.Configuration,
+                "Labeler:DataProtection");
+        }
         builder.Services.AddSingleton(new CanonicalLabelerSettings(
             Issuer: issuer,
             PublicEndpoint: publicEndpoint,
@@ -215,8 +227,14 @@ internal static partial class Program
             {
                 if (uiEnabled)
                 {
-                    await app.Services.GetRequiredService<ILabelerHostAuthenticationPersistence>()
-                        .InitializeAsync(token).ConfigureAwait(false);
+                    ILabelerHostAuthenticationPersistence persistence =
+                        app.Services.GetRequiredService<ILabelerHostAuthenticationPersistence>();
+                    await persistence.InitializeAsync(token).ConfigureAwait(false);
+                    int removedKeys = await persistence.DeleteUnencryptedKeysAsync(token).ConfigureAwait(false);
+                    if (removedKeys > 0)
+                    {
+                        LogUnencryptedDataProtectionKeysRemoved(app.Logger, removedKeys);
+                    }
                 }
                 if (keyRing is null)
                 {
@@ -313,7 +331,7 @@ internal static partial class Program
     internal static void MapRootRoute(WebApplication app)
     {
         Assembly assembly = typeof(LabelerUIExtensions).Assembly;
-        string version = assembly.GetName().Version?.ToString(3) ?? "Unknown";
+        string version = LabelerBuildInfo.GetVersionStamp(assembly) ?? "Unknown";
         string commit = LabelerBuildInfo.GetBuildStamp(assembly) ?? "Unknown";
         app.MapGet("/", () => Results.Text($"🏷️ V{version} Commit {commit}", contentType: "text/plain; charset=utf-8", contentEncoding: Encoding.UTF8));
         app.MapGet("/robots.txt", () => Results.Text("User-agent: *\nDisallow: /\n", contentType: "text/plain; charset=utf-8"))
@@ -474,7 +492,7 @@ internal static partial class Program
         string encodedAudience = Uri.EscapeDataString(audience.ToString());
         string[] methods =
         [
-            "getTeam", "getAudit", "changeTeam", "enroll", "issueLabel", "negateLabel",
+            "getTeam", "getAudit", "getAuditTargets", "changeTeam", "enroll", "issueLabel", "negateLabel",
             "getOperation", "getPublicationState", "getMaintenanceState", "authorizeMaintenance",
             "beginRetirement", "advanceRetirement", "beginGracePeriod", "completeRetirement",
             "getRetirementState", "prepareRetirement", "pauseRetirement", "resumeRetirement",
@@ -547,6 +565,21 @@ internal static partial class Program
     {
         string[] proxies = app.Configuration.GetSection("Labeler:TrustedProxies").Get<string[]>() ?? [];
         string[] networks = app.Configuration.GetSection("Labeler:TrustedNetworks").Get<string[]>() ?? [];
+
+        string? requireHeaderSymmetryValue = app.Configuration["Labeler:RequireForwardedHeaderSymmetry"];
+        bool requireHeaderSymmetry = true;
+        if (requireHeaderSymmetryValue is not null &&
+            !bool.TryParse(requireHeaderSymmetryValue, out requireHeaderSymmetry))
+        {
+            throw new InvalidOperationException("Labeler:RequireForwardedHeaderSymmetry must be 'true' or 'false'.");
+        }
+
+        if (!requireHeaderSymmetry && proxies.Length == 0 && networks.Length == 0)
+        {
+            throw new InvalidOperationException(
+                "Labeler:RequireForwardedHeaderSymmetry cannot be false unless trusted proxies or networks are configured.");
+        }
+
         if (proxies.Length == 0 && networks.Length == 0)
         {
             return;
@@ -562,7 +595,7 @@ internal static partial class Program
         {
             ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto,
             ForwardLimit = forwardLimit,
-            RequireHeaderSymmetry = true
+            RequireHeaderSymmetry = requireHeaderSymmetry
         };
         options.KnownProxies.Clear();
         options.KnownIPNetworks.Clear();
@@ -581,8 +614,18 @@ internal static partial class Program
             options.KnownIPNetworks.Add(System.Net.IPNetwork.Parse(network));
         }
 
+        if (!requireHeaderSymmetry)
+        {
+            LogForwardedHeaderSymmetryDisabled(app.Logger);
+        }
+
         app.UseForwardedHeaders(options);
     }
+
+    [LoggerMessage(
+        Level = LogLevel.Warning,
+        Message = "Forwarded-header symmetry is disabled. Forwarded headers are accepted only from configured trusted proxies or networks.")]
+    private static partial void LogForwardedHeaderSymmetryDisabled(ILogger logger);
 }
 
 /// <summary>Preserves the registered identity, signing role and feature flags across initialization and mapping.</summary>

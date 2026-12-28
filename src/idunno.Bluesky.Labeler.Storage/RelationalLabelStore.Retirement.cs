@@ -195,16 +195,21 @@ internal abstract partial class RelationalLabelStore : ILabelRetirementStore
         action is "beginRetirement" or "purgeRetiredData" or "requestKeyRemoval" or "attestKeyRemoval" or "completeRetirement" or "confirmRetirementHostStopped";
 
     /// <summary>Records retirement administrative outcomes in the same transaction as their mutations.</summary>
+    /// <remarks><para>Supplied nonempty <paramref name="targets"/> are always recorded as a batch, including a batch of one. Every
+    /// other event, including a batch that recorded no labels, records the labeler account <paramref name="issuer"/> as its single
+    /// target, because retirement concerns the labeler.</para></remarks>
     private Task<LabelAdministrationReceipt> AuditRetirementAsync(
         DbConnection connection,
         DbTransaction transaction,
         AdministrationState team,
         LabelAdministrationCaller caller,
+        string issuer,
         string operationId,
         string action,
         string reason,
         bool succeeded,
-        CancellationToken token) =>
+        CancellationToken token,
+        IReadOnlyList<LabelAuditTarget>? targets = null) =>
         AuditAdministrationAsync(
             connection: connection,
             transaction: transaction,
@@ -215,7 +220,9 @@ internal abstract partial class RelationalLabelStore : ILabelRetirementStore
             action: action,
             reason: reason,
             succeeded: succeeded,
-            token: token);
+            token: token,
+            targets: targets is { Count: > 0 } ? targets : [LabelAuditTarget.Account(issuer)],
+            batch: targets is { Count: > 0 });
 
     /// <summary>Inspects progress and optionally issues a bounded, action-specific confirmation challenge.</summary>
     Task<LabelServiceResult<LabelRetirementView>> ILabelRetirementStore.InspectRetirementAsync(
@@ -245,6 +252,7 @@ internal abstract partial class RelationalLabelStore : ILabelRetirementStore
                 transaction: transaction,
                 team: team,
                 caller: caller,
+                issuer: state.Issuer,
                 operationId: preview?.OperationId ?? string.Empty,
                 action: "retirement-inspection",
                 reason: preview?.Reason ?? "Inspect retirement progress.",
@@ -392,7 +400,7 @@ internal abstract partial class RelationalLabelStore : ILabelRetirementStore
                 token: cancellationToken).ConfigureAwait(false))
             {
                 await AuditRetirementAsync(
-                    connection: connection, transaction: transaction, team: team, caller: caller,
+                    connection: connection, transaction: transaction, team: team, caller: caller, issuer: state.Issuer,
                     operationId: command.OperationId, action: command.Action, reason: command.Reason,
                     succeeded: false, token: cancellationToken).ConfigureAwait(false);
                 return AdminFailure<LabelRetirementRecovery>("You no longer have permission to manage retirement.");
@@ -428,7 +436,7 @@ internal abstract partial class RelationalLabelStore : ILabelRetirementStore
                 token: cancellationToken).ConfigureAwait(false))
             {
                 await AuditRetirementAsync(
-                    connection: connection, transaction: transaction, team: team, caller: caller,
+                    connection: connection, transaction: transaction, team: team, caller: caller, issuer: state.Issuer,
                     operationId: command.OperationId, action: command.Action, reason: command.Reason,
                     succeeded: false, token: cancellationToken).ConfigureAwait(false);
                 return AdminFailure<LabelRetirementView>("You no longer have permission to manage retirement.");
@@ -487,7 +495,7 @@ internal abstract partial class RelationalLabelStore : ILabelRetirementStore
             if (blocker is not null)
             {
                 await AuditRetirementAsync(
-                    connection: connection, transaction: transaction, team: team, caller: caller,
+                    connection: connection, transaction: transaction, team: team, caller: caller, issuer: state.Issuer,
                     operationId: command.OperationId, action: command.Action, reason: command.Reason,
                     succeeded: false, token: cancellationToken).ConfigureAwait(false);
                 return CaseFailure<LabelRetirementView>(LabelServiceErrorCode.StaleDecision, blocker);
@@ -497,7 +505,7 @@ internal abstract partial class RelationalLabelStore : ILabelRetirementStore
                 await StateAsync(connection, transaction, cancellationToken).ConfigureAwait(false),
                 await ReadRetirementDataAsync(connection, transaction, cancellationToken).ConfigureAwait(false));
             await AuditRetirementAsync(
-                connection: connection, transaction: transaction, team: team, caller: caller,
+                connection: connection, transaction: transaction, team: team, caller: caller, issuer: state.Issuer,
                 operationId: command.OperationId, action: command.Action, reason: command.Reason,
                 succeeded: true, token: cancellationToken).ConfigureAwait(false);
             await ExecuteAsync(

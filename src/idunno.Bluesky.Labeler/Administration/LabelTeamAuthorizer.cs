@@ -27,10 +27,29 @@ public sealed class LabelTeamAuthorizer(ILabelAdministrationStore store, LabelAd
                 message: "The supplied actor or issuer differs from the authenticated invocation.")));
         }
 
+        LabelAdministrationPermission permission = request.Action is LabelAuthorizationAction.Issue or LabelAuthorizationAction.Negate
+            ? LabelAdministrationPermission.Moderate : LabelAdministrationPermission.Inspect;
+        if (_store is ILabelAuditTargetStore targets &&
+            request.Action is LabelAuthorizationAction.Issue or LabelAuthorizationAction.Negate)
+        {
+            LabelTarget? target = request.ResolvedTarget ?? request.RequestedTarget;
+            return targets.AuthorizeAsync(
+                caller: _caller,
+                permission: permission,
+                reason: request.Context.Reason,
+                target: target is null ? null : LabelAuditTarget.From(
+                    target: target,
+                    value: request.Value,
+                    labelSequence: null,
+                    changed: false,
+                    requested: request.ResolvedTarget is null),
+                operationId: request.OperationId,
+                cancellationToken: cancellationToken);
+        }
+
         return _store.AuthorizeAsync(
             caller: _caller,
-            permission: request.Action is LabelAuthorizationAction.Issue or LabelAuthorizationAction.Negate
-                ? LabelAdministrationPermission.Moderate : LabelAdministrationPermission.Inspect,
+            permission: permission,
             reason: request.Context.Reason,
             cancellationToken: cancellationToken);
     }

@@ -1,1 +1,5 @@
 #nullable enable
+idunno.Bluesky.Labeler.Agent.Errors.TargetAccountDeleted
+idunno.Bluesky.Labeler.Agent.Errors.TargetAccountDeleted.TargetAccountDeleted(idunno.AtProto.AtErrorDetail! errorDetail) -> void
+idunno.Bluesky.Labeler.Agent.Errors.TargetAccountUnavailable
+idunno.Bluesky.Labeler.Agent.Errors.TargetAccountUnavailable.TargetAccountUnavailable(idunno.AtProto.AtErrorDetail! errorDetail) -> void

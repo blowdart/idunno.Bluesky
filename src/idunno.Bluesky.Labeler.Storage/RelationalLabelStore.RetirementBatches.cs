@@ -89,6 +89,7 @@ internal abstract partial class RelationalLabelStore
             transaction: transaction,
             team: await ReadAdministrationAsync(connection, transaction, token).ConfigureAwait(false),
             caller: RetirementCaller(state, data),
+            issuer: state.Issuer,
             operationId: data.OperationId,
             action: "retirement-paused",
             reason: error,
@@ -486,11 +487,13 @@ internal abstract partial class RelationalLabelStore
                 transaction: transaction,
                 team: await ReadAdministrationAsync(connection, transaction, cancellationToken).ConfigureAwait(false),
                 caller: RetirementCaller(state, data),
+                issuer: state.Issuer,
                 operationId: data.OperationId,
                 action: scanning ? "retirement-scan" : "retirement-batch",
                 reason: data.Reason,
                 succeeded: true,
-                token: cancellationToken).ConfigureAwait(false);
+                token: cancellationToken,
+                targets: BatchAuditTargets(state, signed)).ConfigureAwait(false);
             return LabelServiceResult<LabelRetirementView>.Success(RetirementView(nextState, next));
         }, cancellationToken);
     }
@@ -567,6 +570,7 @@ internal abstract partial class RelationalLabelStore
                     transaction: transaction,
                     team: await ReadAdministrationAsync(connection, transaction, cancellationToken).ConfigureAwait(false),
                     caller: RetirementCaller(state, data),
+                    issuer: state.Issuer,
                     operationId: data.OperationId,
                     action: "retirement-purge-batch",
                     reason: data.Reason,

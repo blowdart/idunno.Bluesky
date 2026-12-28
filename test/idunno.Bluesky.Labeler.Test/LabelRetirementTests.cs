@@ -252,6 +252,9 @@ public abstract class LabelRetirementTests : LabelRetirementTestBase
         LabelRetirementView paused = Success(await restarted.InspectRetirementAsync(caller, null, token));
         Assert.False(paused.Running);
         Assert.StartsWith("StorageUnavailable:", paused.PauseReason);
+        LabelTablePage pauses = Success(await ((ILabelTableStore)fixture.NewStore()).ReadTableAsync(
+            caller, new(LabelTableKind.Audit, AuditTarget: StoreFixture.s_issuer.Value), token));
+        Assert.Contains(pauses.Audit!, entry => entry.Action == "retirement-paused" && !entry.Succeeded);
         Assert.Null(Success(await restarted.ReadRetirementBatchAsync(token)).OperationId);
         Success(await restarted.ExecuteRetirementAsync(caller, new("resumeRetirement", "resume", "Recover explicitly."), token));
         await restarted.PauseRetirementCheckpointAsync(checkpoint, "A stale worker must not override recovery.", token);
@@ -518,6 +521,34 @@ public abstract class LabelRetirementTests : LabelRetirementTestBase
             limit: 250,
             cancellationToken: token);
         Assert.Equal(bulk, distribution.Labels.Count);
+        ILabelAdministrationStore administration = (ILabelAdministrationStore)fixture.NewStore();
+        List<LabelAdministrationReceipt> retirementEvents = [];
+        long auditCursor = 0;
+        while (Success(await administration.GetAdministrationAuditAsync(caller, auditCursor, cancellationToken: token)) is { Count: > 0 } auditPage)
+        {
+            retirementEvents.AddRange(auditPage.Where(entry => entry.Action is "retirement-batch" or "retirement-scan"));
+            auditCursor = auditPage[^1].Sequence;
+        }
+
+        Assert.Contains(retirementEvents, entry => entry.Action == "retirement-scan");
+        Assert.All(retirementEvents.Where(entry => entry.Action == "retirement-scan"), entry =>
+        {
+            Assert.Null(entry.TargetCount);
+            Assert.Equal(StoreFixture.s_issuer.Value, entry.Target);
+        });
+        List<LabelAuditTarget> recorded = [];
+        foreach (LabelAdministrationReceipt batchEvent in retirementEvents.Where(entry => entry.TargetCount is not null))
+        {
+            IReadOnlyList<LabelAuditTarget> rows = Success(await ((ILabelAuditTargetStore)administration).ReadAuditTargetsAsync(
+                caller, batchEvent.Sequence, 0, 250, token));
+            Assert.Equal(batchEvent.TargetCount, rows.Count);
+            Assert.Equal((batchEvent.FirstLabelSequence, batchEvent.LastLabelSequence), (rows[0].LabelSequence, rows[^1].LabelSequence));
+            recorded.AddRange(rows);
+        }
+
+        Assert.Equal(
+            distribution.Labels.Select(label => (label.Sequence, label.SignedLabel.Label.Uri.ToString(), label.SignedLabel.Label.Value)),
+            recorded.Select(row => (row.LabelSequence!.Value, row.Target, row.Value!)));
         ILabelRetirementStore completed = (ILabelRetirementStore)fixture.NewStore();
         LabelRetirementCommand retry = resume with { VerifiedSigningPublicKey = null };
         Assert.Equal(resumed, Success(await completed.RecoverRetirementAsync(caller, retry, token)).Receipt);
@@ -600,6 +631,13 @@ public abstract class LabelRetirementTests : LabelRetirementTestBase
         state = Success(await ((ILabelRetirementStore)fixture.NewStore()).InspectRetirementAsync(caller, null, token));
         Assert.Equal("Purged", state.Phase);
         Assert.NotEmpty(Success(await ((ILabelAdministrationStore)fixture.Store).GetAdministrationAuditAsync(caller, cancellationToken: token)));
+        LabelTablePage labelerEvents = Success(await ((ILabelTableStore)fixture.NewStore()).ReadTableAsync(
+            caller, new(LabelTableKind.Audit, AuditTarget: StoreFixture.s_issuer.Value), token));
+        Assert.Contains(labelerEvents.Audit!, entry => entry.Action == "retirement-purge-batch" && entry.Succeeded);
+        Assert.Contains(labelerEvents.Audit!, entry => entry.Action == "retirement-inspection");
+        LabelTablePage purgeEvents = Success(await ((ILabelTableStore)fixture.NewStore()).ReadTableAsync(
+            caller, new(LabelTableKind.Audit, AuditTarget: StoreFixture.s_issuer.Value, AuditOperation: "purge"), token));
+        Assert.Contains(purgeEvents.Audit!, entry => entry.Action == "purgeRetiredData" && entry.Succeeded);
     }
 }
 

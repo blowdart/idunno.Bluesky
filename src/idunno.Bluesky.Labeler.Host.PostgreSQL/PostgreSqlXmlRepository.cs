@@ -39,6 +39,68 @@ internal sealed class PostgreSqlXmlRepository(string connectionString) : IXmlRep
     }
 
     /// <inheritdoc/>
+    public async Task<int> DeleteUnencryptedKeysAsync(CancellationToken cancellationToken)
+    {
+        using NpgsqlConnection connection = new(connectionString);
+        await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
+        using NpgsqlTransaction transaction = await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+        List<long> ids = [];
+        using (NpgsqlCommand select = connection.CreateCommand())
+        {
+            select.Transaction = transaction;
+            select.CommandText = "SELECT id, xml FROM labeler_data_protection_keys ORDER BY id FOR UPDATE";
+            using NpgsqlDataReader reader = await select.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+            while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+            {
+                using StringReader text = new(reader.GetString(1));
+                using XmlReader xml = XmlReader.Create(text, new XmlReaderSettings
+                {
+                    DtdProcessing = DtdProcessing.Prohibit,
+                    XmlResolver = null
+                });
+                if (IsUnencryptedKey(XElement.Load(xml)))
+                {
+                    ids.Add(reader.GetInt64(0));
+                }
+            }
+        }
+
+        if (ids.Count == 0)
+        {
+            await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+            return 0;
+        }
+
+        using (NpgsqlCommand delete = connection.CreateCommand())
+        {
+            delete.Transaction = transaction;
+            delete.CommandText = "DELETE FROM labeler_data_protection_keys WHERE id = $1";
+            foreach (long id in ids)
+            {
+                delete.Parameters.Clear();
+                delete.Parameters.AddWithValue(id);
+                await delete.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+            }
+        }
+
+        using NpgsqlCommand invalidate = connection.CreateCommand();
+        invalidate.Transaction = transaction;
+        invalidate.CommandText = """DELETE FROM "idunno_bluesky_sign_in_records" """;
+        await invalidate.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        invalidate.CommandText = """DELETE FROM "idunno_bluesky_record_refresh_locks" """;
+        await invalidate.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        invalidate.CommandText = """DELETE FROM "idunno_bluesky_identities" """;
+        await invalidate.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        invalidate.CommandText = """DELETE FROM "idunno_bluesky_refresh_locks" """;
+        await invalidate.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        invalidate.CommandText = """DELETE FROM "idunno_bluesky_correlation_states" """;
+        await invalidate.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+
+        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+        return ids.Count;
+    }
+
+    /// <inheritdoc/>
     public IReadOnlyCollection<XElement> GetAllElements()
     {
         using NpgsqlConnection connection = new(connectionString);
@@ -65,6 +127,10 @@ internal sealed class PostgreSqlXmlRepository(string connectionString) : IXmlRep
     public void StoreElement(XElement element, string friendlyName)
     {
         ArgumentNullException.ThrowIfNull(element);
+        if (IsUnencryptedKey(element))
+        {
+            throw new InvalidOperationException("Data Protection keys must be encrypted before they are stored.");
+        }
         using NpgsqlConnection connection = new(connectionString);
         connection.Open();
         using NpgsqlCommand command = connection.CreateCommand();
@@ -73,4 +139,10 @@ internal sealed class PostgreSqlXmlRepository(string connectionString) : IXmlRep
         command.Parameters.AddWithValue(element.ToString(SaveOptions.DisableFormatting));
         command.ExecuteNonQuery();
     }
+
+    /// <summary>Identifies key XML that contains a plaintext master key instead of an encrypted secret.</summary>
+    private static bool IsUnencryptedKey(XElement element) =>
+        element.Name.LocalName == "key" &&
+        (element.Descendants().Any(child => child.Name.LocalName == "masterKey") ||
+         !element.Descendants().Any(child => child.Name.LocalName == "encryptedSecret"));
 }

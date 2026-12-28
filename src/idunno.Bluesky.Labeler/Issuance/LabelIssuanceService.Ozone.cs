@@ -20,6 +20,7 @@ public sealed partial class LabelIssuanceService
         LabelOzoneEventRequest request,
         CancellationToken token)
     {
+        using LabelAuditInvocation.Scope invocation = LabelAuditInvocation.Begin();
         LabelServiceResult<LabelOzoneEvent> result = await ExecuteOzoneEventOnceAsync(caller, request, token).ConfigureAwait(false);
         if (!result.Succeeded && result.Error.Code == LabelServiceErrorCode.PolicyUnavailable)
         {

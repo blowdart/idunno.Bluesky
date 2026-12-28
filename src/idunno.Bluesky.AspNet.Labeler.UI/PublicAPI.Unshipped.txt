@@ -1,1 +1,8 @@
 #nullable enable
+idunno.Bluesky.AspNet.Labeler.UI.Areas.Xenon.Pages.Audit.DetailModel
+idunno.Bluesky.AspNet.Labeler.UI.Areas.Xenon.Pages.Audit.DetailModel.After.get -> int
+idunno.Bluesky.AspNet.Labeler.UI.Areas.Xenon.Pages.Audit.DetailModel.After.set -> void
+idunno.Bluesky.AspNet.Labeler.UI.Areas.Xenon.Pages.Audit.DetailModel.DetailModel() -> void
+idunno.Bluesky.AspNet.Labeler.UI.Areas.Xenon.Pages.Audit.DetailModel.OnGetAsync() -> System.Threading.Tasks.Task!
+idunno.Bluesky.AspNet.Labeler.UI.Areas.Xenon.Pages.Audit.DetailModel.Sequence.get -> long
+idunno.Bluesky.AspNet.Labeler.UI.Areas.Xenon.Pages.Audit.DetailModel.Sequence.set -> void

@@ -23,13 +23,17 @@ namespace idunno.Bluesky.Labeler.Storage;
 /// <remarks><para>Linked into each provider assembly. SQL, client types and transaction fault hooks stay
 /// internal; application services submit typed commands rather than holding database connections.</para></remarks>
 internal abstract partial class RelationalLabelStore(ILogger logger, StoreMetrics metrics)
-    : ILabelStore, ILabelAdministrationStore, ILabelMaintenanceStore, ILabelSigningKeySelectionStore, ILabelModerationStore, ILabelPolicyStore, ILabelReportStore, ILabelAppealStore, ILabelTableStore, ILabelSearchStore, ILabelDeletedPostStore, ILabelPolicyAlertStore, ILabelOzoneStore, ILabelDecisionBatchStore
+    : ILabelStore, ILabelAdministrationStore, ILabelMaintenanceStore, ILabelSigningKeySelectionStore, ILabelModerationStore, ILabelPolicyStore, ILabelReportStore, ILabelAppealStore, ILabelTableStore, ILabelSearchStore, ILabelDeletedPostStore, ILabelPolicyAlertStore,     ILabelOzoneStore, ILabelDecisionBatchStore, ILabelAuditTargetStore
 {
-    private const int SchemaVersion = 19;
+        private const int SchemaVersion = 20;
     private const long MaximumSequence = 9_007_199_254_740_991;
     private static readonly UTF8Encoding s_strictUtf8 = new(false, true);
     /// <summary>Gets or sets the test hook for failures known to occur before commit submission.</summary>
     internal Func<DbConnection, DbTransaction, CancellationToken, Task>? BeforeCommitAsync { get; set; }
+    /// <summary>Gets or sets the test hook run before each transaction attempt opens, with the zero-based attempt number.</summary>
+    /// <remarks><para>Runs without a connection or the issuer lock, so a test can change shared state between a rolled-back
+    /// attempt and its retry.</para></remarks>
+    internal Func<int, CancellationToken, Task>? BeforeAttemptAsync { get; set; }
     /// <summary>Gets or sets the test hook for a lost acknowledgement after the database accepted a commit.</summary>
     internal Func<DbConnection, CancellationToken, Task>? AfterCommitAsync { get; set; }
     /// <summary>Gets or sets the internal test clock replacing database-time samples across this store instance.</summary>
@@ -94,7 +98,7 @@ internal abstract partial class RelationalLabelStore(ILogger logger, StoreMetric
         await ExecuteAsync(
             connection: connection,
             transaction: transaction,
-            sql: "UPDATE label_schema SET version=19 WHERE id=1",
+            sql: "UPDATE label_schema SET version=20 WHERE id=1",
             token: token).ConfigureAwait(false);
         await ExecuteAsync(
             connection: connection,
@@ -121,7 +125,7 @@ internal abstract partial class RelationalLabelStore(ILogger logger, StoreMetric
         await ExecuteAsync(
             connection: connection,
             transaction: transaction,
-            sql: "UPDATE label_schema SET version=19 WHERE id=1",
+            sql: "UPDATE label_schema SET version=20 WHERE id=1",
             token: token).ConfigureAwait(false);
     }
 
@@ -282,6 +286,11 @@ internal abstract partial class RelationalLabelStore(ILogger logger, StoreMetric
                 bool committing = false;
                 try
                 {
+                    if (BeforeAttemptAsync is { } beforeAttempt)
+                    {
+                        await beforeAttempt(attempt, token).ConfigureAwait(false);
+                    }
+
                     DbConnection connection = CreateConnection();
                     await using ConfiguredAsyncDisposable connectionDisposal = connection.ConfigureAwait(false);
                     await connection.OpenAsync(token).ConfigureAwait(false);
@@ -1105,7 +1114,13 @@ internal abstract partial class RelationalLabelStore(ILogger logger, StoreMetric
                             action: request.Kind.ToString(),
                             reason: request.Context.Reason,
                             succeeded: false,
-                            token: cancellationToken).ConfigureAwait(false);
+                            token: cancellationToken,
+                            targets: [LabelAuditTarget.From(
+                                target: decision.ResolvedTarget,
+                                value: request.Value,
+                                labelSequence: null,
+                                changed: false)],
+                            invocation: LabelAuditInvocation.Current).ConfigureAwait(false);
                         return AdminFailure<LabelOperationReceipt>("The team or credential grant is no longer valid.");
                     }
                 }
@@ -1148,7 +1163,12 @@ internal abstract partial class RelationalLabelStore(ILogger logger, StoreMetric
                             action: "policy-issuance-denied",
                             reason: request.Context.Reason,
                             succeeded: false,
-                            token: cancellationToken).ConfigureAwait(false);
+                            token: cancellationToken,
+                            targets: [LabelAuditTarget.From(
+                                target: decision.ResolvedTarget,
+                                value: request.Value,
+                                labelSequence: null,
+                                changed: false)]).ConfigureAwait(false);
                     }
 
                     return LabelServiceResult<LabelOperationReceipt>.Failure(validated.Error);

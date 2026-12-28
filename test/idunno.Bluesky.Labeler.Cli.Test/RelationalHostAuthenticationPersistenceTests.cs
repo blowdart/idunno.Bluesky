@@ -113,6 +113,7 @@ public class RelationalHostAuthenticationPersistenceTests
         {
             ILabelerHostAuthenticationPersistence persistence = first.GetRequiredService<ILabelerHostAuthenticationPersistence>();
             await persistence.InitializeAsync(token);
+            Assert.Equal(0, await persistence.DeleteUnencryptedKeysAsync(token));
             await persistence.InitializeAsync(token);
             BlueskyAuthenticationOptions options = Options(first);
             Assert.Equal(engine == "mysql" ? typeof(MySqlIdentityStore) : typeof(PostgreSqlIdentityStore), options.IdentityStore!.GetType());
@@ -143,6 +144,11 @@ public class RelationalHostAuthenticationPersistenceTests
                 properties: new AuthenticationProperties(),
                 authenticationScheme: BlueskyAuthenticationDefaults.AuthenticationScheme));
             protectedValue = first.GetRequiredService<IDataProtectionProvider>().CreateProtector("restart").Protect("retained");
+            XElement storedKey = Assert.Single(
+                first.GetRequiredService<IOptions<KeyManagementOptions>>().Value.XmlRepository!.GetAllElements(),
+                element => element.Name.LocalName == "key");
+            Assert.Contains(storedKey.Descendants(), element => element.Name.LocalName == "encryptedSecret");
+            Assert.DoesNotContain(storedKey.Descendants(), element => element.Name.LocalName == "masterKey");
             using DbConnection connection = engine == "mysql" ? new MySqlConnection(database) : new NpgsqlConnection(database);
             await connection.OpenAsync(token);
             using DbCommand command = connection.CreateCommand();
@@ -183,7 +189,9 @@ public class RelationalHostAuthenticationPersistenceTests
 
         using (ServiceProvider second = CreateServices(engine, database))
         {
-            await second.GetRequiredService<ILabelerHostAuthenticationPersistence>().InitializeAsync(token);
+            ILabelerHostAuthenticationPersistence persistence = second.GetRequiredService<ILabelerHostAuthenticationPersistence>();
+            await persistence.InitializeAsync(token);
+            Assert.Equal(0, await persistence.DeleteUnencryptedKeysAsync(token));
             BlueskyAuthenticationOptions options = Options(second);
             AuthenticationTicket ticket = Assert.IsType<AuthenticationTicket>(options.TicketDataFormat.Unprotect(cookie));
             string recordKeyValue = Assert.IsType<string>(ticket.Principal.FindFirst("urn:bluesky:aspnet:record-key")?.Value);
@@ -210,6 +218,85 @@ public class RelationalHostAuthenticationPersistenceTests
             third.GetRequiredService<IDataProtectionProvider>().CreateProtector("restart").Unprotect(protectedValue));
         Assert.Null(await Options(third).CorrelationStateCache!.TakeOAuthLoginState(correlation, token));
         Assert.Null(await Options(third).IdentityStore!.GetIdentity(recordKey, token));
+
+        await VerifyPlaintextKeyDeletionAsync(engine, database);
+    }
+
+    /// <summary>Deletes plaintext keys and dependent sign-in records while preserving encrypted keys.</summary>
+    private static async Task VerifyPlaintextKeyDeletionAsync(string engine, string database)
+    {
+        CancellationToken token = TestContext.Current.CancellationToken;
+        Guid correlation = Guid.NewGuid();
+        Guid recordKey;
+        XElement[] plaintextKeys =
+        [
+            XElement.Parse("""<key id="legacy"><descriptor><masterKey><value>plaintext-secret</value></masterKey></descriptor></key>"""),
+            XElement.Parse("""<key id="mixed"><descriptor><masterKey><value>plaintext-secret</value></masterKey><encryptedSecret>encrypted-value</encryptedSecret></descriptor></key>""")
+        ];
+        using (ServiceProvider first = CreateServices(engine, database))
+        {
+            ILabelerHostAuthenticationPersistence persistence = first.GetRequiredService<ILabelerHostAuthenticationPersistence>();
+            await persistence.InitializeAsync(token);
+            BlueskyAuthenticationOptions options = Options(first);
+            recordKey = await options.IdentityStore!.Add(
+                new ClaimsIdentity(
+                    [
+                        new Claim(AtProtoClaims.Did, "did:plc:persistence"),
+                        new Claim(AtProtoClaims.RefreshToken, "discarded-refresh-secret")
+                    ],
+                    BlueskyAuthenticationDefaults.AuthenticationScheme),
+                token);
+            await options.CorrelationStateCache!.AddOAuthLoginState(correlation, new OAuthLoginState(
+                startUrl: "https://bsky.social/oauth/authorize",
+                state: "discarded-state",
+                codeVerifier: "discarded-verifier",
+                redirectUri: "https://labeler.example/Bluesky/Callback",
+                error: string.Empty,
+                errorDescription: string.Empty,
+                expectedAuthority: "https://bsky.social",
+                expectedService: "https://bsky.social",
+                proofKey: "discarded-proof",
+                correlationId: correlation), token);
+            Assert.Throws<InvalidOperationException>(() =>
+                first.GetRequiredService<IOptions<KeyManagementOptions>>().Value.XmlRepository!
+                    .StoreElement(plaintextKeys[0], "must-not-be-persisted"));
+            using DbConnection connection = engine == "mysql" ? new MySqlConnection(database) : new NpgsqlConnection(database);
+            await connection.OpenAsync(token);
+            await using DbCommand insert = connection.CreateCommand();
+            insert.CommandText = engine == "mysql"
+                ? "INSERT INTO `labeler_data_protection_keys` (`friendly_name`, `xml`) VALUES (@name, @xml)"
+                : "INSERT INTO labeler_data_protection_keys (friendly_name, xml) VALUES (@name, @xml)";
+            DbParameter name = insert.CreateParameter();
+            name.ParameterName = "@name";
+            insert.Parameters.Add(name);
+            DbParameter xml = insert.CreateParameter();
+            xml.ParameterName = "@xml";
+            insert.Parameters.Add(xml);
+            for (int index = 0; index < plaintextKeys.Length; index++)
+            {
+                name.Value = index.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                xml.Value = plaintextKeys[index].ToString(SaveOptions.DisableFormatting);
+                await insert.ExecuteNonQueryAsync(token);
+            }
+        }
+
+        using ServiceProvider second = CreateServices(engine, database);
+        ILabelerHostAuthenticationPersistence secondPersistence = second.GetRequiredService<ILabelerHostAuthenticationPersistence>();
+        await secondPersistence.InitializeAsync(token);
+        Assert.Equal(2, await secondPersistence.DeleteUnencryptedKeysAsync(token));
+        Assert.Equal(0, await secondPersistence.DeleteUnencryptedKeysAsync(token));
+        BlueskyAuthenticationOptions secondOptions = Options(second);
+        Assert.Null(await secondOptions.IdentityStore!.GetIdentity(recordKey, token));
+        Assert.Null(await secondOptions.CorrelationStateCache!.TakeOAuthLoginState(correlation, token));
+        IReadOnlyCollection<XElement> keys =
+        [
+            .. second.GetRequiredService<IOptions<KeyManagementOptions>>()
+                .Value.XmlRepository!
+                .GetAllElements()
+                .Where(element => element.Name.LocalName == "key")
+        ];
+        Assert.NotEmpty(keys);
+        Assert.All(keys, key => Assert.Contains(key.Descendants(), element => element.Name.LocalName == "encryptedSecret"));
     }
 
     /// <summary>Creates independent host services with a stable origin and the same database.</summary>
@@ -228,6 +315,10 @@ public class RelationalHostAuthenticationPersistenceTests
         {
             builder.AddPostgreSqlCanonicalLabelerStorage();
         }
+        DataProtectionCertificateSet.Configure(
+            builder.Services,
+            DataProtectionTestCertificates.CreateConfiguration("Labeler:DataProtection"),
+            "Labeler:DataProtection");
         HostProgram.AddWebsiteAuthentication(builder.Services, endpoint);
         return builder.Services.BuildServiceProvider();
     }

@@ -56,6 +56,10 @@
           "description": "The optional record target could not be found or verified."
         },
         {
+          "name": "TargetAccountDeleted",
+          "description": "The optional target's account was deleted."
+        },
+        {
           "name": "StorageUnavailable",
           "description": "Label state could not be read because storage is unavailable."
         },

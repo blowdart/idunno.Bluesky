@@ -11,27 +11,33 @@ namespace idunno.Bluesky.AspNet.Labeler.UI;
 /// <param name="RemoteIpAddress">The connection's remote address at capture time.</param>
 /// <param name="Headers">The standard header names and values at capture time.</param>
 /// <param name="HostingHeaders">The hosting-specific header names and values at capture time.</param>
+/// <param name="ForwardedForCount">The number of received forwarded-for values.</param>
+/// <param name="ForwardedProtoCount">The number of received forwarded-proto values.</param>
 internal sealed record ForwardedHeadersSnapshot(
     string Scheme,
     string? RemoteIpAddress,
     IReadOnlyList<KeyValuePair<string, string?>> Headers,
-    IReadOnlyList<KeyValuePair<string, string?>> HostingHeaders)
+    IReadOnlyList<KeyValuePair<string, string?>> HostingHeaders,
+    int ForwardedForCount,
+    int ForwardedProtoCount)
 {
     /// <summary>Copies only the fields displayed by the forwarded-headers diagnostic page.</summary>
     /// <param name="context">The current request context.</param>
     /// <returns>The request values at capture time.</returns>
     internal static ForwardedHeadersSnapshot Capture(HttpContext context)
     {
+        KeyValuePair<string, string?>[] headers =
+        [
+            Header(context, "X-Forwarded-For"),
+            Header(context, "X-Forwarded-Proto"),
+            Header(context, "X-Original-For"),
+            Header(context, "X-Original-Proto")
+        ];
+
         return new ForwardedHeadersSnapshot(
             Scheme: context.Request.Scheme,
             RemoteIpAddress: context.Connection.RemoteIpAddress?.ToString(),
-            Headers:
-            [
-                Header(context, "X-Forwarded-For"),
-                Header(context, "X-Forwarded-Proto"),
-                Header(context, "X-Original-For"),
-                Header(context, "X-Original-Proto")
-            ],
+            Headers: headers,
             HostingHeaders:
             [
                 Header(context, "CF-Connecting-IP"),
@@ -40,7 +46,9 @@ internal sealed record ForwardedHeadersSnapshot(
                 Header(context, "X-Azure-Ref"),
                 Header(context, "X-Azure-RequestChain"),
                 Header(context, "X-Azure-FDID")
-            ]);
+            ],
+            ForwardedForCount: CountValues(headers[0].Value),
+            ForwardedProtoCount: CountValues(headers[1].Value));
     }
 
     /// <summary>Reads one header without conflating an absent header with an empty value.</summary>
@@ -52,5 +60,15 @@ internal sealed record ForwardedHeadersSnapshot(
         return new KeyValuePair<string, string?>(
             name,
             context.Request.Headers.TryGetValue(name, out StringValues values) ? values.ToString() : null);
+    }
+
+    /// <summary>Counts non-empty comma-separated values in a captured forwarding header.</summary>
+    /// <param name="value">The captured header value.</param>
+    /// <returns>The number of values in the header.</returns>
+    private static int CountValues(string? value)
+    {
+        return string.IsNullOrWhiteSpace(value)
+            ? 0
+            : value.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).Length;
     }
 }

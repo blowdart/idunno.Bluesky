@@ -219,14 +219,14 @@ public sealed class PostgreSqlDatabaseProvider(
         return result is DateTime readyAt ? new DateTimeOffset(readyAt) : null;
     }
 
-    /// <summary>Releases this provider's lease without releasing another owner's lease.</summary>
+    /// <summary>Removes this provider's lease without releasing another owner's lease.</summary>
     /// <param name="cancellationToken">The cancellation token.</param>
     public async Task ReleaseAsync(CancellationToken cancellationToken)
     {
         NpgsqlConnection connection = await source.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         await using ConfiguredAsyncDisposable connectionDisposal = connection.ConfigureAwait(false);
         NpgsqlCommand command = new(
-            "UPDATE bot_ownership SET lease_until = now() WHERE owner = @owner",
+            "DELETE FROM bot_ownership WHERE owner = @owner",
             connection);
         await using ConfiguredAsyncDisposable commandDisposal = command.ConfigureAwait(false);
         command.Parameters.AddWithValue("owner", Owner);

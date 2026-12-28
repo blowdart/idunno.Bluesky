@@ -99,6 +99,15 @@ internal abstract partial class RelationalLabelStore
     }
 
     /// <summary>Allocates an immutable administrative audit event under the issuer lock.</summary>
+    /// <remarks><para>Targets are written to <c>label_audit_targets</c> in the same transaction, in the supplied order.
+    /// A single non-batch target is also summarized in the event payload; a batch is summarized by its count and
+    /// appended sequence range. Rows are never updated, so they record what was known when the event occurred.</para>
+    /// <para>Set <paramref name="recordOutcome"/> to <see langword="false"/> when a single target only identifies what an event
+    /// concerned, such as a permission check that precedes the decision, so its label value is not reported as unchanged.</para>
+    /// <para>Set <paramref name="view"/> for a successful read of sensitive moderation data. It is indexed in
+    /// <c>label_audit_views</c> so routine views can be hidden from the audit history without scanning payloads.</para>
+    /// <para>Pass the caller's <paramref name="invocation"/> for permission checks and label decisions, so audit views can attribute
+    /// each check to the decision recorded by the same request even when requests share a tracking ID.</para></remarks>
     private async Task<LabelAdministrationReceipt> AuditAdministrationAsync(
         DbConnection connection,
         DbTransaction transaction,
@@ -110,15 +119,44 @@ internal abstract partial class RelationalLabelStore
         string reason,
         bool succeeded,
         CancellationToken token,
-        string? changeDescription = null)
+        string? changeDescription = null,
+        IReadOnlyList<LabelAuditTarget>? targets = null,
+        bool batch = false,
+        bool recordOutcome = true,
+        string? policyVersion = null,
+        bool view = false,
+        string? invocation = null)
     {
         administration.Sequence = checked(administration.Sequence + 1);
+        if (!batch && targets is { Count: > 1 })
+        {
+            throw new ArgumentException("Only batch audit events can record more than one target.", nameof(targets));
+        }
+
+        if (view && !succeeded)
+        {
+            throw new ArgumentException("Only successful reads are recorded as views.", nameof(view));
+        }
+
+        LabelAuditTarget? single = !batch && targets is { Count: 1 } ? targets[0] : null;
+        bool summarizeBatch = batch && targets is { Count: > 0 };
         AdministrationAudit audit = new(administration.Sequence, operationId, actor?.Value, localIdentity, action, reason, succeeded)
         {
             CreatedAt = DateTimeOffset.FromUnixTimeMilliseconds(
                 await DatabaseTimeAsync(connection, transaction, token).ConfigureAwait(false)),
             ChangeDescription = succeeded ? changeDescription : null,
-            DenialRetentionSequence = action == "audit-export-started" ? administration.DenialRetentionSequence : 0
+            DenialRetentionSequence = action == "audit-export-started" ? administration.DenialRetentionSequence : 0,
+            Target = single?.Target,
+            TargetCid = single?.Cid,
+            TargetRequested = single?.Requested ?? false,
+            LabelValue = single?.Value,
+            Changed = succeeded && recordOutcome && single?.Value is not null ? single.Changed : null,
+            LabelSequence = succeeded && recordOutcome ? single?.LabelSequence : null,
+            PolicyVersion = policyVersion,
+            Invocation = invocation,
+            TargetCount = summarizeBatch ? targets!.Count : null,
+            FirstLabelSequence = summarizeBatch ? targets!.Min(target => target.LabelSequence) : null,
+            LastLabelSequence = summarizeBatch ? targets!.Max(target => target.LabelSequence) : null
         };
         await ExecuteAsync(
             connection: connection,
@@ -132,6 +170,39 @@ internal abstract partial class RelationalLabelStore
             transaction: transaction,
             sequence: audit.Sequence,
             token: token).ConfigureAwait(false);
+        if (targets is not null)
+        {
+            for (int index = 0; index < targets.Count; index++)
+            {
+                LabelAuditTarget target = targets[index];
+                await ExecuteAsync(
+                    connection: connection,
+                    transaction: transaction,
+                    sql: "INSERT INTO label_audit_targets(audit_seq,ordinal,target,target_hash,repository,repository_hash,cid,label_value,label_seq,changed,requested) " +
+                        "VALUES(@seq,@ordinal,@target,@targetHash,@repository,@repositoryHash,@cid,@value,@labelSeq,@changed,@requested)",
+                    token: token,
+                    ("@seq", audit.Sequence),
+                    ("@ordinal", index + 1),
+                    ("@target", target.Target),
+                    ("@targetHash", AuditTargetHash(target.Target)),
+                    ("@repository", target.Repository),
+                    ("@repositoryHash", AuditTargetHash(target.Repository)),
+                    ("@cid", target.Cid),
+                    ("@value", target.Value),
+                    ("@labelSeq", target.LabelSequence),
+                    ("@changed", target.Changed ? 1 : 0),
+                    ("@requested", target.Requested ? 1 : 0)).ConfigureAwait(false);
+            }
+        }
+        if (view)
+        {
+            await ExecuteAsync(
+                connection: connection,
+                transaction: transaction,
+                sql: "INSERT INTO label_audit_views(seq) VALUES(@seq)",
+                token: token,
+                ("@seq", audit.Sequence)).ConfigureAwait(false);
+        }
         if (!succeeded && action is "invocation-denied" or "authenticate")
         {
             await ExecuteAsync(
@@ -295,7 +366,8 @@ internal abstract partial class RelationalLabelStore
             ("@payload", JsonSerializer.SerializeToUtf8Bytes(
                 new AdministrationAudit(receipt.Sequence, receipt.OperationId, receipt.Actor?.Value, receipt.LocalIdentity, receipt.Action, receipt.Reason, receipt.Succeeded)
                 {
-                    CreatedAt = receipt.CreatedAt
+                    CreatedAt = receipt.CreatedAt,
+                    Target = receipt.Target
                 },
                 AdministrationJsonContext.Default.AdministrationAudit)));
 
@@ -538,7 +610,30 @@ internal abstract partial class RelationalLabelStore
         LabelAdministrationCaller caller,
         LabelAdministrationPermission permission,
         string reason,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        AuthorizeCoreAsync(caller, permission, reason, target: null, operationId: null, cancellationToken);
+
+    /// <summary>Checks a live permission, recording the operation and label target so the audit links the check to its action.</summary>
+    Task<LabelServiceResult<LabelAuthorizationGrant>> ILabelAuditTargetStore.AuthorizeAsync(
+        LabelAdministrationCaller caller,
+        LabelAdministrationPermission permission,
+        string reason,
+        LabelAuditTarget? target,
+        string? operationId,
+        CancellationToken cancellationToken) =>
+        AuthorizeCoreAsync(caller, permission, reason, target, operationId, cancellationToken);
+
+    /// <summary>Audits one permission check under the tracking ID of the action it guards, when known.</summary>
+    /// <remarks><para>A successful check records a resolved <paramref name="target"/> without a label outcome, because the
+    /// decision event that follows under the same tracking ID records whether a label changed. Unresolved input is recorded
+    /// only on denial, so requested targets continue to identify denied requests.</para></remarks>
+    private Task<LabelServiceResult<LabelAuthorizationGrant>> AuthorizeCoreAsync(
+        LabelAdministrationCaller caller,
+        LabelAdministrationPermission permission,
+        string reason,
+        LabelAuditTarget? target,
+        string? operationId,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(caller);
         if (!Enum.IsDefined(permission))
@@ -555,8 +650,10 @@ internal abstract partial class RelationalLabelStore
                 caller: caller, permission: permission, token: cancellationToken).ConfigureAwait(false);
             LabelAdministrationReceipt audit = await AuditAdministrationAsync(
                 connection: connection, transaction: transaction, administration: team, actor: caller.Actor,
-                localIdentity: caller.LocalIdentity, operationId: string.Empty, action: permission.ToString(),
-                reason: reason, succeeded: allowed, token: cancellationToken).ConfigureAwait(false);
+                localIdentity: caller.LocalIdentity, operationId: operationId ?? string.Empty, action: permission.ToString(),
+                reason: reason, succeeded: allowed, token: cancellationToken,
+                targets: target is null || allowed && target.Requested ? null : [target], recordOutcome: false,
+                invocation: LabelAuditInvocation.Current).ConfigureAwait(false);
             return allowed ? LabelServiceResult<LabelAuthorizationGrant>.Success(new(audit.Sequence.ToString(CultureInfo.InvariantCulture))
             {
                 AdministrationCaller = caller
@@ -571,6 +668,7 @@ internal abstract partial class RelationalLabelStore
     {
         ArgumentNullException.ThrowIfNull(caller);
         ArgumentNullException.ThrowIfNull(change);
+        LabelAuditTarget target = LabelAuditTarget.Account(change.Target);
         byte[] intent = Intent(
             caller.Actor.Value, change.Action.ToString(), change.Target.Value,
             change.Role.ToString(), change.Credential ?? string.Empty, change.Reason);
@@ -585,7 +683,7 @@ internal abstract partial class RelationalLabelStore
                 await AuditAdministrationAsync(
                     connection: connection, transaction: transaction, administration: team, actor: caller.Actor,
                     localIdentity: caller.LocalIdentity, operationId: change.OperationId, action: change.Action.ToString(),
-                    reason: change.Reason, succeeded: false, token: cancellationToken).ConfigureAwait(false);
+                    reason: change.Reason, succeeded: false, token: cancellationToken, targets: [target]).ConfigureAwait(false);
                 return AdminFailure<LabelAdministrationReceipt>("You must be an active administrator to perform this action.");
             }
 
@@ -621,7 +719,8 @@ internal abstract partial class RelationalLabelStore
                 connection: connection, transaction: transaction, administration: team, actor: caller.Actor,
                 localIdentity: caller.LocalIdentity, operationId: change.OperationId, action: change.Action.ToString(),
                 reason: change.Reason, succeeded: failure is null, token: cancellationToken,
-                changeDescription: description is null ? null : $"{description} Changed by {caller.Actor.Value}.").ConfigureAwait(false);
+                changeDescription: description is null ? null : $"{description} Changed by {caller.Actor.Value}.",
+                targets: [target]).ConfigureAwait(false);
             if (failure is not null)
             {
                 return AdminFailure<LabelAdministrationReceipt>(failure);
@@ -641,6 +740,7 @@ internal abstract partial class RelationalLabelStore
     {
         ArgumentNullException.ThrowIfNull(caller);
         ArgumentNullException.ThrowIfNull(change);
+        LabelAuditTarget target = LabelAuditTarget.Account(change.Target);
         byte[] intent = Intent(
             caller.Actor.Value,
             change.Target.Value,
@@ -669,7 +769,8 @@ internal abstract partial class RelationalLabelStore
                     action: "set-team-notification-email",
                     reason: change.Reason,
                     succeeded: false,
-                    token: cancellationToken).ConfigureAwait(false);
+                    token: cancellationToken,
+                    targets: [target]).ConfigureAwait(false);
                 return AdminFailure<LabelAdministrationReceipt>("You must be an active administrator to perform this action.");
             }
 
@@ -697,7 +798,8 @@ internal abstract partial class RelationalLabelStore
                     action: "set-team-notification-email",
                     reason: change.Reason,
                     succeeded: false,
-                    token: cancellationToken).ConfigureAwait(false);
+                    token: cancellationToken,
+                    targets: [target]).ConfigureAwait(false);
                 return AdminFailure<LabelAdministrationReceipt>("You must be an active administrator to add a policy-alert email address.");
             }
 
@@ -712,7 +814,8 @@ internal abstract partial class RelationalLabelStore
                 action: "set-team-notification-email",
                 reason: change.Reason,
                 succeeded: true,
-                token: cancellationToken).ConfigureAwait(false);
+                token: cancellationToken,
+                targets: [target]).ConfigureAwait(false);
             await SaveAdministrationReceiptAsync(connection, transaction, receipt, intent, cancellationToken).ConfigureAwait(false);
             return LabelServiceResult<LabelAdministrationReceipt>.Success(receipt);
         }, cancellationToken);

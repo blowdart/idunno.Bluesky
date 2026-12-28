@@ -50,6 +50,10 @@ internal sealed class TableNavigation(LabelTableQuery query, HttpRequest request
         {
             string actor = values["Actor"].ToString().Trim();
             string outcome = values["Outcome"].ToString();
+            string target = values["Target"].ToString().Trim();
+            string includeRecords = values["IncludeRecords"].ToString();
+            string operation = values["Operation"].ToString();
+            string includeViews = values["IncludeViews"].ToString();
             string basis = values["TimeBasis"].ToString();
             TimeZoneInfo zone = TimeZoneInfo.Utc;
             if (basis is not ("" or "UTC" or "Local"))
@@ -68,7 +72,11 @@ internal sealed class TableNavigation(LabelTableQuery query, HttpRequest request
                 zone = localZone;
             }
 
-            if (actor.Length > 2048 || outcome is not ("" or "Succeeded" or "Failed") ||
+            if (actor.Length > 2048 || outcome is not ("" or "Succeeded" or "Failed" or "Unchanged") ||
+                target.Length > LabelTableQuery.MaximumAuditTargetLength ||
+                includeRecords is not ("" or "true" or "false") ||
+                includeViews is not ("" or "true" or "false") ||
+                operation.Length > LabelTableQuery.MaximumAuditOperationLength ||
                 !TryAuditTime(values["From"].ToString(), zone, out DateTimeOffset? from) ||
                 !TryAuditTime(values["To"].ToString(), zone, out DateTimeOffset? to) ||
                 from is not null && to is not null && from > to)
@@ -80,6 +88,11 @@ internal sealed class TableNavigation(LabelTableQuery query, HttpRequest request
             {
                 AuditActor = actor.Length == 0 ? null : actor,
                 AuditSucceeded = outcome switch { "Succeeded" => true, "Failed" => false, _ => null },
+                AuditUnchanged = outcome == "Unchanged",
+                AuditTarget = target.Length == 0 ? null : target,
+                AuditIncludeRecords = target.Length != 0 && includeRecords == "true",
+                AuditOperation = string.IsNullOrWhiteSpace(operation) ? null : operation,
+                AuditExcludeViews = includeViews != "true",
                 AuditFrom = from,
                 AuditTo = to
             };
@@ -189,7 +202,17 @@ internal sealed class TableNavigation(LabelTableQuery query, HttpRequest request
         else if (Query.Kind == LabelTableKind.Audit)
         {
             values["Actor"] = request.Query["Actor"].ToString();
-            values["Outcome"] = Query.AuditSucceeded switch { true => "Succeeded", false => "Failed", null => string.Empty };
+            values["Outcome"] = (Query.AuditSucceeded, Query.AuditUnchanged) switch
+            {
+                (_, true) => "Unchanged",
+                (true, _) => "Succeeded",
+                (false, _) => "Failed",
+                _ => string.Empty
+            };
+            values["Target"] = request.Query["Target"].ToString();
+            values["IncludeRecords"] = Query.AuditIncludeRecords ? "true" : null;
+            values["Operation"] = Query.AuditOperation;
+            values["IncludeViews"] = Query.AuditExcludeViews ? null : "true";
             values["From"] = request.Query["From"].ToString();
             values["To"] = request.Query["To"].ToString();
             values["TimeBasis"] = request.Query["TimeBasis"].ToString();

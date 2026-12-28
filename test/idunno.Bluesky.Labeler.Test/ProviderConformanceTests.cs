@@ -86,7 +86,7 @@ public abstract class ProviderConformanceTestBase
     }
 
 
-    private protected static async Task InjectTransientFailureAsync(string engine, DbConnection connection,
+    internal static async Task InjectTransientFailureAsync(string engine, DbConnection connection,
         DbTransaction? transaction, CancellationToken token)
     {
         if (engine == "sqlite")
@@ -1087,6 +1087,8 @@ public sealed class ProviderConformanceOtherTests : ProviderConformanceTestBase
     [InlineData("label_report_queries")]
     [InlineData("label_activity_queries")]
     [InlineData("label_audit_queries")]
+    [InlineData("label_audit_targets")]
+    [InlineData("label_audit_views")]
     public async Task RejectsMySqlTablesChangedToNontransactionalStorage(string table)
     {
         await using StoreFixture fixture = await StoreFixture.CreateAsync("mysql");
@@ -1094,6 +1096,12 @@ public sealed class ProviderConformanceOtherTests : ProviderConformanceTestBase
         {
             await fixture.ExecuteAsync("ALTER TABLE label_audit_queries DROP FOREIGN KEY label_audit_queries_ibfk_1");
             await fixture.ExecuteAsync("ALTER TABLE label_boundary_denials DROP FOREIGN KEY label_boundary_denials_audit");
+            await fixture.ExecuteAsync("ALTER TABLE label_audit_targets DROP FOREIGN KEY label_audit_targets_ibfk_1");
+            await fixture.ExecuteAsync("ALTER TABLE label_audit_views DROP FOREIGN KEY label_audit_views_ibfk_1");
+        }
+        else if (table is "label_audit_targets" or "label_audit_views")
+        {
+            await fixture.ExecuteAsync($"ALTER TABLE {table} DROP FOREIGN KEY {table}_ibfk_1");
         }
         else if (table == "label_boundary_denials")
         {

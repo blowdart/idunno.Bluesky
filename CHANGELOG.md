@@ -35,6 +35,8 @@
 
 #### idunno.AtProto
 
+* Added `PlcDirectoryStream` to read sequenced PLC directory operations over WebSocket, with cursor-based resumption and access to server close reasons. Operations decode to typed `Update`, `Tombstone`, legacy `Create` and `UnknownOperation` classes, each exposing its original `RawJson`. The stream uses an SSRF-protected `wss://` transport by default and accepts a custom `HttpClient` or `IHttpClientFactory` for scenarios such as local `ws://` testing. `PlcDirectoryStreamOptions` configures the receive-idle timeout and the default transport's TCP keep-alive probes.
+* Added `AddPlcDirectoryStreamMetrics()` to collect PLC WebSocket connection, retry, and operation metrics through OpenTelemetry.
 * Treat OAuth and password-session access tokens as opaque. The agent uses authentication-response metadata for identity, expiry and granted scope, and supports a configurable fallback refresh interval and safe pre-send retry attempts.
 * An `ExpiredToken` response, or an OAuth `401 Unauthorized` response carrying a `WWW-Authenticate: DPoP error="invalid_token"` challenge, can trigger a credential refresh. The original request is not replayed; its result includes the refresh outcome. Credential persistence can be awaited through `CredentialsUpdatedAsync`.
 * `AtProtoAgent.RefreshCredentials(AtProtoCredential, Did?, CancellationToken)` accepts the DID saved alongside a `RefreshCredential` or `DPoPRefreshCredential`. When it is supplied, credentials the server issues for a different account, or without identifying the account, are rejected before the agent's credentials are replaced or `CredentialsUpdatedAsync` is invoked.
@@ -42,7 +44,40 @@
 * Confidential-client assertions use the complete authorization-server issuer as their audience, and token/revocation metadata discovery preserves issuer ports.
 * HTTPS handle-to-DID resolution follows one well-known redirect by default. Set `MaximumHandleResolutionRedirects` on agent options or pass an explicit limit to a standalone resolver; zero disables redirects. Set `RestrictHandleResolutionRedirectsToSameOrigin` to keep redirects on the handle's scheme, host and port. Redirects away from HTTPS are always rejected, and rejected redirects are logged with their reason.
 
+#### Samples
+
+* Added `Samples.DirectoryStream` to tail PLC directory operations or resume from a saved sequence.
+
+#### idunno.Bluesky.Labeler
+
+* `LabelAdministrationReceipt` records what a label issue or negate event concerned and its outcome: `Target`, `TargetCid`, `TargetRequested`, `LabelValue`, `Changed` and `LabelSequence`. A request that matched an existing label is distinguishable from one that created a label. Policy withdrawal and retirement batch events report `TargetCount`, `FirstLabelSequence` and `LastLabelSequence`, and policy events report `PolicyVersion`.
+
+#### idunno.Bluesky.Labeler.SQLite / PostgreSQL / MySQL
+
+* Storage schema version 20 records every label an audit event concerned in a new `label_audit_targets` table. Upgrading applies the change automatically; events recorded earlier are not backfilled.
+* A new `label_audit_views` table indexes successful case views so they can be hidden from the audit history without reading event payloads.
+
+#### idunno.Bluesky.AspNet.Labeler
+
+* `getAudit` entries include the label target, pinned CID, label value, whether a label was created and its sequence, batch summaries and the policy version. Permission checks and label decisions also include an `invocation` identifier for the request that recorded them. The new `getAuditTargets` method pages through every label a batch event recorded, with the recording event's action.
+
+#### idunno.Bluesky.AspNet.Labeler.UI
+
+* The Audit page shows each label event's target, label value, and whether it created a label or matched an existing one. It can filter by target, optionally including an account's records, and by requests that changed nothing. Batch events link to a page listing every label they recorded, and downloads include targets.
+* Team, case, report, Ozone, deleted-post, policy and retirement audit events record the account or post they concerned, can be filtered by it, and show it in the Target column. Automatic case assignment lists each assigned case, in one audit event per batch of up to 128 cases. Older events are not backfilled.
+* Audit actions have specific names: case changes say what changed, reads say what was read, and permission checks show as allowed or denied rather than as a label outcome. Policy events show the policy version.
+* Label operations link their permission checks by tracking ID. Each page collapses those checks under the label action that the same request authorized, even when requests reuse a tracking ID, and a new **Tracking ID** filter (also reached by selecting an entry's tracking ID, which includes views) shows every event for one operation.
+* Successful case views are hidden by default; **Include views** shows them, for example to see who viewed a case.
+
+#### idunno.Bluesky.Labeler.Cli
+
+* Added `audit-targets` to list the labels a batch audit event recorded. Remote sign-in now also requests the `getAuditTargets` permission, so cached sign-ins may need to be approved again.
+
 ### 🟢 Changed
+
+#### idunno.Bluesky.Labeler.SQLite / PostgreSQL / MySQL
+
+* Successful reads of a case, its history or activity, or a case decision are now audited as views with the case's account or post as the target, including reads made through the Ozone compatibility endpoints. Other successful inspections are still not audited.
 
 #### idunno.Bluesky.BotSdk
 
@@ -62,11 +97,23 @@
 #### idunno.Bluesky.Labeler
 
 * Allow record-case withdrawals to validate absent or already-negated label history against the selected target's current sequence, and reject CID-pinned parent requests for URI-wide withdrawal batches.
+* Resolve CID-pinned record labels on account servers, such as Bridgy Fed, that reject version-specific `getRecord` requests, by fetching the current record and accepting it only when its CID matches the requested version.
+* Close deleted-post review work when the author's account has been deleted. The PDS must report `RepoNotFound` or a `deleted` repository status, or the PLC directory must report the DID unregistered or tombstoned. Deactivated, suspended and taken-down accounts still leave work open.
+* Report label targets whose account is gone as `TargetAccountDeleted` (an unregistered or tombstoned `did:plc`, or a PDS reporting `RepoNotFound` or a `deleted` repository), and record targets whose account is deactivated, suspended or taken down as `TargetAccountUnavailable`. Both were previously the retryable `TargetResolutionFailed`.
+
+#### idunno.Bluesky.Labeler.Agent
+
+* Map the `TargetAccountDeleted` and `TargetAccountUnavailable` issuance errors to typed errors.
 
 #### idunno.Bluesky.AspNet.Labeler.UI
 
 * Show when the reported post CID differs from the current CID without assuming the reported version is older.
 * Keep an applicable URI-wide label selected and locked when editing one CID, preventing an accidental all-version withdrawal.
+
+#### idunno.Bluesky.Labeler.Host
+
+* Configure forwarded-header symmetry for trusted asymmetric proxy chains, with startup validation and Xenon diagnostics.
+* Preserve the prerelease suffix in the root banner and Xenon footer without changing the separate commit stamp.
 
 #### idunno.Bluesky.AspNet.Authentication.MySQL
 
@@ -187,10 +234,10 @@
 * Canonical, provider-neutral hosting library and separate base, PostgreSQL and MySQL container images, with independently optional Xenon moderation, web UI and Ozone compatibility.
 * Environment-backed or mounted signing keys, database-backed active-key selection and coordinated rotation. Retired labelers can use keyless read-only distribution.
 * Website and native CLI OAuth metadata, trusted TLS-forwarding proxy configuration with exact IP and IPv4/IPv6 CIDR allowlists, SSRF-protected identity resolution, HSTS and owner-only local administration sockets.
-* Database-persisted OAuth state and Data Protection keys, readiness probes and a plain-text root endpoint showing version and commit.
+* Database-persisted OAuth state and certificate-encrypted Data Protection keys, with automatic deletion of legacy plaintext keys and dependent sign-ins, readiness probes and a plain-text root endpoint showing version and commit.
 * Opt-in Prometheus scraping on an isolated listener and OTLP metrics export.
 * Images published for linux/amd64 and linux/arm64 from the signed payload, with Cosign signatures, provenance, SBOMs and attestations. The host ships untrimmed and does not support trimming or Native AOT.
-* Separate `Xenon.TestHost` for isolated browser and CLI testing.
+* Separate `Xenon.TestHost` for isolated browser and CLI testing, with encrypted SQLite key-ring persistence.
 
 #### idunno.Bluesky.Labeler.Cli
 
