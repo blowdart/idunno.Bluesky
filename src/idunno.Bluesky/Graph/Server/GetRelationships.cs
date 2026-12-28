@@ -134,6 +134,10 @@ public static partial class BlueskyServer
     /// <param name="loggerFactory">An instance of <see cref="ILoggerFactory"/> to use to create a logger.</param>
     /// <param name="maximumResponseSize">The maximum number of bytes to read from the response body.</param>
     /// <param name="cancellationToken">A cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
+    /// <param name="resolveHandle">
+    /// Resolves each handle in <paramref name="others"/>. When <see langword="null"/>, handles are resolved through
+    /// <paramref name="httpClient"/> with the default redirect policy; agents supply their own resolver so their configured policy applies.
+    /// </param>
     /// <returns>The task object representing the asynchronous operation.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="actor"/>, <paramref name="service"/> or <paramref name="httpClient"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException">
@@ -147,7 +151,7 @@ public static partial class BlueskyServer
     [UnconditionalSuppressMessage("AOT",
         "IL3050:Calling members annotated with 'RequiresDynamicCodeAttribute' may break functionality when AOT compiling.",
         Justification = "All types are preserved in the JsonSerializerOptions call to Get().")]
-    private static async Task<AtProtoHttpResult<RelationshipMap>> GetRelationshipsCore(
+    internal static async Task<AtProtoHttpResult<RelationshipMap>> GetRelationshipsCore(
         AtIdentifier actor,
         ICollection<AtIdentifier>? others,
         Uri service,
@@ -156,7 +160,8 @@ public static partial class BlueskyServer
         Func<AtProtoCredential, CancellationToken, Task>? onCredentialsUpdated,
         ILoggerFactory? loggerFactory,
         int maximumResponseSize,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        Func<Handle, CancellationToken, Task<Did?>>? resolveHandle = null)
     {
         ArgumentNullException.ThrowIfNull(actor);
         if (others is not null && others.Count > 30)
@@ -167,6 +172,7 @@ public static partial class BlueskyServer
         ArgumentNullException.ThrowIfNull(httpClient);
 
         others ??= [];
+        resolveHandle ??= (handle, token) => AtProtoServer.ResolveHandle(handle, httpClient, loggerFactory, cancellationToken: token);
 
         StringBuilder queryStringBuilder = new();
         queryStringBuilder.Append(CultureInfo.InvariantCulture, $"actor={Uri.EscapeDataString(actor.ToString())}");
@@ -181,7 +187,7 @@ public static partial class BlueskyServer
             }
             else if (other is Handle handle)
             {
-                Did? did = await AtProtoServer.ResolveHandle(handle, httpClient, loggerFactory, cancellationToken: cancellationToken).ConfigureAwait(false);
+                Did? did = await resolveHandle(handle, cancellationToken).ConfigureAwait(false);
                 if (did is not null)
                 {
                     queryStringBuilder.Append(CultureInfo.InvariantCulture, $"&others={Uri.EscapeDataString(did.ToString())}");

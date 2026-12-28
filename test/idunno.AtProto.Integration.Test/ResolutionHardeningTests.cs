@@ -232,6 +232,62 @@ public class ResolutionHardeningTests
         Assert.Single(provider.Collector.GetSnapshot(), record => record.Id.Id == 515);
     }
 
+    [Theory]
+    [InlineData("https://192.0.2.1/atproto-did")]
+    [InlineData("https://127.0.0.1/atproto-did")]
+    [InlineData("https://10.0.0.1/atproto-did")]
+    public async Task ResolveHandleBlocksARedirectToANonPublicAddressThroughTheProtectedTransport(string target)
+    {
+        using TestDns dns = TestDns.WithNoTextRecords();
+        using RedirectThroughTransportHandler handler = new(
+            Agent.CreateHttpMessageHandler(httpClientOptions: null, loggerFactory: null),
+            new Uri(target));
+        using HttpClient client = new(handler) { Timeout = TimeSpan.FromSeconds(30) };
+
+        Did? did = await AtProtoServer.ResolveHandle(
+            handle: new Handle(TestServerBuilder.DefaultDomainName),
+            httpClient: client,
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.Null(did);
+        Assert.Equal(1, handler.WellKnownRequests);
+        HttpRequestException transportException = Assert.IsType<HttpRequestException>(handler.TargetException);
+        Assert.IsType<idunno.Security.SsrfException>(transportException.InnerException);
+    }
+
+    /// <summary>
+    /// Answers the handle's well-known request in-process with a redirect, and sends every other request, including the
+    /// redirect target, through the protected transport so its connection-time SSRF checks run.
+    /// </summary>
+    private sealed class RedirectThroughTransportHandler(HttpMessageHandler innerHandler, Uri target) : DelegatingHandler(innerHandler)
+    {
+        internal int WellKnownRequests { get; private set; }
+
+        internal Exception? TargetException { get; private set; }
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            if (request.RequestUri?.Host == TestServerBuilder.DefaultDomainName)
+            {
+                WellKnownRequests++;
+                HttpResponseMessage redirect = new(System.Net.HttpStatusCode.Found);
+                redirect.Headers.Location = target;
+
+                return redirect;
+            }
+
+            try
+            {
+                return await base.SendAsync(request, cancellationToken).ConfigureAwait(false);
+            }
+            catch (HttpRequestException exception)
+            {
+                TargetException = exception;
+                throw;
+            }
+        }
+    }
+
     [Fact]
     public async Task ResolveHandleDoesNotReadAnOverLongWellKnownResponse()
     {
