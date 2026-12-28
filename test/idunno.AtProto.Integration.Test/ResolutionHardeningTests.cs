@@ -6,6 +6,8 @@ using System.Text;
 
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Testing;
 
 namespace idunno.AtProto.Integration.Test;
 
@@ -149,6 +151,85 @@ public class ResolutionHardeningTests
         }
 
         Assert.Equal(succeeds ? "did:plc:identifier" : null, did?.Value);
+    }
+
+    [Theory]
+    [InlineData(false, 1, "https://redirect.example/identity", true, 510)]
+    [InlineData(true, 1, "https://redirect.example/identity", false, 513)]
+    [InlineData(true, 1, "/identity", true, 510)]
+    [InlineData(true, 1, "https://{host}/identity", true, 510)]
+    [InlineData(true, 1, "https://{HOST}/identity", true, 510)]
+    [InlineData(true, 1, "https://{host}:443/identity", true, 510)]
+    [InlineData(true, 1, "https://{host}:8443/identity", false, 513)]
+    [InlineData(false, 1, "http://redirect.example/identity", false, 512)]
+    [InlineData(false, 0, "http://redirect.example/identity", false, 512)]
+    [InlineData(true, 1, "http://{host}/identity", false, 512)]
+    [InlineData(false, 0, "https://redirect.example/identity", false, 511)]
+    [InlineData(false, 1, "https://user:secret@redirect.example/identity", false, 514)]
+    public async Task ResolveHandleAppliesTheRedirectPolicyAndLogsTheOutcome(
+        bool sameOriginOnly,
+        int limit,
+        string location,
+        bool succeeds,
+        int expectedEventId)
+    {
+        using TestDns dns = TestDns.WithNoTextRecords();
+        string destination = location
+            .Replace("{host}", TestServerBuilder.DefaultDomainName, StringComparison.Ordinal)
+            .Replace("{HOST}", TestServerBuilder.DefaultDomainName.ToUpperInvariant(), StringComparison.Ordinal);
+        int requests = 0;
+        using TestServer testServer = TestServerBuilder.CreateServer(TestServerBuilder.DefaultUri, async context =>
+        {
+            if (++requests == 1)
+            {
+                context.Response.Redirect(destination);
+                return;
+            }
+
+            await context.Response.WriteAsync("did:plc:identifier");
+        });
+        using FakeLoggerProvider provider = new();
+        using ILoggerFactory loggerFactory = LoggerFactory.Create(builder => builder.SetMinimumLevel(LogLevel.Debug).AddProvider(provider));
+        AtProtoAgentOptions options = new(loggerFactory)
+        {
+            MaximumHandleResolutionRedirects = limit,
+            RestrictHandleResolutionRedirectsToSameOrigin = sameOriginOnly
+        };
+        using AtProtoAgent agent = new(TestServerBuilder.DefaultUri, new TestHttpClientFactory(testServer), options);
+
+        Did? did = await agent.ResolveHandle(new Handle(TestServerBuilder.DefaultDomainName), TestContext.Current.CancellationToken);
+
+        Assert.Equal(succeeds ? "did:plc:identifier" : null, did?.Value);
+        Assert.Equal(succeeds ? 2 : 1, requests);
+        Assert.Single(provider.Collector.GetSnapshot(), record => record.Id.Id == expectedEventId);
+        Assert.DoesNotContain(provider.Collector.GetSnapshot(), record => record.Message.Contains("secret", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task ResolveHandleRejectsARedirectWhenTheClientSendsCookiesByDefault()
+    {
+        using TestDns dns = TestDns.WithNoTextRecords();
+        int requests = 0;
+        using TestServer testServer = TestServerBuilder.CreateServer(TestServerBuilder.DefaultUri, context =>
+        {
+            requests++;
+            context.Response.Redirect("https://redirect.example/identity");
+            return Task.CompletedTask;
+        });
+        using HttpClient client = testServer.CreateClient();
+        client.DefaultRequestHeaders.Add("Cookie", "session=value");
+        using FakeLoggerProvider provider = new();
+        using ILoggerFactory loggerFactory = LoggerFactory.Create(builder => builder.SetMinimumLevel(LogLevel.Debug).AddProvider(provider));
+
+        Did? did = await AtProtoServer.ResolveHandle(
+            handle: new Handle(TestServerBuilder.DefaultDomainName),
+            httpClient: client,
+            loggerFactory: loggerFactory,
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.Null(did);
+        Assert.Equal(1, requests);
+        Assert.Single(provider.Collector.GetSnapshot(), record => record.Id.Id == 515);
     }
 
     [Fact]

@@ -20,6 +20,7 @@ internal static class BlueskyAgentOptionsWithTimeProvider
             OAuthOptions = configured.OAuthOptions,
             PlcDirectoryServer = configured.PlcDirectoryServer,
             PublicAppViewUri = configured.PublicAppViewUri,
+            RestrictHandleResolutionRedirectsToSameOrigin = configured.RestrictHandleResolutionRedirectsToSameOrigin,
             TimeProvider = timeProvider
         };
 

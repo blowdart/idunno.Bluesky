@@ -123,22 +123,23 @@ public class BuilderTests
     }
 
     [Theory]
-    [InlineData(0)]
-    [InlineData(3)]
-    public void AddAtProtoAgentOptionsPreservesHandleResolutionRedirectLimit(int redirectLimit)
+    [InlineData(0, true)]
+    [InlineData(3, false)]
+    public void AddAtProtoAgentOptionsPreservesHandleResolutionRedirectSettings(int redirectLimit, bool sameOriginOnly)
     {
         AtProtoAgentOptions options = new(NullLoggerFactory.Instance)
         {
-            MaximumHandleResolutionRedirects = redirectLimit
+            MaximumHandleResolutionRedirects = redirectLimit,
+            RestrictHandleResolutionRedirectsToSameOrigin = sameOriginOnly
         };
         ServiceCollection services = new();
         services.AddAtProtoAgentOptions(options);
 
         using ServiceProvider serviceProvider = services.BuildServiceProvider();
+        AtProtoAgentOptions resolved = serviceProvider.GetRequiredService<IOptionsMonitor<AtProtoAgentOptions>>().CurrentValue;
 
-        Assert.Equal(
-            redirectLimit,
-            serviceProvider.GetRequiredService<IOptionsMonitor<AtProtoAgentOptions>>().CurrentValue.MaximumHandleResolutionRedirects);
+        Assert.Equal(redirectLimit, resolved.MaximumHandleResolutionRedirects);
+        Assert.Equal(sameOriginOnly, resolved.RestrictHandleResolutionRedirectsToSameOrigin);
     }
 
     [Fact]

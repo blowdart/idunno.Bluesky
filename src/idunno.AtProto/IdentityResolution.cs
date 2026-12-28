@@ -72,11 +72,18 @@ public static class IdentityResolution
     /// <param name="httpClient">An optional client that blocks non-public destinations at connection time and does not send credentials or cookies or follow redirects automatically.</param>
     /// <param name="timeout">An optional HTTP request timeout when no client is supplied.</param>
     /// <param name="maximumWellKnownResponseSize">The maximum number of bytes to read from the well-known response.</param>
+    /// <param name="restrictHandleResolutionRedirectsToSameOrigin">
+    /// <see langword="true"/> to follow only redirects whose scheme, host and port match the handle's <c>https://</c> origin;
+    /// <see langword="false"/> to also follow redirects to other HTTPS hosts.
+    /// </param>
     /// <param name="cancellationToken">A token that can cancel the lookup.</param>
     /// <returns>A task whose result is the resolved DID, or <see langword="null"/> if resolution fails.</returns>
     /// <exception cref="ArgumentNullException">Thrown when the handle is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException">Thrown when the handle is empty or whitespace.</exception>
     /// <exception cref="ArgumentOutOfRangeException">Thrown when the redirect limit is negative or the response size is not positive.</exception>
+    /// <remarks>
+    /// <para>A redirect from HTTPS to any other scheme is always rejected.</para>
+    /// </remarks>
     [SuppressMessage("ApiDesign", "RS0026:Do not add multiple public overloads with optional parameters", Justification = "Preserves existing overloads while allowing an explicit redirect limit.")]
     public static async Task<Did?> ResolveHandleAsync(
         int maximumHandleResolutionRedirects,
@@ -85,6 +92,7 @@ public static class IdentityResolution
         HttpClient? httpClient = null,
         TimeSpan? timeout = null,
         int maximumWellKnownResponseSize = AtProtoServer.DefaultMaximumWellKnownResponseSize,
+        bool restrictHandleResolutionRedirectsToSameOrigin = false,
         CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(handle);
@@ -103,6 +111,7 @@ public static class IdentityResolution
                 maximumHandleResolutionRedirects: maximumHandleResolutionRedirects,
                 loggerFactory: loggerFactory,
                 maximumWellKnownResponseSize: maximumWellKnownResponseSize,
+                restrictHandleResolutionRedirectsToSameOrigin: restrictHandleResolutionRedirectsToSameOrigin,
                 cancellationToken: cancellationToken).ConfigureAwait(false);
 
             if (result is null)

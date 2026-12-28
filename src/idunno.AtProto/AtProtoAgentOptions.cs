@@ -208,6 +208,18 @@ public class AtProtoAgentOptions
     } = AtProtoServer.DefaultMaximumHandleResolutionRedirects;
 
     /// <summary>
+    /// Gets or sets a flag indicating whether handle-resolution redirects must stay on the handle's own origin.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    ///   When <see langword="true"/>, a <c>/.well-known/atproto-did</c> redirect is followed only if its scheme, host and port
+    ///   match <c>https://{handle}</c>. When <see langword="false"/>, the default, redirects to other HTTPS hosts are also followed.
+    ///   A redirect from HTTPS to any other scheme is always rejected, whatever this setting.
+    /// </para>
+    /// </remarks>
+    public bool RestrictHandleResolutionRedirectsToSameOrigin { get; set; }
+
+    /// <summary>
     /// Gets or sets the maximum number of bytes buffered from an XRPC response body. Defaults to <see cref="AtProtoHttpClient.DefaultMaximumResponseSize"/>.
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException">Thrown when the value is zero or negative.</exception>

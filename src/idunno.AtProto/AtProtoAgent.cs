@@ -481,6 +481,7 @@ public partial class AtProtoAgent : Agent
             maximumHandleResolutionRedirects: Options?.MaximumHandleResolutionRedirects ?? AtProtoServer.DefaultMaximumHandleResolutionRedirects,
             loggerFactory: LoggerFactory,
             maximumWellKnownResponseSize: Options?.MaximumWellKnownResponseSize ?? AtProtoServer.DefaultMaximumWellKnownResponseSize,
+            restrictHandleResolutionRedirectsToSameOrigin: Options?.RestrictHandleResolutionRedirectsToSameOrigin ?? false,
             cancellationToken: cancellationToken).ConfigureAwait(false);
 
         if (result is null)

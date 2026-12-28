@@ -370,6 +370,24 @@ internal static partial class Logger
     [LoggerMessage(509, LogLevel.Error, "HTTP request for {handle} to {Uri} returned more than {maximumLength} bytes")]
     internal static partial void HttpHandleResolutionResponseTooLarge(ILogger logger, Handle handle, Uri uri, int maximumLength);
 
+    [LoggerMessage(510, LogLevel.Debug, "HTTP request for {handle} to {Uri} redirected to {target}, following redirect {redirectNumber} of {maximumRedirects}")]
+    internal static partial void HttpHandleResolutionRedirectFollowed(ILogger logger, Handle handle, Uri uri, Uri target, int redirectNumber, int maximumRedirects);
+
+    [LoggerMessage(511, LogLevel.Error, "HTTP request for {handle} to {Uri} redirected to {target}, which exceeds the limit of {maximumRedirects} redirects")]
+    internal static partial void HttpHandleResolutionRedirectLimitExceeded(ILogger logger, Handle handle, Uri uri, Uri target, int maximumRedirects);
+
+    [LoggerMessage(512, LogLevel.Error, "HTTP request for {handle} to {Uri} redirected to {target}, which is not HTTPS, so the redirect was rejected")]
+    internal static partial void HttpHandleResolutionRedirectDowngradeRejected(ILogger logger, Handle handle, Uri uri, Uri target);
+
+    [LoggerMessage(513, LogLevel.Error, "HTTP request for {handle} to {Uri} redirected to {target}, which is a different origin from {origin}, so the redirect was rejected")]
+    internal static partial void HttpHandleResolutionRedirectCrossOriginRejected(ILogger logger, Handle handle, Uri uri, Uri target, Uri origin);
+
+    [LoggerMessage(514, LogLevel.Error, "HTTP request for {handle} to {Uri} returned a redirect with a missing or invalid location, so the redirect was rejected")]
+    internal static partial void HttpHandleResolutionRedirectLocationInvalid(ILogger logger, Handle handle, Uri uri);
+
+    [LoggerMessage(515, LogLevel.Error, "HTTP request for {handle} to {Uri} redirected to {target}, but the HTTP client sends credential, cookie or host headers by default, so the redirect was rejected")]
+    internal static partial void HttpHandleResolutionRedirectUnsafeClientHeaders(ILogger logger, Handle handle, Uri uri, Uri target);
+
     // AtProtoServer auth logging
     [LoggerMessage(600, LogLevel.Debug, "Generated oauth login {loginUri} for {authority}, correlation {correlation}")]
     internal static partial void OAuthLoginUriGenerated(ILogger logger, Uri authority, Uri loginUri, Guid correlation);

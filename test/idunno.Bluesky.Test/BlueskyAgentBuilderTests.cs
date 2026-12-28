@@ -63,23 +63,24 @@ public class BlueskyAgentBuilderTests
     }
 
     [Theory]
-    [InlineData(0)]
-    [InlineData(3)]
-    public void AddBlueskyAgentOptionsPreservesHandleResolutionRedirectLimit(int redirectLimit)
+    [InlineData(0, true)]
+    [InlineData(3, false)]
+    public void AddBlueskyAgentOptionsPreservesHandleResolutionRedirectSettings(int redirectLimit, bool sameOriginOnly)
     {
         BlueskyAgentOptions options = new()
         {
             LoggerFactory = NullLoggerFactory.Instance,
-            MaximumHandleResolutionRedirects = redirectLimit
+            MaximumHandleResolutionRedirects = redirectLimit,
+            RestrictHandleResolutionRedirectsToSameOrigin = sameOriginOnly
         };
         ServiceCollection services = new();
         services.AddBlueskyAgentOptions(options);
 
         using ServiceProvider serviceProvider = services.BuildServiceProvider();
+        BlueskyAgentOptions resolved = serviceProvider.GetRequiredService<IOptionsMonitor<BlueskyAgentOptions>>().CurrentValue;
 
-        Assert.Equal(
-            redirectLimit,
-            serviceProvider.GetRequiredService<IOptionsMonitor<BlueskyAgentOptions>>().CurrentValue.MaximumHandleResolutionRedirects);
+        Assert.Equal(redirectLimit, resolved.MaximumHandleResolutionRedirects);
+        Assert.Equal(sameOriginOnly, resolved.RestrictHandleResolutionRedirectsToSameOrigin);
     }
 
     private sealed class TestTimeProvider : TimeProvider

@@ -118,10 +118,20 @@ public static partial class AtProtoServer
     /// <param name="httpClient">A client that blocks non-public destinations at connection time and does not send credentials or cookies or follow redirects automatically.</param>
     /// <param name="loggerFactory">An optional logger factory.</param>
     /// <param name="maximumWellKnownResponseSize">The maximum number of bytes to read from the well-known response.</param>
+    /// <param name="restrictHandleResolutionRedirectsToSameOrigin">
+    /// <see langword="true"/> to follow only redirects whose scheme, host and port match the handle's <c>https://</c> origin;
+    /// <see langword="false"/> to also follow redirects to other HTTPS hosts.
+    /// </param>
     /// <param name="cancellationToken">A token that can cancel the lookup.</param>
     /// <returns>A task whose result is the resolved DID, or <see langword="null"/> if resolution fails.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="handle"/> or <paramref name="httpClient"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentOutOfRangeException">Thrown when the handle is not a DNS name, the redirect limit is negative, or the response size is not positive.</exception>
+    /// <remarks>
+    /// <para>
+    ///   A redirect from HTTPS to any other scheme is always rejected. A rejected redirect, including one beyond
+    ///   <paramref name="maximumHandleResolutionRedirects"/>, is logged with its reason and resolution returns <see langword="null"/>.
+    /// </para>
+    /// </remarks>
     [SuppressMessage("ApiDesign", "RS0026:Do not add multiple public overloads with optional parameters", Justification = "Preserves existing overloads while allowing an explicit redirect limit.")]
     [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Catching all for logging purposes.")]
     public static async Task<Did?> ResolveHandle(
@@ -130,6 +140,7 @@ public static partial class AtProtoServer
         HttpClient httpClient,
         ILoggerFactory? loggerFactory = default,
         int maximumWellKnownResponseSize = DefaultMaximumWellKnownResponseSize,
+        bool restrictHandleResolutionRedirectsToSameOrigin = false,
         CancellationToken cancellationToken = default)
     {
         Did? did = null;
@@ -206,26 +217,37 @@ public static partial class AtProtoServer
 
                 try
                 {
-                    for (int remainingRedirects = maximumHandleResolutionRedirects;
-                        remainingRedirects >= 0 && !cancellationToken.IsCancellationRequested;
-                        remainingRedirects--)
+                    Uri originUri = didUri;
+                    int redirectsFollowed = 0;
+
+                    while (!cancellationToken.IsCancellationRequested)
                     {
                         using HttpRequestMessage httpRequestMessage = new(HttpMethod.Get, didUri) { Headers = { Accept = { new("text/plain") } } };
                         // Read the response headers only, so an over-long body is rejected by the bounded read below
                         // rather than being buffered into memory in its entirety first.
                         using (HttpResponseMessage httpResponseMessage = await httpClient.SendAsync(httpRequestMessage, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false))
                         {
-                            if (remainingRedirects > 0 &&
-                                httpResponseMessage.StatusCode is HttpStatusCode.MovedPermanently or HttpStatusCode.Found or
-                                    HttpStatusCode.SeeOther or HttpStatusCode.TemporaryRedirect or HttpStatusCode.PermanentRedirect &&
-                                httpResponseMessage.Headers.Location is { } location &&
-                                Uri.TryCreate(didUri, location, out Uri? target) &&
-                                target.Scheme == Uri.UriSchemeHttps && target.UserInfo.Length == 0 &&
-                                httpClient.DefaultRequestHeaders.Authorization is null &&
-                                httpClient.DefaultRequestHeaders.Host is null &&
-                                !httpClient.DefaultRequestHeaders.Contains("Cookie") &&
-                                !httpClient.DefaultRequestHeaders.Contains("Proxy-Authorization"))
+                            if (httpResponseMessage.StatusCode is HttpStatusCode.MovedPermanently or HttpStatusCode.Found or
+                                HttpStatusCode.SeeOther or HttpStatusCode.TemporaryRedirect or HttpStatusCode.PermanentRedirect)
                             {
+                                Uri? target = GetPermittedRedirectTarget(
+                                    logger: logger,
+                                    handle: handle,
+                                    requestUri: didUri,
+                                    originUri: originUri,
+                                    location: httpResponseMessage.Headers.Location,
+                                    httpClient: httpClient,
+                                    redirectsFollowed: redirectsFollowed,
+                                    maximumHandleResolutionRedirects: maximumHandleResolutionRedirects,
+                                    restrictHandleResolutionRedirectsToSameOrigin: restrictHandleResolutionRedirectsToSameOrigin);
+
+                                if (target is null)
+                                {
+                                    break;
+                                }
+
+                                redirectsFollowed++;
+                                Logger.HttpHandleResolutionRedirectFollowed(logger, handle, didUri, target, redirectsFollowed, maximumHandleResolutionRedirects);
                                 didUri = target;
                                 continue;
                             }
@@ -277,6 +299,81 @@ public static partial class AtProtoServer
         }
 
         return did;
+    }
+
+    /// <summary>
+    /// Decides whether a well-known handle-resolution redirect may be followed, logging the reason when it may not.
+    /// </summary>
+    /// <param name="logger">The logger used to report a rejected redirect.</param>
+    /// <param name="handle">The handle being resolved.</param>
+    /// <param name="requestUri">The URI whose response redirected.</param>
+    /// <param name="originUri">The handle's original well-known URI, whose scheme, host and port define its origin.</param>
+    /// <param name="location">The response's <c>Location</c> header, which may be relative to <paramref name="requestUri"/>.</param>
+    /// <param name="httpClient">The client the next request would be sent with.</param>
+    /// <param name="redirectsFollowed">The number of redirects already followed.</param>
+    /// <param name="maximumHandleResolutionRedirects">The maximum number of redirects to follow.</param>
+    /// <param name="restrictHandleResolutionRedirectsToSameOrigin">Whether redirects must stay on <paramref name="originUri"/>'s origin.</param>
+    /// <returns>The absolute URI to request next, or <see langword="null"/> if the redirect must not be followed.</returns>
+    /// <remarks>
+    /// <para>
+    ///   The scheme check runs before the limit check so that an HTTPS downgrade is always reported as a downgrade,
+    ///   whatever the configured limit and origin policy. Targets that contain user info are not logged, so that any
+    ///   credentials in them are not written to logs.
+    /// </para>
+    /// </remarks>
+    private static Uri? GetPermittedRedirectTarget(
+        ILogger logger,
+        Handle handle,
+        Uri requestUri,
+        Uri originUri,
+        Uri? location,
+        HttpClient httpClient,
+        int redirectsFollowed,
+        int maximumHandleResolutionRedirects,
+        bool restrictHandleResolutionRedirectsToSameOrigin)
+    {
+        if (location is null ||
+            !Uri.TryCreate(requestUri, location, out Uri? target) ||
+            target.UserInfo.Length != 0)
+        {
+            Logger.HttpHandleResolutionRedirectLocationInvalid(logger, handle, requestUri);
+            return null;
+        }
+
+        if (target.Scheme != Uri.UriSchemeHttps)
+        {
+            Logger.HttpHandleResolutionRedirectDowngradeRejected(logger, handle, requestUri, target);
+            return null;
+        }
+
+        if (restrictHandleResolutionRedirectsToSameOrigin &&
+            Uri.Compare(
+                uri1: originUri,
+                uri2: target,
+                partsToCompare: UriComponents.Scheme | UriComponents.Host | UriComponents.StrongPort,
+                compareFormat: UriFormat.SafeUnescaped,
+                comparisonType: StringComparison.OrdinalIgnoreCase) != 0)
+        {
+            Logger.HttpHandleResolutionRedirectCrossOriginRejected(logger, handle, requestUri, target, originUri);
+            return null;
+        }
+
+        if (redirectsFollowed >= maximumHandleResolutionRedirects)
+        {
+            Logger.HttpHandleResolutionRedirectLimitExceeded(logger, handle, requestUri, target, maximumHandleResolutionRedirects);
+            return null;
+        }
+
+        if (httpClient.DefaultRequestHeaders.Authorization is not null ||
+            httpClient.DefaultRequestHeaders.Host is not null ||
+            httpClient.DefaultRequestHeaders.Contains("Cookie") ||
+            httpClient.DefaultRequestHeaders.Contains("Proxy-Authorization"))
+        {
+            Logger.HttpHandleResolutionRedirectUnsafeClientHeaders(logger, handle, requestUri, target);
+            return null;
+        }
+
+        return target;
     }
 
     /// <summary>

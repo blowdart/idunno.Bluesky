@@ -2156,6 +2156,7 @@ public partial class AtProtoAgent
         {
             MaximumResponseSize = MaximumResponseSize,
             MaximumHandleResolutionRedirects = Options?.MaximumHandleResolutionRedirects ?? AtProtoServer.DefaultMaximumHandleResolutionRedirects,
+            RestrictHandleResolutionRedirectsToSameOrigin = Options?.RestrictHandleResolutionRedirectsToSameOrigin ?? false,
             MaximumWellKnownResponseSize = Options?.MaximumWellKnownResponseSize ?? AtProtoServer.DefaultMaximumWellKnownResponseSize,
             PlcDirectory = Options?.PlcDirectoryServer ?? idunno.DidPlcDirectory.DirectoryAgent.s_defaultDirectoryServer
         };
@@ -2176,6 +2177,7 @@ public partial class AtProtoAgent
             State = state,
             MaximumResponseSize = MaximumResponseSize,
             MaximumHandleResolutionRedirects = Options?.MaximumHandleResolutionRedirects ?? AtProtoServer.DefaultMaximumHandleResolutionRedirects,
+            RestrictHandleResolutionRedirectsToSameOrigin = Options?.RestrictHandleResolutionRedirectsToSameOrigin ?? false,
             MaximumWellKnownResponseSize = Options?.MaximumWellKnownResponseSize ?? AtProtoServer.DefaultMaximumWellKnownResponseSize,
             PlcDirectory = Options?.PlcDirectoryServer ?? idunno.DidPlcDirectory.DirectoryAgent.s_defaultDirectoryServer
         };

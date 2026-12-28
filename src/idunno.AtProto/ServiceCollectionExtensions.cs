@@ -90,6 +90,7 @@ public static class ServiceCollectionExtensions
                 options.MaximumHandleResolutionRedirects = configureOptions.MaximumHandleResolutionRedirects;
                 options.OAuthOptions = configureOptions.OAuthOptions;
                 options.PlcDirectoryServer = configureOptions.PlcDirectoryServer;
+                options.RestrictHandleResolutionRedirectsToSameOrigin = configureOptions.RestrictHandleResolutionRedirectsToSameOrigin;
                 options.TimeProvider = configureOptions.TimeProvider;
             });
 

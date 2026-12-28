@@ -155,6 +155,11 @@ public class OAuthClient
     /// </summary>
     internal int MaximumHandleResolutionRedirects { get; init; } = AtProtoServer.DefaultMaximumHandleResolutionRedirects;
 
+    /// <summary>
+    /// Gets a flag indicating whether login handle-resolution redirects must stay on the handle's own origin.
+    /// </summary>
+    internal bool RestrictHandleResolutionRedirectsToSameOrigin { get; init; }
+
     internal Uri PlcDirectory { get; init; } = idunno.DidPlcDirectory.DirectoryAgent.s_defaultDirectoryServer;
 
     /// <summary>
@@ -967,6 +972,7 @@ public class OAuthClient
             maximumResponseSize: MaximumResponseSize,
             maximumWellKnownResponseSize: MaximumWellKnownResponseSize,
             maximumHandleResolutionRedirects: MaximumHandleResolutionRedirects,
+            restrictHandleResolutionRedirectsToSameOrigin: RestrictHandleResolutionRedirectsToSameOrigin,
             allowInsecureProtocols: _options?.AllowInsecureProtocolsOnTheWire == true);
 
     internal void WarnOnScopesNotGranted(IEnumerable<string> requestedScopes, string? grantedScopes, Guid correlationId)
