@@ -85,5 +85,17 @@ public enum LabelServiceErrorCode
     /// <summary>The target account's server reports its repository as deactivated, suspended or taken down.</summary>
     /// <remarks><para>The account or its host may reverse this, so retrying won't succeed until the account is restored.
     /// Account targets don't check repository status, so this is reported only for record targets.</para></remarks>
-    TargetAccountUnavailable
+    TargetAccountUnavailable,
+
+    /// <summary>
+    /// An issuer-role caller attempted to change a label whose current decision was made by a moderator, an
+    /// administrator, a case decision or maintenance, rather than by an issuer.
+    /// </summary>
+    ModeratorDecision,
+
+    /// <summary>
+    /// The label stream's starting sequence cannot be changed: the stream has already issued a label, the labeler
+    /// isn't active, or the requested start isn't later than the stream's next sequence.
+    /// </summary>
+    InvalidStreamStart
 }

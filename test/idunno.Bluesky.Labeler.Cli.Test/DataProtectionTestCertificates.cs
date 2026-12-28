@@ -42,8 +42,8 @@ internal static class DataProtectionTestCertificates
         using RSA rsa = RSA.Create(2048);
         CertificateRequest request = new("CN=Data Protection test certificate", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
         using X509Certificate2 certificate = request.CreateSelfSigned(
-            DateTimeOffset.UtcNow.AddMinutes(-1),
-            DateTimeOffset.UtcNow.AddYears(5));
+            new DateTimeOffset(2020, 1, 1, 0, 0, 0, TimeSpan.Zero),
+            new DateTimeOffset(2100, 1, 1, 0, 0, 0, TimeSpan.Zero));
         return Convert.ToBase64String(certificate.Export(X509ContentType.Pkcs12, Password));
     }
 }

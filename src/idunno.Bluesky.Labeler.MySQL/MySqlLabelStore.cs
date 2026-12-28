@@ -18,14 +18,14 @@ namespace idunno.Bluesky.Labeler;
 /// <summary>Applies MySQL durability checks and row locking to shared decision storage.</summary>
 /// <remarks><para>MySQL DDL commits independently. Setup holds a schema lock and repeats additive
 /// creation steps, recording the new schema version only when all steps have completed.</para></remarks>
-internal sealed class MySqlLabelStore(string connectionString, ILogger<MySqlLabelStore> logger, StoreMetrics metrics)
+internal sealed class MySqlLabelStore(Func<DbConnection> createConnection, ILogger<MySqlLabelStore> logger, StoreMetrics metrics)
     : RelationalLabelStore(logger, metrics)
 {
     protected override string Provider => "mysql";
     protected override string LockSuffix => " FOR UPDATE";
     protected override string ClockSql => "SELECT CAST(UNIX_TIMESTAMP(UTC_TIMESTAMP(3)) * 1000 AS SIGNED)";
     /// <summary>Creates an operation-owned MySQL connection for the configured issuer database.</summary>
-    protected override DbConnection CreateConnection() => new MySqlConnection(connectionString);
+    protected override DbConnection CreateConnection() => createConnection();
     /// <summary>Recognizes lock-wait timeouts and deadlocks that may be retried before commit submission.</summary>
     protected override bool IsTransient(DbException exception) => exception is MySqlException { Number: 1205 or 1213 };
     /// <summary>Begins a read-committed transaction whose stream-row lock orders decisions and publication.</summary>
@@ -70,7 +70,7 @@ internal sealed class MySqlLabelStore(string connectionString, ILogger<MySqlLabe
                 connection: connection,
                 transaction: null,
                 sql: "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name IN " +
-                    "('label_schema','label_state','label_entries','label_operations','label_decisions','label_distribution','label_decision_index'," +
+                    "('label_schema','label_state','label_entries','label_operations','label_decisions','label_distribution','label_decision_index','label_issuer_entries'," +
                     "'label_team','label_admin_audit','label_boundary_denials','label_schema_migrations','label_admin_receipts','label_admin_tokens','label_maintenance','label_hosts'," +
                     "'label_host_roles','label_maintenance_hosts','label_signing_selection','label_cases','label_case_events','label_case_decisions','label_ozone_events','label_mutes'," +
                     "'label_reports','label_report_tokens','label_policy_gate','label_policy_versions','label_policy_events','label_policy_history'," +

@@ -676,11 +676,96 @@ public partial class AdministrationTests
     }
 
     [Fact]
+    public async Task IssuerRoleUsesIssuanceEndpointsOnly()
+    {
+        CancellationToken token = TestContext.Current.CancellationToken;
+        using LabelSigningKey key = LabelSigningKey.Generate(LabelSigningCurve.P256);
+        using HttpClient identity = new(new IdentityHandler(key.ExportPublicKeyMultibase()));
+        await using TestServerBuilder fixture = await CreateAsync(key, identity);
+        ILabelAdministrationStore team = fixture.Services.GetRequiredService<ILabelAdministrationStore>();
+        Assert.True((await team.BootstrapAsync(s_actor, "uid:0", "bootstrap-issuer-role", token)).Succeeded);
+        LabelAdministrationCaller administrator = (await team.AuthenticateLocalAsync("uid:0", token)).Result!;
+        Did bot = new("did:plc:issuer-bot");
+        Assert.True((await new LabelTeamService(team, identity).EnrollAsync(
+            caller: administrator,
+            member: bot,
+            role: LabelTeamRole.Issuer,
+            operationId: "issuer-enrollment",
+            reason: "Enroll a label bot.",
+            cancellationToken: token)).Succeeded);
+        DateTimeOffset now = await DatabaseNowAsync(fixture);
+        fixture.Clock.SetUtcNow(now);
+
+        async Task<(HttpStatusCode Status, JsonElement Body)> SendAsync(string method, string? json = null, string query = "", string? actor = null)
+        {
+            using HttpRequestMessage request = new(
+                json is null ? HttpMethod.Get : HttpMethod.Post,
+                "http://localhost/xrpc/" + method + query);
+            if (json is not null)
+            {
+                request.Content = new StringContent(json, Encoding.UTF8, "application/json");
+            }
+
+            AddTrustedProxyHeaders(request);
+            request.Headers.Authorization = new AuthenticationHeaderValue(
+                "Bearer",
+                Token(
+                    key,
+                    now,
+                    audience: method.StartsWith("dev.idunno.labeler.issuance.", StringComparison.Ordinal)
+                        ? new AtProtoServiceReference(TestServerBuilder.s_issuer, Audience.Issuance).ToString()
+                        : s_audience.ToString(),
+                    method: method,
+                    actor: actor ?? bot.Value));
+            using HttpResponseMessage response = await fixture.Client.SendAsync(request, token);
+            string text = await response.Content.ReadAsStringAsync(token);
+            return (response.StatusCode, text.Length == 0 ? default : JsonDocument.Parse(text).RootElement.Clone());
+        }
+
+        (HttpStatusCode status, JsonElement body) = await SendAsync("dev.idunno.labeler.issuance.getIssuanceStatus");
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Equal("issuer", body.GetProperty("role").GetString());
+
+        (status, body) = await SendAsync("dev.idunno.labeler.issuance.getAvailableLabels", query: "?target=did:plc:subject");
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.NotEmpty(body.GetProperty("moderation").GetProperty("labelChoices").EnumerateArray());
+
+        (status, _) = await SendAsync(
+            "dev.idunno.labeler.issuance.issueLabel",
+            """{"operationId":"bot-issue","target":"did:plc:subject","value":"spam","reason":"Bot label."}""");
+        Assert.Equal(HttpStatusCode.OK, status);
+        (status, body) = await SendAsync("dev.idunno.labeler.issuance.getOperationReceipt", query: "?operationId=bot-issue");
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Equal("bot-issue", body.GetProperty("operationId").GetString());
+
+        (status, _) = await SendAsync(
+            "dev.idunno.labeler.issuance.negateLabel",
+            """{"operationId":"admin-negate","target":"did:plc:subject","value":"spam","reason":"Moderator decision."}""",
+            actor: s_actor.Value);
+        Assert.Equal(HttpStatusCode.OK, status);
+        (status, body) = await SendAsync("dev.idunno.labeler.issuance.getOperationReceipt", query: "?operationId=admin-negate");
+        Assert.Equal(HttpStatusCode.BadRequest, status);
+        Assert.Equal("OperationNotFound", body.GetProperty("error").GetString());
+
+        (status, body) = await SendAsync(
+            "dev.idunno.labeler.issuance.issueLabel",
+            """{"operationId":"bot-override","target":"did:plc:subject","value":"spam","reason":"Undo the moderator."}""");
+        Assert.Equal(HttpStatusCode.BadRequest, status);
+        Assert.Equal("ModeratorDecision", body.GetProperty("error").GetString());
+
+        (status, _) = await SendAsync("dev.idunno.labeler.admin.getTeam");
+        Assert.Equal(HttpStatusCode.Forbidden, status);
+    }
+
+    [Fact]
     public async Task IssuanceAudienceIsLimitedToLabelerAgentEndpoints()
     {
         using LabelSigningKey key = LabelSigningKey.Generate(LabelSigningCurve.P256);
         using HttpClient identity = new(new IdentityHandler(key.ExportPublicKeyMultibase()));
-        await using TestServerBuilder fixture = await CreateAsync(key, identity);
+        await using TestServerBuilder fixture = await CreateAsync(
+            key,
+            identity,
+            allowedRecordCollections: [new Nsid("app.bsky.feed.post")]);
         ILabelAdministrationStore team = fixture.Services.GetRequiredService<ILabelAdministrationStore>();
         Assert.True((await team.BootstrapAsync(s_actor, "uid:0", "bootstrap-issuance-audience", TestContext.Current.CancellationToken)).Succeeded);
         DateTimeOffset now = await DatabaseNowAsync(fixture);
@@ -755,6 +840,31 @@ public partial class AdministrationTests
         Assert.False(availableLabelsBody.RootElement.TryGetProperty("succeeded", out _));
         Assert.NotEmpty(availableLabelsBody.RootElement.GetProperty("moderation").GetProperty("labelChoices").EnumerateArray());
 
+        string issuanceStatusMethod = "dev.idunno.labeler.issuance.getIssuanceStatus";
+        using HttpRequestMessage issuanceStatusRequest = new(
+            HttpMethod.Get,
+            "http://localhost/xrpc/" + issuanceStatusMethod + "?reason=Inspect%20my%20issuance%20status");
+        AddTrustedProxyHeaders(issuanceStatusRequest);
+        issuanceStatusRequest.Headers.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            Token(
+                key,
+                now,
+                audience: new AtProtoServiceReference(TestServerBuilder.s_issuer, Audience.Issuance).ToString(),
+                method: issuanceStatusMethod));
+        using HttpResponseMessage issuanceStatusResponse = await fixture.Client.SendAsync(
+            issuanceStatusRequest,
+            TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.OK, issuanceStatusResponse.StatusCode);
+        using JsonDocument issuanceStatusBody = JsonDocument.Parse(
+            await issuanceStatusResponse.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+        Assert.Equal("administrator", issuanceStatusBody.RootElement.GetProperty("role").GetString());
+        Assert.True(issuanceStatusBody.RootElement.GetProperty("allowAccounts").GetBoolean());
+        Assert.True(issuanceStatusBody.RootElement.GetProperty("allowRecords").GetBoolean());
+        Assert.Equal(
+            "app.bsky.feed.post",
+            Assert.Single(issuanceStatusBody.RootElement.GetProperty("allowedRecordCollections").EnumerateArray()).GetString());
+
         string receiptMethod = "dev.idunno.labeler.issuance.getOperationReceipt";
         using HttpRequestMessage receiptRequest = new(
             HttpMethod.Get,
@@ -789,6 +899,26 @@ public partial class AdministrationTests
             operationId: "issuance-viewer-enrollment",
             reason: "Set up an issuance viewer.",
             cancellationToken: TestContext.Current.CancellationToken)).Succeeded);
+        using HttpRequestMessage viewerIssuanceStatusRequest = new(
+            HttpMethod.Get,
+            "http://localhost/xrpc/" + issuanceStatusMethod);
+        AddTrustedProxyHeaders(viewerIssuanceStatusRequest);
+        viewerIssuanceStatusRequest.Headers.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            Token(
+                key,
+                now,
+                audience: new AtProtoServiceReference(TestServerBuilder.s_issuer, Audience.Issuance).ToString(),
+                method: issuanceStatusMethod,
+                actor: viewer.Value));
+        using HttpResponseMessage viewerIssuanceStatusResponse = await fixture.Client.SendAsync(
+            viewerIssuanceStatusRequest,
+            TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.OK, viewerIssuanceStatusResponse.StatusCode);
+        using JsonDocument viewerIssuanceStatusBody = JsonDocument.Parse(
+            await viewerIssuanceStatusResponse.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+        Assert.Equal("viewer", viewerIssuanceStatusBody.RootElement.GetProperty("role").GetString());
+
         using HttpRequestMessage forbiddenIssuance = new(HttpMethod.Post, "http://localhost/xrpc/" + issuanceMethod)
         {
             Content = new StringContent(
@@ -1742,13 +1872,14 @@ public partial class AdministrationTests
         TimeSpan? maximumServiceTokenLifetime = null,
         bool remoteAdministrationEnabled = true,
         Uri? publicEndpoint = null,
-        bool controlDatabaseTime = false)
+        bool controlDatabaseTime = false,
+        IReadOnlyCollection<Nsid>? allowedRecordCollections = null)
     {
         TestServerBuilder fixture = await TestServerBuilder.CreateAsync(
             options: publicEndpoint is null ? null : new() { PublicEndpoint = publicEndpoint },
             configureAdministration: services =>
             {
-                services.AddSingleton<ILabelIssuancePolicyProvider, Policy>();
+                services.AddSingleton<ILabelIssuancePolicyProvider>(new Policy(allowedRecordCollections));
                 services.AddLabelerAdministration(s_audience, key, identity, maximumServiceTokenLifetime);
                 if (endpoint is not null)
                 {
@@ -1899,9 +2030,10 @@ public partial class AdministrationTests
     }
 
     /// <summary>Provides the deliberately small policy used by adapter boundary tests.</summary>
-    private sealed class Policy : ILabelIssuancePolicyProvider
+    private sealed class Policy(IReadOnlyCollection<Nsid>? allowedRecordCollections = null) : ILabelIssuancePolicyProvider
     {
         public Task<LabelServiceResult<LabelIssuancePolicy>> GetPolicyAsync(CancellationToken cancellationToken = default) =>
-            Task.FromResult(LabelServiceResult<LabelIssuancePolicy>.Success(new("policy", ["spam"], true, true)));
+            Task.FromResult(LabelServiceResult<LabelIssuancePolicy>.Success(
+                new("policy", ["spam"], true, true, allowedRecordCollections)));
     }
 }

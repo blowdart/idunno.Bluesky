@@ -46,9 +46,18 @@ internal interface ILabelTableStore
         LabelTarget target,
         CancellationToken cancellationToken);
     /// <summary>Reads all active version labels and their common store revision under live inspection authority.</summary>
+    /// <param name="caller">The authenticated caller.</param>
+    /// <param name="target">The account or record target.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <param name="permission">The permission to authorize; issuers use <see cref="LabelAdministrationPermission.Issue"/>.</param>
     Task<LabelServiceResult<LabelTargetLabelsSnapshot>> ReadTargetLabelsSnapshotAsync(
         LabelAdministrationCaller caller,
         LabelTarget target,
+        CancellationToken cancellationToken,
+        LabelAdministrationPermission permission = LabelAdministrationPermission.Inspect);
+    /// <summary>Reads the caller's current role without auditing, so a transport can choose which permission to authorize.</summary>
+    Task<LabelServiceResult<LabelTeamRoleView>> ReadCallerRoleAsync(
+        LabelAdministrationCaller caller,
         CancellationToken cancellationToken);
     /// <summary>Reads a newest-first, bounded page of case events and its original report submissions.</summary>
     Task<LabelServiceResult<LabelCaseActivityPage>> ReadCaseActivityAsync(
@@ -230,6 +239,9 @@ internal sealed record LabelPendingModerationReport(
 
 /// <summary>Contains live unresolved-case, unhandled-report and pending-appeal totals.</summary>
 internal sealed record LabelNavigationCounts(long Cases, long Reports, long Appeals);
+
+/// <summary>Contains the caller's current, credential-checked team role.</summary>
+internal sealed record LabelTeamRoleView(LabelTeamRole Role);
 
 /// <summary>Contains one chronological case event or report, with original decision provenance when applicable.</summary>
 internal sealed record LabelCaseActivity(LabelCaseReceipt? Event = null, LabelModerationReport? Report = null, LabelCaseDecisionReceipt? Decision = null);

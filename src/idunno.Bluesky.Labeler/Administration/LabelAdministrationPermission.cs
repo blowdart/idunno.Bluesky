@@ -17,5 +17,10 @@ public enum LabelAdministrationPermission
     /// <summary>Permits protected maintenance, but does not execute maintenance.</summary>
     Maintain,
     /// <summary>Permits versioned policy management and explicit declaration publication.</summary>
-    ManagePolicy
+    ManagePolicy,
+    /// <summary>
+    /// Permits direct label issuance and negation through the issuance endpoints. Issuers, moderators and administrators
+    /// hold it; an issuer may only change labels whose current decision an issuer made.
+    /// </summary>
+    Issue
 }

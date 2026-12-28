@@ -1,15 +1,17 @@
 # Standalone labeler deployment
 
 `idunno.Bluesky.Labeler.Host` is the provider-neutral, non-packable shared canonical hosting library.
-Thin `idunno.Bluesky.Labeler.Host.PostgreSQL` and `idunno.Bluesky.Labeler.Host.MySQL` applications
-compose it with the existing label-storage and OAuth provider packages. No new NuGet packages
-are introduced. Both applications host public label distribution, authenticated remote administration,
-OS-protected local administration and an [optional Xenon web UI](ui.md), disabled by default.
-Database servers remain external; neither image bundles a database or falls back to SQLite.
+Thin `idunno.Bluesky.Labeler.Host.SQLite`, `idunno.Bluesky.Labeler.Host.PostgreSQL` and
+`idunno.Bluesky.Labeler.Host.MySQL` applications compose it with the existing label-storage and
+OAuth provider packages. No new NuGet packages are introduced. Each application hosts public label
+distribution, authenticated remote administration, OS-protected local administration and an
+[optional Xenon web UI](ui.md), disabled by default. SQLite is intended for a single host with
+persistent local storage; PostgreSQL and MySQL remain the external database choices for production
+and multi-host deployments.
 Environment-supplied signing keys are the default, with an opt-in PEM key ring and configuration-driven
 issuance policy. No database password, account credential or private key is baked into an image.
 
-All three projects target .NET 10. Build the provider-neutral base and then the desired variant
+The shared host and all three provider applications target .NET 10. Build the provider-neutral base and then the desired variant
 from the repository root:
 
 The images copy a pre-published payload and do not compile. Publish it, then build with the payload directory as the build context
@@ -18,14 +20,16 @@ The images copy a pre-published payload and do not compile. Publish it, then bui
 ```powershell
 $payload = "$env:TEMP\labeler-payload"
 dotnet publish src\idunno.Bluesky.Labeler.Cli -c Release -f net10.0 -r linux-x64 --self-contained -p:PublishTrimmed=true -p:PublishSingleFile=true -o "$payload\cli\linux-x64"
+dotnet publish src\idunno.Bluesky.Labeler.Host.SQLite -c Release -f net10.0 -p:UseAppHost=false -o "$payload\hosts\sqlite"
 dotnet publish src\idunno.Bluesky.Labeler.Host.PostgreSQL -c Release -f net10.0 -p:UseAppHost=false -o "$payload\hosts\postgresql"
 dotnet publish src\idunno.Bluesky.Labeler.Host.MySQL -c Release -f net10.0 -p:UseAppHost=false -o "$payload\hosts\mysql"
 New-Item -ItemType Directory -Force "$payload\downloads" | Out-Null
 docker build --platform linux/amd64 --file src\idunno.Bluesky.Labeler.Host\Dockerfile --tag idunno-bluesky-labeler-base $payload
+docker build --platform linux/amd64 --build-arg LABELER_BASE=idunno-bluesky-labeler-base --file src\idunno.Bluesky.Labeler.Host.SQLite\Dockerfile --tag idunno-bluesky-labeler-sqlite $payload
 docker build --platform linux/amd64 --build-arg LABELER_BASE=idunno-bluesky-labeler-base --file src\idunno.Bluesky.Labeler.Host.PostgreSQL\Dockerfile --tag idunno-bluesky-labeler-postgresql $payload
 ```
 
-Use the MySQL project's Dockerfile and the `idunno-bluesky-labeler-mysql` tag for MySQL. Release images are built from the signed payload
+Use the MySQL project's Dockerfile and the `idunno-bluesky-labeler-mysql` tag for MySQL. The SQLite image stores its single-host database under the persistent `/data` volume. Release images are built from the signed payload
 produced by the release workflows, and carry the version and commit that payload was built from.
 Release builds pin the base by digest rather than a mutable tag.
 The source revision is embedded in the Xenon UI footer as the build identifier.
@@ -53,12 +57,17 @@ replace authentication or access controls.
 
 ## Metrics collection
 
-Both canonical variants support independently opt-in Prometheus scraping and OTLP
+All canonical variants support independently opt-in Prometheus scraping and OTLP
 metrics export. Neither exporter is enabled by default. They collect the persistence,
 HTTP distribution, moderation, authentication, AT Protocol HTTP client, directory
 and DID/handle-cache meters, plus built-in ASP.NET Core, Kestrel and HTTP client
 measurements. Selecting a meter does not enable its optional feature. See the
 [metrics reference](../metrics.md) for instrument names and units.
+
+Collect `idunno.bluesky.labeler.sequence.published` even if you collect nothing else. It's the
+highest label number subscribers have seen. If you ever lose the database, you need that number to
+[start a replacement database](troubleshooting.md#if-you-lose-or-reset-the-label-database) where
+subscribers expect it.
 
 Prometheus uses a separate Kestrel listener that serves only `/metrics`; the public
 labeler listener does not map a metrics route. Enable it with:
@@ -105,9 +114,101 @@ or hosting NuGet packages. The official OpenTelemetry Prometheus ASP.NET Core
 exporter is currently prerelease; the host pins the exporter release matching its
 OpenTelemetry SDK. No database server or telemetry collector is bundled.
 
+## Workstation setup wizard
+
+Run `labeler-admin setup` on your workstation. If you have the .NET 10 SDK or later, you don't need
+to install anything first:
+
+```text
+dnx idunno.Bluesky.Labeler.Cli -- setup
+```
+
+Otherwise, see [installing the CLI](cli.md#install-and-run). The wizard opens a browser page served only on the
+workstation's loopback interface. The browser sends handle queries from the three account
+fields to Bluesky's public API for suggestions and fills the issuer DID from the labeler handle.
+You can enter the issuer DID manually and paste DIDs directly into the administrator and issuing
+account fields without searching. No other form fields or generated values are sent to Bluesky.
+The wizard creates a label signing key and a dedicated Data Protection certificate locally, then
+shows only selected deployment settings, marking each as secret or non-secret with a per-value
+Copy button. Copy both private values into the deployment platform's secret store before closing
+the page. The Data Protection certificate is a base64-encoded PKCS#12 bundle containing its RSA
+private key. The wizard does not save a draft; running it again creates new keys.
+
+After you submit the form, the wizard shows a numbered deployment checklist. Each step says who
+does it, where it runs (on your workstation, on the hosting platform or inside the running
+container) and why, and most end with a way to check it worked. Step 3 links to the
+[proxy settings](troubleshooting.md#the-labeler-is-behind-a-proxy-and-things-break-over-https)
+most hosting platforms need; the wizard doesn't ask for them because they depend on where you deploy.
+If a step fails, see [troubleshooting a deployment](troubleshooting.md).
+
+If your hosting platform can import a .env file, or if you are using Docker, select **Download
+labeler.env** to export every setting. The file has one unquoted `NAME=value` line per setting and
+no comments, so you can paste it into a platform's bulk or raw environment editor or pass it to
+`docker run --env-file`. After importing, mark the secret settings as encrypted or secret if your
+platform doesn't do that automatically.
+
+> [!WARNING]
+> `labeler.env` contains secrets: the label signing key, the Data Protection certificate and any
+> database password. Anyone who has it can sign labels as your labeler. Keep it safe, never commit
+> or share it, and delete it once the settings are imported.
+
+Choose the database explicitly; the wizard has no default. Choose SQLite for a single-host
+installation with a persistent local volume, or PostgreSQL/MySQL for an external database. For
+PostgreSQL or MySQL, optionally choose the CA certificate file (`.crt`, `.cer` or `.pem`) that your
+database provider publishes. The wizard writes it to `Labeler__DatabaseCaCertificate` as a single
+line, so you don't need to mount a file into the container. The host then requires an encrypted
+connection and verifies the server's certificate chain and hostname against only that CA. Leave it
+empty to use the operating system's trust store. SQLite does not use a database CA.
+
+The wizard outputs the administrator and issuing account settings. After deploying the settings,
+run `labeler-bootstrap` once as the host's service OS identity (for a container, for example,
+`docker exec <container> labeler-bootstrap`). It resolves and verifies both accounts, makes the
+administrator the initial owner, and enrolls a distinct issuing account as Issuer in the same
+database transaction. If they resolve to the same DID, the Administrator role permits issuance.
+The command is non-interactive, needs no console input, and uses a stable operation ID for safe
+retries. Do not run it as an HTTP endpoint or a different OS user.
+
+Make your own account the administrator rather than the labeler account. If you used the labeler
+account, [hand administration to your own account](gettingStarted.md#4-hand-administration-to-your-own-account)
+once the labeler works; that section explains the steps and why the owner should be a personal account.
+
+Keep the setup result available until deployment and DID publication are complete. The later steps
+for `did:web` and `did:plc` are shown in the wizard; the PLC step uses the deployed host's OAuth
+metadata. For bot issuance, also complete the
+[issuance prerequisites](agent.md#prerequisites-for-label-issuance) and check the policy with the
+authenticated read-only `getAvailableLabels` method before issuing.
+
+### Label definitions and the labeler declaration
+
+For each label, the wizard asks for a value, a name, a description and a default setting.
+Each value must be unique within the labeler and use lowercase letters and hyphens. The default
+setting is how Bluesky shows labeled content until a user changes it: **Warn** covers it with a
+warning, **Hide** hides it and **Ignore** shows it normally. The values become
+`Labeler:DeclaredLabels`. The names, descriptions and default settings go only into the public
+`app.bsky.labeler.service` declaration that the wizard prepares; the host doesn't use them.
+
+The prepared declaration uses English text. Under **Advanced**, each label also has a severity and
+a blurs setting. Severity sets how strongly clients present the label: **Inform** (the default)
+shows a neutral badge such as "bot", **Alert** a warning, and **None** nothing. Blurs sets what
+**Warn** covers: **None** (the default) covers nothing and shows only the severity, **Content**
+covers the whole post, and **Media** only images and video. The declaration offers no report subjects, because the host accepts reports
+only with [Xenon moderation](moderation.md). Download it from the wizard, then after deployment
+publish it without Xenon:
+
+```text
+labeler-admin declaration publish --account-handle labeler.example --oauth-client-id https://labeler.example/native-client-metadata.json --file labeler-declaration.json
+```
+
+The command validates the file, signs in as the labeler account and creates
+`app.bsky.labeler.service/self`. It never replaces an existing declaration: if the same
+declaration is already published it reports success, and if a different one exists it stops
+without writing. With Xenon moderation enabled, publish declarations through the
+[policy commands](cli.md#policy-commands) instead, using the prepared JSON as the policy's
+`declaration`, so Xenon can verify it.
+
 ## Required configuration
 
-When Xenon is enabled in either canonical variant, the host also uses
+When Xenon is enabled in any canonical variant, the host also uses
 `Labeler:ConnectionString` for website identities, refresh locks, single-use OAuth
 login state and the append-only `labeler_data_protection_keys` key ring.
 Authentication tables are initialized additively before serving requests.
@@ -115,8 +216,8 @@ The Data Protection application name is stable and bound to the configured publi
 origin, so signed-in sessions survive container replacement at that origin.
 Changing the origin intentionally changes the protection boundary.
 
-Identity and OAuth state payloads and the persisted Data Protection key ring are
-protected with Data Protection. When the Xenon UI is enabled, configure
+Identity and OAuth state payloads are protected with Data Protection, and the
+persisted key ring is encrypted with the configured certificate. When the Xenon UI is enabled, configure
 `Labeler:DataProtection:Certificate` as a base64-encoded PKCS#12 bundle containing
 a dedicated RSA certificate and private key. Configure its optional password with
 `Labeler:DataProtection:CertificatePassword`. Supply both through a protected
@@ -129,8 +230,8 @@ For certificate rotation, first deploy the new certificate everywhere as
 `Labeler:DataProtection:PreviousCertificates:0` while leaving the old certificate
 current. Then deploy the new certificate as current and retain the old certificate
 as a previous certificate for decryption. Keep each previous private key available
-while its encrypted Data Protection keys remain in the database. PostgreSQL and
-MySQL use the same certificate configuration and cleanup behavior.
+while its encrypted Data Protection keys remain in the database. SQLite, PostgreSQL
+and MySQL use the same certificate configuration and cleanup behavior.
 
 At startup the host transactionally deletes any unencrypted Data Protection keys
 it finds, and removes persisted identities, login state and refresh locks that
@@ -138,7 +239,9 @@ depend on the old key ring. All website users must sign in again; existing sign-
 are intentionally not preserved. Encrypted keys and revocation records are
 retained. Provider implementations expose
 `ILabelerHostAuthenticationPersistence.DeleteUnencryptedKeysAsync` for this
-cleanup. The host rejects attempts to write an unencrypted key.
+cleanup. The host rejects attempts to write an unencrypted key. Back up the Data
+Protection certificate separately from the database, under separate access controls;
+both are required to restore encrypted sign-ins.
 
 This cleanup does not erase older database backups, PostgreSQL WAL, MySQL binlogs,
 or other copies containing plaintext keys and the identity/OAuth state they
@@ -152,11 +255,17 @@ provider, or a host-owned configuration file:
 |---|---|
 | `Labeler:IssuerDid` | The DID bound to the initialized label database |
 | `Labeler:PublicEndpoint` | The externally published HTTPS origin; never inferred from `Host` |
-| `Labeler:DatabaseProvider` | Optional compatibility check: must match the chosen variant (`postgresql` or `mysql`); it cannot change providers |
-| `Labeler:ConnectionString` | Dedicated external PostgreSQL or MySQL database, matching the executable/image |
+| `Labeler:DatabaseProvider` | Optional compatibility check: must match the chosen variant (`sqlite`, `postgresql` or `mysql`); it cannot change providers |
+| `Labeler:ConnectionString` | Persistent local SQLite file, or dedicated external PostgreSQL/MySQL database, matching the executable/image |
+| `Labeler:DatabaseCaCertificate` | Optional CA certificate for PostgreSQL/MySQL, as PEM text or single-line base64 DER; requires TLS and validates the server's chain and hostname against only this CA. On DigitalOcean App Platform, bind it to the database's `${db.CA_CERT}` variable |
+| `Labeler:DatabaseCaCertificatePath` | Optional alternative to `Labeler:DatabaseCaCertificate`: the path of a mounted PEM or DER CA certificate file. Configure at most one of the two, and don't also set `Root Certificate` (PostgreSQL) or `SslCa` (MySQL) in the connection string |
 | `Labeler:DataProtection:Certificate` | Required when Xenon is enabled: base64-encoded PKCS#12 bundle with a dedicated RSA private key |
-| `Labeler:DataProtection:CertificatePassword` | Optional password for the PKCS#12 bundle; use the same secret for current and previous certificates |
+| `Labeler:DataProtection:CertificatePassword` | Optional password for the PKCS#12 bundle; use the same password for current and previous certificates |
 | `Labeler:DataProtection:PreviousCertificates:<index>` | Optional base64-encoded PKCS#12 certificates used only to decrypt keys during certificate rotation |
+| `LabelerUI:TermsFile` | Optional HTML fragment for the Xenon Terms page; absent or empty uses the built-in page, while a configured missing, unreadable or empty file fails startup |
+| `LabelerUI:PrivacyFile` | Optional HTML fragment for the Xenon Privacy page; absent or empty uses the built-in page, while a configured missing, unreadable or empty file fails startup |
+| `Labeler:BootstrapAdministrator` | DID or handle for the first Administrator and owner; required by `labeler-bootstrap` |
+| `Labeler:IssuingAccount` | DID or handle for the issuing identity; required by `labeler-bootstrap` and enrolled as Issuer when distinct from the Administrator |
 | `Labeler:SigningKeyProvider` | `environment` (default) or explicit opt-in `pem`; configure only the selected provider |
 | `Labeler:SigningKeyDirectory` | PEM provider: read-only directory containing one `<key-id>.pem` per preinstalled key; defaults to `/run/labeler-keys` |
 | `Labeler:ActiveKeyPath` | PEM provider: writable persistent file containing the active key ID; defaults to `/data/active-key` |
@@ -164,10 +273,12 @@ provider, or a host-owned configuration file:
 | `Labeler:SigningKeys:<index>:PrivateKeyBase64` | Environment provider: separate protected variable per base64-encoded private PEM |
 | `Labeler:InitialSigningKeyId` | Environment provider: explicit initial key ID, used only when the database has no selection |
 | `Labeler:AdministrationAudience` | Exact `did:...#labeler_admin` audience for administration service tokens; the host derives the matching `#labeler_issuance` audience from the same DID |
-| `Labeler:DeclaredLabels` | Comma-separated declared label values |
+| `Labeler:DeclaredLabels` | Comma-separated declared label values, each unique within this labeler |
 | `Labeler:AllowAccountLabels` | Whether the issuance policy permits account labels |
 | `Labeler:AllowRecordLabels` | Whether the issuance policy permits record labels |
-| `LabelerAdministration:RemoteMode` | `Disabled` (default), `Enabled`, or `WebUiControlled`; overrides the legacy Boolean |
+| `LabelerAdministration:RemoteMode` | `Disabled` (default), `Enabled`, or `WebUiControlled`; gates remote administration (remote CLI) and authenticated Ozone routes, and bot issuance when `IssuanceMode` is unset; overrides the legacy Boolean |
+| `LabelerAdministration:IssuanceMode` | Optional `Disabled`, `Enabled`, or `WebUiControlled`; gates bot issuance (`dev.idunno.labeler.issuance.*`) independently of `RemoteMode`. When unset, issuance follows the effective `RemoteMode` |
+| `LabelerAdministration:PlainHttpIssuanceNetworks` | Optional array of IPv4 or IPv6 CIDR networks from which bots may call the issuance routes directly over plain HTTP; defaults to empty (HTTPS always required). See [plain HTTP bot issuance](administration.md#plain-http-bot-issuance-on-a-private-network) |
 | `LabelerAdministration:RemoteEnabled` | Legacy fallback only when `RemoteMode` is absent; defaults to `false` |
 | `LabelerAdministration:RequestsPerMinutePerPeer` | Shared remote administration/issuance/Ozone allowance per peer per fixed one-minute window; defaults to `120`, valid range `1`-`100000` |
 | `LabelerAdministration:MaximumConcurrentRequestsPerPeer` | Concurrent admitted remote requests per peer; defaults to `16`, valid range `1`-`1024` |
@@ -195,14 +306,21 @@ interface. Unresolved URI-only records can be absent from Ozone event/status vie
 without a visible warning in stock Ozone; those views must not be the sole inventory
 of outstanding moderation work. This is an accepted limitation of the supported subset.
 
-`RemoteMode=Disabled` keeps remote CLI routes unavailable; `Enabled` allows them subject to those
+`RemoteMode=Disabled` keeps remote administration unavailable: the CLI's `dev.idunno.labeler.admin.*`
+routes and authenticated Ozone methods return an empty `404` before authentication, while public
+label queries keep working. Unless `IssuanceMode` is set, the bot-facing
+`dev.idunno.labeler.issuance.*` routes follow the same mode; set `IssuanceMode` to control them
+separately, for example `IssuanceMode=Enabled` with `RemoteMode=Disabled` for a bot-only labeler.
+`Enabled` allows the gated routes subject to those
 existing checks. `WebUiControlled` additionally requires the durable switch to be enabled by the
-current owner in Xenon. The owner is initially the DID that completed the initial OS-authorized bootstrap,
+current owner in Xenon; both settings share that one switch. The owner is initially the DID that completed the initial OS-authorized bootstrap,
 or an active Administrator to whom the current owner explicitly transferred ownership,
 not any Administrator. The durable switch defaults off, is transactionally audited, and does not
 affect protected local administration. An explicitly configured `RemoteMode` always takes
 precedence over `RemoteEnabled`. If `RemoteMode` is omitted, the old Boolean continues to apply,
 so existing deployments are not silently enabled.
+To let a bot issue labels, also complete the
+[issuance prerequisites](agent.md#prerequisites-for-label-issuance).
 
 Remote admission runs before authentication and denial auditing, using the connection address
 after trusted forwarding. Exhaustion returns `429` with `Retry-After: 60` and no audit write.
@@ -266,6 +384,15 @@ small number of App Platform ingress addresses. If the real client address is re
 shared across Cloudflare customers (including Workers), are not a fully trusted client identity,
 and change over time; they must be maintained. Restrict direct access to the host to the configured
 trusted network in either setup.
+
+For Azure Container Apps, trust the Container Apps environment's infrastructure subnet, which hosts
+the ingress, and use the same `ForwardLimit=1` with symmetry disabled. The ingress overwrites
+`X-Forwarded-Proto` with one value but appends to a client-supplied `X-Forwarded-For`, so any
+client that sends its own `X-Forwarded-For` produces unequal counts. Only the rightmost entry is
+supplied by Azure, which is the one hop `ForwardLimit=1` applies. Create the environment in your
+own virtual network so the subnet is known. See
+[Azure Container Apps](troubleshooting.md#the-labeler-is-behind-a-proxy-and-things-break-over-https)
+in the troubleshooting guide for the settings and how to read the subnet.
 
 To verify the proxy configuration, sign in to Xenon as a team member and browse directly to
 `/Xenon/ForwardedHeaders`; the page is not linked from the menu. It compares the scheme,
@@ -448,18 +575,19 @@ acknowledgements. Do not manually delete maintenance rows or reopen a partial ro
 
 ## Run the GHCR image
 
-Stable release tags publish three `linux/amd64` images:
+Stable release tags publish four images (`linux/amd64` and `linux/arm64`):
 
 | Package | Purpose | Digest file |
 |---|---|---|
 | `ghcr.io/blowdart/idunno-bluesky-labeler-base` | Provider-neutral infrastructure for custom derived applications | `idunno.Bluesky.Labeler.base.image-digest.txt` |
+| `ghcr.io/blowdart/idunno-bluesky-labeler-sqlite` | Canonical single-host SQLite host | `idunno.Bluesky.Labeler.sqlite.image-digest.txt` |
 | `ghcr.io/blowdart/idunno-bluesky-labeler-postgresql` | Canonical PostgreSQL host | `idunno.Bluesky.Labeler.postgresql.image-digest.txt` |
 | `ghcr.io/blowdart/idunno-bluesky-labeler-mysql` | Canonical MySQL host | `idunno.Bluesky.Labeler.mysql.image-digest.txt` |
 
 The `labeler-image-digests` workflow artifact contains the immutable references. Images carry
 Buildx provenance and SBOMs, GitHub attestations and mandatory keyless Cosign signatures.
 Verify the digest file, OCI attestation and signature before deployment; pin the image by digest.
-Before the first publication, a repository maintainer must set all three GHCR packages'
+Before the first publication, a repository maintainer must set all four GHCR packages'
 visibility to **public** in the package settings. GitHub Actions verifies anonymous access to
 the pushed image before uploading its digest; it does not attempt to change package visibility
 through an unsupported API.
@@ -467,7 +595,7 @@ through an unsupported API.
 The manual prerelease workflow offers `Sign NuGet packages and the labeler payload`, `Publish Prerelease` (NuGet)
 and `Publish signed prerelease container images`. Container publication does not require NuGet
 publication, but it does require the signing option: the images are assembled from the signed payload
-and always sign all three images.
+and always sign all four images.
 Prerelease tags are `vMAJOR.MINOR.PATCH-prerelease-<run-id>-<attempt>-<short-sha>`.
 They never move stable version or `latest` tags. Stable tags remain exactly `vMAJOR.MINOR.PATCH`.
 
@@ -534,6 +662,9 @@ matching service UID; otherwise use the authenticated HTTPS remote transport.
 
 ## Safe updates and rollback
 
+Upgrading from 9.x? [Upgrading a labeler to version 10](upgrading10.md) covers the new Data Protection
+certificate Xenon requires, database CA settings and the other changes.
+
 Schema sixteen adds the escalated case state and upgrades the case-status check
 in each relational provider. Stop all older writers before initialization and
 take a verified whole-database backup. A schema-fifteen host rejects the upgraded
@@ -580,8 +711,8 @@ mechanism.
 
 ## Provider examples
 
-* **SQLite (custom hosts only):** compose the existing SQLite package explicitly, using a persistent
-  local file on storage with reliable locking; do not place it on an unsupported network filesystem.
+* **SQLite:** use the canonical SQLite image for a single host with a persistent local file on storage
+  with reliable locking; do not place it on an unsupported network filesystem.
 * **PostgreSQL:** use a dedicated PostgreSQL 17+ database and a connection secret scoped to the
   labeler. Preserve transactions, migrations and backups together.
 * **MySQL:** use a dedicated MySQL 8.4+ database with compatible transaction and collation

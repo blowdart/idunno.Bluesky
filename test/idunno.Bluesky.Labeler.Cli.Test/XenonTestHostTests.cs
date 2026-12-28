@@ -214,16 +214,15 @@ public partial class XenonTestHostTests
 
             string html = await ReadPageAsync();
             bool controllable = asOwner && mode == RemoteAdministrationMode.WebUiControlled;
-            Assert.Equal(controllable, html.Contains("Enable remote CLI access", StringComparison.Ordinal));
-            Assert.Contains(
-                $"class=\"fa-icon fa-{(mode == RemoteAdministrationMode.Enabled ? "circle-check" : "circle-xmark")}\" aria-hidden=\"true\"></span> Remote CLI access",
-                html,
-                StringComparison.Ordinal);
+            Assert.Equal(controllable, html.Contains("Enable remote access", StringComparison.Ordinal));
             Assert.DoesNotContain("<select id=\"remote-administration-enabled\"", html, StringComparison.Ordinal);
-            Assert.Contains(
-                $"Remote CLI access is <strong>{(mode == RemoteAdministrationMode.Enabled ? "enabled" : "disabled")}</strong>{(mode == RemoteAdministrationMode.WebUiControlled ? "." : " in the server settings.")}",
-                html,
-                StringComparison.Ordinal);
+            foreach (string feature in new[] { "Remote administration", "Bot issuance" })
+            {
+                Assert.Contains(
+                    $"class=\"fa-icon fa-{(mode == RemoteAdministrationMode.Enabled ? "circle-check" : "circle-xmark")}\" aria-hidden=\"true\"></span> {feature} is <strong>{(mode == RemoteAdministrationMode.Enabled ? "enabled" : "disabled")}</strong>{(mode == RemoteAdministrationMode.WebUiControlled ? " by the owner switch below." : " in the server settings.")}",
+                    html,
+                    StringComparison.Ordinal);
+            }
 
             using HttpResponseMessage missingAntiforgery = await SubmitAsync(
                 page: html,
@@ -279,10 +278,12 @@ public partial class XenonTestHostTests
                     await team.GetAdministrationAuditAsync(owner, limit: 1000, cancellationToken: token));
                 Assert.Single(audit, item => item.OperationId == "remote-enable");
                 string enabledHtml = await ReadPageAsync();
-                Assert.Contains("Remote CLI access is <strong>enabled</strong>.", enabledHtml, StringComparison.Ordinal);
-                Assert.Contains("Disable remote CLI access", enabledHtml, StringComparison.Ordinal);
-                Assert.Contains("class=\"fa-icon fa-circle-check\" aria-hidden=\"true\"></span> Remote CLI access", enabledHtml, StringComparison.Ordinal);
-                Assert.DoesNotContain("Enable remote CLI access", enabledHtml, StringComparison.Ordinal);
+                Assert.Contains("Remote administration is <strong>enabled</strong> by the owner switch below.", enabledHtml, StringComparison.Ordinal);
+                Assert.Contains("Bot issuance is <strong>enabled</strong> by the owner switch below.", enabledHtml, StringComparison.Ordinal);
+                Assert.Contains("The owner switch controls remote administration and bot issuance.", enabledHtml, StringComparison.Ordinal);
+                Assert.Contains("Disable remote access", enabledHtml, StringComparison.Ordinal);
+                Assert.Contains("class=\"fa-icon fa-circle-check\" aria-hidden=\"true\"></span> Bot issuance", enabledHtml, StringComparison.Ordinal);
+                Assert.DoesNotContain("Enable remote access", enabledHtml, StringComparison.Ordinal);
 
                 IServiceCollection restartedServices = new ServiceCollection();
                 restartedServices.AddSqliteLabelStorage(connectionString);
@@ -670,7 +671,7 @@ public partial class XenonTestHostTests
                 string html = WebUtility.HtmlDecode(await response.Content.ReadAsStringAsync(token));
                 Assert.Equal(HttpStatusCode.OK, response.StatusCode);
                 Assert.Contains("<summary>2 permission checks</summary>", html, StringComparison.Ordinal);
-                Assert.Contains("Permission check: moderate: Allowed", html, StringComparison.Ordinal);
+                Assert.Contains("Permission check: issue labels: Allowed", html, StringComparison.Ordinal);
                 Assert.Contains(string.Create(CultureInfo.InvariantCulture, $"label #{issued.LabelSequence}"), html, StringComparison.Ordinal);
             }
             using (HttpRequestMessage padded = new(HttpMethod.Get, "/Xenon/Audit?Operation=" + Uri.EscapeDataString(" " + issued.OperationId)))
@@ -700,7 +701,7 @@ public partial class XenonTestHostTests
                 Assert.DoesNotContain("did not record any targets", html, StringComparison.Ordinal);
             }
             LabelAdministrationReceipt? check = initialAudit.FirstOrDefault(
-                entry => entry.Action == "Moderate" && entry.Succeeded && entry.Target is not null);
+                entry => entry.Action == "IssueCheck" && entry.Succeeded && entry.Target is not null);
             Assert.NotNull(check);
             using (HttpRequestMessage checkDetail = new(HttpMethod.Get,
                 string.Create(CultureInfo.InvariantCulture, $"/Xenon/Audit/Detail?Sequence={check.Sequence}")))

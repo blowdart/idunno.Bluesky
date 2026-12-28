@@ -11,26 +11,42 @@
     string? selectedHandle = Model.SelectedMember is { } selectedMember &&
         Handles.TryGetCachedHandle(new idunno.AtProto.Did(selectedMember), out idunno.AtProto.Handle? selectedMemberHandle) &&
         selectedMemberHandle is { IsValid: true } ? selectedMemberHandle.Value : null;
-    string remoteAccessIcon = Model.RemoteAdministrationEnabled switch
+    static string StateIcon(bool? enabled) => enabled switch
     {
         true => "circle-check",
         false => "circle-xmark",
         null => "circle-exclamation"
     };
+    static string StateText(bool? enabled) => enabled switch
+    {
+        true => "enabled",
+        false => "disabled",
+        null => "unavailable"
+    };
+    static string Source(RemoteAdministrationMode mode) =>
+        mode == RemoteAdministrationMode.WebUiControlled ? " by the owner switch below." : " in the server settings.";
+    string switchScope = (Model.RemoteAdministrationControlMode, Model.IssuanceControlMode) switch
+    {
+        (RemoteAdministrationMode.WebUiControlled, RemoteAdministrationMode.WebUiControlled) => "remote administration and bot issuance",
+        (RemoteAdministrationMode.WebUiControlled, _) => "remote administration",
+        _ => "bot issuance"
+    };
 }
 <h1>Team and membership</h1>
 <p>Permissions belong to the member's account, even if their handle changes. Suspension, removal and role changes apply the next time the service checks their permissions; they do not undo completed actions.</p>
 <section class="panel">
-    <h2>Remote CLI administration</h2>
-    <p>Choose whether team members can use the administration command-line tool over HTTPS. Their usual account permissions still apply. This setting does not disable Xenon or local administration on the server.</p>
+    <h2>Remote administration and bot issuance</h2>
+    <p>Remote administration lets team members use the administration CLI and authenticated Ozone methods over HTTPS. Bot issuance lets bots issue and withdraw labels. Both still check each member's role on every request. Neither affects Xenon or local administration on the server.</p>
     @if (ViewData["RemoteAdministrationError"] is string remoteAdministrationError)
     {
         <p role="alert">@remoteAdministrationError</p>
     }
-    @if (Model.RemoteAdministrationControlMode == RemoteAdministrationMode.WebUiControlled)
+    <p><span class="fa-icon fa-@StateIcon(Model.RemoteAdministrationEnabled)" aria-hidden="true"></span> Remote administration is <strong>@StateText(Model.RemoteAdministrationEnabled)</strong>@Source(Model.RemoteAdministrationControlMode)</p>
+    <p><span class="fa-icon fa-@StateIcon(Model.IssuanceEnabled)" aria-hidden="true"></span> Bot issuance is <strong>@StateText(Model.IssuanceEnabled)</strong>@Source(Model.IssuanceControlMode)</p>
+    @if (Model.UsesOwnerSwitch)
     {
-        <p><span class="fa-icon fa-@remoteAccessIcon" aria-hidden="true"></span> Remote CLI access is <strong>@(Model.RemoteAdministrationEnabled switch { true => "enabled", false => "disabled", null => "unavailable" })</strong>.</p>
-        @if (Model.CanControlRemoteAdministration && Model.RemoteAdministrationEnabled is bool currentRemoteEnabled)
+        <p>The owner switch controls @switchScope.</p>
+        @if (Model.CanControlRemoteAdministration && Model.OwnerSwitchEnabled is bool currentRemoteEnabled)
         {
             <form method="post" asp-page-handler="RemoteAdministration">
                 <input type="hidden" name="operationId" value="@(ViewData["OperationId"] ?? Guid.NewGuid().ToString("N"))" />
@@ -38,17 +54,13 @@
                 <label class="field" for="remote-administration-reason">Audit reason
                     <input id="remote-administration-reason" name="reason" required maxlength="4096" />
                 </label>
-                <p class="form-actions"><button type="submit">@(currentRemoteEnabled ? "Disable remote CLI access" : "Enable remote CLI access")</button></p>
+                <p class="form-actions"><button type="submit">@(currentRemoteEnabled ? "Disable remote access" : "Enable remote access")</button></p>
             </form>
         }
         else
         {
             <p>Only the current labeler owner can change this setting.</p>
         }
-    }
-    else
-    {
-        <p><span class="fa-icon fa-@remoteAccessIcon" aria-hidden="true"></span> Remote CLI access is <strong>@(Model.RemoteAdministrationEnabled switch { true => "enabled", false => "disabled", null => "unavailable" })</strong> in the server settings.</p>
     }
 </section>
 @if (Model.CanManagePolicyEmail)
@@ -126,6 +138,7 @@
                     };
                     string? roleIcon = role switch
                     {
+                        LabelTeamRole.Issuer => "clipboard-check",
                         LabelTeamRole.Viewer => "eye",
                         LabelTeamRole.Moderator => "gavel",
                         LabelTeamRole.Administrator => "user-gear",
@@ -170,7 +183,7 @@
                 <small id="enroll-target-status" role="status" aria-live="polite"></small>
             </div>
             <label class="field">Role
-                <select name="role"><option value="Viewer">Viewer</option><option value="Moderator">Moderator</option><option value="Administrator">Administrator</option></select>
+                <select name="role"><option value="Issuer">Issuer (label bots)</option><option value="Viewer" selected>Viewer</option><option value="Moderator">Moderator</option><option value="Administrator">Administrator</option></select>
             </label>
             <label class="field">Reason<input name="reason" required maxlength="4096" /></label>
             <p class="form-actions"><button type="submit">Add member</button></p>
@@ -205,7 +218,7 @@
     <details class="panel" id="labeler-ownership">
         <summary><strong>Labeler ownership</strong></summary>
         <p>You are the owner. Your account cannot be removed, suspended or demoted while you own this labeler.</p>
-        <p>You can transfer ownership to another active administrator. They will receive this protection and control of remote CLI access. You will remain an administrator.</p>
+        <p>You can transfer ownership to another active administrator. They will receive this protection and control of remote administration and issuance. You will remain an administrator.</p>
         <form method="post" asp-page-handler="Change">
             <input type="hidden" name="operationId" value="@Guid.NewGuid().ToString("N")" />
             <input type="hidden" name="action" value="TransferOwnership" />

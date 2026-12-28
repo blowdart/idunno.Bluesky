@@ -43,7 +43,7 @@
         },
         {
           "name": "OperationNotFound",
-          "description": "No matching durable operation receipt exists."
+          "description": "No matching durable operation receipt exists. Callers with the issuer role can only see their own operations."
         },
         {
           "name": "StorageUnavailable",

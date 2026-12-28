@@ -20,7 +20,7 @@ using Microsoft.Extensions.Hosting;
 
 namespace idunno.Bluesky.AspNet.Labeler;
 
-/// <summary>Registers and maps the standalone labeller's public distribution endpoints.</summary>
+/// <summary>Registers and maps the standalone labeler's public distribution endpoints.</summary>
 public static class LabelerHostingExtensions
 {
     /// <summary>Registers durable publication and public query/subscription hosting.</summary>

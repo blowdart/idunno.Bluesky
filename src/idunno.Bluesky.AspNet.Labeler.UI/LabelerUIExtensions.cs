@@ -42,6 +42,10 @@ public static class LabelerUIExtensions
             return new idunno.Bluesky.AspNet.Labeler.LabelerEmailUiLink(
                 origin is null ? null : new Uri(origin, "/Xenon/"));
         });
+        services.AddOptions<idunno.Bluesky.AspNet.Labeler.UI.OperatorNoticeFiles>()
+            .BindConfiguration("LabelerUI");
+        services.TryAddSingleton<idunno.Bluesky.AspNet.Labeler.UI.OperatorNoticeContent>();
+        services.AddHostedService<idunno.Bluesky.AspNet.Labeler.UI.OperatorNoticeContentStartupService>();
         services.AddRazorPages(options =>
         {
             options.Conventions.AddAreaFolderApplicationModelConvention(

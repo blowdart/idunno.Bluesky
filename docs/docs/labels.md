@@ -1,7 +1,5 @@
 # <a name="labels">Labels</a>
-For operating a standalone service, start with [What is a labeller?](labeler/overview.md),
-then see [provider-backed persistence](labeler/persistence.md) and
-[shared issuance and withdrawal](labeler/issuance.md).
+Want to issue labels? Start with [What is a labeler?](labeler/overview.md) or go straight to [Getting started with a labeler](labeler/gettingStarted.md).
 
 Labelers and [labels](https://docs.bsky.app/docs/advanced-guides/moderation) are how Bluesky allows for composable moderation.
 A label is published by a moderation service, which a user or an application can choose to subscribe to.

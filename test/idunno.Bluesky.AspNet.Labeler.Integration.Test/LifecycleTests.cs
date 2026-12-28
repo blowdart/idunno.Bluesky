@@ -6,8 +6,10 @@ using System.Formats.Cbor;
 using System.Net;
 using System.Net.WebSockets;
 
+using idunno.AtProto;
 using idunno.AtProto.Labels;
 using idunno.Bluesky.Labeler;
+using idunno.Bluesky.Labeler.Administration;
 using idunno.Bluesky.Labeler.Maintenance;
 using idunno.Bluesky.Labeler.Signing;
 using idunno.Bluesky.Labeler.Storage;
@@ -530,6 +532,32 @@ public class LifecycleTests
         using WebSocket socket = await fixture.ConnectAsync("?cursor=1");
         Assert.Equal("OutdatedCursor", Notice(await ReceiveAsync(socket)));
         Assert.Equal(3, Sequence(await ReceiveAsync(socket)));
+    }
+
+    [Fact]
+    public async Task SubscriberWithCursorFromALostDatabaseResumesAtTheNewStreamStart()
+    {
+        CancellationToken token = TestContext.Current.CancellationToken;
+        using LabelSigningKey key = LabelSigningKey.Generate(LabelSigningCurve.P256);
+        await using TestServerBuilder fixture = await TestServerBuilder.CreateAsync(initialize: async store =>
+        {
+            ILabelAdministrationStore administration = (ILabelAdministrationStore)store;
+            Assert.True((await administration.BootstrapAsync(new Did("did:plc:owner"), "uid:0", "bootstrap", token)).Succeeded);
+            LabelAdministrationCaller owner = (await administration.AuthenticateLocalAsync("uid:0", token)).Result!;
+            Assert.True((await administration.SetStreamStartAsync(
+                caller: owner,
+                operationId: "replace-lost-database",
+                firstSequence: 1000,
+                reason: "The previous database published through 900.",
+                cancellationToken: token)).Succeeded);
+            await store.AppendAsync("labels", [Signed(key, "did:plc:first", DateTimeOffset.UnixEpoch)], cancellationToken: token);
+        });
+
+        using WebSocket resumed = await fixture.ConnectAsync("?cursor=900");
+        Assert.Equal("OutdatedCursor", Notice(await ReceiveAsync(resumed)));
+        Assert.Equal(1000, Sequence(await ReceiveAsync(resumed)));
+        using WebSocket fresh = await fixture.ConnectAsync("?cursor=0");
+        Assert.Equal(1000, Sequence(await ReceiveAsync(fresh)));
     }
 
     [Fact]

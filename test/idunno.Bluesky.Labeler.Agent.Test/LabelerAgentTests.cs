@@ -9,6 +9,7 @@ using idunno.AtProto;
 using idunno.AtProto.Authentication;
 using idunno.AtProto.Labels;
 using idunno.Bluesky.Labeler;
+using idunno.Bluesky.Labeler.Administration;
 using idunno.Bluesky.Labeler.Agent;
 using idunno.Bluesky.Labeler.Agent.Errors;
 
@@ -209,11 +210,12 @@ public sealed class LabelerAgentTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task ReceiptRecoveryAndAvailableLabelsUseTheirAdministrationMethods(bool additionalFields)
+    public async Task ReceiptRecoveryAvailableLabelsAndIssuanceStatusUseTheirMethods(bool additionalFields)
     {
         List<string> serviceAuthMethods = [];
         string? receiptOperationId = null;
         string? availableLabelsReason = null;
+        string? issuanceStatusReason = null;
         string serviceJwt = CreateJwt(null, s_audience.ToString());
         using TestServerFixture server = CreateServer(async context =>
         {
@@ -278,6 +280,23 @@ public sealed class LabelerAgentTests
                 return;
             }
 
+            if (context.Request.Host.Host == s_labeler.Host &&
+                context.Request.Path == "/xrpc/dev.idunno.labeler.issuance.getIssuanceStatus")
+            {
+                issuanceStatusReason = context.Request.Query["reason"].ToString();
+                await context.Response.WriteAsync(additionalFields
+                    ? """
+                        {"$type":"dev.idunno.labeler.issuance.getIssuanceStatus#output","role":"issuer",
+                         "allowAccounts":true,"allowRecords":false,"allowedRecordCollections":["app.bsky.feed.post"],
+                         "future":true}
+                        """
+                    : """
+                        {"role":"issuer","allowAccounts":true,"allowRecords":false,
+                         "allowedRecordCollections":["app.bsky.feed.post"]}
+                        """);
+                return;
+            }
+
             context.Response.StatusCode = StatusCodes.Status404NotFound;
         });
 
@@ -290,6 +309,9 @@ public sealed class LabelerAgentTests
         AtProtoHttpResult<IReadOnlyList<string>> available = await labeler.GetAvailableLabels(
             reason: "Inspect policy",
             cancellationToken: TestContext.Current.CancellationToken);
+        AtProtoHttpResult<LabelerIssuanceStatus> issuanceStatus = await labeler.GetIssuanceStatus(
+            reason: "Inspect my issuance access",
+            cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.True(receipt.Succeeded);
         Assert.Equal("operation-2", receipt.Result.OperationId);
@@ -299,8 +321,18 @@ public sealed class LabelerAgentTests
         Assert.True(available.Succeeded);
         Assert.Equal(["spam", "misleading"], available.Result);
         Assert.Equal("Inspect policy", availableLabelsReason);
+        Assert.True(issuanceStatus.Succeeded);
+        Assert.Equal(LabelTeamRole.Issuer, issuanceStatus.Result.Role);
+        Assert.True(issuanceStatus.Result.AllowAccounts);
+        Assert.False(issuanceStatus.Result.AllowRecords);
+        Assert.Equal(["app.bsky.feed.post"], issuanceStatus.Result.AllowedRecordCollections);
+        Assert.Equal("Inspect my issuance access", issuanceStatusReason);
         Assert.Equal(
-            ["dev.idunno.labeler.issuance.getOperationReceipt", "dev.idunno.labeler.issuance.getAvailableLabels"],
+            [
+                "dev.idunno.labeler.issuance.getOperationReceipt",
+                "dev.idunno.labeler.issuance.getAvailableLabels",
+                "dev.idunno.labeler.issuance.getIssuanceStatus"
+            ],
             serviceAuthMethods);
     }
 
@@ -324,9 +356,12 @@ public sealed class LabelerAgentTests
                     StringComparison.Ordinal) is true)
             {
                 failedMethods.Add(context.Request.Path.Value!);
+                string body = await new StreamReader(context.Request.Body).ReadToEndAsync(context.RequestAborted);
                 (int status, string error) = context.Request.Path.Value switch
                 {
                     "/xrpc/dev.idunno.labeler.issuance.issueLabel" => (StatusCodes.Status400BadRequest, "ValueNotDeclared"),
+                    "/xrpc/dev.idunno.labeler.issuance.negateLabel" when body.Contains("negate-moderator", StringComparison.Ordinal) =>
+                        (StatusCodes.Status400BadRequest, "ModeratorDecision"),
                     "/xrpc/dev.idunno.labeler.issuance.negateLabel" => (StatusCodes.Status503ServiceUnavailable, "OutcomeUnknown"),
                     "/xrpc/dev.idunno.labeler.issuance.getOperationReceipt" => (StatusCodes.Status400BadRequest, "OperationNotFound"),
                     "/xrpc/dev.idunno.labeler.issuance.getAvailableLabels" when context.Request.Query["reason"] == "InvalidRequest" =>
@@ -363,6 +398,12 @@ public sealed class LabelerAgentTests
             value: "spam",
             reason: "Test a negation denial.",
             cancellationToken: TestContext.Current.CancellationToken);
+        AtProtoHttpResult<LabelOperationReceipt> moderatorDecision = await labeler.NegateLabel(
+            operationId: "negate-moderator",
+            target: target,
+            value: "spam",
+            reason: "Test an issuer negating a moderator decision.",
+            cancellationToken: TestContext.Current.CancellationToken);
         AtProtoHttpResult<LabelOperationReceipt> receipt = await labeler.GetLabelOperationReceipt(
             "receipt-denied",
             cancellationToken: TestContext.Current.CancellationToken);
@@ -380,6 +421,7 @@ public sealed class LabelerAgentTests
 
         AssertMappedError(issue, typeof(ValueNotDeclared), HttpStatusCode.BadRequest, "ValueNotDeclared");
         AssertMappedError(negate, typeof(OutcomeUnknown), HttpStatusCode.ServiceUnavailable, "OutcomeUnknown");
+        AssertMappedError(moderatorDecision, typeof(ModeratorDecision), HttpStatusCode.BadRequest, "ModeratorDecision");
         AssertMappedError(receipt, typeof(OperationNotFound), HttpStatusCode.BadRequest, "OperationNotFound");
         AssertMappedError(available, typeof(PolicyUnavailable), HttpStatusCode.ServiceUnavailable, "PolicyUnavailable");
         AssertMappedError(invalidRequest, typeof(InvalidRequest), HttpStatusCode.BadRequest, "InvalidRequest");
@@ -392,6 +434,7 @@ public sealed class LabelerAgentTests
         Assert.Equal(
             [
                 "/xrpc/dev.idunno.labeler.issuance.issueLabel",
+                "/xrpc/dev.idunno.labeler.issuance.negateLabel",
                 "/xrpc/dev.idunno.labeler.issuance.negateLabel",
                 "/xrpc/dev.idunno.labeler.issuance.getOperationReceipt",
                 "/xrpc/dev.idunno.labeler.issuance.getAvailableLabels",
@@ -482,6 +525,42 @@ public sealed class LabelerAgentTests
 
         await Assert.ThrowsAsync<AuthenticationRequiredException>(() => labeler.GetAvailableLabels(
             cancellationToken: TestContext.Current.CancellationToken));
+    }
+
+    [Theory]
+    [InlineData("http://10.110.0.7:8080/", true, true)]
+    [InlineData("https://10.110.0.7/", true, true)]
+    [InlineData("http://[fd00::7]:8080/", true, true)]
+    [InlineData("http://labeler.internal/", true, false)]
+    [InlineData("http://10.110.0.7/xrpc/", true, false)]
+    [InlineData("http://10.110.0.7/?q=1", true, false)]
+    [InlineData("http://user@10.110.0.7/", true, false)]
+    [InlineData("http://10.110.0.7/", false, false)]
+    [InlineData("https://labeler.test.invalid/", false, true)]
+    public void LabelerServiceValidationAllowsPlainHttpOnlyForPrivateNetworkIpAddresses(string service, bool privateNetwork, bool valid)
+    {
+        LabelerAgentBuilder builder = LabelerAgentBuilder.Create();
+        Uri uri = new(service);
+        void Configure()
+        {
+            if (privateNetwork)
+            {
+                builder.WithPrivateNetworkLabelerService(uri, s_audience.Did);
+            }
+            else
+            {
+                builder.WithLabelerService(uri, s_audience.Did);
+            }
+        }
+
+        if (valid)
+        {
+            Configure();
+        }
+        else
+        {
+            Assert.Throws<ArgumentException>(nameof(service), Configure);
+        }
     }
 
     private static LabelerAgentBuilder CreateBuilder(TestServer server)

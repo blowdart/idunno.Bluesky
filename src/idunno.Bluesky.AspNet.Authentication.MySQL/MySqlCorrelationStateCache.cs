@@ -25,7 +25,7 @@ public class MySqlCorrelationStateCache : ICorrelationStateCache
     private static readonly TimeSpan s_defaultEntryTimeToLive = TimeSpan.FromMinutes(15);
     private static readonly TimeSpan s_defaultExpiredEntrySweepInterval = TimeSpan.FromMinutes(5);
 
-    private readonly string _connectionString;
+    private readonly Func<MySqlConnection> _createConnection;
     private readonly TimeSpan _entryTimeToLive;
     private readonly ExpiredEntrySweepThrottle _sweepThrottle;
     private readonly ILogger _logger;
@@ -51,15 +51,72 @@ public class MySqlCorrelationStateCache : ICorrelationStateCache
     ///   when an operator reclaims the rows themselves.
     /// </para>
     /// </remarks>
+    [SuppressMessage("ApiDesign", "RS0026:Do not add multiple public overloads with optional parameters", Justification = "Overload with different first parameter type, so calls cannot become ambiguous.")]
+    [SuppressMessage("ApiDesign", "RS0027:API with optional parameter(s) should have the most parameters amongst its public overloads", Justification = "Overload with different first parameter type, so calls cannot become ambiguous.")]
     public MySqlCorrelationStateCache(
         string connectionString,
         TimeSpan? entryTimeToLive = null,
         TimeSpan? expiredEntrySweepInterval = null,
         ILoggerFactory? loggerFactory = null)
+        : this(
+            createConnection: MySqlConnections.Create(connectionString),
+            entryTimeToLive: entryTimeToLive,
+            expiredEntrySweepInterval: expiredEntrySweepInterval,
+            loggerFactory: loggerFactory)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(connectionString);
+    }
 
-        _connectionString = new MySqlConnectionStringBuilder(connectionString).ConnectionString;
+    /// <summary>
+    /// Creates a new instance of <see cref="MySqlCorrelationStateCache"/> that opens connections from a data source.
+    /// </summary>
+    /// <param name="dataSource">
+    /// The data source for the MySQL database. The cache doesn't take ownership of it; dispose it after the cache is no longer used.
+    /// </param>
+    /// <param name="entryTimeToLive">The time to live for stored correlation state.</param>
+    /// <param name="expiredEntrySweepInterval">
+    /// How often expired correlation state is deleted, or <see cref="TimeSpan.Zero"/> to never delete it. Defaults to five minutes.
+    /// </param>
+    /// <param name="loggerFactory">An optional logger factory used to report sweep activity and failures.</param>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="dataSource"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// Thrown when <paramref name="entryTimeToLive"/> is not positive, or <paramref name="expiredEntrySweepInterval"/> is negative.
+    /// </exception>
+    /// <remarks>
+    /// <para>
+    ///   Use a data source to apply settings a connection string can't express, such as validating the server certificate
+    ///   against a certificate authority supplied in memory with
+    ///   <see cref="MySqlDataSourceBuilder.UseRemoteCertificateValidationCallback(System.Net.Security.RemoteCertificateValidationCallback)"/>.
+    /// </para>
+    /// </remarks>
+    [SuppressMessage("ApiDesign", "RS0026:Do not add multiple public overloads with optional parameters", Justification = "Overload with different first parameter type, so calls cannot become ambiguous.")]
+    [SuppressMessage("ApiDesign", "RS0027:API with optional parameter(s) should have the most parameters amongst its public overloads", Justification = "Overload with different first parameter type, so calls cannot become ambiguous.")]
+    public MySqlCorrelationStateCache(
+        MySqlDataSource dataSource,
+        TimeSpan? entryTimeToLive = null,
+        TimeSpan? expiredEntrySweepInterval = null,
+        ILoggerFactory? loggerFactory = null)
+        : this(
+            createConnection: MySqlConnections.Create(dataSource),
+            entryTimeToLive: entryTimeToLive,
+            expiredEntrySweepInterval: expiredEntrySweepInterval,
+            loggerFactory: loggerFactory)
+    {
+    }
+
+    /// <summary>
+    /// Initializes the cache with the validated connection factory shared by the public constructors.
+    /// </summary>
+    /// <param name="createConnection">Creates a new, unopened connection.</param>
+    /// <param name="entryTimeToLive">The time to live for stored correlation state.</param>
+    /// <param name="expiredEntrySweepInterval">How often expired correlation state is deleted.</param>
+    /// <param name="loggerFactory">An optional logger factory.</param>
+    private MySqlCorrelationStateCache(
+        Func<MySqlConnection> createConnection,
+        TimeSpan? entryTimeToLive,
+        TimeSpan? expiredEntrySweepInterval,
+        ILoggerFactory? loggerFactory)
+    {
+        _createConnection = createConnection;
         _entryTimeToLive = entryTimeToLive ?? s_defaultEntryTimeToLive;
 
         if (_entryTimeToLive <= TimeSpan.Zero)
@@ -274,7 +331,7 @@ public class MySqlCorrelationStateCache : ICorrelationStateCache
 
     private async Task<MySqlConnection> OpenConnection(CancellationToken cancellationToken)
     {
-        MySqlConnection connection = new(_connectionString);
+        MySqlConnection connection = _createConnection();
 
         try
         {

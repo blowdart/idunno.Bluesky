@@ -340,6 +340,7 @@ internal abstract partial class RelationalLabelStore
                     {
                         LabelDecisionCommit first = decisions[0];
                         AdministrationState? administration = null;
+                        bool issuerCaller = false;
                         if (first.AdministrationCaller is { } caller)
                         {
                             administration = await ReadAdministrationAsync(connection, transaction, cancellationToken).ConfigureAwait(false);
@@ -349,7 +350,7 @@ internal abstract partial class RelationalLabelStore
                                 state: state,
                                 administration: administration,
                                 caller: caller,
-                                permission: LabelAdministrationPermission.Moderate,
+                                permission: LabelAdministrationPermission.Issue,
                                 token: cancellationToken).ConfigureAwait(false))
                             {
                                 await AuditAdministrationAsync(
@@ -371,6 +372,8 @@ internal abstract partial class RelationalLabelStore
                                     invocation: LabelAuditInvocation.Current).ConfigureAwait(false);
                                 return AdminFailure<LabelOperationReceipt>("The team or credential grant is no longer valid.");
                             }
+
+                            issuerCaller = administration.Members[caller.Actor.Value].Role == LabelTeamRole.Issuer;
                         }
                         else if ((await ReadAdministrationAsync(connection, transaction, cancellationToken).ConfigureAwait(false)).Bootstrapped)
                         {
@@ -425,6 +428,24 @@ internal abstract partial class RelationalLabelStore
                             }
 
                             observations[index] = validated.Result.CurrentLabel;
+                            if (issuerCaller && decision.SignedLabel is not null &&
+                                !await IssuerMayChangeAsync(connection, transaction, observations[index], cancellationToken).ConfigureAwait(false))
+                            {
+                                await AuditAdministrationAsync(
+                                    connection: connection,
+                                    transaction: transaction,
+                                    administration: administration!,
+                                    actor: first.AdministrationCaller!.Actor,
+                                    localIdentity: first.AdministrationCaller.LocalIdentity,
+                                    operationId: request.OperationId,
+                                    action: "issuer-decision-denied",
+                                    reason: request.Context.Reason,
+                                    succeeded: false,
+                                    token: cancellationToken).ConfigureAwait(false);
+                                return CaseFailure<LabelOperationReceipt>(
+                                    LabelServiceErrorCode.ModeratorDecision,
+                                    "A moderator or administrator made the current decision for a version of this label; an issuer account cannot change it.");
+                            }
                         }
 
                         List<LabelOperationReceipt> outcomes = [];
@@ -439,6 +460,16 @@ internal abstract partial class RelationalLabelStore
                                 administration: administration,
                                 token: cancellationToken,
                                 persistDecisionReceipt: false).ConfigureAwait(false);
+                            if (issuerCaller && outcome.Changed && outcome.Label is { } negation)
+                            {
+                                await ExecuteAsync(
+                                    connection: connection,
+                                    transaction: transaction,
+                                    sql: "INSERT INTO label_issuer_entries(seq) VALUES(@seq)",
+                                    token: cancellationToken,
+                                    ("@seq", negation.Sequence)).ConfigureAwait(false);
+                            }
+
                             outcomes.Add(outcome);
                             state = outcome.StateAtCommit;
                         }

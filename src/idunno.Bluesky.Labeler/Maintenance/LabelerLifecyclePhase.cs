@@ -6,7 +6,7 @@ namespace idunno.Bluesky.Labeler.Maintenance;
 /// <summary>Identifies a labeler's lifecycle phase through operation, retirement and optional local cleanup.</summary>
 /// <remarks>
 /// <para>
-/// A labeller lifecycle has the following phases:
+/// A labeler lifecycle has the following phases:
 /// </para>
 /// <list type="number">
 /// <item><description><see cref="Active"/>: apply labels, review reports and appeals, and publish corrections or negations.</description></item>
@@ -21,19 +21,19 @@ namespace idunno.Bluesky.Labeler.Maintenance;
 /// An empty history can skip <see cref="Retiring"/>.
 /// </para>
 /// <para>
-/// A consumer of a labeller is software that reads and uses its published labels. For example, a Bluesky
-/// AppView can subscribe to the labeller's label stream and include those labels in responses to a Bluesky
+/// A consumer of a labeler is software that reads and uses its published labels. For example, a Bluesky
+/// AppView can subscribe to the labeler's label stream and include those labels in responses to a Bluesky
 /// client. The client uses the person's subscriptions and moderation preferences to decide whether to show
 /// a warning, hide content or display a label. Other applications can query labels or subscribe directly.
-/// These are downstream consumers of the labeller's output, not the Jetstream or repository Firehose:
-/// those streams supply account and record changes as input to the labeller's decision logic.
+/// These are downstream consumers of the labeler's output, not the Jetstream or repository Firehose:
+/// those streams supply account and record changes as input to the labeler's decision logic.
 /// The label subscription stream is separate from that repository Firehose.
 /// </para>
 /// <para>
-/// A labeller starts with a policy: decide which accounts or records to label, what each label means,
+/// A labeler starts with a policy: decide which accounts or records to label, what each label means,
 /// what evidence justifies applying it, and how reports, corrections and appeals will be handled.
 /// Choose who can make those decisions and how their actions will be authorized and audited.
-/// These decisions belong to the labeller's application and operators, not its persistence provider.
+/// These decisions belong to the labeler's application and operators, not its persistence provider.
 /// </para>
 /// <para>
 /// Before opening the service, set up its identity, generate a dedicated label-signing key and keep the private
@@ -49,7 +49,7 @@ namespace idunno.Bluesky.Labeler.Maintenance;
 /// or the Firehose, or acts on reviewed reports and moderator decisions. An approved decision becomes a signed
 /// label identifying its issuer, subject and value, with a timestamp and any optional scope or expiry.
 /// The store saves the exact signed representation and assigns a sequence; publication then makes it available
-/// in order for queries and subscription replay. Consumers choose which labellers to follow and how to present
+/// in order for queries and subscription replay. Consumers choose which labelers to follow and how to present
 /// their labels. Publishing a label neither deletes the subject nor proves that every consumer has received it.
 /// </para>
 /// <para>

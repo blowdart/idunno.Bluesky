@@ -21,3 +21,11 @@ idunno.Bluesky.Labeler.Administration.LabelAdministrationReceipt.TargetCount.get
 idunno.Bluesky.Labeler.Administration.LabelAdministrationReceipt.TargetCount.init -> void
 idunno.Bluesky.Labeler.Administration.LabelAdministrationReceipt.TargetRequested.get -> bool
 idunno.Bluesky.Labeler.Administration.LabelAdministrationReceipt.TargetRequested.init -> void
+idunno.Bluesky.Labeler.Administration.ILabelAdministrationStore.BootstrapWithIssuingAccountAsync(idunno.AtProto.Did! administrator, idunno.AtProto.Did! issuingAccount, string! localIdentity, string! operationId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.Bluesky.Labeler.LabelServiceResult<idunno.Bluesky.Labeler.Administration.LabelAdministrationReceipt!>!>!
+idunno.Bluesky.Labeler.Administration.LabelTeamService.BootstrapWithIssuingAccountAsync(idunno.AtProto.AtIdentifier! administrator, idunno.AtProto.AtIdentifier! issuingAccount, string! localIdentity, string! operationId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.Bluesky.Labeler.LabelServiceResult<idunno.Bluesky.Labeler.Administration.LabelAdministrationReceipt!>!>!
+idunno.Bluesky.Labeler.Administration.LabelAdministrationPermission.Issue = 5 -> idunno.Bluesky.Labeler.Administration.LabelAdministrationPermission
+idunno.Bluesky.Labeler.Administration.LabelTeamRole.Issuer = -1 -> idunno.Bluesky.Labeler.Administration.LabelTeamRole
+idunno.Bluesky.Labeler.LabelServiceErrorCode.ModeratorDecision = 24 -> idunno.Bluesky.Labeler.LabelServiceErrorCode
+const idunno.Bluesky.Labeler.Administration.ILabelAdministrationStore.MaximumStreamStart = 1000000000000000 -> long
+idunno.Bluesky.Labeler.Administration.ILabelAdministrationStore.SetStreamStartAsync(idunno.Bluesky.Labeler.Administration.LabelAdministrationCaller! caller, string! operationId, long firstSequence, string! reason, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.Bluesky.Labeler.LabelServiceResult<idunno.Bluesky.Labeler.Administration.LabelAdministrationReceipt!>!>!
+idunno.Bluesky.Labeler.LabelServiceErrorCode.InvalidStreamStart = 25 -> idunno.Bluesky.Labeler.LabelServiceErrorCode

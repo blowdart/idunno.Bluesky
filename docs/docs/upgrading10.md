@@ -7,6 +7,7 @@ Version 10 treats access tokens as opaque and separates an application's sign-in
 | An agent-based app, desktop client, or bot | [Access tokens and sign-in state](#access-tokens-and-sign-in-state) and [Refresh and retry](#refresh-and-retry) |
 | An app that saves credentials or manages its own OAuth flow | [Saving and restoring credentials](#saving-and-restoring-credentials) and [OAuth login and in-flight state](#oauth-login-and-in-flight-state) |
 | An ASP.NET app, including one with a custom store | [ASP.NET authentication](#aspnet-authentication) |
+| A standalone labeler host or Xenon | [Upgrading a labeler to version 10](labeler/upgrading10.md) |
 
 ## Access tokens and sign-in state
 

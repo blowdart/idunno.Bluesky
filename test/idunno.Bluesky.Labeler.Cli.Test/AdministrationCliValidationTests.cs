@@ -752,6 +752,40 @@ public class AdministrationCliValidationTests
     }
 
     [Theory]
+    [InlineData("stream start-at --reason review")]
+    [InlineData("stream start-at 1000")]
+    [InlineData("stream start-at many --reason review")]
+    [InlineData("stream start-at 1000 --reason review --yes")]
+    public void StreamStartRequiresANumberAndReasonAndDoesNotAcceptYes(string command)
+    {
+        Assert.NotEmpty(Program.CreateRootCommand().Parse(command.Split(' ', StringSplitOptions.RemoveEmptyEntries)).Errors);
+    }
+
+    [Theory]
+    [InlineData("stream start-at 1 --reason review --confirm 1")]
+    [InlineData("stream start-at 1000 --reason review --confirm 100")]
+    [InlineData("stream start-at 1000000000000001 --reason review --confirm 1000000000000001")]
+    public async Task StreamStartRefusesUnconfirmedOrOutOfRangeNumbersBeforeConnecting(string command)
+    {
+        ParseResult parsed = Program.CreateRootCommand().Parse(command.Split(' ', StringSplitOptions.RemoveEmptyEntries));
+
+        Assert.Empty(parsed.Errors);
+        Assert.Equal(2, await parsed.InvokeAsync(cancellationToken: TestContext.Current.CancellationToken));
+    }
+
+    [Theory]
+    [InlineData(1000, "1000", true)]
+    [InlineData(1000, " 1000 ", true)]
+    [InlineData(1000, "1,000", false)]
+    [InlineData(1000, "100", false)]
+    [InlineData(1000, "yes", false)]
+    [InlineData(1000, null, false)]
+    public void StreamStartConfirmationMustRepeatTheNumber(long firstSequence, string? confirmation, bool expected)
+    {
+        Assert.Equal(expected, Program.IsStreamStartConfirmed(firstSequence, confirmation));
+    }
+
+    [Theory]
     [InlineData("policy save --file policy.json --reason review")]
     [InlineData("policy publish --version v1 --expected-revision 1 --create --labeler-handle labeler.example --reason review")]
     [InlineData("retire advance --reason review")]

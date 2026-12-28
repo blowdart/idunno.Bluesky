@@ -41,14 +41,38 @@ public sealed class IndexModel : PageModel
     /// <summary>Gets the configured remote-administration control mode.</summary>
     internal RemoteAdministrationMode RemoteAdministrationControlMode { get; private set; }
 
+    /// <summary>Gets the configured bot issuance control mode, which follows remote administration when not configured separately.</summary>
+    internal RemoteAdministrationMode IssuanceControlMode { get; private set; }
+
+    /// <summary>Gets whether either remote administration or bot issuance is controlled by the owner switch.</summary>
+    internal bool UsesOwnerSwitch =>
+        RemoteAdministrationControlMode == RemoteAdministrationMode.WebUiControlled ||
+        IssuanceControlMode == RemoteAdministrationMode.WebUiControlled;
+
+    /// <summary>Gets the owner switch's persisted state, when it is in use and available.</summary>
+    internal bool? OwnerSwitchEnabled { get; private set; }
+
     /// <summary>Gets the currently effective remote-administration state, when available.</summary>
-    internal bool? RemoteAdministrationEnabled { get; private set; }
+    internal bool? RemoteAdministrationEnabled => EffectiveState(RemoteAdministrationControlMode);
+
+    /// <summary>Gets the currently effective bot issuance state, when available.</summary>
+    internal bool? IssuanceEnabled => EffectiveState(IssuanceControlMode);
 
     /// <summary>Gets whether the current browser identity is the current labeler owner.</summary>
     internal bool IsRemoteAdministrationOwner { get; private set; }
 
     /// <summary>Gets whether the current owner can control the Xenon-managed switch.</summary>
     internal bool CanControlRemoteAdministration { get; private set; }
+
+    /// <summary>Resolves whether a configured mode currently allows requests, consulting the owner switch for web-controlled modes.</summary>
+    /// <param name="mode">The configured mode.</param>
+    /// <returns><see langword="true"/> or <see langword="false"/>, or <see langword="null"/> when the owner switch state is unavailable.</returns>
+    private bool? EffectiveState(RemoteAdministrationMode mode) => mode switch
+    {
+        RemoteAdministrationMode.Enabled => true,
+        RemoteAdministrationMode.WebUiControlled => OwnerSwitchEnabled,
+        _ => false
+    };
 
     /// <summary>Loads active members and retained membership tombstones.</summary>
     public async Task OnGetAsync()
@@ -60,28 +84,21 @@ public sealed class IndexModel : PageModel
         IOptionsMonitor<LabelerAdministrationOptions>? administrationOptions =
             HttpContext.RequestServices.GetService<IOptionsMonitor<LabelerAdministrationOptions>>();
         LabelerAdministrationOptions currentOptions = administrationOptions?.CurrentValue ?? new();
-        RemoteAdministrationControlMode = currentOptions.RemoteMode ??
-            (currentOptions.RemoteEnabled ? RemoteAdministrationMode.Enabled : RemoteAdministrationMode.Disabled);
-        RemoteAdministrationEnabled = RemoteAdministrationControlMode switch
-        {
-            RemoteAdministrationMode.Disabled => false,
-            RemoteAdministrationMode.Enabled => true,
-            RemoteAdministrationMode.WebUiControlled => null,
-            _ => false
-        };
+        RemoteAdministrationControlMode = currentOptions.EffectiveRemoteMode();
+        IssuanceControlMode = currentOptions.EffectiveIssuanceMode();
         LabelServiceResult<LabelRemoteAdministrationStatus> remoteStatus = await HttpContext.RequestServices
             .GetRequiredService<LabelerUiAdministration>()
             .GetRemoteAdministrationStatusAsync(User, HttpContext.RequestAborted).ConfigureAwait(false);
         if (remoteStatus.Succeeded)
         {
             IsRemoteAdministrationOwner = remoteStatus.Result.IsOwner;
-            if (RemoteAdministrationControlMode == RemoteAdministrationMode.WebUiControlled)
+            if (UsesOwnerSwitch)
             {
-                RemoteAdministrationEnabled = remoteStatus.Result.Enabled;
+                OwnerSwitchEnabled = remoteStatus.Result.Enabled;
             }
             CanControlRemoteAdministration = IsRemoteAdministrationOwner &&
                 ViewData["CurrentRole"] is LabelTeamRole.Administrator &&
-                RemoteAdministrationControlMode == RemoteAdministrationMode.WebUiControlled;
+                UsesOwnerSwitch;
         }
         else
         {
@@ -332,12 +349,12 @@ public sealed class IndexModel : PageModel
         IOptionsMonitor<LabelerAdministrationOptions>? options =
             HttpContext.RequestServices.GetService<IOptionsMonitor<LabelerAdministrationOptions>>();
         LabelerAdministrationOptions currentOptions = options?.CurrentValue ?? new();
-        RemoteAdministrationMode mode = currentOptions.RemoteMode ??
-            (currentOptions.RemoteEnabled ? RemoteAdministrationMode.Enabled : RemoteAdministrationMode.Disabled);
+        bool usesOwnerSwitch = currentOptions.EffectiveRemoteMode() == RemoteAdministrationMode.WebUiControlled ||
+            currentOptions.EffectiveIssuanceMode() == RemoteAdministrationMode.WebUiControlled;
         string enabledText = await UiPageHelpers.FormValueAsync(this, "enabled", 5).ConfigureAwait(false);
         string operationId = await UiPageHelpers.FormValueAsync(this, "operationId", 256).ConfigureAwait(false);
         string reason = await UiPageHelpers.FormValueAsync(this, "reason", 4096).ConfigureAwait(false);
-        if (mode != RemoteAdministrationMode.WebUiControlled ||
+        if (!usesOwnerSwitch ||
             ViewData["CurrentRole"] is not LabelTeamRole.Administrator ||
             !bool.TryParse(enabledText, out bool enabled))
         {
@@ -368,8 +385,8 @@ public sealed class IndexModel : PageModel
         if (result.Succeeded)
         {
             TempData["Status"] = enabled
-                ? "Remote CLI administration enabled."
-                : "Remote CLI administration disabled.";
+                ? "Remote administration and issuance enabled."
+                : "Remote administration and issuance disabled.";
             return RedirectToPage();
         }
 

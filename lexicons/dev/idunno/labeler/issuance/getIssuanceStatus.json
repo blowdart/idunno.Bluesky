@@ -1,0 +1,46 @@
+{
+  "lexicon": 1,
+  "id": "dev.idunno.labeler.issuance.getIssuanceStatus",
+  "defs": {
+    "main": {
+      "type": "query",
+      "description": "Reports the authenticated caller's current team role and account and record issuance permissions.",
+      "parameters": {
+        "type": "params",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096,
+            "description": "An optional explanation for inspecting issuance status."
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "ref",
+          "ref": "dev.idunno.labeler.issuance.defs#issuanceStatus"
+        }
+      },
+      "errors": [
+        {
+          "name": "Forbidden",
+          "description": "The authenticated caller does not have permission to inspect issuance status."
+        },
+        {
+          "name": "PolicyUnavailable",
+          "description": "The current issuance policy is unavailable."
+        },
+        {
+          "name": "StorageUnavailable",
+          "description": "The caller's team role could not be read because storage is unavailable."
+        },
+        {
+          "name": "ServiceUnavailable",
+          "description": "The labeler service is temporarily unavailable."
+        }
+      ]
+    }
+  }
+}

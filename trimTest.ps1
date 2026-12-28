@@ -112,6 +112,8 @@ $excludedProjects = @{
         'The canonical MySQL application includes Razor Pages and explicitly disables trimming and Native AOT.'
     'src/idunno.Bluesky.Labeler.Host.PostgreSQL/idunno.Bluesky.Labeler.Host.PostgreSQL.csproj' =
         'The canonical PostgreSQL application includes Razor Pages and explicitly disables trimming and Native AOT.'
+    'src/idunno.Bluesky.Labeler.Host.SQLite/idunno.Bluesky.Labeler.Host.SQLite.csproj' =
+        'The canonical SQLite application includes Razor Pages and explicitly disables trimming and Native AOT.'
 }
 
 if ([string]::IsNullOrWhiteSpace($Rid))

@@ -1,13 +1,13 @@
-# What is a labeller?
+# What is a labeler?
 
-A labeller is a service that attaches labels to accounts or records. You might use one to flag spam,
+A labeler is a service that attaches labels to accounts or records. You might use one to flag spam,
 identify a particular kind of content, or point out that someone talks about beans. We'll get to the beans.
 
 A **label** says who issued it, what account or record it describes, what the label is, and when it was
 created. It can also include an expiry time, a record CID, or a flag that withdraws an earlier label.
 Signing a label lets other applications check that its contents match the issuer's public key.
 
-People choose which labellers to subscribe to and how their clients should respond. Your label doesn't
+People choose which labelers to subscribe to and how their clients should respond. Your label doesn't
 delete someone's post or suspend their account, and it doesn't make every client hide it.
 That's the idea behind [composable moderation](https://docs.bsky.app/docs/advanced-guides/moderation):
 different services can offer different judgements, and users decide which ones they want.
@@ -15,8 +15,8 @@ different services can offer different judgements, and users decide which ones t
 If you just want to read or verify labels from someone else's service, start with the [label APIs](../labels.md).
 Here we're looking at what it takes to run your own.
 
-The aim is to provide a **runnable labeller**. You write the decision logic that looks at Jetstream or
-Firehose records and decides what to label. The labeller supplies the plumbing around it: signing,
+The aim is to provide a **runnable labeler**. You write the decision logic that looks at Jetstream or
+Firehose records and decides what to label. The labeler supplies the plumbing around it: signing,
 storage, distribution, administration and shutdown. You'll still need to choose your policies and
 configure your identity, keys and deployment.
 
@@ -31,9 +31,13 @@ protected administration with optional Xenon moderation/UI. They share the non-p
 `idunno.Bluesky.Labeler.Host` library and provider-neutral base image. The SDK packages remain
 independent building blocks for custom hosts.
 
+> [!TIP]
+> To run a labeler rather than read about one, follow [getting started](gettingStarted.md). It takes you
+> from setup to your first issued label.
+
 ## Meet the Bean Bureau
 
-Let's imagine a labeller called the **Bean Bureau**. It watches Jetstream for posts about beans and
+Let's imagine a labeler called the **Bean Bureau**. It watches Jetstream for posts about beans and
 applies a custom `beans` label to their authors. Finally, a way to know who's been spilling them.
 
 Your code looks at a post and decides whether its author qualifies. We're labelling the **author's DID**,
@@ -41,7 +45,7 @@ not the post's AT URI: the Bureau identifies accounts that talk about beans, rat
 Ten bean posts shouldn't automatically mean ten identical account labels, so the issuance layer also
 needs to know whether that author already has the label.
 
-Once you've made the decision, the labeller signs the label, saves it, and makes it available to subscribers.
+Once you've made the decision, the labeler signs the label, saves it, and makes it available to subscribers.
 Its public declaration explains what `beans` means. People can then decide whether to subscribe.
 The Bureau can't compel anyone to hide a baked-bean enthusiast.
 
@@ -61,12 +65,12 @@ Of course, a keyword match raises questions. Do coffee beans count? Jelly beans?
 someone appeals because they were discussing a Java bean? Let's follow the Bureau from its first
 policy decision to the day it closes its tin for good.
 
-## The life of a labeller
+## The life of a labeler
 
 ```mermaid
 flowchart TD
     scope["Decide what the labels mean"] --> prepare["Set up identity, keys and storage"]
-    prepare --> announce["Announce the labeller"]
+    prepare --> announce["Announce the labeler"]
     announce --> operate["Watch records and review reports"]
     operate --> issue["Sign, save and publish labels"]
     issue --> distribute["Let consumers query and subscribe"]
@@ -97,7 +101,7 @@ trust the Bureau.
 
 ### 2. Set things up and announce that you're open
 
-Your labeller needs an identity and a dedicated signing key. Publish the public key as `#atproto_label`
+Your labeler needs an identity and a dedicated signing key. Publish the public key as `#atproto_label`
 in its DID document, and use the `#atproto_labeler` service entry to point consumers at your label endpoint.
 Keep the private key somewhere safe, separate from the label database and from repository or OAuth keys.
 Sort out backups and recovery before you have labels depending on that key.
@@ -160,7 +164,7 @@ helps consumers find it and verify signatures, and the running host answers thei
 Publishing a declaration doesn't start a server, and changing your server address doesn't update the DID document.
 
 Check that queries and subscriptions work, publish your reporting and appeal routes, and tell people
-you're open. They'll still need to choose to subscribe; announcing your labeller doesn't automatically
+you're open. They'll still need to choose to subscribe; announcing your labeler doesn't automatically
 put it in every client's directory.
 
 ### 3. Start applying labels
@@ -174,7 +178,7 @@ the author's DID. The issuance layer checks the decision, chooses its timestamp 
 and signs it. The signed label is saved with an operation identity so a retry doesn't accidentally
 issue another batch.
 
-After saving it, the labeller publishes it in order and makes it available through queries and subscriptions.
+After saving it, the labeler publishes it in order and makes it available through queries and subscriptions.
 Consumers can check its signature and apply their own preferences. The signature tells them the contents
 are authentic, not that the Bureau's judgement is correct. Even bean experts make mistakes.
 
@@ -242,7 +246,7 @@ You don't need a separate process for every row below, but each responsibility n
 
 | Part | What it does |
 | --- | --- |
-| Identity and declaration | Tell people who the labeller is, where to find it, how to verify its labels and what those labels mean. |
+| Identity and declaration | Tell people who the labeler is, where to find it, how to verify its labels and what those labels mean. |
 | Decision logic | Your code examines Jetstream or Firehose records and decides what to label, alongside moderator and report-driven decisions. |
 | Authorization and audit | Check who can do what and keep the appropriate history of their decisions. |
 | Issuance and signing | Turn an approved decision into a signed label with the right subject, value, time and optional fields. |
@@ -289,10 +293,10 @@ of which withdrawals you've published. Back up that progress along with the labe
 
 The existing [label APIs](../labels.md) provide models, signing and verification. The persistence packages
 add storage contracts and SQLite, PostgreSQL and MySQL providers with the same guarantees.
-They're the storage part of the runnable labeller, not the whole service.
+They're the storage part of the runnable labeler, not the whole service.
 
 Report processing, team authorization, audit, moderation UI, protocol hosting and key custody belong
-to the other labeller workstreams. Separating them from persistence doesn't mean you'll have to build
+to the other labeler workstreams. Separating them from persistence doesn't mean you'll have to build
 them yourself just to supply your bean-detection rule.
 
 The services built on top should use typed storage operations, not engine-specific SQL.

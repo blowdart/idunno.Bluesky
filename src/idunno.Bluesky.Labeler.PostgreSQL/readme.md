@@ -22,6 +22,10 @@ Register `services.AddPostgreSqlLabelStorage(connectionString)`, resolve `ILabel
 `InitializeAsync(issuer)`. PostgreSQL 17 or later with fsync enabled is required.
 Use a dedicated database and verified TLS in production.
 
+To configure TLS trust in code, for example with `NpgsqlDataSourceBuilder.UseRootCertificate` and a CA certificate loaded from
+configuration, build a `NpgsqlDataSource` and register `services.AddPostgreSqlLabelStorage(dataSource)` instead. Your
+application owns, and disposes, the data source.
+
 `schema.sql` is included in this package. For local development use
 `.artifacts\Start-PostgreSqlLabelerContainer.ps1`, which uses a named Docker data volume
 and returns an Npgsql connection string. It is not a production deployment script.

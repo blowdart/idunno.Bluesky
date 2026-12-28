@@ -2,23 +2,69 @@
 
 `labeler-admin` inspects and administers a deployed labeler through protected local
 IPC or authenticated remote HTTPS. It also provides signing-key publication and
-deployment-update helpers. Installing the executable does **not** enable remote
+deployment-update helpers. Installing the CLI does **not** enable remote
 administration, create a team membership, or grant an account authority.
 
 ## Install and run
 
-Use the trimmed, self-contained CLI executable for your operating system and architecture from a
-release that includes the labeler. Verify its GitHub release attestation before
-placing it in a trusted directory on your `PATH`. Keep configuration, keys,
-database files and backups outside that directory. See
+### Run it with `dnx`
+
+If you have the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) or later, run the
+CLI from NuGet without installing it. This works on Windows, Linux and macOS:
+
+```text
+dnx idunno.Bluesky.Labeler.Cli -- --help
+dnx idunno.Bluesky.Labeler.Cli -- setup
+```
+
+`dnx` downloads the `idunno.Bluesky.Labeler.Cli` tool package into your NuGet cache and runs it,
+passing everything after `--` to `labeler-admin`. It doesn't change your `PATH`. The first time you
+run a package version, `dnx` asks you to confirm that you want to download and run it. Pin a version
+with `idunno.Bluesky.Labeler.Cli@<version>`.
+
+To keep `labeler-admin` on your `PATH` instead, install it as a global tool:
+
+```text
+dotnet tool install --global idunno.Bluesky.Labeler.Cli
+labeler-admin --help
+```
+
+Update it with `dotnet tool update --global idunno.Bluesky.Labeler.Cli`.
+
+The tool package is framework-dependent: it runs on your installed .NET runtime and contains no
+native executable, so it doesn't need platform-specific code signing. It's signed with the
+project's NuGet signature, and nuget.org adds its repository signature. Whether `dotnet` verifies
+those signatures by default depends on the operating system; see
+[NuGet signed-package verification](https://learn.microsoft.com/dotnet/core/tools/nuget-signed-package-verification).
+
+#### Prereleases
+
+Prerelease tool packages are published to MyGet, not nuget.org. Add the feed and allow prerelease versions:
+
+```text
+dnx idunno.Bluesky.Labeler.Cli --add-source https://www.myget.org/F/blowdart/api/v3/index.json --prerelease -- --help
+```
+
+`--add-source` keeps nuget.org available for the tool's dependencies; `--source` would replace it.
+
+### Standalone executables
+
+If you don't have .NET installed, use the trimmed, self-contained executable for your operating
+system and architecture from a [release](https://github.com/blowdart/idunno.Bluesky/releases).
+Verify its GitHub release attestation before placing it in a trusted directory on your `PATH`.
+Keep configuration, keys, database files and backups outside that directory. See
 [release installation and updates](deployment.md#safe-updates-and-rollback).
 The executable bundles its runtime and does not require a separate .NET installation.
 The release workflow attaches executables for win-x64, win-arm64, linux-x64 and
-linux-arm64 to the GitHub release. The prerelease workflow builds the same executables and checksum
+linux-arm64 to the GitHub release. There is no standalone macOS executable; on macOS, use `dnx`.
+The prerelease workflow builds the same executables and checksum
 manifest, but keeps them only as short-lived workflow artifacts; it does not create a GitHub release.
 Windows release executables are Authenticode signed; Linux executables are covered by build
 attestations and the published SHA-256/SHA-512 checksums. Run `chmod +x` on the Linux executable.
 The same executables are available to signed-in moderators from the **CLI Downloads** page in the Xenon UI.
+
+### In the host container
+
 The canonical host image includes the matching Linux executable in
 `/opt/labeler-cli`, with `labeler-admin` available on `PATH`:
 
@@ -30,11 +76,26 @@ docker exec <container> labeler-admin counts --local-endpoint /run/labeler/admin
 These commands run as the container's configured user and still require the
 existing local administrator identity binding for administration operations.
 
+### From source
+
 When building from source, use the repository's pinned .NET SDK:
 
 ```powershell
 dotnet run --project src\idunno.Bluesky.Labeler.Cli --framework net10.0 -- --help
 ```
+
+To test the tool package from a local build, pack it into a folder and run it from there.
+`--source` restricts `dnx` to that folder, and `--prerelease` is needed because local builds
+have prerelease versions:
+
+```powershell
+dotnet pack src\idunno.Bluesky.Labeler.Cli\idunno.Bluesky.Labeler.Cli.csproj -c Release -o .\.assets\tool
+dnx idunno.Bluesky.Labeler.Cli --source .\.assets\tool --prerelease -- --help
+```
+
+The package version comes from the last commit, so repacking uncommitted changes produces the same
+version and `dnx` keeps running the copy it has already cached. To pick up the new build, set
+`NUGET_PACKAGES` to an empty temporary directory before running `dnx`.
 
 To publish trimmed, self-contained, single-file executables into
 `.assets\labeler-cli\<rid>` for all supported platforms, run this from any directory:
@@ -46,7 +107,10 @@ To publish trimmed, self-contained, single-file executables into
 Pass one or more `-RuntimeIdentifier` values (`win-x64`, `win-arm64`, `linux-x64`,
 or `linux-arm64`) to publish only selected platforms.
 
-Examples below use the installed `labeler-admin` executable. On Windows this is
+### Get help
+
+Examples below use the `labeler-admin` command. With `dnx`, replace `labeler-admin` with
+`dnx idunno.Bluesky.Labeler.Cli --`. For a standalone Windows executable, use
 `labeler-admin.exe`; invoke it as `.\labeler-admin.exe` if it is only in the current
 directory. Get help without signing in or changing anything:
 
@@ -57,16 +121,57 @@ labeler-admin issue --help
 labeler-admin policy publish --help
 ```
 
+## Prepare and bootstrap a deployment
+
+Run `labeler-admin setup` on your workstation to prepare the provider-specific environment
+settings in a loopback-only browser wizard. With the .NET 10 SDK or later, run
+`dnx idunno.Bluesky.Labeler.Cli -- setup` without installing the CLI first. It generates the label signing key and Data Protection
+certificate locally and displays only the selected settings, clearly marked secret or non-secret,
+with a Copy button for each value. Copy both private values to the deployment platform's secret
+store before closing the page; the wizard does not save a draft and a new run generates new keys.
+Handle suggestions and issuer DID lookup use Bluesky's public API; you can also enter the DID
+manually.
+The Data Protection certificate is required when Xenon is enabled; see the
+[certificate and key-ring guidance](deployment.md#required-configuration).
+
+After deploying the settings, run the image's one-time `labeler-bootstrap` command as its
+service OS identity. It resolves the configured administrator and issuing account, then
+atomically creates the initial owner and, when distinct, enrolls the issuer as an Issuer.
+The operation is non-interactive and idempotent for retries:
+
+```text
+docker exec <container> labeler-bootstrap
+```
+
+The SQLite image is for one host with persistent local storage; use the PostgreSQL or MySQL
+image for an external production database. See the
+[deployment setup wizard and prerequisites](deployment.md#workstation-setup-wizard).
+
+The wizard also prepares the public labeler declaration, with each label's name, description and
+default Warn, Hide or Ignore setting. Without Xenon moderation, publish it after deployment:
+
+```text
+labeler-admin declaration publish --account-handle labeler.example --oauth-client-id https://labeler.example/native-client-metadata.json --file labeler-declaration.json
+```
+
+The command signs in as the labeler account and only creates the declaration; it never replaces
+an existing one. See [label definitions and the labeler declaration](deployment.md#label-definitions-and-the-labeler-declaration).
+
 ## Enable or forcibly disable remote access
 
 The standalone host binds the `LabelerAdministration` configuration section.
+`RemoteMode` controls remote administration: the CLI's `dev.idunno.labeler.admin.*` routes
+and authenticated Ozone methods. Bot label issuance through `dev.idunno.labeler.issuance.*`
+follows the same mode unless `IssuanceMode` is set, so you can turn off remote administration
+and still let bots issue labels. To let a bot issue labels, also complete the
+[issuance prerequisites](agent.md#prerequisites-for-label-issuance).
 Select **one** of these modes:
 
 | `RemoteMode` | Result |
 |---|---|
-| `Disabled` | Remote CLI routes are always unavailable, regardless of the Xenon switch. This is the default for an unconfigured host. |
+| `Disabled` | Remote CLI routes are always unavailable, regardless of the Xenon switch, and return an empty `404`. This is the default for an unconfigured host. |
 | `Enabled` | Remote CLI routes are enabled. Authentication, method-bound service tokens and live team authorization remain mandatory. |
-| `WebUiControlled` | The current labeler owner can enable or disable remote CLI access from Xenon's **Team and membership** page. The durable switch starts disabled. |
+| `WebUiControlled` | The current labeler owner can enable or disable remote access from Xenon's **Team and membership** page, under **Remote administration and bot issuance**. The durable switch starts disabled. |
 
 For example, to force remote access off, set this in the host's `appsettings.json`:
 
@@ -282,7 +387,7 @@ the same durable totals shown by Xenon's moderation navigation.
 | `--after` | `audit-targets` exclusive position cursor, nonnegative, default 0; `--limit` is 1-250, default 100. |
 | `--cid` | Pin a **record** label/withdrawal to an explicitly chosen CID: `negate at://did:plc:example/app.bsky.feed.post/record beansonista @ipc --cid <actual-cid> --operation-id withdrawal-2 --reason "Withdraw pinned version"`. Omit for URI-wide scope; never infer or manufacture a CID. |
 | `--expires-at` | Absolute issue-only expiry: `issue did:plc:example beansonista @ipc --expires-at 2030-01-01T00:00:00Z --operation-id label-2 --reason "Time-limited label"`. |
-| `--role` | `Viewer`, `Moderator` or `Administrator`; required for `team add` and `team update` with the default `SetRole` action. |
+| `--role` | `Issuer`, `Viewer`, `Moderator` or `Administrator`. Use `Issuer` for label bots; required for `team add` and `team update` with the default `SetRole` action. |
 | `--action` | Optional `team update` action: `SetRole` (default), `Suspend`, `Reinstate`, `Remove`, `BindLocal`, `RevokeLocal`, or owner-only `TransferOwnership`. |
 | `--credential` | OS identity, not a password/token; required for binding actions: `team update did:plc:member @ipc --action BindLocal --credential uid:1001 --operation-id bind-1 --reason "Approved local operator"`. Windows uses `sid:<actual-SID>`. |
 
@@ -304,7 +409,7 @@ labeler-admin team update did:plc:new-owner @ipc --action TransferOwnership --op
 ```
 
 Confirm the prompt only after checking the recipient. The new owner receives protection and
-control of the remote CLI switch; the former owner remains an ordinary Administrator.
+control of the remote administration and issuance switch; the former owner remains an ordinary Administrator.
 No role or local binding is changed, and the remote-access switch retains its current state.
 Do not pass `--role` or `--credential` for this action.
 
@@ -413,6 +518,31 @@ transport. Use `--verbose` when retaining structured PLC outcome/recovery materi
 Do not mistake signed public operation data for private signing-key material.
 `rotation begin` generates an operation ID when omitted; all later rotation steps
 require that same ID.
+
+## Label stream start
+
+Use `stream start-at` only when a replacement database must continue numbering where a lost one
+stopped. Read [if you lose or reset the label database](troubleshooting.md#if-you-lose-or-reset-the-label-database)
+first: it explains how to find the old high-water mark and how much margin to add.
+
+| Command | Example |
+|---|---|
+| `stream start-at` | `labeler-admin stream start-at 10000 @ipc --reason "Replacing the lost database; old stream published through 9214."` |
+
+| Option | Meaning |
+|---|---|
+| `<first-label>` | The sequence number the next label will use, from 2 to 1,000,000,000,000,000. |
+| `--reason` | Required audit reason. Record where the old high-water mark came from. |
+| `--operation-id` | Stable retry identity; generated and displayed when omitted. |
+| `--confirm` | Repeat the first label number to confirm without an interactive prompt. |
+
+The command prints a warning and asks you to type the number again. `--yes` isn't accepted; in scripts,
+pass `--confirm` with the same number. It needs an Administrator, and the labeler refuses it once any
+label has been issued, while the labeler is retiring or retired, during signing-key rotation, or if the
+number isn't higher than the
+current next label number. Until the first label is issued, you can run it again with a higher number to
+correct a mistake. `labeler-admin status` shows the result: **Labels issued** and **Labels published**
+are one less than the number you chose.
 
 ## Retirement commands
 

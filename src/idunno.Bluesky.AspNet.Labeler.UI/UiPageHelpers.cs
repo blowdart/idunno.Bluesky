@@ -112,9 +112,9 @@ internal static class UiPageHelpers
     /// <summary>Identifies label decisions, the actions whose missing target means it was not recorded rather than not applicable.</summary>
     internal static bool IsLabelAuditAction(string? action) => action is "Issue" or "Negate";
 
-    /// <summary>Identifies permission-check events, which are recorded under the name of the permission checked.</summary>
+    /// <summary>Identifies permission-check events, which are recorded as the permission checked followed by <c>Check</c>.</summary>
     internal static bool IsPermissionCheckAction(string? action) =>
-        action is "Inspect" or "Moderate" or "ManageTeam" or "Maintain" or "ManagePolicy";
+        action is "InspectCheck" or "ModerateCheck" or "IssueCheck" or "ManageTeamCheck" or "MaintainCheck" or "ManagePolicyCheck";
 
     /// <summary>Groups one page of audit events so permission checks appear under the action they guarded.</summary>
     /// <param name="events">The page's <c>getAudit</c> events, in display order.</param>
@@ -122,7 +122,7 @@ internal static class UiPageHelpers
     /// <remarks><para>Only label decisions record their permission checks under a tracking ID. A caller can reuse one tracking ID across
     /// several requests, including requests that overlap, such as a denied request, the request that succeeded and retries that only
     /// recover its result, so neither the tracking ID nor sequence order identifies which request a check belongs to. Each request
-    /// records an invocation identifier on its checks and decision instead. Allowed <c>Moderate</c> checks are collapsed under the
+    /// records an invocation identifier on its checks and decision instead. Allowed <c>IssueCheck</c> checks, and the <c>ModerateCheck</c> checks that guarded decisions before the issue permission existed, are collapsed under the
     /// <c>Issue</c> or <c>Negate</c> event with the same tracking ID, actor, local identity and invocation, whatever the page's filters
     /// or sort order. Denied checks, checks whose decision is not on the page, checks recorded without an invocation, and checks of a
     /// request that recorded more than one decision under the tracking ID remain rows of their own so nothing is misattributed or
@@ -135,7 +135,7 @@ internal static class UiPageHelpers
         {
             JsonElement entry = entries[index];
             string? action = Property(entry, "action");
-            bool check = action == "Moderate" &&
+            bool check = action is "ModerateCheck" or "IssueCheck" &&
                 entry.TryGetProperty("succeeded", out JsonElement succeeded) && succeeded.ValueKind == JsonValueKind.True;
             if ((check || IsLabelAuditAction(action)) &&
                 Property(entry, "operationId") is { Length: > 0 } operation &&
@@ -245,11 +245,12 @@ internal static class UiPageHelpers
         "audit-export" => "Audit download requested",
         "audit-export-read" => "Audit download page read",
         "table-read" => "Administrative table viewed",
-        "Inspect" => "Permission check: inspect",
-        "Moderate" => "Permission check: moderate",
-        "ManageTeam" => "Permission check: manage team",
-        "Maintain" => "Permission check: maintain",
-        "ManagePolicy" => "Permission check: manage policy",
+        "InspectCheck" => "Permission check: inspect",
+        "ModerateCheck" => "Permission check: moderate",
+        "IssueCheck" => "Permission check: issue labels",
+        "ManageTeamCheck" => "Permission check: manage team",
+        "MaintainCheck" => "Permission check: maintain",
+        "ManagePolicyCheck" => "Permission check: manage policy",
         "post-deleted" => "Deleted post review",
         "publication" => "Policy publication",
         "deleteDraft" => "Draft deletion",

@@ -6,3 +6,4 @@ idunno.Bluesky.AspNet.Labeler.UI.Areas.Xenon.Pages.Audit.DetailModel.DetailModel
 idunno.Bluesky.AspNet.Labeler.UI.Areas.Xenon.Pages.Audit.DetailModel.OnGetAsync() -> System.Threading.Tasks.Task!
 idunno.Bluesky.AspNet.Labeler.UI.Areas.Xenon.Pages.Audit.DetailModel.Sequence.get -> long
 idunno.Bluesky.AspNet.Labeler.UI.Areas.Xenon.Pages.Audit.DetailModel.Sequence.set -> void
+idunno.Bluesky.AspNet.Labeler.UI.Areas.Xenon.Pages.Lifecycle.IndexModel.OnPostStreamStartAsync() -> System.Threading.Tasks.Task<Microsoft.AspNetCore.Mvc.IActionResult!>!

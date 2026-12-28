@@ -239,7 +239,11 @@ public sealed partial class LabelIssuanceService
                     "Authorized URI-wide record withdrawals require shared version-label storage.");
             }
 
-            observed = await labels.ReadTargetLabelsSnapshotAsync(caller, allVersions, token).ConfigureAwait(false);
+            observed = await labels.ReadTargetLabelsSnapshotAsync(
+                caller: caller,
+                target: allVersions,
+                cancellationToken: token,
+                permission: LabelAdministrationPermission.Issue).ConfigureAwait(false);
         }
         else
         {

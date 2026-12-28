@@ -3,3 +3,12 @@ idunno.Bluesky.Labeler.Agent.Errors.TargetAccountDeleted
 idunno.Bluesky.Labeler.Agent.Errors.TargetAccountDeleted.TargetAccountDeleted(idunno.AtProto.AtErrorDetail! errorDetail) -> void
 idunno.Bluesky.Labeler.Agent.Errors.TargetAccountUnavailable
 idunno.Bluesky.Labeler.Agent.Errors.TargetAccountUnavailable.TargetAccountUnavailable(idunno.AtProto.AtErrorDetail! errorDetail) -> void
+idunno.Bluesky.Labeler.Agent.LabelerAgent.GetIssuanceStatus(string! reason = "Administrative inspection.", System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.Bluesky.Labeler.Agent.LabelerIssuanceStatus!>!>!
+idunno.Bluesky.Labeler.Agent.LabelerIssuanceStatus
+idunno.Bluesky.Labeler.Agent.LabelerIssuanceStatus.AllowAccounts.get -> bool
+idunno.Bluesky.Labeler.Agent.LabelerIssuanceStatus.AllowRecords.get -> bool
+idunno.Bluesky.Labeler.Agent.LabelerIssuanceStatus.AllowedRecordCollections.get -> System.Collections.Generic.IReadOnlyCollection<string!>?
+idunno.Bluesky.Labeler.Agent.LabelerIssuanceStatus.Role.get -> idunno.Bluesky.Labeler.Administration.LabelTeamRole
+idunno.Bluesky.Labeler.Agent.Errors.ModeratorDecision
+idunno.Bluesky.Labeler.Agent.Errors.ModeratorDecision.ModeratorDecision(idunno.AtProto.AtErrorDetail! errorDetail) -> void
+idunno.Bluesky.Labeler.Agent.LabelerAgentBuilder.WithPrivateNetworkLabelerService(System.Uri! service, idunno.AtProto.Did! labelerDid) -> idunno.Bluesky.Labeler.Agent.LabelerAgentBuilder!

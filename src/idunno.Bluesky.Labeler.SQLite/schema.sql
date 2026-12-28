@@ -35,6 +35,7 @@ CREATE TABLE IF NOT EXISTS label_decision_index (
     identity_key BLOB NOT NULL
 );
 CREATE INDEX IF NOT EXISTS label_decision_index_identity ON label_decision_index(identity_hash, seq);
+CREATE TABLE IF NOT EXISTS label_issuer_entries (seq INTEGER PRIMARY KEY CHECK(seq>0));
 CREATE TABLE IF NOT EXISTS label_operations (
     operation_hash BLOB PRIMARY KEY CHECK(length(operation_hash)=32),
     operation_id TEXT NOT NULL,
@@ -283,4 +284,4 @@ CREATE INDEX IF NOT EXISTS label_audit_targets_repository ON label_audit_targets
 CREATE TABLE IF NOT EXISTS label_audit_views (
     seq INTEGER PRIMARY KEY REFERENCES label_admin_audit(seq) ON DELETE CASCADE
 );
-INSERT OR IGNORE INTO label_schema(id, version) VALUES(1, 20);
+INSERT OR IGNORE INTO label_schema(id, version) VALUES(1, 21);

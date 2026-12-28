@@ -219,7 +219,7 @@ public class LabelPolicyAlertStoreTests
                 reason: "Remove administrator."),
             cancellationToken: token)).Succeeded);
         LabelPolicyAlertDelivery remote = Assert.IsType<LabelPolicyAlertDelivery>(await ClaimAsync(alerts, token));
-        Assert.Contains("Remote CLI", remote.ChangeDescription, StringComparison.Ordinal);
+        Assert.Contains("Remote administration and label issuance", remote.ChangeDescription, StringComparison.Ordinal);
         await CompleteAsync(alerts, remote, token);
         LabelPolicyAlertDelivery administratorRemoved = Assert.IsType<LabelPolicyAlertDelivery>(await ClaimAsync(restarted, token));
         Assert.Contains(s_secondAdministrator.Value, administratorRemoved.ChangeDescription, StringComparison.Ordinal);

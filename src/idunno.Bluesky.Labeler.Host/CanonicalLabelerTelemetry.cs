@@ -14,7 +14,7 @@ using OpenTelemetry.Resources;
 
 namespace idunno.Bluesky.Labeler.Host;
 
-/// <summary>Registers explicitly enabled metrics exporters shared by both canonical providers.</summary>
+/// <summary>Registers explicitly enabled metrics exporters shared by the canonical providers.</summary>
 internal static class CanonicalLabelerTelemetry
 {
     /// <summary>Captures validated listener configuration and registers the host's instrumentation and exporters.</summary>

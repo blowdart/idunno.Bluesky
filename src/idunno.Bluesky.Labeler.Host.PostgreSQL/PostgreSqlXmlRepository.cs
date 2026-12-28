@@ -12,7 +12,7 @@ using Npgsql;
 namespace idunno.Bluesky.Labeler.Host.PostgreSQL;
 
 /// <summary>Retains the host's append-only Data Protection keys and revocations in its PostgreSQL database.</summary>
-internal sealed class PostgreSqlXmlRepository(string connectionString) : IXmlRepository, ILabelerHostAuthenticationPersistence
+internal sealed class PostgreSqlXmlRepository(NpgsqlDataSource dataSource) : IXmlRepository, ILabelerHostAuthenticationPersistence
 {
     /// <summary>Creates authentication tables and the key repository before serving requests.</summary>
     [SuppressMessage("Security", "CA2100", Justification = "The SQL is a trusted embedded authentication schema, with no external input.")]
@@ -22,7 +22,7 @@ internal sealed class PostgreSqlXmlRepository(string connectionString) : IXmlRep
             ?? throw new InvalidOperationException("The PostgreSQL authentication schema is missing.");
         using StreamReader reader = new(schema);
         string sql = await reader.ReadToEndAsync(cancellationToken).ConfigureAwait(false);
-        using NpgsqlConnection connection = new(connectionString);
+        using NpgsqlConnection connection = dataSource.CreateConnection();
         await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
         using NpgsqlCommand command = connection.CreateCommand();
         command.CommandText = sql;
@@ -41,7 +41,7 @@ internal sealed class PostgreSqlXmlRepository(string connectionString) : IXmlRep
     /// <inheritdoc/>
     public async Task<int> DeleteUnencryptedKeysAsync(CancellationToken cancellationToken)
     {
-        using NpgsqlConnection connection = new(connectionString);
+        using NpgsqlConnection connection = dataSource.CreateConnection();
         await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
         using NpgsqlTransaction transaction = await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
         List<long> ids = [];
@@ -103,7 +103,7 @@ internal sealed class PostgreSqlXmlRepository(string connectionString) : IXmlRep
     /// <inheritdoc/>
     public IReadOnlyCollection<XElement> GetAllElements()
     {
-        using NpgsqlConnection connection = new(connectionString);
+        using NpgsqlConnection connection = dataSource.CreateConnection();
         connection.Open();
         using NpgsqlCommand command = connection.CreateCommand();
         command.CommandText = "SELECT xml FROM labeler_data_protection_keys ORDER BY id";
@@ -131,7 +131,7 @@ internal sealed class PostgreSqlXmlRepository(string connectionString) : IXmlRep
         {
             throw new InvalidOperationException("Data Protection keys must be encrypted before they are stored.");
         }
-        using NpgsqlConnection connection = new(connectionString);
+        using NpgsqlConnection connection = dataSource.CreateConnection();
         connection.Open();
         using NpgsqlCommand command = connection.CreateCommand();
         command.CommandText = "INSERT INTO labeler_data_protection_keys (friendly_name, xml) VALUES ($1, $2)";

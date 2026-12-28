@@ -54,6 +54,20 @@ public interface ILabelAdministrationStore
         string operationId,
         CancellationToken cancellationToken = default);
 
+    /// <summary>Atomically bootstraps the first administrator, local binding and the issuing account as an issuer.</summary>
+    /// <param name="administrator">The independently verified administrator DID.</param>
+    /// <param name="issuingAccount">The independently verified account that will issue labels.</param>
+    /// <param name="localIdentity">The OS-authorized setup identity.</param>
+    /// <param name="operationId">The stable setup retry identity.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The original or newly committed bootstrap receipt.</returns>
+    Task<LabelServiceResult<LabelAdministrationReceipt>> BootstrapWithIssuingAccountAsync(
+        Did administrator,
+        Did issuingAccount,
+        string localIdentity,
+        string operationId,
+        CancellationToken cancellationToken = default);
+
     /// <summary>Authenticates a kernel-established local peer against its live binding.</summary>
     /// <param name="localIdentity">The peer UID or SID established by the protected transport.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
@@ -164,6 +178,40 @@ public interface ILabelAdministrationStore
         bool enabled,
         string reason,
         CancellationToken cancellationToken = default);
+
+    /// <summary>Starts a label stream that has never issued a label at a later sequence number.</summary>
+    /// <param name="caller">The provider-issued invocation evidence.</param>
+    /// <param name="operationId">The stable operation identity for retries.</param>
+    /// <param name="firstSequence">
+    /// The sequence number for the next label, from 2 through <see cref="MaximumStreamStart"/>.
+    /// </param>
+    /// <param name="reason">The bounded audit reason.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The original or newly committed audit receipt, or a classified denial.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="caller"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// <paramref name="firstSequence"/> is less than 2 or greater than <see cref="MaximumStreamStart"/>.
+    /// </exception>
+    /// <remarks>
+    /// <para>Use this when a labeler's database was lost or replaced. Subscribers such as Bluesky's AppView remember the
+    /// last sequence they read and ignore, or refuse, a stream that restarts below it. Starting the replacement stream
+    /// above every previously published sequence lets them continue receiving new labels.</para>
+    /// <para>Only an active Administrator can change the start, and only while the labeler is active and the stream
+    /// has never issued a label. The start can only move forward. The replay floor, issued and published boundaries
+    /// move together, so subscribers whose cursor is below the new start are told their cursor is outdated and continue
+    /// from the new start. The change and its audit receipt commit atomically.</para>
+    /// <para>This doesn't withdraw labels that subscribers already hold from the earlier stream; negate those separately.</para>
+    /// </remarks>
+    Task<LabelServiceResult<LabelAdministrationReceipt>> SetStreamStartAsync(
+        LabelAdministrationCaller caller,
+        string operationId,
+        long firstSequence,
+        string reason,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>The greatest sequence number accepted by <see cref="SetStreamStartAsync"/>.</summary>
+    /// <remarks><para>This leaves the rest of the protocol's safe-integer sequence range for later labels.</para></remarks>
+    public const long MaximumStreamStart = 1_000_000_000_000_000;
 }
 
 /// <summary>Describes the persisted remote-administration switch and the caller's owner status.</summary>

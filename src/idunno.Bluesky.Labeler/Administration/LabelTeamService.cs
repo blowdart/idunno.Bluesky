@@ -49,6 +49,38 @@ public sealed class LabelTeamService(ILabelAdministrationStore store, HttpClient
             : LabelServiceResult<LabelAdministrationReceipt>.Failure(identity.Error);
     }
 
+    /// <summary>Verifies both setup accounts, then atomically bootstraps the administrator and the issuing account as an issuer.</summary>
+    /// <param name="administrator">The administrator's DID or handle.</param>
+    /// <param name="issuingAccount">The account that will issue labels.</param>
+    /// <param name="localIdentity">The OS-established setup UID or SID.</param>
+    /// <param name="operationId">The stable setup retry identity.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The durable bootstrap outcome.</returns>
+    /// <remarks><para>When both identifiers resolve to the same DID, the administrator role also permits issuance.</para></remarks>
+    public async Task<LabelServiceResult<LabelAdministrationReceipt>> BootstrapWithIssuingAccountAsync(
+        AtIdentifier administrator,
+        AtIdentifier issuingAccount,
+        string localIdentity,
+        string operationId,
+        CancellationToken cancellationToken = default)
+    {
+        LabelServiceResult<Did> administratorIdentity = await VerifyAsync(administrator, cancellationToken).ConfigureAwait(false);
+        if (!administratorIdentity.Succeeded)
+        {
+            return LabelServiceResult<LabelAdministrationReceipt>.Failure(administratorIdentity.Error);
+        }
+
+        LabelServiceResult<Did> issuerIdentity = await VerifyAsync(issuingAccount, cancellationToken).ConfigureAwait(false);
+        return issuerIdentity.Succeeded
+            ? await _store.BootstrapWithIssuingAccountAsync(
+                administrator: administratorIdentity.Result,
+                issuingAccount: issuerIdentity.Result,
+                localIdentity: localIdentity,
+                operationId: operationId,
+                cancellationToken: cancellationToken).ConfigureAwait(false)
+            : LabelServiceResult<LabelAdministrationReceipt>.Failure(issuerIdentity.Error);
+    }
+
     /// <summary>Resolves and verifies a new member without trusting mutable handles for authorization.</summary>
     /// <param name="caller">The authenticated administrator.</param>
     /// <param name="member">The member DID or handle.</param>

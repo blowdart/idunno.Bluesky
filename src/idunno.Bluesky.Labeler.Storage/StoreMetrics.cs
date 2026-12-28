@@ -18,6 +18,8 @@ internal sealed class StoreMetrics
     private readonly Histogram<long> _backlog;
     private readonly Histogram<double> _age;
     private readonly string _provider;
+    private long _issuedThrough = -1;
+    private long _publishedThrough = -1;
     internal bool BytesEnabled => _bytes.Enabled;
 
     [SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope", Justification = "IMeterFactory owns and disposes its meters.")]
@@ -33,7 +35,30 @@ internal sealed class StoreMetrics
         _bytes = meter.CreateCounter<long>("idunno.bluesky.labeler.bytes", "By");
         _backlog = meter.CreateHistogram<long>("idunno.bluesky.labeler.publication.pending", "{label}");
         _age = meter.CreateHistogram<double>("idunno.bluesky.labeler.publication.oldest", "s");
+        meter.CreateObservableGauge(
+            name: "idunno.bluesky.labeler.sequence.issued",
+            observeValues: () => Sequence(ref _issuedThrough),
+            unit: "{label}",
+            description: "The highest label sequence number this labeler has issued, as last read from its database.");
+        meter.CreateObservableGauge(
+            name: "idunno.bluesky.labeler.sequence.published",
+            observeValues: () => Sequence(ref _publishedThrough),
+            unit: "{label}",
+            description: "The highest label sequence number this labeler has published to subscribers, as last read from its database.");
     }
+
+    /// <summary>Records the latest stream boundaries read from the database, for the sequence gauges.</summary>
+    /// <remarks><para>Operators use these to record the high-water mark they must exceed if the database is ever lost.</para></remarks>
+    internal void State(LabelStoreState state)
+    {
+        Volatile.Write(ref _issuedThrough, state.IssuedThrough);
+        Volatile.Write(ref _publishedThrough, state.PublishedThrough);
+    }
+
+    /// <summary>Reports a sequence boundary only after the store has read one, so a gauge never reports a false zero.</summary>
+    private Measurement<long>[] Sequence(ref long value) => Volatile.Read(ref value) is >= 0 and long current
+        ? [new Measurement<long>(current, new KeyValuePair<string, object?>("provider", _provider))]
+        : [];
 
     private TagList Tags(string operation, string outcome) => new()
     {

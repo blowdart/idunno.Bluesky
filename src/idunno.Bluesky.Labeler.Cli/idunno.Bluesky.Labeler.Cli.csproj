@@ -3,14 +3,22 @@
     <OutputType>Exe</OutputType>
     <ApplicationIcon>xenon.ico</ApplicationIcon>
     <TargetFrameworks>net10.0</TargetFrameworks>
-    <IsPackable>false</IsPackable>
+    <Description>The labeler-admin command-line tool for setting up and administering an AT Protocol labeler.</Description>
+    <PackageTags>atproto;bluesky;labeler;cli;dotnet-tool</PackageTags>
+    <PackageReadmeFile>readme.md</PackageReadmeFile>
+    <PackageIcon>icon.png</PackageIcon>
+    <NeutralLanguage>en-US</NeutralLanguage>
+    <IsPackable>true</IsPackable>
+    <PackAsTool>true</PackAsTool>
+    <ToolCommandName>labeler-admin</ToolCommandName>
     <GeneratePackageOnBuild>false</GeneratePackageOnBuild>
     <IsAotCompatible>false</IsAotCompatible>
     <IsTrimmable>false</IsTrimmable>
-    <PublishTrimmed>true</PublishTrimmed>
-    <PublishSingleFile>true</PublishSingleFile>
+    <!-- The tool package is framework-dependent and RID-agnostic, so it runs anywhere .NET 10 does, including macOS.
+         The self-contained, trimmed, single-file executables are published per runtime identifier by the release workflows
+         and build-labeler-cli.ps1, which pass those properties explicitly. Setting RuntimeIdentifiers here would turn the
+         tool package into RID-specific self-contained packages. -->
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
-    <RuntimeIdentifiers>win-x64;win-arm64;linux-x64;linux-arm64</RuntimeIdentifiers>
   </PropertyGroup>
   <ItemGroup Condition="'$(BuildCommitId)' != ''">
     <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
@@ -19,6 +27,11 @@
     </AssemblyAttribute>
   </ItemGroup>
   <ItemGroup>
+    <None Include="readme.md" Pack="true" PackagePath="\" />
+    <None Include="icon.png" Pack="true" PackagePath="\" />
+  </ItemGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <PackageReference Include="System.CommandLine" />
     <ProjectReference Include="..\idunno.AtProto\idunno.AtProto.csproj" />
     <ProjectReference Include="..\idunno.AtProto.OAuthCallback\idunno.AtProto.OAuthCallback.csproj" />

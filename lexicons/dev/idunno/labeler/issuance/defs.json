@@ -143,6 +143,42 @@
           "description": "The canonical target identifier when current target state was requested."
         }
       }
+    },
+    "issuanceStatus": {
+      "type": "object",
+      "required": [
+        "role",
+        "allowAccounts",
+        "allowRecords"
+      ],
+      "properties": {
+        "role": {
+          "type": "string",
+          "knownValues": [
+            "issuer",
+            "viewer",
+            "moderator",
+            "administrator"
+          ],
+          "description": "The authenticated caller's current active team role. An issuer can only issue labels and negate labels whose current decision an issuer made."
+        },
+        "allowAccounts": {
+          "type": "boolean",
+          "description": "Whether the active issuance policy permits account labels."
+        },
+        "allowRecords": {
+          "type": "boolean",
+          "description": "Whether the active issuance policy permits record labels."
+        },
+        "allowedRecordCollections": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "format": "nsid"
+          },
+          "description": "An optional allowlist of record collections; omitted permits any collection, and an empty list permits none."
+        }
+      }
     }
   }
 }

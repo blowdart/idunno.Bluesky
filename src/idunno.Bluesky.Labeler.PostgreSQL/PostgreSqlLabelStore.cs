@@ -19,14 +19,14 @@ namespace idunno.Bluesky.Labeler;
 /// <summary>Applies PostgreSQL durability checks and row locking to shared decision storage.</summary>
 /// <remarks><para>Every operation locks the issuer's stream row. Setup additionally serializes DDL
 /// with an advisory lock; upgrades preserve the existing signed event log.</para></remarks>
-internal sealed class PostgreSqlLabelStore(string connectionString, ILogger<PostgreSqlLabelStore> logger, StoreMetrics metrics)
+internal sealed class PostgreSqlLabelStore(Func<DbConnection> createConnection, ILogger<PostgreSqlLabelStore> logger, StoreMetrics metrics)
     : RelationalLabelStore(logger, metrics)
 {
     protected override string Provider => "postgresql";
     protected override string LockSuffix => " FOR UPDATE";
     protected override string ClockSql => "SELECT CAST(FLOOR(EXTRACT(EPOCH FROM clock_timestamp()) * 1000) AS BIGINT)";
     /// <summary>Creates an operation-owned PostgreSQL connection without retaining session state between calls.</summary>
-    protected override DbConnection CreateConnection() => new NpgsqlConnection(connectionString);
+    protected override DbConnection CreateConnection() => createConnection();
     /// <summary>Recognizes serialization, deadlock and lock-timeout failures eligible for precommit retry.</summary>
     protected override bool IsTransient(DbException exception) =>
         exception is PostgresException { SqlState: "40001" or "40P01" or "55P03" };

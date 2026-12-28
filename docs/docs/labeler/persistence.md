@@ -1,9 +1,9 @@
-# Saving your labeller's labels
+# Saving your labeler's labels
 
-If you haven't already, start with [What is a labeller?](overview.md). It follows the Bean Bureau from
+If you haven't already, start with [What is a labeler?](overview.md). It follows the Bean Bureau from
 its first bean-related decision through to retirement. Here we'll look at how to save its work.
 
-Your labeller needs to remember the labels it issues. Otherwise, how will it answer a query tomorrow,
+Your labeler needs to remember the labels it issues. Otherwise, how will it answer a query tomorrow,
 or help a subscriber catch up after a disconnection? Signing a label doesn't save it.
 Keep everything in memory and a restart will lose both the labels and your place in publishing them.
 
@@ -43,6 +43,7 @@ services.AddSqliteLabelStorage("Data Source=labels.db");
 // Alternatively:
 // services.AddPostgreSqlLabelStorage(postgreSqlConnectionString);
 // services.AddMySqlLabelStorage(mySqlConnectionString);
+// Or pass an NpgsqlDataSource or MySqlDataSource you've configured, for example with a database CA certificate.
 
 await using ServiceProvider provider = services.BuildServiceProvider();
 ILabelStore store = provider.GetRequiredService<ILabelStore>();
@@ -50,7 +51,7 @@ await store.InitializeAsync(new Did("did:plc:your-labeler"));
 ```
 
 Use a **dedicated database for one issuer DID**. `InitializeAsync` records the issuer and a permanent
-stream identity, so you can't accidentally open the Bureau's database as a different labeller.
+stream identity, so you can't accidentally open the Bureau's database as a different labeler.
 Registering a provider doesn't connect to or migrate the database.
 The provider opens and disposes a connection for each operation; your host owns any `IMeterFactory`
 you register through DI.
@@ -61,7 +62,7 @@ selection contracts are in `.Signing`. The provider package names have not chang
 
 Each provider includes `schema.sql` under `contentFiles/any/any`. You can apply it with the database's
 SQL client or let `InitializeAsync` do it with setup privileges. If you use the script, you'll still need
-`InitializeAsync(issuer)` to bind the database to your labeller.
+`InitializeAsync(issuer)` to bind the database to your labeler.
 Ordinary operations reject an unbound, incomplete or unsupported schema.
 Use the supplied setup path rather than hand-building tables or editing rows to administer the service.
 
@@ -207,7 +208,7 @@ All operations currently serialize on the stream row (the SQLite writer lock), i
 multiple providers have identical snapshot and mutation behavior. This bounds design complexity but
 limits parallel read throughput; do not hold a transaction across a network send.
 
-## Retire your labeller without losing your place
+## Retire your labeler without losing your place
 
 When it's time to close the Bureau, there's more to do than switch off its host.
 You'll need to work through existing labels, publish any required withdrawals, and give consumers
@@ -336,6 +337,11 @@ reconcile the missing tail from trustworthy durable evidence or perform an expli
 recovery/reset that invalidates old cursors. The persistence package cannot detect every external
 observation or recover data absent from the backup; it does not automatically renumber/reopen a stream.
 
+If the database is lost entirely, `ILabelAdministrationStore.SetStreamStartAsync` lets an Administrator
+start a new, never-used stream above the old published sequence, so subscribers' existing cursors resume
+there instead of being refused or skipping labels. See
+[if you lose or reset the label database](troubleshooting.md#if-you-lose-or-reset-the-label-database).
+
 ## Keep an eye on things
 
 The providers supply logs and metrics to help you spot trouble before subscribers start asking
@@ -360,6 +366,8 @@ No telemetry exporter is required by the persistence packages.
 | `bytes` | Counter / bytes | Committed append or returned read JSON bytes |
 | `publication.pending` | Histogram / labels | Explicitly sampled cross-process durable backlog |
 | `publication.oldest` | Histogram / seconds | Database-clock age of oldest unpublished label |
+| `sequence.issued` | ObservableGauge / labels | Highest issued label sequence, as last read by this process |
+| `sequence.published` | ObservableGauge / labels | Highest published label sequence, as last read by this process |
 
 Tags are bounded `provider` (`sqlite`, `postgresql`, `mysql`), operation and outcome categories.
 No identity, URI, value, sequence, cursor, raw exception text or operation ID is a tag.

@@ -174,6 +174,9 @@ public static class LabelerAdministrationExtensions
                     options.MaximumTrackedPeers is >= 1 and <= 65536 &&
                     options.MaximumDenialAuditsPerMinute is >= 1 and <= 1_000_000,
                 "Remote administration requires bounded positive request, concurrency, peer and denial audit limits.")
+            .Validate(
+                options => options.HasValidPlainHttpIssuanceNetworks(),
+                "Every LabelerAdministration:PlainHttpIssuanceNetworks entry must be a network in CIDR notation, such as 10.110.0.0/20.")
             .ValidateOnStart();
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddSingleton<RemoteAdministrationAdmission>();
@@ -265,16 +268,19 @@ public static class LabelerAdministrationExtensions
 
     /// <summary>Maps HTTPS administration methods using exact-audience service authentication.</summary>
     /// <param name="endpoints">The endpoint route builder.</param>
-    /// <param name="remoteEnabled">An optional fixed route setting. When <see langword="null"/>, the current monitored <see cref="LabelerAdministrationOptions.RemoteMode"/> setting takes precedence over the legacy <see cref="LabelerAdministrationOptions.RemoteEnabled"/> setting.</param>
+    /// <param name="remoteEnabled">An optional fixed route setting for every mapped route. When <see langword="null"/>, administration routes use the current monitored <see cref="LabelerAdministrationOptions.RemoteMode"/> setting, which takes precedence over the legacy <see cref="LabelerAdministrationOptions.RemoteEnabled"/> setting, and issuance routes use <see cref="LabelerAdministrationOptions.IssuanceMode"/> when it is configured.</param>
     /// <returns>The endpoint route builder.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="endpoints"/> is <see langword="null"/>.</exception>
     /// <remarks><para>Remote administration is disabled by default. When <paramref name="remoteEnabled"/> is <see langword="false"/>,
     /// no remote routes are mapped. When it is <see langword="null"/>, mapped remote routes consult monitored options on each request:
     /// a configured <see cref="RemoteAdministrationMode"/> takes precedence, otherwise the legacy
-    /// <see cref="LabelerAdministrationOptions.RemoteEnabled"/> value controls access. The
+    /// <see cref="LabelerAdministrationOptions.RemoteEnabled"/> value controls access. The <c>dev.idunno.labeler.issuance</c> routes use
+    /// <see cref="LabelerAdministrationOptions.IssuanceMode"/> when it is configured, and otherwise follow the same mode. The
     /// <see cref="RemoteAdministrationMode.WebUiControlled"/> mode additionally requires the durable owner-controlled switch.
     /// Local administration remains available in every mode.
-    /// Only service JWTs on requests where <see cref="HttpRequest.IsHttps"/> is <see langword="true"/> are accepted.
+    /// Only service JWTs on requests where <see cref="HttpRequest.IsHttps"/> is <see langword="true"/> are accepted, except that
+    /// issuance requests sent directly, without forwarding headers, from a network in
+    /// <see cref="LabelerAdministrationOptions.PlainHttpIssuanceNetworks"/> may use unencrypted HTTP.
     /// For TLS-terminating proxies, call ASP.NET Core's <c>UseForwardedHeaders</c> before mapping endpoints and
     /// configure its trusted proxies and forward limit. Browser OAuth cookies and PDS OAuth
     /// tokens do not grant access.</para></remarks>
@@ -317,7 +323,7 @@ public static class LabelerAdministrationExtensions
             endpoints.MapPost("/xrpc/dev.idunno.labeler.admin." + method, handler).AllowAnonymous();
         }
 
-        foreach (string method in new[] { "getOperationReceipt", "getAvailableLabels" })
+        foreach (string method in new[] { "getOperationReceipt", "getAvailableLabels", "getIssuanceStatus" })
         {
             Task handler(HttpContext context) => HandleRequestAsync(
                 context: context, method: method, serviceNamespace: "issuance", audience: configuration.IssuanceAudience,
@@ -360,6 +366,7 @@ public static class LabelerAdministrationExtensions
             context: context,
             method: new("dev.idunno.labeler." + serviceNamespace + "." + method),
             ozone: false,
+            issuance: serviceNamespace == "issuance",
             audience: audience,
             configuration: configuration,
             remoteOptions: remoteOptions,
@@ -380,6 +387,28 @@ public static class LabelerAdministrationExtensions
                     response,
                     status)
                 : WriteResponseAsync).ConfigureAwait(false);
+
+    /// <summary>Headers that show a request passed through a proxy, before or after forwarded-header processing.</summary>
+    private static readonly string[] s_forwardingHeaders =
+    [
+        "Forwarded",
+        "X-Forwarded-For",
+        "X-Forwarded-Proto",
+        "X-Forwarded-Host",
+        "X-Original-For",
+        "X-Original-Proto",
+        "X-Original-Host"
+    ];
+
+    /// <summary>
+    /// Determines whether an unencrypted request comes straight from a configured private network rather than through a proxy.
+    /// </summary>
+    /// <remarks><para>Any forwarding header disqualifies the request, so traffic relayed by a public TLS-terminating proxy can't use the
+    /// exception even when the proxy's own address is inside a configured network. Without forwarding headers, forwarded-header
+    /// processing leaves the connection's peer address unchanged.</para></remarks>
+    private static bool IsDirectPrivateNetworkRequest(HttpContext context, LabelerAdministrationOptions options)
+        => !s_forwardingHeaders.Any(context.Request.Headers.ContainsKey) &&
+            options.AllowsPlainHttpIssuanceFrom(context.Connection.RemoteIpAddress);
 
     /// <summary>
     /// Records an invocation-denial audit row. Denials of unauthenticated callers draw from a process-wide per-minute budget; once it is exhausted,
@@ -420,6 +449,7 @@ public static class LabelerAdministrationExtensions
         HttpContext context,
         Nsid method,
         bool ozone,
+        bool issuance,
         AtProtoServiceReference? audience,
         AdministrationConfiguration configuration,
         IOptionsMonitor<LabelerAdministrationOptions> remoteOptions,
@@ -435,9 +465,7 @@ public static class LabelerAdministrationExtensions
         {
             true => RemoteAdministrationMode.Enabled,
             false => RemoteAdministrationMode.Disabled,
-            null => currentOptions.RemoteMode ?? (currentOptions.RemoteEnabled
-                ? RemoteAdministrationMode.Enabled
-                : RemoteAdministrationMode.Disabled)
+            null => issuance ? currentOptions.EffectiveIssuanceMode() : currentOptions.EffectiveRemoteMode()
         };
         if (!Enum.IsDefined(mode) || mode == RemoteAdministrationMode.Disabled)
         {
@@ -461,7 +489,7 @@ public static class LabelerAdministrationExtensions
 
         // CodeQL cs/user-controlled-bypass is a false positive here: insecure requests return a denial,
         // never dispatch; HTTPS requests still require service-token authentication and team authorization.
-        if (!context.Request.IsHttps)
+        if (!context.Request.IsHttps && !(issuance && IsDirectPrivateNetworkRequest(context, currentOptions)))
         {
             AdministrationResponse transportResponse = new(false, "HttpsRequired", "HTTPS is required.");
             int transportStatus = StatusCodes.Status403Forbidden;
@@ -621,6 +649,7 @@ public static class LabelerAdministrationExtensions
             {
                 "getAvailableLabels" => ["cid", "reason", "target"],
                 "getAuditTargets" => ["sequence", "afterOrdinal", "limit", "reason"],
+                "getIssuanceStatus" => ["reason"],
                 _ => ["afterSequence", "limit", "operationId", "reason"]
             };
             if (context.Request.QueryString.Value?.Length > 2048 ||
@@ -637,7 +666,7 @@ public static class LabelerAdministrationExtensions
                 Target: context.Request.Query["target"].ToString(),
                 Cid: context.Request.Query.ContainsKey("cid") ? context.Request.Query["cid"].ToString() : null,
                 AfterSequence: context.Request.Query.ContainsKey("afterSequence") ? long.Parse(context.Request.Query["afterSequence"].ToString(), System.Globalization.CultureInfo.InvariantCulture) : 0,
-                Limit: context.Request.Query.ContainsKey("limit") ? int.Parse(context.Request.Query["limit"].ToString(), System.Globalization.CultureInfo.InvariantCulture)                 : AdministrationCommand.MaximumAuditPageSize,
+                Limit: context.Request.Query.ContainsKey("limit") ? int.Parse(context.Request.Query["limit"].ToString(), System.Globalization.CultureInfo.InvariantCulture) : AdministrationCommand.MaximumAuditPageSize,
                 AuditSequence: context.Request.Query.ContainsKey("sequence") ? long.Parse(context.Request.Query["sequence"].ToString(), System.Globalization.CultureInfo.InvariantCulture) : null,
                 AfterOrdinal: context.Request.Query.ContainsKey("afterOrdinal") ? int.Parse(context.Request.Query["afterOrdinal"].ToString(), System.Globalization.CultureInfo.InvariantCulture) : 0);
         }
@@ -683,6 +712,7 @@ public static class LabelerAdministrationExtensions
             {
                 "issueLabel" or "negateLabel" or "getOperationReceipt" => SerializeIssuanceReceipt(response),
                 "getAvailableLabels" => SerializeAvailableLabels(response),
+                "getIssuanceStatus" => SerializeIssuanceStatus(response),
                 _ => throw new InvalidOperationException("The issuance response method is not supported.")
             };
         }
@@ -748,6 +778,19 @@ public static class LabelerAdministrationExtensions
         return JsonSerializer.SerializeToUtf8Bytes(
             availableLabels,
             AdministrationJsonContext.Default.IssuanceAvailableLabelsResponse);
+    }
+
+    /// <summary>Serializes the caller's role and the active account and record issuance permissions.</summary>
+    private static byte[] SerializeIssuanceStatus(AdministrationResponse response)
+    {
+        if (response.IssuanceStatus is null)
+        {
+            throw new InvalidDataException("The successful issuance status response has no status.");
+        }
+
+        return JsonSerializer.SerializeToUtf8Bytes(
+            response.IssuanceStatus,
+            AdministrationJsonContext.Default.IssuanceStatusView);
     }
 
     /// <summary>Serializes the standard AT Protocol error body for one failed issuance request.</summary>

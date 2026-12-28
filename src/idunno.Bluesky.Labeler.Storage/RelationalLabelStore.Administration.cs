@@ -379,25 +379,46 @@ internal abstract partial class RelationalLabelStore
         AdministrationState administration,
         LabelAdministrationCaller caller,
         LabelAdministrationPermission permission,
+        CancellationToken token) =>
+        await ActiveCallerAsync(
+            connection: connection,
+            transaction: transaction,
+            state: state,
+            administration: administration,
+            caller: caller,
+            token: token).ConfigureAwait(false) is { } member && Grants(member.Role, permission);
+
+    /// <summary>Determines whether a role holds a permission.</summary>
+    /// <remarks><para>Viewer, Moderator and Administrator are ordered. Issuer sorts below Viewer, so it is denied
+    /// every ordered permission, and holds only <see cref="LabelAdministrationPermission.Issue"/>.</para></remarks>
+    internal static bool Grants(LabelTeamRole role, LabelAdministrationPermission permission) => permission switch
+    {
+        LabelAdministrationPermission.Issue => role is LabelTeamRole.Issuer || role >= LabelTeamRole.Moderator,
+        LabelAdministrationPermission.Inspect => role >= LabelTeamRole.Viewer,
+        LabelAdministrationPermission.Moderate => role >= LabelTeamRole.Moderator,
+        _ => role >= LabelTeamRole.Administrator
+    };
+
+    /// <summary>Returns the caller's live membership when its issuer, generation and credential are all current.</summary>
+    private async Task<AdministrationMember?> ActiveCallerAsync(
+        DbConnection connection,
+        DbTransaction transaction,
+        LabelStoreState state,
+        AdministrationState administration,
+        LabelAdministrationCaller caller,
         CancellationToken token)
     {
         if (!administration.Bootstrapped || state.Issuer != caller.Issuer.Value ||
             !administration.Members.TryGetValue(caller.Actor.Value, out AdministrationMember? member) ||
-            !member.Active || member.Removed || member.Generation != caller.Generation ||
-            member.Role < (permission switch
-            {
-                LabelAdministrationPermission.Inspect => LabelTeamRole.Viewer,
-                LabelAdministrationPermission.Moderate => LabelTeamRole.Moderator,
-                _ => LabelTeamRole.Administrator
-            }))
+            !member.Active || member.Removed || member.Generation != caller.Generation)
         {
-            return false;
+            return null;
         }
 
         if (caller.LocalIdentity is { } local)
         {
             return administration.Bindings.TryGetValue(local, out AdministrationBinding? binding) &&
-                binding.Did == caller.Actor.Value && binding.Credential == caller.Credential;
+                binding.Did == caller.Actor.Value && binding.Credential == caller.Credential ? member : null;
         }
 
         long now = await DatabaseTimeAsync(connection, transaction, token).ConfigureAwait(false);
@@ -409,7 +430,29 @@ internal abstract partial class RelationalLabelStore
                 token: token,
                 ("@hash", Convert.FromHexString(caller.Credential)),
                 ("@actor", caller.Actor.Value),
-                ("@now", now)).ConfigureAwait(false)) == 1;
+                ("@now", now)).ConfigureAwait(false)) == 1 ? member : null;
+    }
+
+    /// <summary>Reads the caller's current role without auditing, so transports can choose the permission to authorize.</summary>
+    /// <remarks><para>This is not an authorization decision; callers must still authorize the chosen permission.</para></remarks>
+    Task<LabelServiceResult<LabelTeamRoleView>> ILabelTableStore.ReadCallerRoleAsync(
+        LabelAdministrationCaller caller,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(caller);
+        return AdministrationAsync(async (connection, transaction, state) =>
+        {
+            AdministrationState team = await ReadAdministrationAsync(connection, transaction, cancellationToken).ConfigureAwait(false);
+            return await ActiveCallerAsync(
+                connection: connection,
+                transaction: transaction,
+                state: state,
+                administration: team,
+                caller: caller,
+                token: cancellationToken).ConfigureAwait(false) is { } member
+                ? LabelServiceResult<LabelTeamRoleView>.Success(new(member.Role))
+                : AdminFailure<LabelTeamRoleView>("You do not currently have permission to perform this action.");
+        }, cancellationToken);
     }
 
     /// <summary>Classifies storage failure without retrying an ambiguously submitted administration commit.</summary>
@@ -447,10 +490,43 @@ internal abstract partial class RelationalLabelStore
         string operationId,
         CancellationToken cancellationToken = default)
     {
+        return BootstrapCoreAsync(
+            administrator: administrator,
+            issuingAccount: null,
+            localIdentity: localIdentity,
+            operationId: operationId,
+            cancellationToken: cancellationToken);
+    }
+
+    public Task<LabelServiceResult<LabelAdministrationReceipt>> BootstrapWithIssuingAccountAsync(
+        Did administrator,
+        Did issuingAccount,
+        string localIdentity,
+        string operationId,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(issuingAccount);
+        return BootstrapCoreAsync(
+            administrator: administrator,
+            issuingAccount: issuingAccount,
+            localIdentity: localIdentity,
+            operationId: operationId,
+            cancellationToken: cancellationToken);
+    }
+
+    private Task<LabelServiceResult<LabelAdministrationReceipt>> BootstrapCoreAsync(
+        Did administrator,
+        Did? issuingAccount,
+        string localIdentity,
+        string operationId,
+        CancellationToken cancellationToken)
+    {
         ArgumentNullException.ThrowIfNull(administrator);
         LabelTeamChange.ValidateLocalIdentity(localIdentity);
         LabelInput.ValidateText(operationId, nameof(operationId), 256);
-        byte[] intent = Intent("bootstrap", administrator.Value, localIdentity);
+        byte[] intent = issuingAccount is null || issuingAccount == administrator
+            ? Intent("bootstrap", administrator.Value, localIdentity)
+            : Intent("bootstrap", administrator.Value, localIdentity, issuingAccount.Value);
         return AdministrationAsync(async (connection, transaction, _) =>
         {
             LabelServiceResult<LabelAdministrationReceipt>? original = await AdministrationReceiptAsync(
@@ -477,11 +553,18 @@ internal abstract partial class RelationalLabelStore
             team.Bootstrapped = true;
             team.OwnerDid = administrator.Value;
             team.Members.Add(administrator.Value, new(LabelTeamRole.Administrator, true, false, 1));
+            if (issuingAccount is not null && issuingAccount != administrator)
+            {
+                team.Members.Add(issuingAccount.Value, new(LabelTeamRole.Issuer, true, false, 1));
+            }
+
             team.Bindings.Add(localIdentity, new(administrator.Value, Guid.NewGuid().ToString("N")));
             LabelAdministrationReceipt receipt = await AuditAdministrationAsync(
                 connection: connection, transaction: transaction, administration: team, actor: administrator,
                 localIdentity: localIdentity, operationId: operationId, action: "bootstrap",
-                reason: "Explicit OS-authorized initialization.", succeeded: true, token: cancellationToken).ConfigureAwait(false);
+                reason: issuingAccount is not null && issuingAccount != administrator
+                    ? "Explicit OS-authorized initialization with an issuing account."
+                    : "Explicit OS-authorized initialization.", succeeded: true, token: cancellationToken).ConfigureAwait(false);
             await SaveAdministrationReceiptAsync(connection, transaction, receipt, intent, cancellationToken).ConfigureAwait(false);
             return LabelServiceResult<LabelAdministrationReceipt>.Success(receipt);
         }, cancellationToken);
@@ -623,6 +706,11 @@ internal abstract partial class RelationalLabelStore
         CancellationToken cancellationToken) =>
         AuthorizeCoreAsync(caller, permission, reason, target, operationId, cancellationToken);
 
+    /// <summary>Names the audit action recorded for a permission check.</summary>
+    /// <remarks><para>Checks are recorded as the permission's name followed by <c>Check</c>, such as <c>IssueCheck</c>, so a
+    /// check is never confused with a decision or another action of the same name.</para></remarks>
+    internal static string PermissionAuditAction(LabelAdministrationPermission permission) => permission + "Check";
+
     /// <summary>Audits one permission check under the tracking ID of the action it guards, when known.</summary>
     /// <remarks><para>A successful check records a resolved <paramref name="target"/> without a label outcome, because the
     /// decision event that follows under the same tracking ID records whether a label changed. Unresolved input is recorded
@@ -650,7 +738,7 @@ internal abstract partial class RelationalLabelStore
                 caller: caller, permission: permission, token: cancellationToken).ConfigureAwait(false);
             LabelAdministrationReceipt audit = await AuditAdministrationAsync(
                 connection: connection, transaction: transaction, administration: team, actor: caller.Actor,
-                localIdentity: caller.LocalIdentity, operationId: operationId ?? string.Empty, action: permission.ToString(),
+                localIdentity: caller.LocalIdentity, operationId: operationId ?? string.Empty, action: PermissionAuditAction(permission),
                 reason: reason, succeeded: allowed, token: cancellationToken,
                 targets: target is null || allowed && target.Requested ? null : [target], recordOutcome: false,
                 invocation: LabelAuditInvocation.Current).ConfigureAwait(false);
@@ -1118,12 +1206,122 @@ internal abstract partial class RelationalLabelStore
                 succeeded: true,
                 token: cancellationToken,
                 changeDescription: changed
-                    ? $"Remote CLI administration was {accessState} by {caller.Actor.Value}."
+                    ? $"Remote administration and label issuance were {accessState} by {caller.Actor.Value}."
                     : null).ConfigureAwait(false);
             await SaveAdministrationReceiptAsync(connection, transaction, receipt, intent, cancellationToken).ConfigureAwait(false);
             return LabelServiceResult<LabelAdministrationReceipt>.Success(receipt);
         }, cancellationToken);
     }
+
+    /// <inheritdoc/>
+    public Task<LabelServiceResult<LabelAdministrationReceipt>> SetStreamStartAsync(
+        LabelAdministrationCaller caller,
+        string operationId,
+        long firstSequence,
+        string reason,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(caller);
+        LabelInput.ValidateText(operationId, nameof(operationId), 256);
+        LabelInput.ValidateText(reason, nameof(reason), 4096);
+        ArgumentOutOfRangeException.ThrowIfLessThan(firstSequence, 2);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(firstSequence, ILabelAdministrationStore.MaximumStreamStart);
+        byte[] intent = Intent("stream-start", firstSequence.ToString(CultureInfo.InvariantCulture), reason);
+        return AdministrationAsync(async (connection, transaction, state) =>
+        {
+            AdministrationState team = await ReadAdministrationAsync(connection, transaction, cancellationToken).ConfigureAwait(false);
+            if (!await HasPermissionAsync(
+                connection: connection,
+                transaction: transaction,
+                state: state,
+                administration: team,
+                caller: caller,
+                permission: LabelAdministrationPermission.Maintain,
+                token: cancellationToken).ConfigureAwait(false))
+            {
+                await AuditAdministrationAsync(
+                    connection: connection,
+                    transaction: transaction,
+                    administration: team,
+                    actor: caller.Actor,
+                    localIdentity: caller.LocalIdentity,
+                    operationId: operationId,
+                    action: "stream-start",
+                    reason: "Stream start change denied.",
+                    succeeded: false,
+                    token: cancellationToken).ConfigureAwait(false);
+                return AdminFailure<LabelAdministrationReceipt>("Only an administrator can change where the label stream starts.");
+            }
+
+            LabelServiceResult<LabelAdministrationReceipt>? original = await AdministrationReceiptAsync(
+                connection: connection,
+                transaction: transaction,
+                operationId: operationId,
+                intent: intent,
+                token: cancellationToken).ConfigureAwait(false);
+            if (original is not null)
+            {
+                return original;
+            }
+
+            if (state.Phase != LabelerLifecyclePhase.Active)
+            {
+                return StreamStartFailure("The label stream start can only be changed while the labeler is active.");
+            }
+
+            if (state.IssuedThrough != state.PublishedThrough
+                || state.ReplayFloor != state.IssuedThrough
+                || Integer(await ScalarAsync(
+                    connection: connection,
+                    transaction: transaction,
+                    sql: "SELECT COUNT(*) FROM label_issuer_entries",
+                    token: cancellationToken).ConfigureAwait(false)) != 0)
+            {
+                return StreamStartFailure(
+                    "The label stream start can only be changed before the first label is issued.");
+            }
+
+            if (firstSequence <= checked(state.IssuedThrough + 1))
+            {
+                return StreamStartFailure(string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"The label stream already starts at {state.IssuedThrough + 1}. The start can only move forward."));
+            }
+
+            long through = firstSequence - 1;
+            await SaveAsync(
+                connection: connection,
+                transaction: transaction,
+                state: state with
+                {
+                    Revision = checked(state.Revision + 1),
+                    IssuedThrough = through,
+                    PublishedThrough = through,
+                    ReplayFloor = through
+                },
+                token: cancellationToken).ConfigureAwait(false);
+            LabelAdministrationReceipt receipt = await AuditAdministrationAsync(
+                connection: connection,
+                transaction: transaction,
+                administration: team,
+                actor: caller.Actor,
+                localIdentity: caller.LocalIdentity,
+                operationId: operationId,
+                action: "stream-start",
+                reason: reason,
+                succeeded: true,
+                token: cancellationToken,
+                changeDescription: string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"The label stream was set to start at {firstSequence} (previously {state.IssuedThrough + 1}) by {caller.Actor.Value}.")).ConfigureAwait(false);
+            await SaveAdministrationReceiptAsync(connection, transaction, receipt, intent, cancellationToken).ConfigureAwait(false);
+            return LabelServiceResult<LabelAdministrationReceipt>.Success(receipt);
+        }, cancellationToken);
+    }
+
+    /// <summary>Returns a stream start refusal that tells the caller why the stream can't be moved.</summary>
+    private static LabelServiceResult<LabelAdministrationReceipt> StreamStartFailure(string message) =>
+        LabelServiceResult<LabelAdministrationReceipt>.Failure(new(code: LabelServiceErrorCode.InvalidStreamStart, message: message));
 
     /// <summary>Recovers the owner for installations whose team aggregate predates explicit owner storage.</summary>
     private static async Task<string?> ResolveOwnerDidAsync(

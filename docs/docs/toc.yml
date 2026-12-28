@@ -143,8 +143,10 @@ items:
             href: bots/followersOnlyReplyBot.md
       - name: Writing a labeler
         items:
-          - name: What is a labeller?
+          - name: What is a labeler?
             href: labeler/overview.md
+          - name: Getting started
+            href: labeler/gettingStarted.md
           - name: Persistence
             href: labeler/persistence.md
           - name: Issuing and withdrawing labels
@@ -165,6 +167,10 @@ items:
             href: labeler/retirement.md
           - name: Standalone deployment and updates
             href: labeler/deployment.md
+          - name: Troubleshooting a deployment
+            href: labeler/troubleshooting.md
+          - name: Upgrading a labeler to version 10
+            href: labeler/upgrading10.md
 
   - name: Jetstream
     items:

@@ -9,6 +9,7 @@ using System.Text;
 using idunno.AtProto;
 using idunno.AtProto.Labels;
 using idunno.Bluesky.Labeler;
+using idunno.Bluesky.Labeler.Administration;
 using idunno.Bluesky.Labeler.Agent;
 
 using RemoteLabelerAgent = idunno.Bluesky.Labeler.Agent.LabelerAgent;
@@ -555,9 +556,13 @@ public sealed class Program
             cancellationToken: cancellationToken).ConfigureAwait(false);
         if (!availableLabels.Succeeded)
         {
+            string availableLabelsError = availableLabels.StatusCode == System.Net.HttpStatusCode.NotFound &&
+                availableLabels.AtErrorDetail is null
+                    ? "The labeler returned an empty 404. Check that LabelerAdministration:RemoteMode is Enabled, or WebUiControlled with the owner's switch on."
+                    : $"{availableLabels.AtErrorDetail?.Error ?? "no protocol error"}.";
             Console.Error.WriteLine(
                 FormatError($"Could not read available labels ({(int)availableLabels.StatusCode} {availableLabels.StatusCode}): " +
-                $"{availableLabels.AtErrorDetail?.Error ?? "no protocol error"}."));
+                availableLabelsError));
             return 1;
         }
 
@@ -573,6 +578,38 @@ public sealed class Program
 
         string requestedLabel = labelValue ?? throw new InvalidOperationException("The selected mutation has no label value.");
         LabelTarget resolvedTarget = target ?? throw new InvalidOperationException("The selected mutation has no target.");
+        AtProtoHttpResult<LabelerIssuanceStatus> issuanceStatus = await labeler.GetIssuanceStatus(
+            reason: "Check label issuance permissions.",
+            cancellationToken: cancellationToken).ConfigureAwait(false);
+        if (!issuanceStatus.Succeeded)
+        {
+            Console.Error.WriteLine(
+                FormatError($"Could not read issuance permissions ({(int)issuanceStatus.StatusCode} {issuanceStatus.StatusCode}): " +
+                $"{issuanceStatus.AtErrorDetail?.Error ?? "no protocol error"}."));
+            return 1;
+        }
+
+        if (issuanceStatus.Result.Role is not (LabelTeamRole.Issuer or LabelTeamRole.Moderator or LabelTeamRole.Administrator))
+        {
+            Console.Error.WriteLine(FormatError("The signed-in account must be enrolled as an Issuer, Moderator or Administrator to issue or negate labels."));
+            return 1;
+        }
+
+        if (resolvedTarget.Kind == LabelTargetKind.Account && !issuanceStatus.Result.AllowAccounts)
+        {
+            Console.Error.WriteLine(FormatError("The active issuance policy does not permit account labels."));
+            return 1;
+        }
+
+        if (resolvedTarget.Kind == LabelTargetKind.Record &&
+            (!issuanceStatus.Result.AllowRecords ||
+                issuanceStatus.Result.AllowedRecordCollections is { } allowedCollections &&
+                !allowedCollections.Contains(resolvedTarget.RecordUri!.Collection!.ToString(), StringComparer.Ordinal)))
+        {
+            Console.Error.WriteLine(FormatError("The active issuance policy does not permit labels on this record collection."));
+            return 1;
+        }
+
         if (!availableLabels.Result.Contains(requestedLabel, StringComparer.Ordinal))
         {
             Console.Error.WriteLine(

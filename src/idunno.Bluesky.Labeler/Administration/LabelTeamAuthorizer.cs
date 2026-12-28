@@ -28,7 +28,7 @@ public sealed class LabelTeamAuthorizer(ILabelAdministrationStore store, LabelAd
         }
 
         LabelAdministrationPermission permission = request.Action is LabelAuthorizationAction.Issue or LabelAuthorizationAction.Negate
-            ? LabelAdministrationPermission.Moderate : LabelAdministrationPermission.Inspect;
+            ? LabelAdministrationPermission.Issue : LabelAdministrationPermission.Inspect;
         if (_store is ILabelAuditTargetStore targets &&
             request.Action is LabelAuthorizationAction.Issue or LabelAuthorizationAction.Negate)
         {

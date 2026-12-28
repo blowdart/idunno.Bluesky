@@ -63,6 +63,13 @@ internal sealed record AdministrationAudit(
     string Reason,
     bool Succeeded)
 {
+    /// <summary>Gets the audited action, with legacy permission-check names read as their current <c>Check</c> names.</summary>
+    /// <remarks><para>Permission checks were once recorded under the bare permission name, such as <c>Moderate</c>. Only
+    /// permission checks ever used those names, so they are mapped when read and stored events are never rewritten.</para></remarks>
+    public string Action { get; init; } = Action is "Inspect" or "Moderate" or "ManageTeam" or "Maintain" or "ManagePolicy"
+        ? Action + "Check"
+        : Action;
+
     /// <summary>Gets the original database timestamp, absent from legacy persisted events.</summary>
     public DateTimeOffset? CreatedAt { get; init; }
 

@@ -3,11 +3,14 @@
 
 using System.Collections.ObjectModel;
 using System.Diagnostics.CodeAnalysis;
+using System.Net;
 
 using idunno.AtProto;
 using idunno.AtProto.Authentication;
 using idunno.AtProto.Labels;
+using idunno.Bluesky.Labeler.Administration;
 using idunno.Bluesky.Labeler.Agent.Errors;
+using idunno.Security;
 
 namespace idunno.Bluesky.Labeler.Agent;
 
@@ -23,29 +26,40 @@ public sealed class LabelerAgent : IDisposable
     private static readonly List<Func<AtErrorDetail?, AtErrorDetail?>> s_errorMappers = [LabelerAgentError.MapLabelerError];
 
     private readonly bool _ownsAccountAgent;
+
+    /// <summary>
+    /// A client dedicated to a private-network labeler, whose SSRF protection safelists only the labeler's address; otherwise
+    /// <see langword="null"/>, and labeler requests use the account agent's client.
+    /// </summary>
+    private readonly HttpClient? _privateNetworkClient;
     private bool _disposed;
 
     /// <summary>Initializes a new instance of the <see cref="LabelerAgent"/> class.</summary>
     /// <param name="accountAgent">The authenticated account agent.</param>
-    /// <param name="labelerService">The HTTPS origin of the labeler host.</param>
+    /// <param name="labelerService">The origin of the labeler host.</param>
     /// <param name="audience">The labeler's issuance service reference.</param>
     /// <param name="ownsAccountAgent"><see langword="true"/> to dispose the account agent with this instance; otherwise, <see langword="false"/>.</param>
+    /// <param name="allowUnencrypted"><see langword="true"/> to allow an unencrypted HTTP origin on a private network; otherwise, <see langword="false"/>.</param>
     /// <exception cref="ArgumentNullException">A required argument is <see langword="null"/>.</exception>
-    /// <exception cref="ArgumentException"><paramref name="labelerService"/> is not a root HTTPS URI without credentials, query, or fragment.</exception>
+    /// <exception cref="ArgumentException"><paramref name="labelerService"/> is not a root URI with an allowed scheme and without credentials, query, or fragment.</exception>
     /// <exception cref="AuthenticationRequiredException"><paramref name="ownsAccountAgent"/> is <see langword="false"/> and <paramref name="accountAgent"/> is unauthenticated.</exception>
-    internal LabelerAgent(AtProtoAgent accountAgent, Uri labelerService, AtProtoServiceReference audience, bool ownsAccountAgent)
+    internal LabelerAgent(
+        AtProtoAgent accountAgent,
+        Uri labelerService,
+        AtProtoServiceReference audience,
+        bool ownsAccountAgent,
+        bool allowUnencrypted = false)
     {
         ArgumentNullException.ThrowIfNull(accountAgent);
         ArgumentNullException.ThrowIfNull(labelerService);
         ArgumentNullException.ThrowIfNull(audience);
-        if (!labelerService.IsAbsoluteUri ||
-            labelerService.Scheme != Uri.UriSchemeHttps ||
-            labelerService.AbsolutePath != "/" ||
-            labelerService.UserInfo.Length != 0 ||
-            labelerService.Query.Length != 0 ||
-            labelerService.Fragment.Length != 0)
+        if (!IsValidLabelerService(labelerService, allowUnencrypted))
         {
-            throw new ArgumentException("The labeler service must be a root HTTPS URI without credentials, query, or fragment.", nameof(labelerService));
+            throw new ArgumentException(
+                allowUnencrypted
+                    ? "The labeler service must be a root HTTP or HTTPS URI with an IP address host, without credentials, query, or fragment."
+                    : "The labeler service must be a root HTTPS URI without credentials, query, or fragment.",
+                nameof(labelerService));
         }
 
         if (!ownsAccountAgent && !accountAgent.HasCredentials)
@@ -57,6 +71,44 @@ public sealed class LabelerAgent : IDisposable
         LabelerService = labelerService;
         Audience = audience;
         _ownsAccountAgent = ownsAccountAgent;
+        if (allowUnencrypted)
+        {
+            _privateNetworkClient = CreatePrivateNetworkClient(IPAddress.Parse(labelerService.IdnHost));
+        }
+    }
+
+    /// <summary>Determines whether a URI is a root labeler origin without credentials, query, or fragment.</summary>
+    /// <param name="service">The candidate origin.</param>
+    /// <param name="allowUnencrypted"><see langword="true"/> to accept HTTP as well as HTTPS; otherwise, <see langword="false"/>.</param>
+    /// <returns><see langword="true"/> if the URI is acceptable; otherwise, <see langword="false"/>.</returns>
+    /// <remarks><para>A private-network origin must name its host by IP address, so that only that address is safelisted.</para></remarks>
+    internal static bool IsValidLabelerService(Uri service, bool allowUnencrypted) =>
+        service.IsAbsoluteUri &&
+        (allowUnencrypted
+            ? service.Scheme is "http" or "https" && service.HostNameType is UriHostNameType.IPv4 or UriHostNameType.IPv6
+            : service.Scheme == Uri.UriSchemeHttps) &&
+        service.AbsolutePath == "/" &&
+        service.UserInfo.Length == 0 &&
+        service.Query.Length == 0 &&
+        service.Fragment.Length == 0;
+
+    /// <summary>Gets the client used for requests to the labeler host.</summary>
+    private HttpClient LabelerHttpClient => _privateNetworkClient ?? AccountAgent.HttpClient;
+
+    /// <summary>Creates an SSRF-protected client that may reach only the given private address over HTTP or HTTPS.</summary>
+    /// <param name="address">The labeler host's private-network address.</param>
+    /// <returns>A client that doesn't follow redirects and still rejects every other private, loopback or link-local destination.</returns>
+    [SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope", Justification = "The returned client owns and disposes the handler.")]
+    private static HttpClient CreatePrivateNetworkClient(IPAddress address)
+    {
+        SsrfOptions options = new()
+        {
+            AllowedSchemes = [Uri.UriSchemeHttp, Uri.UriSchemeHttps],
+            AllowAutoRedirect = false,
+            AutomaticDecompression = DecompressionMethods.All,
+            SafeIPAddresses = [address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address]
+        };
+        return new HttpClient(SsrfSocketsHttpHandlerFactory.Create(options: options), disposeHandler: true);
     }
 
     /// <summary>Gets the account agent used for login, logout and service-token acquisition.</summary>
@@ -64,7 +116,7 @@ public sealed class LabelerAgent : IDisposable
     public AtProtoAgent AccountAgent { get; }
 
     /// <summary>Gets the configured labeler host URI.</summary>
-    /// <value>The root HTTPS URI.</value>
+    /// <value>The root HTTPS URI, or a root HTTP URI configured with <see cref="LabelerAgentBuilder.WithPrivateNetworkLabelerService(Uri, Did)"/>.</value>
     public Uri LabelerService { get; }
 
     /// <summary>Gets the exact issuance service-token audience configured for the labeler host.</summary>
@@ -243,7 +295,7 @@ public sealed class LabelerAgent : IDisposable
         string endpoint = "/xrpc/" + IssuanceNamespace + "getOperationReceipt" +
             "?operationId=" + Uri.EscapeDataString(operationId) +
             "&reason=" + Uri.EscapeDataString(reason);
-        AtProtoHttpResult<AdministrationResponse> response = await SendGet(
+        AtProtoHttpResult<AdministrationResponse> response = await SendGet<AdministrationResponse>(
             endpoint: endpoint,
             credentials: credential.Result,
             cancellationToken: cancellationToken).ConfigureAwait(false);
@@ -273,7 +325,7 @@ public sealed class LabelerAgent : IDisposable
         }
 
         string endpoint = "/xrpc/" + IssuanceNamespace + "getAvailableLabels?reason=" + Uri.EscapeDataString(reason);
-        AtProtoHttpResult<AdministrationResponse> response = await SendGet(
+        AtProtoHttpResult<AdministrationResponse> response = await SendGet<AdministrationResponse>(
             endpoint: endpoint,
             credentials: credential.Result,
             cancellationToken: cancellationToken).ConfigureAwait(false);
@@ -286,6 +338,56 @@ public sealed class LabelerAgent : IDisposable
             ?? throw new InvalidDataException("The labeler returned no available-label list.");
         return new AtProtoHttpResult<IReadOnlyList<string>>(
             new ReadOnlyCollection<string>(labels),
+            response.StatusCode,
+            response.HttpResponseHeaders,
+            response.AtErrorDetail,
+            response.RateLimit);
+    }
+
+    /// <summary>Gets the caller's current team role and active account/record issuance permissions.</summary>
+    /// <param name="reason">The administrative inspection reason.</param>
+    /// <param name="cancellationToken">A token that can cancel the request.</param>
+    /// <returns>The HTTP result containing the caller's role and active issuance policy.</returns>
+    /// <exception cref="ArgumentException"><paramref name="reason"/> is blank.</exception>
+    /// <exception cref="InvalidDataException">The labeler returned an incomplete or invalid issuance status.</exception>
+    /// <exception cref="AuthenticationRequiredException">The account agent is not authenticated.</exception>
+    /// <exception cref="ObjectDisposedException">This labeler agent has been disposed.</exception>
+    public async Task<AtProtoHttpResult<LabelerIssuanceStatus>> GetIssuanceStatus(
+        string reason = "Administrative inspection.",
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(reason);
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        AtProtoHttpResult<ServiceCredential> credential = await GetServiceCredential(
+            "getIssuanceStatus",
+            cancellationToken).ConfigureAwait(false);
+        if (!credential.Succeeded)
+        {
+            return CopyResult<LabelerIssuanceStatus>(credential);
+        }
+
+        string endpoint = "/xrpc/" + IssuanceNamespace + "getIssuanceStatus?reason=" + Uri.EscapeDataString(reason);
+        AtProtoHttpResult<AdministrationIssuanceStatus> response = await SendGet<AdministrationIssuanceStatus>(
+            endpoint: endpoint,
+            credentials: credential.Result,
+            cancellationToken: cancellationToken).ConfigureAwait(false);
+        if (!response.Succeeded)
+        {
+            return CopyResult<LabelerIssuanceStatus>(response);
+        }
+
+        AdministrationIssuanceStatus status = response.Result;
+        if (status.Role is not { } roleText ||
+            !Enum.TryParse(roleText, ignoreCase: true, out LabelTeamRole role) ||
+            !Enum.IsDefined(role) ||
+            status.AllowAccounts is not { } allowAccounts ||
+            status.AllowRecords is not { } allowRecords)
+        {
+            throw new InvalidDataException("The labeler returned an incomplete or invalid issuance status.");
+        }
+
+        return new AtProtoHttpResult<LabelerIssuanceStatus>(
+            new LabelerIssuanceStatus(role, allowAccounts, allowRecords, status.AllowedRecordCollections),
             response.StatusCode,
             response.HttpResponseHeaders,
             response.AtErrorDetail,
@@ -353,6 +455,7 @@ public sealed class LabelerAgent : IDisposable
             AccountAgent.Dispose();
         }
 
+        _privateNetworkClient?.Dispose();
         _disposed = true;
     }
 
@@ -410,12 +513,13 @@ public sealed class LabelerAgent : IDisposable
         "AOT",
         "IL3050:Calling members annotated with 'RequiresDynamicCodeAttribute' may break functionality when AOT compiling",
         Justification = "The response types are registered in LabelerAgentJsonContext.")]
-    private Task<AtProtoHttpResult<AdministrationResponse>> SendGet(
+    private Task<AtProtoHttpResult<TResponse>> SendGet<TResponse>(
         string endpoint,
         ServiceCredential credentials,
         CancellationToken cancellationToken)
+        where TResponse : class
     {
-        AtProtoHttpClient<AdministrationResponse> client = new(
+        AtProtoHttpClient<TResponse> client = new(
             serviceProxy: null,
             requestHeaders: null,
             loggerFactory: null,
@@ -428,7 +532,7 @@ public sealed class LabelerAgent : IDisposable
             service: LabelerService,
             endpoint: endpoint,
             credentials: credentials,
-            httpClient: AccountAgent.HttpClient,
+            httpClient: LabelerHttpClient,
             onCredentialsUpdated: null,
             jsonSerializerOptions: LabelerAgentJsonContext.Default.Options,
             cancellationToken: cancellationToken);
@@ -463,7 +567,7 @@ public sealed class LabelerAgent : IDisposable
             endpoint: "/xrpc/" + IssuanceNamespace + method,
             record: command,
             credentials: credentials,
-            httpClient: AccountAgent.HttpClient,
+            httpClient: LabelerHttpClient,
             onCredentialsUpdated: null,
             cancellationToken: cancellationToken,
             jsonSerializerOptions: LabelerAgentJsonContext.Default.Options);
@@ -498,7 +602,7 @@ public sealed class LabelerAgent : IDisposable
             cursor: cursor,
             service: LabelerService,
             accessCredentials: null,
-            httpClient: AccountAgent.HttpClient,
+            httpClient: LabelerHttpClient,
             loggerFactory: null,
             maximumResponseSize: DefaultMaximumResponseSize,
             cancellationToken: cancellationToken).ConfigureAwait(false);
@@ -532,6 +636,11 @@ public sealed class LabelerAgent : IDisposable
 
     /// <summary>Copies an unsuccessful administration response without changing its transport diagnostics.</summary>
     private static AtProtoHttpResult<T> CopyResult<T>(AtProtoHttpResult<AdministrationResponse> response)
+        where T : class
+        => new(null, response.StatusCode, response.HttpResponseHeaders, response.AtErrorDetail, response.RateLimit);
+
+    /// <summary>Copies an unsuccessful issuance-status result without changing its transport diagnostics.</summary>
+    private static AtProtoHttpResult<T> CopyResult<T>(AtProtoHttpResult<AdministrationIssuanceStatus> response)
         where T : class
         => new(null, response.StatusCode, response.HttpResponseHeaders, response.AtErrorDetail, response.RateLimit);
 }
