@@ -97,16 +97,21 @@ public sealed class LabelerAgent : IDisposable
 
     /// <summary>Creates an SSRF-protected client that may reach only the given private address over HTTP or HTTPS.</summary>
     /// <param name="address">The labeler host's private-network address.</param>
-    /// <returns>A client that doesn't follow redirects and still rejects every other private, loopback or link-local destination.</returns>
+    /// <returns>A client that doesn't follow redirects and still rejects every other private or link-local destination.</returns>
+    /// <remarks><para>The SSRF handler blocks loopback separately from its safe-address list, so loopback is allowed only when the
+    /// configured address is itself loopback, for a labeler on the same machine. Redirects are never followed, and the agent sends
+    /// labeler requests only to the configured origin.</para></remarks>
     [SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope", Justification = "The returned client owns and disposes the handler.")]
     private static HttpClient CreatePrivateNetworkClient(IPAddress address)
     {
+        IPAddress safeAddress = address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address;
         SsrfOptions options = new()
         {
             AllowedSchemes = [Uri.UriSchemeHttp, Uri.UriSchemeHttps],
             AllowAutoRedirect = false,
+            AllowLoopback = IPAddress.IsLoopback(safeAddress),
             AutomaticDecompression = DecompressionMethods.All,
-            SafeIPAddresses = [address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address]
+            SafeIPAddresses = [safeAddress]
         };
         return new HttpClient(SsrfSocketsHttpHandlerFactory.Create(options: options), disposeHandler: true);
     }

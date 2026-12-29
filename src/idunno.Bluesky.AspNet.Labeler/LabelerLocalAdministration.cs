@@ -88,7 +88,7 @@ public static class LabelerLocalAdministration
     /// <exception cref="ArgumentNullException"><paramref name="services"/> or an account identifier is <see langword="null"/>.</exception>
     /// <exception cref="PlatformNotSupportedException">The current platform is not supported.</exception>
     /// <remarks><para>Invoke only from a deliberate setup process running as the service OS identity.
-    /// The issuing account receives Moderator unless it is also the administrator.</para></remarks>
+    /// The issuing account receives the Issuer role unless it is also the administrator.</para></remarks>
     public static Task<LabelServiceResult<LabelAdministrationReceipt>> BootstrapLocalAdministratorWithIssuingAccountAsync(
         this IServiceProvider services,
         AtIdentifier administrator,

@@ -85,4 +85,9 @@ public sealed class LabelAuthorizationRequest
     /// <summary>Gets a value that indicates whether this is a coarse admission check.</summary>
     /// <value><see langword="true"/> for the preflight check; otherwise, <see langword="false"/>.</value>
     public bool IsAdmissionCheck { get; }
+
+    /// <summary>Gets the actor recorded on a stored receipt, for the post-lookup check of <see cref="LabelAuthorizationAction.InspectOperation"/>.</summary>
+    /// <value>The DID that submitted the stored operation, or <see langword="null"/> before the receipt has been read or for other actions.</value>
+    /// <remarks><para>Lets the team authorizer limit an Issuer to its own receipts without exposing receipt ownership to host authorizers.</para></remarks>
+    internal Did? OperationActor { get; init; }
 }

@@ -558,7 +558,7 @@ public sealed class Program
         {
             string availableLabelsError = availableLabels.StatusCode == System.Net.HttpStatusCode.NotFound &&
                 availableLabels.AtErrorDetail is null
-                    ? "The labeler returned an empty 404. Check that LabelerAdministration:RemoteMode is Enabled, or WebUiControlled with the owner's switch on."
+                    ? "The labeler returned an empty 404. Check that LabelerAdministration:IssuanceMode, or RemoteMode when IssuanceMode is unset, is Enabled, or WebUiControlled with the owner's switch on."
                     : $"{availableLabels.AtErrorDetail?.Error ?? "no protocol error"}.";
             Console.Error.WriteLine(
                 FormatError($"Could not read available labels ({(int)availableLabels.StatusCode} {availableLabels.StatusCode}): " +

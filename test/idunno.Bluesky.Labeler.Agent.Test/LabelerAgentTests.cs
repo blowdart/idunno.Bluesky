@@ -1,6 +1,7 @@
 // Copyright (c) Barry Dorrans. All rights reserved.
 // Licensed under the MIT License.
 
+using System.Collections.Concurrent;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -15,9 +16,13 @@ using idunno.Bluesky.Labeler.Agent.Errors;
 
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Hosting.Server;
+using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
@@ -562,6 +567,122 @@ public sealed class LabelerAgentTests
             Assert.Throws<ArgumentException>(nameof(service), Configure);
         }
     }
+
+    [Fact]
+    public async Task PrivateNetworkLabelerReceivesOnlyTheServiceTokenOverItsDedicatedClient()
+    {
+        string serviceJwt = CreateJwt(null, s_audience.ToString());
+        string? serviceAuthAuthorization = null;
+        using TestServerFixture pds = CreateServer(async context =>
+        {
+            if (context.Request.Path == "/xrpc/com.atproto.server.getServiceAuth")
+            {
+                serviceAuthAuthorization = context.Request.Headers.Authorization.ToString();
+                await context.Response.WriteAsJsonAsync(new { token = serviceJwt });
+                return;
+            }
+
+            context.Response.StatusCode = StatusCodes.Status404NotFound;
+        });
+        ConcurrentQueue<(string Path, string Authorization)> labelerRequests = new();
+        await using WebApplication labelerHost = await StartPrivateLabelerAsync(async context =>
+        {
+            labelerRequests.Enqueue((context.Request.Path.ToString(), context.Request.Headers.Authorization.ToString()));
+            if (context.Request.Path == "/xrpc/dev.idunno.labeler.issuance.issueLabel")
+            {
+                await context.Response.WriteAsJsonAsync(new { operationId = "operation-1", sequence = 7, changed = true });
+                return;
+            }
+
+            context.Response.StatusCode = StatusCodes.Status404NotFound;
+        });
+
+        using LabelerAgent labeler = CreatePrivateNetworkBuilder(pds.Server, PrivateLabelerUri(labelerHost)).Build();
+        await Login(labeler.AccountAgent);
+        AtProtoHttpResult<LabelOperationReceipt> result = await labeler.IssueLabel(
+            operationId: "operation-1",
+            target: LabelTarget.Account(new Did(AccountDid)),
+            value: "spam",
+            reason: "Automated review",
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.True(result.Succeeded, $"Status: {result.StatusCode}; error: {result.AtErrorDetail?.Error}");
+        (string path, string authorization) = Assert.Single(labelerRequests);
+        Assert.Equal("/xrpc/dev.idunno.labeler.issuance.issueLabel", path);
+        Assert.Equal($"Bearer {serviceJwt}", authorization);
+        Assert.StartsWith("Bearer ", serviceAuthAuthorization);
+        Assert.NotEqual(serviceAuthAuthorization, authorization);
+    }
+
+    [Fact]
+    public async Task PrivateNetworkLabelerClientDoesNotFollowRedirects()
+    {
+        string serviceJwt = CreateJwt(null, s_audience.ToString());
+        using TestServerFixture pds = CreateServer(async context =>
+        {
+            if (context.Request.Path == "/xrpc/com.atproto.server.getServiceAuth")
+            {
+                await context.Response.WriteAsJsonAsync(new { token = serviceJwt });
+                return;
+            }
+
+            context.Response.StatusCode = StatusCodes.Status404NotFound;
+        });
+        ConcurrentQueue<string> labelerPaths = new();
+        await using WebApplication labelerHost = await StartPrivateLabelerAsync(context =>
+        {
+            labelerPaths.Enqueue(context.Request.Path.ToString());
+            if (context.Request.Path == "/xrpc/dev.idunno.labeler.issuance.issueLabel")
+            {
+                context.Response.StatusCode = StatusCodes.Status307TemporaryRedirect;
+                context.Response.Headers.Location = "/redirected";
+                return Task.CompletedTask;
+            }
+
+            context.Response.StatusCode = StatusCodes.Status404NotFound;
+            return Task.CompletedTask;
+        });
+
+        using LabelerAgent labeler = CreatePrivateNetworkBuilder(pds.Server, PrivateLabelerUri(labelerHost)).Build();
+        await Login(labeler.AccountAgent);
+        AtProtoHttpResult<LabelOperationReceipt> result = await labeler.IssueLabel(
+            operationId: "operation-1",
+            target: LabelTarget.Account(new Did(AccountDid)),
+            value: "spam",
+            reason: "Automated review",
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.False(result.Succeeded);
+        Assert.Equal(HttpStatusCode.TemporaryRedirect, result.StatusCode);
+        Assert.Equal("/xrpc/dev.idunno.labeler.issuance.issueLabel", Assert.Single(labelerPaths));
+    }
+
+    private static LabelerAgentBuilder CreatePrivateNetworkBuilder(TestServer pds, Uri labelerService)
+        => LabelerAgentBuilder.Create()
+            .WithPrivateNetworkLabelerService(labelerService, s_audience.Did)
+            .ConfigureAccountAgent(builder =>
+            {
+                builder.ForService(s_pds);
+                builder.WithTimeProvider(s_clock);
+                builder.HttpClientFactory = new TestHttpClientFactory(pds);
+                builder.BackgroundTokenRefreshEnabled = false;
+            });
+
+    /// <summary>Starts a socket-bound labeler on a loopback address, which only a private-network client may reach.</summary>
+    private static async Task<WebApplication> StartPrivateLabelerAsync(RequestDelegate handler)
+    {
+        WebApplicationBuilder builder = WebApplication.CreateBuilder();
+        builder.Logging.ClearProviders();
+        builder.WebHost.ConfigureKestrel(server => server.Listen(IPAddress.Loopback, 0));
+        WebApplication app = builder.Build();
+        app.Run(handler);
+        await app.StartAsync(TestContext.Current.CancellationToken);
+        return app;
+    }
+
+    /// <summary>Reads the root URI of a started loopback labeler.</summary>
+    private static Uri PrivateLabelerUri(WebApplication app) =>
+        new(app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single() + "/");
 
     private static LabelerAgentBuilder CreateBuilder(TestServer server)
         => LabelerAgentBuilder.Create()

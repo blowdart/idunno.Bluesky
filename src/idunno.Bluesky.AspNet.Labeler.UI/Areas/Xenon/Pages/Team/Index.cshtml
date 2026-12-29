@@ -25,12 +25,7 @@
     };
     static string Source(RemoteAdministrationMode mode) =>
         mode == RemoteAdministrationMode.WebUiControlled ? " by the owner switch below." : " in the server settings.";
-    string switchScope = (Model.RemoteAdministrationControlMode, Model.IssuanceControlMode) switch
-    {
-        (RemoteAdministrationMode.WebUiControlled, RemoteAdministrationMode.WebUiControlled) => "remote administration and bot issuance",
-        (RemoteAdministrationMode.WebUiControlled, _) => "remote administration",
-        _ => "bot issuance"
-    };
+    string switchScope = IndexModel.OwnerSwitchScope(Model.RemoteAdministrationControlMode, Model.IssuanceControlMode);
 }
 <h1>Team and membership</h1>
 <p>Permissions belong to the member's account, even if their handle changes. Suspension, removal and role changes apply the next time the service checks their permissions; they do not undo completed actions.</p>

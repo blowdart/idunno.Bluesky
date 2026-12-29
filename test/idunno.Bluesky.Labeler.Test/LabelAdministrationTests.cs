@@ -1058,7 +1058,7 @@ public abstract class LabelAdministrationTests : LabelAdministrationTestBase
 
 
     [Fact]
-    public async Task IssuerChangesOnlyIssuerDecisionsAndCannotInspect()
+    public async Task IssuerChangesOnlyIssuerDecisionsAndInspectsOnlyItsOwnReceipts()
     {
         CancellationToken token = TestContext.Current.CancellationToken;
         FakeTimeProvider clock = new(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
@@ -1124,6 +1124,17 @@ public abstract class LabelAdministrationTests : LabelAdministrationTestBase
 
         clock.Advance(TimeSpan.FromHours(2));
         Assert.True((await RunAsync(issuer, "issuer-after-expiry", "abuse")).Succeeded);
+
+        LabelOperationContext recovery = new(issuer.Actor, "Recover a receipt.");
+        LabelServiceResult<LabelOperationReceipt> own = await Service(issuer).GetOperationAsync("issuer-issue", recovery, token);
+        Assert.True(own.Succeeded, own.Error?.Message);
+        Assert.Equal("issuer-issue", own.Result!.Request.OperationId);
+        LabelServiceResult<LabelOperationReceipt> other = await Service(issuer).GetOperationAsync("moderator-negate", recovery, token);
+        Assert.False(other.Succeeded);
+        Assert.Equal(LabelServiceErrorCode.OperationNotFound, other.Error!.Code);
+        Assert.False((await Service(issuer).GetPublicationStateAsync(recovery, token)).Succeeded);
+        Assert.True((await Service(administrator).GetOperationAsync(
+            "issuer-issue", new(administrator.Actor, "Inspect a receipt."), token)).Succeeded);
     }
 
 

@@ -74,6 +74,32 @@ public sealed class IndexModel : PageModel
         _ => false
     };
 
+    /// <summary>Names what the owner switch controls, so messages don't claim it changes a fixed-mode surface.</summary>
+    /// <param name="remoteMode">The effective remote-administration mode.</param>
+    /// <param name="issuanceMode">The effective bot issuance mode.</param>
+    /// <returns>A lowercase phrase naming the surfaces in <see cref="RemoteAdministrationMode.WebUiControlled"/> mode.</returns>
+    internal static string OwnerSwitchScope(RemoteAdministrationMode remoteMode, RemoteAdministrationMode issuanceMode) =>
+        (remoteMode, issuanceMode) switch
+        {
+            (RemoteAdministrationMode.WebUiControlled, RemoteAdministrationMode.WebUiControlled) => "remote administration and bot issuance",
+            (RemoteAdministrationMode.WebUiControlled, _) => "remote administration",
+            _ => "bot issuance"
+        };
+
+    /// <summary>Describes the outcome of an owner switch change for only the surfaces the switch controls.</summary>
+    /// <param name="remoteMode">The effective remote-administration mode.</param>
+    /// <param name="issuanceMode">The effective bot issuance mode.</param>
+    /// <param name="enabled"><see langword="true"/> when the switch was turned on; otherwise, <see langword="false"/>.</param>
+    /// <returns>The status sentence.</returns>
+    internal static string OwnerSwitchChangedStatus(
+        RemoteAdministrationMode remoteMode,
+        RemoteAdministrationMode issuanceMode,
+        bool enabled)
+    {
+        string scope = OwnerSwitchScope(remoteMode, issuanceMode);
+        return $"{char.ToUpperInvariant(scope[0])}{scope[1..]} {(enabled ? "enabled" : "disabled")}.";
+    }
+
     /// <summary>Loads active members and retained membership tombstones.</summary>
     public async Task OnGetAsync()
     {
@@ -384,9 +410,10 @@ public sealed class IndexModel : PageModel
 
         if (result.Succeeded)
         {
-            TempData["Status"] = enabled
-                ? "Remote administration and issuance enabled."
-                : "Remote administration and issuance disabled.";
+            TempData["Status"] = OwnerSwitchChangedStatus(
+                remoteMode: currentOptions.EffectiveRemoteMode(),
+                issuanceMode: currentOptions.EffectiveIssuanceMode(),
+                enabled: enabled);
             return RedirectToPage();
         }
 

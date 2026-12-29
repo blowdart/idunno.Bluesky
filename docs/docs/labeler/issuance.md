@@ -64,7 +64,9 @@ resolved scope. Receipt recovery is authorized against the stored target, even i
 elsewhere. When an unpinned withdrawal copies a stored CID, the service authorizes that final scope
 again before signing or committing, including for audited no-ops. A denial commits neither a label
 nor a receipt; a successful operation records the final grant's version.
-`GetOperationAsync` and `GetPublicationStateAsync` are authorized reads too.
+`GetOperationAsync` and `GetPublicationStateAsync` are authorized reads too. With `LabelTeamAuthorizer`,
+an Issuer can recover only operations it submitted; another member's receipt is reported as
+`OperationNotFound`. Reading publication state needs Viewer or higher.
 
 `LabelOperationContext` contains the actor DID, reason and optional correlation identity. These are
 audit inputs, **not proof of authentication**: a trusted host must establish the actor instead of copying

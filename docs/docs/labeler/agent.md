@@ -164,7 +164,7 @@ using LabelerAgent labeler = LabelerAgentBuilder.Create()
     .Build();
 ```
 
-`WithPrivateNetworkLabelerService` accepts an `http` or `https` URI whose host is an IP address literal; host names are rejected, so DNS can't redirect the bot's credentials. Use the labeler's issuer DID as for `WithLabelerService`. The agent's usual SSRF protection blocks private addresses, so labeler calls use a dedicated client that permits only the configured IP address and doesn't follow redirects. Service-token requests still go to the bot's PDS through the account agent's protected client. Public label queries made through this agent also use the private address.
+`WithPrivateNetworkLabelerService` accepts an `http` or `https` URI whose host is an IP address literal; host names are rejected, so DNS can't redirect the bot's credentials. Use the labeler's issuer DID as for `WithLabelerService`. The agent's usual SSRF protection blocks private addresses, so labeler calls use a dedicated client that permits only the configured IP address and doesn't follow redirects. A loopback address, such as `http://127.0.0.1:8080/`, works for a labeler on the same machine. Service-token requests still go to the bot's PDS through the account agent's protected client. Public label queries made through this agent also use the private address.
 
 The host must list the bot's network in `LabelerAdministration:PlainHttpIssuanceNetworks`, and the bot must connect directly rather than through a proxy. Plain HTTP exposes the short-lived, method-bound service token on the network, so use it only on networks you trust. See [plain HTTP bot issuance on a private network](administration.md#plain-http-bot-issuance-on-a-private-network).
 
