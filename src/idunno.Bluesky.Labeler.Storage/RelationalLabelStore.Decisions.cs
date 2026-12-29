@@ -429,7 +429,11 @@ internal abstract partial class RelationalLabelStore
 
                             observations[index] = validated.Result.CurrentLabel;
                             if (issuerCaller && decision.SignedLabel is not null &&
-                                !await IssuerMayChangeAsync(connection, transaction, observations[index], cancellationToken).ConfigureAwait(false))
+                                !await IssuerMayChangeAsync(
+                                    connection: connection,
+                                    transaction: transaction,
+                                    current: observations[index],
+                                    token: cancellationToken).ConfigureAwait(false))
                             {
                                 await AuditAdministrationAsync(
                                     connection: connection,
@@ -441,7 +445,13 @@ internal abstract partial class RelationalLabelStore
                                     action: "issuer-decision-denied",
                                     reason: request.Context.Reason,
                                     succeeded: false,
-                                    token: cancellationToken).ConfigureAwait(false);
+                                    token: cancellationToken,
+                                    targets: [LabelAuditTarget.From(
+                                        target: decision.ResolvedTarget,
+                                        value: request.Value,
+                                        labelSequence: null,
+                                        changed: false)],
+                                    invocation: LabelAuditInvocation.Current).ConfigureAwait(false);
                                 return CaseFailure<LabelOperationReceipt>(
                                     LabelServiceErrorCode.ModeratorDecision,
                                     "A moderator or administrator made the current decision for a version of this label; an issuer account cannot change it.");

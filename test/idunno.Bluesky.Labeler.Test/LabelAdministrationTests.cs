@@ -1122,6 +1122,37 @@ public abstract class LabelAdministrationTests : LabelAdministrationTestBase
             (await store.GetAdministrationAuditAsync(administrator, cancellationToken: token)).Result!,
             entry => entry is { OperationId: "issuer-negate-moderator", Action: "issuer-decision-denied", Succeeded: false });
 
+        AtUri post = new($"at://{TargetResolutionHandler.SubjectDid}/app.bsky.feed.post/3n5e7ruosmk2j");
+        Assert.True((await Service(administrator).ExecuteAsync(
+            LabelOperationRequest.Issue(
+                operationId: "moderator-record",
+                target: LabelTarget.Record(post, new Cid(TargetResolutionHandler.RecordCid)),
+                value: "abuse",
+                context: new(administrator.Actor, "Moderator record decision.")),
+            token)).Succeeded);
+        LabelServiceResult<LabelOperationReceipt> deniedRecord = await Service(issuer).ExecuteAsync(
+            LabelOperationRequest.Negate(
+                operationId: "issuer-negate-record",
+                target: LabelTarget.Record(post),
+                value: "abuse",
+                context: new(issuer.Actor, "Issuer boundary.")),
+            token);
+        Assert.False(deniedRecord.Succeeded);
+        Assert.Equal(LabelServiceErrorCode.ModeratorDecision, deniedRecord.Error!.Code);
+
+        LabelTablePage targetAudit = (await ((ILabelTableStore)store).ReadTableAsync(
+            administrator,
+            new(LabelTableKind.Audit, Sort: LabelTableSort.Number, AuditTarget: TargetResolutionHandler.SubjectDid, AuditIncludeRecords: true),
+            token)).Result!;
+        LabelAdministrationReceipt accountDenial = Assert.Single(
+            targetAudit.Audit!, entry => entry is { OperationId: "issuer-negate-moderator", Action: "issuer-decision-denied" });
+        Assert.Equal(TargetResolutionHandler.SubjectDid, accountDenial.Target);
+        Assert.Equal("abuse", accountDenial.LabelValue);
+        LabelAdministrationReceipt recordDenial = Assert.Single(
+            targetAudit.Audit!, entry => entry is { OperationId: "issuer-negate-record", Action: "issuer-decision-denied" });
+        Assert.Equal(post.ToString(), recordDenial.Target);
+        Assert.Equal("abuse", recordDenial.LabelValue);
+
         clock.Advance(TimeSpan.FromHours(2));
         Assert.True((await RunAsync(issuer, "issuer-after-expiry", "abuse")).Succeeded);
 

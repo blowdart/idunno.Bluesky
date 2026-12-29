@@ -1179,7 +1179,11 @@ internal abstract partial class RelationalLabelStore(ILogger logger, StoreMetric
                 }
 
                 if (issuerCaller && decision.SignedLabel is not null &&
-                    !await IssuerMayChangeAsync(connection, transaction, validated.Result.CurrentLabel, cancellationToken).ConfigureAwait(false))
+                    !await IssuerMayChangeAsync(
+                        connection: connection,
+                        transaction: transaction,
+                        current: validated.Result.CurrentLabel,
+                        token: cancellationToken).ConfigureAwait(false))
                 {
                     await AuditAdministrationAsync(
                         connection: connection,
@@ -1191,7 +1195,13 @@ internal abstract partial class RelationalLabelStore(ILogger logger, StoreMetric
                         action: "issuer-decision-denied",
                         reason: request.Context.Reason,
                         succeeded: false,
-                        token: cancellationToken).ConfigureAwait(false);
+                        token: cancellationToken,
+                        targets: [LabelAuditTarget.From(
+                            target: decision.ResolvedTarget,
+                            value: request.Value,
+                            labelSequence: null,
+                            changed: false)],
+                        invocation: LabelAuditInvocation.Current).ConfigureAwait(false);
                     return LabelServiceResult<LabelOperationReceipt>.Failure(new(
                         code: LabelServiceErrorCode.ModeratorDecision,
                         message: "A moderator or administrator made the current decision for this label; an issuer account cannot change it."));
