@@ -134,6 +134,44 @@ public partial class AdministrationTests
         Assert.Equal(HttpStatusCode.NotFound, administration.StatusCode);
     }
 
+    [Fact]
+    public async Task WebUiControlledIssuanceAdmitsIssuersOnceTheOwnerSwitchIsOn()
+    {
+        CancellationToken token = TestContext.Current.CancellationToken;
+        using LabelSigningKey key = LabelSigningKey.Generate(LabelSigningCurve.P256);
+        using HttpClient identity = new(new IdentityHandler(key.ExportPublicKeyMultibase()));
+        await using TestServerBuilder fixture = await CreateGateFixtureAsync(key, identity, options =>
+        {
+            options.RemoteMode = RemoteAdministrationMode.Disabled;
+            options.IssuanceMode = RemoteAdministrationMode.WebUiControlled;
+        });
+        DateTimeOffset now = await DatabaseNowAsync(fixture);
+        fixture.Clock.SetUtcNow(now);
+        ILabelAdministrationStore store = fixture.Services.GetRequiredService<ILabelAdministrationStore>();
+        LabelAdministrationCaller owner = (await store.AuthenticateLocalAsync("uid:0", token)).Result!;
+        Did bot = new("did:plc:issuer-bot");
+        Assert.True((await new LabelTeamService(store, identity).EnrollAsync(
+            caller: owner,
+            member: bot,
+            role: LabelTeamRole.Issuer,
+            operationId: "issuer-enrollment",
+            reason: "Enroll a label bot.",
+            cancellationToken: token)).Succeeded);
+        Assert.True((await store.SetRemoteAdministrationEnabledAsync(
+            caller: owner,
+            operationId: "owner-enable",
+            enabled: true,
+            reason: "Enable bot issuance.",
+            cancellationToken: token)).Succeeded);
+
+        using HttpRequestMessage request = IssuanceStatusRequest(key, now, actor: bot.Value);
+        AddTrustedProxyHeaders(request);
+        using HttpResponseMessage response = await fixture.Client.SendAsync(request, token);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using JsonDocument body = JsonDocument.Parse(await response.Content.ReadAsStringAsync(token));
+        Assert.Equal("issuer", body.RootElement.GetProperty("role").GetString());
+    }
+
     [Theory]
     [InlineData("10.110.0.7", false, true)]
     [InlineData("::ffff:10.110.0.7", false, true)]
@@ -235,7 +273,7 @@ public partial class AdministrationTests
     }
 
     /// <summary>Creates an unencrypted issuance status request with an issuance-audience service token.</summary>
-    private static HttpRequestMessage IssuanceStatusRequest(LabelSigningKey key, DateTimeOffset now)
+    private static HttpRequestMessage IssuanceStatusRequest(LabelSigningKey key, DateTimeOffset now, string? actor = null)
     {
         HttpRequestMessage request = new(HttpMethod.Get, "http://localhost/xrpc/" + IssuanceStatusMethod);
         request.Headers.Authorization = new AuthenticationHeaderValue(
@@ -244,7 +282,8 @@ public partial class AdministrationTests
                 key,
                 now,
                 audience: new AtProtoServiceReference(TestServerBuilder.s_issuer, Audience.Issuance).ToString(),
-                method: IssuanceStatusMethod));
+                method: IssuanceStatusMethod,
+                actor: actor ?? s_actor.Value));
         return request;
     }
 }

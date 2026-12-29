@@ -1214,6 +1214,17 @@ public partial class XenonUiTests
             cancellationToken: cancellationToken);
         using HttpResponseMessage afterLabel = await GetAsAsync(fixture, s_administrator, "/Xenon/Lifecycle");
         Assert.DoesNotContain("Start the label stream at a later number", await afterLabel.Content.ReadAsStringAsync(cancellationToken), StringComparison.Ordinal);
+
+        fields["operationId"] = "stream-start-too-late";
+        fields["firstSequence"] = "5000";
+        fields["confirmationText"] = "5000";
+        using HttpResponseMessage late = await PostAsync(fields);
+        Assert.Equal(HttpStatusCode.OK, late.StatusCode);
+        Assert.Contains(
+            "The label stream start can only be changed before the first label is issued.",
+            await late.Content.ReadAsStringAsync(cancellationToken),
+            StringComparison.Ordinal);
+        Assert.Equal(1000, (await store.GetStateAsync(cancellationToken)).IssuedThrough);
     }
 
     [Theory]

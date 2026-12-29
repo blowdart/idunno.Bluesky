@@ -154,7 +154,7 @@ public interface ILabelAdministrationStore
         int limit = 100,
         CancellationToken cancellationToken = default);
 
-    /// <summary>Reads the durable remote-administration switch after checking current inspection authority.</summary>
+    /// <summary>Reads the durable remote-administration switch after checking current inspection or issuance authority.</summary>
     /// <param name="caller">The provider-issued invocation evidence.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The persisted switch state or a classified authorization/persistence failure.</returns>

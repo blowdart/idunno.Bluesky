@@ -301,3 +301,11 @@ else
         }
     </section>
 }
+else if (Model.StreamStartError is string streamStartError)
+{
+    @* A refused change can leave the stream used or paused, which hides the form; still report why. *@
+    <section class="panel" id="stream-start">
+        <h2>Start the label stream at a later number</h2>
+        <p role="alert">@streamStartError</p>
+    </section>
+}

@@ -1,6 +1,7 @@
 // Copyright (c) Barry Dorrans. All rights reserved.
 // Licensed under the MIT License.
 
+using System.Data.Common;
 using System.Diagnostics.CodeAnalysis;
 using System.Net;
 using System.Reflection;
@@ -75,6 +76,9 @@ internal static partial class Program
 
         WebApplication app = builder.Build();
         await using ConfiguredAsyncDisposable appDisposal = app.ConfigureAwait(false);
+        // Provider integrations register their shared data source by factory. Resolving it makes the container own it,
+        // so its connection pool closes when the application is disposed, including after a bootstrap-only run.
+        _ = app.Services.GetService<DbDataSource>();
         await app.InitializeCanonicalBlueskyLabelerAsync(keyRing, app.Lifetime.ApplicationStopping).ConfigureAwait(false);
 
         string? bootstrapAdministrator = bootstrapCommand

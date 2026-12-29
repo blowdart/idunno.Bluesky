@@ -1113,15 +1113,15 @@ internal abstract partial class RelationalLabelStore
         return AdministrationAsync<LabelRemoteAdministrationStatus>(async (connection, transaction, state) =>
         {
             AdministrationState team = await ReadAdministrationAsync(connection, transaction, cancellationToken).ConfigureAwait(false);
-            bool allowed = await HasPermissionAsync(
+            // Issuers lack Inspect but the WebUiControlled issuance gate must still read the switch for them.
+            if (await ActiveCallerAsync(
                 connection: connection,
                 transaction: transaction,
                 state: state,
                 administration: team,
                 caller: caller,
-                permission: LabelAdministrationPermission.Inspect,
-                token: cancellationToken).ConfigureAwait(false);
-            if (!allowed)
+                token: cancellationToken).ConfigureAwait(false) is not { } member ||
+                !(Grants(member.Role, LabelAdministrationPermission.Inspect) || Grants(member.Role, LabelAdministrationPermission.Issue)))
             {
                 return LabelServiceResult<LabelRemoteAdministrationStatus>.Failure(new(
                     code: LabelServiceErrorCode.Unauthorized,
@@ -1267,6 +1267,12 @@ internal abstract partial class RelationalLabelStore
             if (state.Phase != LabelerLifecyclePhase.Active)
             {
                 return StreamStartFailure("The label stream start can only be changed while the labeler is active.");
+            }
+
+            // Like label issuance, the stream can't change while signing-key maintenance is in progress.
+            if ((await ReadMaintenanceAsync(connection, transaction, cancellationToken).ConfigureAwait(false)).IsActive)
+            {
+                return StreamStartFailure("The label stream start can't be changed during signing-key maintenance.");
             }
 
             if (state.IssuedThrough != state.PublishedThrough

@@ -1,6 +1,7 @@
 // Copyright (c) Barry Dorrans. All rights reserved.
 // Licensed under the MIT License.
 
+using System.Data.Common;
 using System.Net;
 using System.Net.Security;
 using System.Security.Cryptography;
@@ -370,6 +371,24 @@ public class CanonicalHostCompositionTests
         builder.Configuration[setting] = "configured";
 
         Assert.Throws<InvalidOperationException>(() => builder.AddSqliteCanonicalLabelerStorage());
+    }
+
+    [Theory]
+    [InlineData("mysql")]
+    [InlineData("postgresql")]
+    public async Task CanonicalStorageDataSourceIsDisposedWithTheApplication(string provider)
+    {
+        WebApplicationBuilder builder = WebApplication.CreateBuilder();
+        builder.Configuration["Labeler:ConnectionString"] = provider == "mysql"
+            ? "Server=127.0.0.1;Port=1;Database=labeler;User ID=labeler;Password=unused"
+            : "Host=127.0.0.1;Port=1;Database=labeler;Username=labeler;Password=unused";
+        _ = provider == "mysql" ? builder.AddMySqlCanonicalLabelerStorage() : builder.AddPostgreSqlCanonicalLabelerStorage();
+        WebApplication app = builder.Build();
+        DbDataSource dataSource = app.Services.GetRequiredService<DbDataSource>();
+
+        await app.DisposeAsync();
+
+        await Assert.ThrowsAsync<ObjectDisposedException>(async () => await dataSource.OpenConnectionAsync(TestContext.Current.CancellationToken));
     }
 
     [Theory]

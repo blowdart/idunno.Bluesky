@@ -595,27 +595,32 @@ public sealed class Program
             return 1;
         }
 
-        if (resolvedTarget.Kind == LabelTargetKind.Account && !issuanceStatus.Result.AllowAccounts)
+        // The host applies declared values and target policy only to new labels, so a withdrawn value or
+        // a target the policy no longer allows can still be negated.
+        if (command is LabelerCommand.Label)
         {
-            Console.Error.WriteLine(FormatError("The active issuance policy does not permit account labels."));
-            return 1;
-        }
+            if (resolvedTarget.Kind == LabelTargetKind.Account && !issuanceStatus.Result.AllowAccounts)
+            {
+                Console.Error.WriteLine(FormatError("The active issuance policy does not permit account labels."));
+                return 1;
+            }
 
-        if (resolvedTarget.Kind == LabelTargetKind.Record &&
-            (!issuanceStatus.Result.AllowRecords ||
-                issuanceStatus.Result.AllowedRecordCollections is { } allowedCollections &&
-                !allowedCollections.Contains(resolvedTarget.RecordUri!.Collection!.ToString(), StringComparer.Ordinal)))
-        {
-            Console.Error.WriteLine(FormatError("The active issuance policy does not permit labels on this record collection."));
-            return 1;
-        }
+            if (resolvedTarget.Kind == LabelTargetKind.Record &&
+                (!issuanceStatus.Result.AllowRecords ||
+                    issuanceStatus.Result.AllowedRecordCollections is { } allowedCollections &&
+                    !allowedCollections.Contains(resolvedTarget.RecordUri!.Collection!.ToString(), StringComparer.Ordinal)))
+            {
+                Console.Error.WriteLine(FormatError("The active issuance policy does not permit labels on this record collection."));
+                return 1;
+            }
 
-        if (!availableLabels.Result.Contains(requestedLabel, StringComparer.Ordinal))
-        {
-            Console.Error.WriteLine(
-                FormatError($"Label '{requestedLabel}' is not declared by this labeler. Available labels: " +
-                $"{string.Join(", ", availableLabels.Result)}."));
-            return 2;
+            if (!availableLabels.Result.Contains(requestedLabel, StringComparer.Ordinal))
+            {
+                Console.Error.WriteLine(
+                    FormatError($"Label '{requestedLabel}' is not declared by this labeler. Available labels: " +
+                    $"{string.Join(", ", availableLabels.Result)}."));
+                return 2;
+            }
         }
 
         if (command is LabelerCommand.Negate)

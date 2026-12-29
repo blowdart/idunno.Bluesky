@@ -1510,6 +1510,33 @@ public abstract class LabelAdministrationTests : LabelAdministrationTestBase
         Assert.Contains(audit, receipt => receipt is { Action: "stream-start", OperationId: "moderator-start", Succeeded: false });
     }
 
+    [Fact]
+    public async Task StreamStartIsRefusedDuringSigningKeyMaintenance()
+    {
+        string engine = Engine;
+        CancellationToken token = TestContext.Current.CancellationToken;
+        await using StoreFixture fixture = await StoreFixture.CreateAsync(engine);
+        ILabelAdministrationStore store = (ILabelAdministrationStore)fixture.Store;
+        LabelAdministrationCaller owner = await BootstrapAsync(store);
+        ILabelMaintenanceStore maintenance = (ILabelMaintenanceStore)fixture.Store;
+        await maintenance.RegisterHostAsync(Guid.NewGuid(), token);
+        await maintenance.BeginRotationAsync(
+            operationId: "rotation",
+            previousKeyId: "active",
+            replacementKeyId: "replacement",
+            replacementPublicKey: "zreplacement",
+            cancellationToken: token);
+
+        LabelServiceResult<LabelAdministrationReceipt> refused = await store.SetStreamStartAsync(
+            caller: owner,
+            operationId: "start-during-maintenance",
+            firstSequence: 1000,
+            reason: "Replacing a lost database.",
+            cancellationToken: token);
+        Assert.Equal(LabelServiceErrorCode.InvalidStreamStart, refused.Error?.Code);
+        Assert.Equal(0, (await fixture.Store.GetStateAsync(token)).IssuedThrough);
+    }
+
 
     [Fact]
     public async Task UpgradesVersionThreeWithoutChangingSignedHistory()

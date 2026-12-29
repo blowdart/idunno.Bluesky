@@ -162,9 +162,20 @@ The labeler can't tell you're in this position, and nothing public reports the o
 
 ### Restore a backup if you can
 
-A restored backup keeps your numbering and your labels, so it's the best fix. If the backup is older
-than the lost database, labels published after the backup was taken are missing from it. Reissue
-any of those you still need.
+A restored backup keeps your numbering and your labels, so it's the best fix when the backup is
+current. Before relying on it, compare the backup's last published label number (`published` in
+`label_state`) with the old database's [high-water mark](#find-the-old-high-water-mark).
+
+If they match, restore the backup and carry on.
+
+If the backup is older, labels published after it was taken are missing, and **the restored database
+reuses their numbers**. Apps that already read those numbers ignore the new labels that take them, so
+you can't simply restore and carry on. There's no supported way to put the missing labels back under
+their old numbers. Instead, start a new, empty database whose labels begin after the high-water mark,
+as described below, then reissue the labels you still need and set up your team and policy again.
+
+See [upgrade and back up your database](persistence.md#upgrade-and-back-up-your-database) for why
+the labeler can't detect or repair this itself.
 
 ### Find the old high-water mark
 

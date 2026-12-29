@@ -1,6 +1,7 @@
 // Copyright (c) Barry Dorrans. All rights reserved.
 // Licensed under the MIT License.
 
+using System.Data.Common;
 using System.Diagnostics.CodeAnalysis;
 using System.Net.Security;
 using System.Security.Cryptography.X509Certificates;
@@ -37,8 +38,8 @@ public static class MySqlLabelerHostExtensions
 
         // Every store shares the data source, so they share one pool and one trust configuration.
         MySqlDataSource dataSource = CreateDataSource(connectionString, LabelerDatabaseCertificate.Load(builder.Configuration));
-        // A factory registration makes the container dispose the data source, closing its pool, when the host stops.
-        builder.Services.AddSingleton(_ => dataSource);
+        // The shared host resolves this registration after building, so the container owns and disposes the pool.
+        builder.Services.AddSingleton<DbDataSource>(_ => dataSource);
         builder.Services.AddMySqlLabelStorage(dataSource);
         if (builder.Configuration.GetValue<bool>("LabelerUI:Enabled"))
         {

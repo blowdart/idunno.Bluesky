@@ -15,7 +15,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends libgssapi-krb5-
 USER 1654
 WORKDIR /app
 COPY hosts/postgresql/ .
+USER root
 RUN printf '#!/bin/sh\nexec dotnet idunno.Bluesky.Labeler.Host.PostgreSQL.dll --bootstrap\n' > /usr/local/bin/labeler-bootstrap && chmod 755 /usr/local/bin/labeler-bootstrap
+USER 1654
 HEALTHCHECK --interval=30s --timeout=10s --start-period=30s --retries=3 \
     CMD ["dotnet", "idunno.Bluesky.Labeler.Host.PostgreSQL.dll", "--health-check", "http://127.0.0.1:8080/health/labeler/ready"]
 ENTRYPOINT ["dotnet", "idunno.Bluesky.Labeler.Host.PostgreSQL.dll"]
