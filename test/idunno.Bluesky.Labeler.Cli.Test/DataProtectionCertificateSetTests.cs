@@ -5,6 +5,7 @@ using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Xml.Linq;
 
+using idunno.Bluesky.Labeler.Cli;
 using idunno.Bluesky.Labeler.Host;
 
 using Microsoft.AspNetCore.DataProtection;
@@ -60,6 +61,24 @@ public class DataProtectionCertificateSetTests
         }
 
         Assert.Throws<CryptographicException>(() => certificate.GetRSAPrivateKey());
+    }
+
+    [Fact]
+    public void SetupWizardCreatesUsableDataProtectionCertificate()
+    {
+        ServiceCollection services = new();
+        services.AddLogging();
+        IConfiguration configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                [$"{SectionPath}:Certificate"] = Program.SetupWizard.CreateDataProtectionCertificate()
+            })
+            .Build();
+
+        DataProtectionCertificateSet.Configure(services, configuration, SectionPath);
+        using ServiceProvider provider = services.BuildServiceProvider();
+
+        Assert.NotNull(provider.GetRequiredService<IOptions<KeyManagementOptions>>().Value.XmlEncryptor);
     }
 
     [Fact]

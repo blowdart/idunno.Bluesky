@@ -40,6 +40,7 @@ public abstract class LabelerAgentError : AtProtoError
             InvalidTarget.ErrorTitle => new InvalidTarget(errorDetail),
             IssuanceClosed.ErrorTitle => new IssuanceClosed(errorDetail),
             MaintenanceActive.ErrorTitle => new MaintenanceActive(errorDetail),
+            ModeratorDecision.ErrorTitle => new ModeratorDecision(errorDetail),
             OperationNotFound.ErrorTitle => new OperationNotFound(errorDetail),
             OutcomeUnknown.ErrorTitle => new OutcomeUnknown(errorDetail),
             PolicyUnavailable.ErrorTitle => new PolicyUnavailable(errorDetail),
@@ -101,6 +102,16 @@ public sealed class MaintenanceActive(AtErrorDetail errorDetail) : LabelerAgentE
     internal const string ErrorTitle = "MaintenanceActive";
 }
 
+/// <summary>
+/// Represents an issuer-role caller attempting to change a label whose current decision was made by a moderator,
+/// an administrator, a case decision or maintenance.
+/// </summary>
+/// <param name="errorDetail">The AT Protocol error details.</param>
+/// <remarks><para>Ask a moderator to change the label; retrying with the same issuer account will not succeed.</para></remarks>
+public sealed class ModeratorDecision(AtErrorDetail errorDetail) : LabelerAgentError(errorDetail, ErrorTitle)
+{
+    internal const string ErrorTitle = "ModeratorDecision";
+}
 /// <summary>Represents a missing durable operation receipt.</summary>
 /// <param name="errorDetail">The AT Protocol error details.</param>
 public sealed class OperationNotFound(AtErrorDetail errorDetail) : LabelerAgentError(errorDetail, ErrorTitle)

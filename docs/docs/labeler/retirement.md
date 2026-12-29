@@ -1,4 +1,4 @@
-# Retire a labeller safely
+# Retire a labeler safely
 
 Retirement permanently closes ordinary label issuance/negation, new reports and appeals.
 It is not a switch back to Active, whole-database erasure, or a request to delete downstream

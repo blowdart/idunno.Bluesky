@@ -49,8 +49,9 @@ public class UiOperationFeedbackTests
     [InlineData("remote-administration-enabled", "Remote administration enabled")]
     [InlineData("maintenance-AwaitingHostAcknowledgement", "Maintenance Awaiting Host Acknowledgement")]
     [InlineData("custom-action", "Custom action")]
-    [InlineData("Moderate", "Permission check: moderate")]
-    [InlineData("ManageTeam", "Permission check: manage team")]
+    [InlineData("ModerateCheck", "Permission check: moderate")]
+    [InlineData("IssueCheck", "Permission check: issue labels")]
+    [InlineData("ManageTeamCheck", "Permission check: manage team")]
     [InlineData("case-assign", "Case assignment changed")]
     [InlineData("case-inspection", "Case viewed")]
     [InlineData("ozone-inspection", "Ozone events viewed")]
@@ -84,8 +85,8 @@ public class UiOperationFeedbackTests
     [InlineData("""{"succeeded":true,"targetCount":1,"firstLabelSequence":7,"lastLabelSequence":7}""", "Created 1 label (#7)")]
     [InlineData("""{"succeeded":true,"targetCount":3,"firstLabelSequence":7,"lastLabelSequence":9}""", "Created 3 labels (#7–#9)")]
     [InlineData("""{"succeeded":true,"action":"automatic-assignment","targetCount":2}""", "Assigned 2 cases")]
-    [InlineData("""{"succeeded":true,"action":"Moderate","target":"did:web:subject.invalid","labelValue":"spam"}""", "Allowed")]
-    [InlineData("""{"succeeded":false,"action":"Moderate"}""", "Denied")]
+    [InlineData("""{"succeeded":true,"action":"ModerateCheck","target":"did:web:subject.invalid","labelValue":"spam"}""", "Allowed")]
+    [InlineData("""{"succeeded":false,"action":"ModerateCheck"}""", "Denied")]
     public void AuditOutcomesDistinguishCreatedFromMatchedLabels(string json, string expected)
     {
         using JsonDocument entry = JsonDocument.Parse(json);
@@ -97,27 +98,27 @@ public class UiOperationFeedbackTests
     {
         using JsonDocument page = JsonDocument.Parse("""
             [
-                {"sequence":30,"operationId":"overlap","action":"Moderate","actor":"did:web:a.invalid","invocation":"b","succeeded":true,"target":"did:web:s.invalid"},
+                {"sequence":30,"operationId":"overlap","action":"ModerateCheck","actor":"did:web:a.invalid","invocation":"b","succeeded":true,"target":"did:web:s.invalid"},
                 {"sequence":29,"operationId":"overlap","action":"Issue","actor":"did:web:a.invalid","invocation":"a","succeeded":true,"target":"did:web:s.invalid"},
-                {"sequence":28,"operationId":"overlap","action":"Moderate","actor":"did:web:a.invalid","invocation":"a","succeeded":true,"target":"did:web:s.invalid"},
-                {"sequence":27,"operationId":"overlap","action":"Moderate","actor":"did:web:a.invalid","invocation":"b","succeeded":true},
-                {"sequence":26,"operationId":"overlap","action":"Moderate","actor":"did:web:a.invalid","invocation":"a","succeeded":true},
-                {"sequence":25,"operationId":"overlap","action":"Moderate","actor":"did:web:a.invalid","invocation":"c","succeeded":false,"target":"did:web:s.invalid","targetRequested":true},
-                {"sequence":24,"operationId":"filtered","action":"Moderate","actor":"did:web:a.invalid","invocation":"d","succeeded":true,"target":"did:web:s.invalid"},
+                {"sequence":28,"operationId":"overlap","action":"ModerateCheck","actor":"did:web:a.invalid","invocation":"a","succeeded":true,"target":"did:web:s.invalid"},
+                {"sequence":27,"operationId":"overlap","action":"ModerateCheck","actor":"did:web:a.invalid","invocation":"b","succeeded":true},
+                {"sequence":26,"operationId":"overlap","action":"ModerateCheck","actor":"did:web:a.invalid","invocation":"a","succeeded":true},
+                {"sequence":25,"operationId":"overlap","action":"ModerateCheck","actor":"did:web:a.invalid","invocation":"c","succeeded":false,"target":"did:web:s.invalid","targetRequested":true},
+                {"sequence":24,"operationId":"filtered","action":"ModerateCheck","actor":"did:web:a.invalid","invocation":"d","succeeded":true,"target":"did:web:s.invalid"},
                 {"sequence":22,"operationId":"filtered","action":"Negate","actor":"did:web:a.invalid","invocation":"d","succeeded":true,"target":"did:web:s.invalid"},
-                {"sequence":21,"operationId":"filtered","action":"Moderate","actor":"did:web:a.invalid","invocation":"d","succeeded":false,"target":"did:web:s.invalid"},
+                {"sequence":21,"operationId":"filtered","action":"ModerateCheck","actor":"did:web:a.invalid","invocation":"d","succeeded":false,"target":"did:web:s.invalid"},
                 {"sequence":20,"operationId":"twice","action":"Negate","actor":"did:web:a.invalid","invocation":"e","succeeded":true},
                 {"sequence":19,"operationId":"twice","action":"Negate","actor":"did:web:a.invalid","invocation":"e","succeeded":true},
-                {"sequence":18,"operationId":"twice","action":"Moderate","actor":"did:web:a.invalid","invocation":"e","succeeded":true},
+                {"sequence":18,"operationId":"twice","action":"ModerateCheck","actor":"did:web:a.invalid","invocation":"e","succeeded":true},
                 {"sequence":17,"operationId":"legacy","action":"Issue","actor":"did:web:a.invalid","succeeded":true},
-                {"sequence":16,"operationId":"legacy","action":"Moderate","actor":"did:web:a.invalid","succeeded":true},
+                {"sequence":16,"operationId":"legacy","action":"ModerateCheck","actor":"did:web:a.invalid","succeeded":true},
                 {"sequence":15,"operationId":"caller","action":"Issue","actor":"did:web:a.invalid","invocation":"f","succeeded":true},
-                {"sequence":14,"operationId":"caller","action":"Moderate","actor":"did:web:b.invalid","invocation":"f","succeeded":true},
-                {"sequence":13,"operationId":"caller","action":"Moderate","actor":"did:web:a.invalid","localIdentity":"system:other","invocation":"f","succeeded":true},
+                {"sequence":14,"operationId":"caller","action":"ModerateCheck","actor":"did:web:b.invalid","invocation":"f","succeeded":true},
+                {"sequence":13,"operationId":"caller","action":"ModerateCheck","actor":"did:web:a.invalid","localIdentity":"system:other","invocation":"f","succeeded":true},
                 {"sequence":12,"operationId":"shared","action":"case-assign","actor":"did:web:a.invalid","invocation":"g","succeeded":true},
-                {"sequence":11,"operationId":"shared","action":"Moderate","actor":"did:web:a.invalid","invocation":"g","succeeded":true},
-                {"sequence":2,"operationId":"","action":"Inspect","actor":"did:web:a.invalid","invocation":"h","succeeded":true},
-                {"sequence":1,"operationId":"orphan","action":"Moderate","actor":"did:web:a.invalid","invocation":"i","succeeded":true}
+                {"sequence":11,"operationId":"shared","action":"ModerateCheck","actor":"did:web:a.invalid","invocation":"g","succeeded":true},
+                {"sequence":2,"operationId":"","action":"InspectCheck","actor":"did:web:a.invalid","invocation":"h","succeeded":true},
+                {"sequence":1,"operationId":"orphan","action":"ModerateCheck","actor":"did:web:a.invalid","invocation":"i","succeeded":true}
             ]
             """);
 

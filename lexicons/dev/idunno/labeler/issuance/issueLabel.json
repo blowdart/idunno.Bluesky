@@ -85,6 +85,10 @@
           "description": "The operation identifier was already used for a different request."
         },
         {
+          "name": "ModeratorDecision",
+          "description": "The caller has the issuer role and the label's current decision was made by a moderator, an administrator, a case decision or maintenance."
+        },
+        {
           "name": "MaintenanceActive",
           "description": "Label changes are paused during signing-key maintenance."
         },

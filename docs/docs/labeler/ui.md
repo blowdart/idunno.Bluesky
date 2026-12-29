@@ -26,9 +26,9 @@ The current owner also has a **Labeler ownership** panel at the bottom of Team, 
 by default. Expand it, enter another active
 Administrator's handle and a reason, confirm the handover, and choose **Transfer ownership**.
 The new owner receives protection from removal, suspension and demotion, along with control
-of the remote CLI switch. The former owner remains an ordinary Administrator. Only the
+of the remote administration and issuance switch. The former owner remains an ordinary Administrator. Only the
 new owner can transfer ownership back; the handover does not change roles or local bindings.
-Role names have eye (Viewer), gavel (Moderator) and user-gear (Administrator)
+Role names have clipboard-check (Issuer), eye (Viewer), gavel (Moderator) and user-gear (Administrator)
 glyphs. Removed members use muted text while retaining their identity links and
 explicit Removed status. A single Status column distinguishes Active, Suspended
 and Removed members instead of separate boolean columns, with circle-check,
@@ -187,13 +187,20 @@ LabelerUI__Enabled=true
 
 The UI requires `LabelerModeration__Enabled=true`; the host rejects a configuration
 that enables the UI without the moderation backend. Existing local administration
-and remote CLI administration remain independently configurable.
+and remote administration, including remote CLI and bot issuance, remain independently configurable.
+When enabling Xenon, also supply the secret
+`Labeler__DataProtection__Certificate` as a base64 PKCS#12 RSA bundle so persisted
+authentication keys are encrypted; the host fails startup if it is missing. The
+[deployment guide](deployment.md#required-configuration) documents certificate rotation and recovery.
 
-Set `LabelerAdministration__RemoteMode=WebUiControlled` in the standalone host to let
-the owner control remote access from Xenon. In that mode, the **Team and
-membership** page displays the effective remote-access status and offers the durable
+Set `LabelerAdministration__RemoteMode=WebUiControlled` or `LabelerAdministration__IssuanceMode=WebUiControlled`
+in the standalone host to let the owner control remote administration or bot issuance from Xenon. The
+**Team and membership** page shows, under **Remote administration and bot issuance**, whether each
+feature is enabled and whether server settings or the owner switch controls it. It offers the durable
 switch only to the current owner, initially the DID that completed the one-time local bootstrap. Administrator
-role alone is insufficient. Every change is committed with its audit event; protected
+role alone is insufficient. One switch controls every feature set to `WebUiControlled`: remote
+administration covers the remote CLI and authenticated Ozone methods, and bot issuance covers
+[bot label issuance](agent.md#prerequisites-for-label-issuance). Every change is committed with its audit event; protected
 local administration remains available when the switch is off. See the
 [remote administration control modes](administration.md#remote-administration-control-modes)
 for configuration precedence and owner identity details.
@@ -294,6 +301,13 @@ Retired/Purged Lifecycle also offers a separately challenged stopped-process att
 each exact registered host. Independently verify shutdown first; stale heartbeat or missing
 contact is not evidence. Recording it invalidates prior previews, so prepare a fresh key-removal
 attestation afterwards. This does not start rotation, stop a process or verify secret deletion.
+
+While the labeler is active and has never issued a label, Lifecycle also shows **Start the label
+stream at a later number**. Use it only when a new database replaces a
+[lost or reset one](troubleshooting.md#if-you-lose-or-reset-the-label-database). An Administrator
+enters the first label number, a tracking ID and a reason, reviews the change, then types the number
+again to confirm. It's the same audited, forward-only operation as the CLI's
+[`stream start-at`](cli.md#label-stream-start), and the section disappears once the first label is issued.
 
 Identity displays use `DidHandleCache` to show bidirectionally verified handles.
 Lists expose the canonical DID (or exact record URI) on hover and keyboard focus;
@@ -592,9 +606,55 @@ operator-neutral baseline notices, not a complete deployment-specific agreement
 or privacy policy. Before exposing a service, the operator must provide its
 identity/contact details, actual data-processing practices, applicable legal
 bases, retention periods, providers and other legally required disclosures, and
-obtain appropriate legal review. Custom hosts can override the Razor Pages to
-publish their notices. Reading these pages requires neither sign-in nor team
+obtain appropriate legal review. Reading these pages requires neither sign-in nor team
 membership; it does not grant access to any administrative page.
+
+### Replacing the Terms and Privacy pages
+
+The canonical host can render operator-authored HTML fragments in the stock pages
+without changing the Xenon layout. Configure either or both optional paths:
+
+```text
+LabelerUI__TermsFile=/etc/labeler/notices/terms.html
+LabelerUI__PrivacyFile=/etc/labeler/notices/privacy.html
+```
+
+With a setting absent or empty, that page uses its built-in baseline notice. The
+other page can be customized independently. Paths can be absolute or relative to
+the application's content root. The host reads configured files once at startup;
+restart the host to apply edits. A configured file that is missing, unreadable,
+or empty prevents startup, and startup logs identify whether each page uses its
+built-in or configured content.
+
+Each file supplies only the HTML inside the existing `<section class="panel">`;
+the Xenon title, shared layout, footer links, anonymous access and security headers
+remain in place. Use ordinary links such as `<a href="/Xenon/Privacy">` to link
+between the notices; Razor tag helpers are not evaluated in the files. The HTML
+is rendered as trusted content without sanitization. Only configure files
+controlled by the operator. Keep scripts and styles in the application's
+supported static assets; the existing restrictive Content Security Policy
+continues to apply.
+
+For example, a derived image can copy the fragments without adding code:
+
+```dockerfile
+FROM ghcr.io/blowdart/idunno-bluesky-labeler-postgresql@sha256:<digest>
+COPY notices/ /etc/labeler/notices/
+```
+
+Set the corresponding paths in the container's protected configuration. The
+SQLite, PostgreSQL and MySQL canonical hosts support these file settings.
+
+A custom application can also replace a page with its own Razor Page at
+`Areas/Xenon/Pages/Terms.cshtml` or `Privacy.cshtml`. ASP.NET Core prefers
+application pages to those in a Razor class library. Such a page should retain
+the `/Xenon/Terms` or `/Xenon/Privacy` path to keep the stock anonymous-access
+and security-header conventions, footer links, and the `TermsOfService` and
+`PrivacyPolicy` links published in `LabelerHostingOptions.Links`. The canonical
+host does not define a stable page-replacement contract for assemblies injected
+through startup hooks or hosting-startup assemblies. Although .NET supports
+those mechanisms, use the canonical host's file settings above for operator
+notices.
 
 Manual account labels target a DID. Manual record labels target an AT URI and may
 include a CID to scope the label to a specific record version. Both use the same
@@ -697,8 +757,8 @@ rather than a generic case action, and reads are named for what was read
 so a denied read is recorded under the name of what it tried to read; a denied Ozone event read,
 for example, is never shown as a case view. Older events keep their original names.
 
-Permission checks are shown as **Permission check: moderate** (or inspect,
-manage team, maintain, manage policy) with an **Allowed** or **Denied** outcome,
+Permission checks are shown as **Permission check: issue labels** (or inspect,
+moderate, manage team, maintain, manage policy) with an **Allowed** or **Denied** outcome,
 never as a label outcome. Label issues and withdrawals record their permission
 checks with the operation's tracking ID; a successful check on a specific
 account or post records that target. On each page, checks are collapsed under

@@ -12,7 +12,7 @@ using MySqlConnector;
 namespace idunno.Bluesky.Labeler.Host.MySQL;
 
 /// <summary>Retains the host's append-only Data Protection keys and revocations in its external MySQL database.</summary>
-internal sealed class MySqlXmlRepository(string connectionString) : IXmlRepository, ILabelerHostAuthenticationPersistence
+internal sealed class MySqlXmlRepository(MySqlDataSource dataSource) : IXmlRepository, ILabelerHostAuthenticationPersistence
 {
     /// <summary>Creates authentication tables and the key repository before serving requests.</summary>
     [SuppressMessage("Security", "CA2100", Justification = "The SQL is a trusted embedded authentication schema, with no external input.")]
@@ -22,7 +22,7 @@ internal sealed class MySqlXmlRepository(string connectionString) : IXmlReposito
             ?? throw new InvalidOperationException("The MySQL authentication schema is missing.");
         using StreamReader reader = new(schema);
         string sql = await reader.ReadToEndAsync(cancellationToken).ConfigureAwait(false);
-        using MySqlConnection connection = new(connectionString);
+        using MySqlConnection connection = dataSource.CreateConnection();
         await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
         using MySqlCommand command = connection.CreateCommand();
         command.CommandText = sql;
@@ -40,7 +40,7 @@ internal sealed class MySqlXmlRepository(string connectionString) : IXmlReposito
     /// <inheritdoc/>
     public async Task<int> DeleteUnencryptedKeysAsync(CancellationToken cancellationToken)
     {
-        using MySqlConnection connection = new(connectionString);
+        using MySqlConnection connection = dataSource.CreateConnection();
         await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
         using MySqlTransaction transaction = await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
         List<long> ids = [];
@@ -102,7 +102,7 @@ internal sealed class MySqlXmlRepository(string connectionString) : IXmlReposito
     /// <inheritdoc/>
     public IReadOnlyCollection<XElement> GetAllElements()
     {
-        using MySqlConnection connection = new(connectionString);
+        using MySqlConnection connection = dataSource.CreateConnection();
         connection.Open();
         using MySqlCommand command = connection.CreateCommand();
         command.CommandText = "SELECT `xml` FROM `labeler_data_protection_keys` ORDER BY `id`";
@@ -129,7 +129,7 @@ internal sealed class MySqlXmlRepository(string connectionString) : IXmlReposito
         {
             throw new InvalidOperationException("Data Protection keys must be encrypted before they are stored.");
         }
-        using MySqlConnection connection = new(connectionString);
+        using MySqlConnection connection = dataSource.CreateConnection();
         connection.Open();
         using MySqlCommand command = connection.CreateCommand();
         command.CommandText = "INSERT INTO `labeler_data_protection_keys` (`friendly_name`, `xml`) VALUES (@name, @xml)";

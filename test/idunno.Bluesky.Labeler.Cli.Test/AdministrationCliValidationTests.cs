@@ -65,6 +65,25 @@ public class AdministrationCliValidationTests
             options.Scopes);
     }
 
+    [Theory]
+    [InlineData("setStreamStart")]
+    [InlineData("getAuditTargets")]
+    public void CanonicalHostAdvertisesTheScopesRemoteCommandsRequire(string method)
+    {
+        Uri endpoint = new("https://labeler.example");
+        AtProtoServiceReference audience = new(new Did("did:plc:labeler"), "labeler_admin");
+        AtProto.Authentication.OAuthOptions advertised = Host.Program.CreateNativeOAuthOptions(endpoint, audience);
+
+        bool created = Program.TryCreateRemoteOAuthOptions(
+            clientId: new Uri(advertised.ClientId),
+            audience: audience,
+            requiredMethods: Program.SelectRemoteRequiredMethods(method, hasWorkflow: false),
+            advertisedScope: string.Join(' ', advertised.Scopes),
+            options: out AtProto.Authentication.OAuthOptions? _);
+
+        Assert.True(created);
+    }
+
     [Fact]
     public void RemoteAdminSignInRejectsUnadvertisedPermissions()
     {
@@ -749,6 +768,40 @@ public class AdministrationCliValidationTests
 
         Assert.Contains(root.Parse(words).Errors, error => error.Message.Contains("--operation-id", StringComparison.Ordinal));
         Assert.Empty(root.Parse([.. words, "--operation-id", "existing"]).Errors);
+    }
+
+    [Theory]
+    [InlineData("stream start-at --reason review")]
+    [InlineData("stream start-at 1000")]
+    [InlineData("stream start-at many --reason review")]
+    [InlineData("stream start-at 1000 --reason review --yes")]
+    public void StreamStartRequiresANumberAndReasonAndDoesNotAcceptYes(string command)
+    {
+        Assert.NotEmpty(Program.CreateRootCommand().Parse(command.Split(' ', StringSplitOptions.RemoveEmptyEntries)).Errors);
+    }
+
+    [Theory]
+    [InlineData("stream start-at 1 --reason review --confirm 1")]
+    [InlineData("stream start-at 1000 --reason review --confirm 100")]
+    [InlineData("stream start-at 1000000000000001 --reason review --confirm 1000000000000001")]
+    public async Task StreamStartRefusesUnconfirmedOrOutOfRangeNumbersBeforeConnecting(string command)
+    {
+        ParseResult parsed = Program.CreateRootCommand().Parse(command.Split(' ', StringSplitOptions.RemoveEmptyEntries));
+
+        Assert.Empty(parsed.Errors);
+        Assert.Equal(2, await parsed.InvokeAsync(cancellationToken: TestContext.Current.CancellationToken));
+    }
+
+    [Theory]
+    [InlineData(1000, "1000", true)]
+    [InlineData(1000, " 1000 ", true)]
+    [InlineData(1000, "1,000", false)]
+    [InlineData(1000, "100", false)]
+    [InlineData(1000, "yes", false)]
+    [InlineData(1000, null, false)]
+    public void StreamStartConfirmationMustRepeatTheNumber(long firstSequence, string? confirmation, bool expected)
+    {
+        Assert.Equal(expected, Program.IsStreamStartConfirmed(firstSequence, confirmation));
     }
 
     [Theory]

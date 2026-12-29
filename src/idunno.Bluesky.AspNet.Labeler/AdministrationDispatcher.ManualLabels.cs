@@ -14,6 +14,120 @@ namespace idunno.Bluesky.AspNet.Labeler;
 
 internal sealed partial class AdministrationDispatcher
 {
+    /// <summary>Reads the current caller's team role and account/record issuance policy.</summary>
+    private async Task<AdministrationResponse> ReadIssuanceStatusAsync(
+        LabelAdministrationCaller caller,
+        CancellationToken token)
+    {
+        if (await ReadCallerRoleAsync(caller, token).ConfigureAwait(false) == LabelTeamRole.Issuer)
+        {
+            return await ReadIssuerStatusAsync(caller, token).ConfigureAwait(false);
+        }
+
+        LabelServiceResult<IReadOnlyList<LabelTeamMember>> members = await administration.GetTeamAsync(
+            caller,
+            token).ConfigureAwait(false);
+        if (!members.Succeeded)
+        {
+            return Failure(members.Error);
+        }
+
+        LabelTeamMember? member = members.Result.FirstOrDefault(candidate => candidate.Did == caller.Actor);
+        if (member is null || !member.Active || member.Removed)
+        {
+            return new(false, "Forbidden", "The authenticated caller is not an active team member.");
+        }
+
+        LabelServiceResult<LabelIssuancePolicy> result = await policy.GetPolicyAsync(token).ConfigureAwait(false);
+        if (!result.Succeeded)
+        {
+            return Failure(result.Error);
+        }
+
+        members = await administration.GetTeamAsync(caller, token).ConfigureAwait(false);
+        if (!members.Succeeded)
+        {
+            return Failure(members.Error);
+        }
+
+        member = members.Result.FirstOrDefault(candidate => candidate.Did == caller.Actor);
+        if (member is null || !member.Active || member.Removed)
+        {
+            return new(false, "Forbidden", "The authenticated caller is not an active team member.");
+        }
+
+        return new(true, IssuanceStatus: new(
+            Role: member.Role switch
+            {
+                LabelTeamRole.Viewer => "viewer",
+                LabelTeamRole.Moderator => "moderator",
+                LabelTeamRole.Administrator => "administrator",
+                _ => throw new InvalidDataException("The caller has an unsupported team role.")
+            },
+            AllowAccounts: result.Result.AllowAccounts,
+            AllowRecords: result.Result.AllowRecords,
+            AllowedRecordCollections: result.Result.AllowedRecordCollections?.Select(collection => collection.ToString()).ToArray()));
+    }
+
+    /// <summary>Reads issuance status for an issuer, which cannot read the team, under its issuance permission.</summary>
+    private async Task<AdministrationResponse> ReadIssuerStatusAsync(
+        LabelAdministrationCaller caller,
+        CancellationToken token)
+    {
+        LabelServiceResult<LabelAuthorizationGrant> grant = await administration.AuthorizeAsync(
+            caller: caller,
+            permission: LabelAdministrationPermission.Issue,
+            reason: "Read issuance status.",
+            cancellationToken: token).ConfigureAwait(false);
+        if (!grant.Succeeded)
+        {
+            return Failure(grant.Error);
+        }
+
+        LabelServiceResult<LabelIssuancePolicy> result = await policy.GetPolicyAsync(token).ConfigureAwait(false);
+        if (!result.Succeeded)
+        {
+            return Failure(result.Error);
+        }
+
+        grant = await administration.AuthorizeAsync(
+            caller: caller,
+            permission: LabelAdministrationPermission.Issue,
+            reason: "Read issuance status.",
+            cancellationToken: token).ConfigureAwait(false);
+        if (!grant.Succeeded)
+        {
+            return Failure(grant.Error);
+        }
+
+        return new(true, IssuanceStatus: new(
+            Role: "issuer",
+            AllowAccounts: result.Result.AllowAccounts,
+            AllowRecords: result.Result.AllowRecords,
+            AllowedRecordCollections: result.Result.AllowedRecordCollections?.Select(collection => collection.ToString()).ToArray()));
+    }
+
+    /// <summary>Reads the caller's current role without auditing, or <see langword="null"/> when it cannot be established.</summary>
+    /// <remarks><para>Used only to choose which permission to authorize; the subsequent authorization is the decision.</para></remarks>
+    private async Task<LabelTeamRole?> ReadCallerRoleAsync(LabelAdministrationCaller caller, CancellationToken token)
+    {
+        if (administration is not ILabelTableStore table)
+        {
+            return null;
+        }
+
+        LabelServiceResult<LabelTeamRoleView> role = await table.ReadCallerRoleAsync(caller, token).ConfigureAwait(false);
+        return role.Succeeded ? role.Result.Role : null;
+    }
+
+    /// <summary>Selects <see cref="LabelAdministrationPermission.Issue"/> for issuers and inspection for every other role.</summary>
+    private async Task<LabelAdministrationPermission> IssuanceReadPermissionAsync(
+        LabelAdministrationCaller caller,
+        CancellationToken token) =>
+        await ReadCallerRoleAsync(caller, token).ConfigureAwait(false) == LabelTeamRole.Issuer
+            ? LabelAdministrationPermission.Issue
+            : LabelAdministrationPermission.Inspect;
+
     /// <summary>Lists issuance-policy labels without requiring Xenon moderation services.</summary>
     private async Task<AdministrationResponse> ReadAvailableLabelsAsync(
         LabelAdministrationCaller caller,
@@ -25,9 +139,10 @@ internal sealed partial class AdministrationDispatcher
             return new(false, "InvalidRequest", "A content version requires a target.");
         }
 
+        LabelAdministrationPermission permission = await IssuanceReadPermissionAsync(caller, token).ConfigureAwait(false);
         LabelServiceResult<LabelAuthorizationGrant> grant = await administration.AuthorizeAsync(
             caller: caller,
-            permission: LabelAdministrationPermission.Inspect,
+            permission: permission,
             reason: command.Reason,
             cancellationToken: token).ConfigureAwait(false);
         if (!grant.Succeeded)
@@ -43,7 +158,7 @@ internal sealed partial class AdministrationDispatcher
 
         grant = await administration.AuthorizeAsync(
             caller: caller,
-            permission: LabelAdministrationPermission.Inspect,
+            permission: permission,
             reason: command.Reason,
             cancellationToken: token).ConfigureAwait(false);
         if (!grant.Succeeded)
@@ -51,7 +166,12 @@ internal sealed partial class AdministrationDispatcher
             return Failure(grant.Error);
         }
 
-        return await ReadTargetLabelChoicesAsync(caller, command, result.Result, token).ConfigureAwait(false);
+        return await ReadTargetLabelChoicesAsync(
+            caller: caller,
+            command: command,
+            issuance: result.Result,
+            token: token,
+            permission: permission).ConfigureAwait(false);
     }
 
     /// <summary>Loads policy choices and issuer-local label state without requiring a report or a remotely available record.</summary>
@@ -80,7 +200,8 @@ internal sealed partial class AdministrationDispatcher
         LabelAdministrationCaller caller,
         AdministrationCommand command,
         LabelIssuancePolicy issuance,
-        CancellationToken token)
+        CancellationToken token,
+        LabelAdministrationPermission permission = LabelAdministrationPermission.Inspect)
     {
         if (command.Target.Length == 0)
         {
@@ -136,9 +257,10 @@ internal sealed partial class AdministrationDispatcher
         }
 
         LabelServiceResult<LabelTargetLabelsSnapshot> applied = await labels.ReadTargetLabelsSnapshotAsync(
-            caller,
-            target,
-            token).ConfigureAwait(false);
+            caller: caller,
+            target: target,
+            cancellationToken: token,
+            permission: permission).ConfigureAwait(false);
         if (!applied.Succeeded)
         {
             return Failure(applied.Error);
@@ -185,7 +307,7 @@ internal sealed partial class AdministrationDispatcher
 
         LabelServiceResult<LabelAuthorizationGrant> grant = await administration.AuthorizeAsync(
             caller: caller,
-            permission: LabelAdministrationPermission.Inspect,
+            permission: permission,
             reason: "Inspect manual target labels.",
             cancellationToken: token).ConfigureAwait(false);
         return grant.Succeeded

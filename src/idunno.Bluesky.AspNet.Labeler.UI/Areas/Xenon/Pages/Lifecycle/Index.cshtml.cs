@@ -1,7 +1,10 @@
 // Copyright (c) Barry Dorrans. All rights reserved.
 // Licensed under the MIT License.
 
+using System.Globalization;
 using System.Text.Json;
+
+using idunno.Bluesky.Labeler.Administration;
 
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
@@ -23,6 +26,15 @@ public sealed class IndexModel : PageModel
     /// <summary>Gets lifecycle-specific feedback independently of other page-filter inspection failures.</summary>
     internal string? LifecycleError { get; private set; }
 
+    /// <summary>Gets the durable label stream boundaries.</summary>
+    internal JsonElement Publication { get; private set; }
+
+    /// <summary>Gets the stream start change displayed for a separate confirmation submission.</summary>
+    internal AdministrationCommand? StreamStartIntent { get; private set; }
+
+    /// <summary>Gets stream start feedback, shown beside the stream start form.</summary>
+    internal string? StreamStartError { get; private set; }
+
     /// <summary>Loads durable state views independently of any browser session state.</summary>
     public async Task OnGetAsync()
     {
@@ -34,6 +46,67 @@ public sealed class IndexModel : PageModel
             this,
             new AdministrationCommand(Method: "getRetirementState", Reason: "Xenon lifecycle inspection.")).ConfigureAwait(false);
         Retirement = UiPageHelpers.ToElement(retirement);
+        AdministrationResponse publication = await UiPageHelpers.DispatchAsync(
+            this,
+            new AdministrationCommand(Method: "getPublicationState", Reason: "Xenon lifecycle inspection.")).ConfigureAwait(false);
+        Publication = UiPageHelpers.ToElement(publication);
+    }
+
+    /// <summary>Reviews, then submits, a typed-confirmation change to where an unused label stream starts.</summary>
+    /// <returns>An action result that displays the review or the outcome.</returns>
+    public async Task<IActionResult> OnPostStreamStartAsync()
+    {
+        string stage = await UiPageHelpers.FormValueAsync(this, "stage", 16).ConfigureAwait(false);
+        string reason = await UiPageHelpers.FormValueAsync(this, "reason", 4096).ConfigureAwait(false);
+        string operationId = await UiPageHelpers.FormValueAsync(this, "operationId", 256).ConfigureAwait(false);
+        string firstText = await UiPageHelpers.FormValueAsync(this, "firstSequence", 20).ConfigureAwait(false);
+        string confirmationText = await UiPageHelpers.FormValueAsync(this, "confirmationText", 20).ConfigureAwait(false);
+        ViewData["OperationId"] = operationId;
+        if (stage is not ("preview" or "execute") ||
+            !long.TryParse(firstText, NumberStyles.None, CultureInfo.InvariantCulture, out long firstSequence) ||
+            firstSequence is < 2 or > ILabelAdministrationStore.MaximumStreamStart ||
+            string.IsNullOrWhiteSpace(operationId) || string.IsNullOrWhiteSpace(reason))
+        {
+            StreamStartError = string.Create(
+                CultureInfo.InvariantCulture,
+                $"Enter a first label number from 2 to {ILabelAdministrationStore.MaximumStreamStart}, a tracking ID and a reason.");
+            await OnGetAsync().ConfigureAwait(false);
+            return Page();
+        }
+
+        string expected = firstSequence.ToString(CultureInfo.InvariantCulture);
+        AdministrationCommand intent = new(
+            Method: "setStreamStart",
+            OperationId: operationId,
+            Reason: reason,
+            Confirmation: expected,
+            FirstSequence: firstSequence);
+        if (stage == "preview")
+        {
+            await OnGetAsync().ConfigureAwait(false);
+            StreamStartIntent = intent;
+            ViewData["Status"] = "Ready for review. Nothing has changed yet.";
+            return Page();
+        }
+
+        if (!string.Equals(confirmationText.Trim(), expected, StringComparison.Ordinal))
+        {
+            await OnGetAsync().ConfigureAwait(false);
+            StreamStartIntent = intent;
+            StreamStartError = "The confirmation didn't match. Type the first label number exactly as shown. Nothing has changed.";
+            return Page();
+        }
+
+        AdministrationResponse response = await UiPageHelpers.DispatchAsync(this, intent).ConfigureAwait(false);
+        if (response.Succeeded)
+        {
+            TempData["Status"] = $"The next label will use sequence number {expected}.";
+            return RedirectToPage();
+        }
+
+        await OnGetAsync().ConfigureAwait(false);
+        StreamStartError = $"{response.Message ?? response.Error} If you can't tell whether it completed, retry with the same tracking ID.";
+        return Page();
     }
 
     /// <summary>Submits one explicitly confirmed durable lifecycle transition.</summary>

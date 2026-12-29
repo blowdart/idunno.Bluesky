@@ -4,10 +4,36 @@ The Bean Bureau has made a decision: this account talks about beans. Before publ
 needs to check who made that decision, apply its policy, resolve the target, sign a label and save it
 without losing the audit trail. `LabelIssuanceService` provides that shared path.
 
-Start with the [labeller overview](overview.md) and [persistence setup](persistence.md).
+Start with the [labeler overview](overview.md) and [persistence setup](persistence.md).
 This is a host-neutral application service, not a background worker or a finished server. It doesn't
 require Ozone. A future CLI, moderation UI or protocol adapter should call the same service rather than
 write database rows or implement its own duplicate and negation rules.
+
+## Enable issuance on the standalone host
+
+The [standalone host](deployment.md) already uses this service for remote issuance by [bots](agent.md)
+and the administration CLI. Remote issuance is off by default, and public
+label queries keep working while it's off, so they don't show that issuance is enabled. Check each of these:
+
+- [ ] Bot issuance is enabled: `LabelerAdministration:IssuanceMode` is `Enabled`, or `WebUiControlled`
+  with the owner's switch turned on in Xenon. When `IssuanceMode` isn't set, issuance follows
+  `LabelerAdministration:RemoteMode`, which also gates administration and Ozone routes. When issuance is
+  disabled, which is the default, the issuance routes return an empty `404` before authentication. See
+  [remote administration control modes](administration.md#remote-administration-control-modes).
+- [ ] The issuing account is an active team member with the Issuer, Moderator or Administrator role.
+  Issuer is the least-privileged role for bots, and can't change labels whose current decision a
+  moderator or administrator made. Being the issuer DID doesn't grant a role.
+- [ ] `Labeler:AdministrationAudience` is the `Labeler:IssuerDid` value with the `labeler_admin`
+  fragment. The host derives the `labeler_issuance` audience used by bots from the same DID.
+- [ ] The active issuance policy declares the value and permits the account or record target. See
+  [the policy below](#set-up-the-boundary).
+
+Before issuing, verify access with the authenticated, read-only `getAvailableLabels` query as
+described in [verify access before issuing](agent.md#verify-access-before-issuing). It confirms the gate,
+authentication and declared values, but also succeeds for a Viewer, so it doesn't prove the role or target
+permission above. The [bot prerequisites](agent.md#prerequisites-for-label-issuance) explain each item.
+
+The rest of this page describes the shared service for custom hosts.
 
 ## Set up the boundary
 
@@ -38,7 +64,9 @@ resolved scope. Receipt recovery is authorized against the stored target, even i
 elsewhere. When an unpinned withdrawal copies a stored CID, the service authorizes that final scope
 again before signing or committing, including for audited no-ops. A denial commits neither a label
 nor a receipt; a successful operation records the final grant's version.
-`GetOperationAsync` and `GetPublicationStateAsync` are authorized reads too.
+`GetOperationAsync` and `GetPublicationStateAsync` are authorized reads too. With `LabelTeamAuthorizer`,
+an Issuer can recover only operations it submitted; another member's receipt is reported as
+`OperationNotFound`. Reading publication state needs Viewer or higher.
 
 `LabelOperationContext` contains the actor DID, reason and optional correlation identity. These are
 audit inputs, **not proof of authentication**: a trusted host must establish the actor instead of copying

@@ -193,6 +193,68 @@ public class XenonAuthenticationPersistenceTests
     }
 
     [Fact]
+    public async Task UnencryptedKeysAreDeletedAndAuthenticationStateIsInvalidated()
+    {
+        CancellationToken token = TestContext.Current.CancellationToken;
+        string directory = Path.Combine(Path.GetTempPath(), "xenon_plaintext_keys_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        string database = Path.Combine(directory, "xenon.db");
+        try
+        {
+            await TestProgram.InitializeAuthenticationAsync(database, token);
+            using ServiceProvider services = await CreateServices(database, directory, token);
+            BlueskyAuthenticationOptions options = Options(services);
+            ClaimsIdentity identity = new(
+                [
+                    new Claim(AtProtoClaims.Did, "did:plc:plaintext"),
+                    new Claim(AtProtoClaims.RefreshToken, "test-refresh-secret")
+                ],
+                BlueskyAuthenticationDefaults.AuthenticationScheme);
+            Guid recordKey = await options.IdentityStore!.Add(identity, token);
+            Guid correlationId = Guid.NewGuid();
+            await options.CorrelationStateCache!.AddOAuthLoginState(correlationId, new OAuthLoginState(
+                startUrl: "https://bsky.social/oauth/authorize",
+                state: "test-state",
+                codeVerifier: "test-verifier",
+                redirectUri: "https://xenon-test.example/Bluesky/Callback",
+                error: string.Empty,
+                errorDescription: string.Empty,
+                expectedAuthority: "https://bsky.social",
+                expectedService: "https://bsky.social",
+                proofKey: "test-proof",
+                correlationId: correlationId), token);
+            services.GetRequiredService<IDataProtectionProvider>()
+                .CreateProtector("plaintext-key-cleanup")
+                .Protect("encrypted-key-retained");
+
+            using (SqliteConnection connection = new($"Data Source={database};Pooling=False"))
+            {
+                await connection.OpenAsync(token);
+                using SqliteCommand command = connection.CreateCommand();
+                command.CommandText = "INSERT INTO xenon_data_protection_keys (friendly_name, xml) VALUES ($name, $xml)";
+                command.Parameters.AddWithValue("$name", "legacy");
+                command.Parameters.AddWithValue("$xml", new XElement("key", new XElement("masterKey", "plaintext")).ToString(SaveOptions.DisableFormatting));
+                await command.ExecuteNonQueryAsync(token);
+            }
+
+            SqliteXmlRepository repository = services.GetRequiredService<SqliteXmlRepository>();
+            Assert.Equal(1, await repository.DeleteUnencryptedKeysAsync(token));
+            Assert.Contains(repository.GetAllElements(), element =>
+                element.Name.LocalName == "key" &&
+                element.Descendants().Any(child => child.Name.LocalName == "encryptedSecret"));
+            Assert.DoesNotContain(repository.GetAllElements(), element =>
+                element.Name.LocalName == "key" &&
+                element.Descendants().Any(child => child.Name.LocalName == "masterKey"));
+            Assert.Null(await options.IdentityStore.GetIdentity(recordKey, token));
+            Assert.Null(await options.CorrelationStateCache.TakeOAuthLoginState(correlationId, token));
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
     public void RepositoryAppendsElementsWithDuplicateNamesAndReturnsIndependentXml()
     {
         string directory = Path.Combine(Path.GetTempPath(), "xenon_xml_" + Guid.NewGuid().ToString("N"));

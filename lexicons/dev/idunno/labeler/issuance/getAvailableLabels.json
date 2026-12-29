@@ -41,7 +41,7 @@
         },
         {
           "name": "Forbidden",
-          "description": "The authenticated caller does not have permission to inspect labels."
+          "description": "The authenticated caller is not an active team member with permission to inspect or issue labels."
         },
         {
           "name": "PolicyUnavailable",

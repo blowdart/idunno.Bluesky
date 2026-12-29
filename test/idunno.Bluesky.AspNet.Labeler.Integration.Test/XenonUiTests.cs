@@ -983,6 +983,62 @@ public partial class XenonUiTests
     }
 
     [Fact]
+    public async Task ConfiguredNoticeFilesRenderInsideStockLayout()
+    {
+        string directory = Path.Combine(Path.GetTempPath(), "xenon-notices-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        string termsPath = Path.Combine(directory, "terms.html");
+        string privacyPath = Path.Combine(directory, "privacy.html");
+
+        try
+        {
+            await File.WriteAllTextAsync(termsPath, "<h2>Operator terms</h2><p>Terms text.</p>", TestContext.Current.CancellationToken);
+            await File.WriteAllTextAsync(privacyPath, "<h2>Operator privacy</h2><p>Privacy text.</p>", TestContext.Current.CancellationToken);
+            using LabelSigningKey key = LabelSigningKey.Generate(LabelSigningCurve.P256);
+            using HttpClient identity = new();
+            await using TestServerBuilder fixture = await TestServerBuilder.CreateAsync(
+                configureAdministration: services =>
+                {
+                    services.AddSingleton<ILabelIssuancePolicyProvider, UiPolicy>();
+                    services.AddSingleton<IDidHandleResolver, TestHandles>();
+                    services.AddLabelerAdministration(s_audience, key, identity);
+                },
+                xenonUi: true,
+                configureConfiguration: configuration => configuration.AddInMemoryCollection(new Dictionary<string, string?>
+                {
+                    ["LabelerUI:TermsFile"] = termsPath,
+                    ["LabelerUI:PrivacyFile"] = privacyPath
+                }));
+
+            using HttpResponseMessage termsResponse = await fixture.Client.GetAsync(
+                "/Xenon/Terms",
+                TestContext.Current.CancellationToken);
+            using HttpResponseMessage privacyResponse = await fixture.Client.GetAsync(
+                "/Xenon/Privacy",
+                TestContext.Current.CancellationToken);
+            string termsHtml = await termsResponse.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+            string privacyHtml = await privacyResponse.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+
+            Assert.Equal(HttpStatusCode.OK, termsResponse.StatusCode);
+            Assert.Equal(HttpStatusCode.OK, privacyResponse.StatusCode);
+            Assert.Contains("<h1>Terms and conditions</h1>", termsHtml, StringComparison.Ordinal);
+            Assert.Contains("<section class=\"panel\">", termsHtml, StringComparison.Ordinal);
+            Assert.Contains("<h2>Operator terms</h2><p>Terms text.</p>", termsHtml, StringComparison.Ordinal);
+            Assert.DoesNotContain("A report is not proof of wrongdoing", termsHtml, StringComparison.Ordinal);
+            Assert.Contains("<h1>Privacy notice</h1>", privacyHtml, StringComparison.Ordinal);
+            Assert.Contains("<section class=\"panel\">", privacyHtml, StringComparison.Ordinal);
+            Assert.Contains("<h2>Operator privacy</h2><p>Privacy text.</p>", privacyHtml, StringComparison.Ordinal);
+            Assert.DoesNotContain("not a complete privacy policy", privacyHtml, StringComparison.Ordinal);
+            Assert.Contains("href=\"/Xenon/Privacy\"", termsHtml, StringComparison.Ordinal);
+            Assert.Contains("href=\"/Xenon/Terms\"", privacyHtml, StringComparison.Ordinal);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task PublicAcknowledgementsRenderNoticesWithoutSeparateFontAndIconSection()
     {
         using LabelSigningKey key = LabelSigningKey.Generate(LabelSigningCurve.P256);
@@ -1086,6 +1142,89 @@ public partial class XenonUiTests
             Assert.DoesNotContain("Google Sans Code font by", html, StringComparison.Ordinal);
             Assert.DoesNotContain("Icons by", html, StringComparison.Ordinal);
         }
+    }
+
+    [Fact]
+    public async Task LifecycleStartsAnUnusedStreamOnlyAfterReviewAndTypedConfirmation()
+    {
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        using LabelSigningKey key = LabelSigningKey.Generate(LabelSigningCurve.P256);
+        using HttpClient identity = new(new RetirementIdentityHandler(key.ExportPublicKeyMultibase()));
+        LifecycleTests.TestKeyRing keyRing = new(key, key);
+        await using TestServerBuilder fixture = await TestServerBuilder.CreateAsync(
+            options: new() { PublicEndpoint = new Uri("https://labeler.example") },
+            configureAdministration: services =>
+            {
+                services.AddSingleton<ILabelIssuancePolicyProvider, UiPolicy>();
+                services.AddSingleton<IDidHandleResolver, TestHandles>();
+                services.AddLabelerAdministration(s_audience, keyRing, identity);
+            },
+            xenonUi: true);
+        ILabelAdministrationStore team = fixture.Services.GetRequiredService<ILabelAdministrationStore>();
+        Assert.True((await team.BootstrapAsync(s_administrator, "uid:0", "stream-bootstrap", cancellationToken)).Succeeded);
+        ILabelStore store = fixture.Services.GetRequiredService<ILabelStore>();
+
+        using HttpResponseMessage initial = await GetAsAsync(fixture, s_administrator, "/Xenon/Lifecycle");
+        string html = await initial.Content.ReadAsStringAsync(cancellationToken);
+        Assert.Contains("Start the label stream at a later number", html, StringComparison.Ordinal);
+        Assert.Contains("The next label will use sequence number <strong>1</strong>", html, StringComparison.Ordinal);
+        Assert.Contains("Only use this if you're replacing a lost or reset label database.", html, StringComparison.Ordinal);
+        (string token, string cookie) = await CsrfAsync(initial);
+
+        async Task<HttpResponseMessage> PostAsync(Dictionary<string, string> fields)
+        {
+            using HttpRequestMessage request = new(HttpMethod.Post, "/Xenon/Lifecycle?handler=StreamStart")
+            {
+                Content = new FormUrlEncodedContent(fields)
+            };
+            request.Headers.Add("X-Test-Did", s_administrator.Value);
+            request.Headers.Add("Cookie", cookie);
+            return await fixture.Client.SendAsync(request, cancellationToken);
+        }
+
+        Dictionary<string, string> fields = new()
+        {
+            ["__RequestVerificationToken"] = token,
+            ["stage"] = "preview",
+            ["firstSequence"] = "1000",
+            ["operationId"] = "stream-start",
+            ["reason"] = "Replacing a lost database."
+        };
+        using HttpResponseMessage reviewed = await PostAsync(fields);
+        string reviewHtml = await reviewed.Content.ReadAsStringAsync(cancellationToken);
+        Assert.Contains("Ready for review. Nothing has changed yet.", reviewHtml, StringComparison.Ordinal);
+        Assert.Contains("Start the stream at 1000</button>", reviewHtml, StringComparison.Ordinal);
+        Assert.Equal(0, (await store.GetStateAsync(cancellationToken)).IssuedThrough);
+
+        fields["stage"] = "execute";
+        fields["confirmationText"] = "100";
+        using HttpResponseMessage mismatched = await PostAsync(fields);
+        Assert.Equal(HttpStatusCode.OK, mismatched.StatusCode);
+        Assert.Contains("The confirmation didn&#x27;t match.", await mismatched.Content.ReadAsStringAsync(cancellationToken), StringComparison.Ordinal);
+        Assert.Equal(0, (await store.GetStateAsync(cancellationToken)).IssuedThrough);
+
+        fields["confirmationText"] = "1000";
+        using HttpResponseMessage executed = await PostAsync(fields);
+        Assert.Equal(HttpStatusCode.Redirect, executed.StatusCode);
+        Assert.Equal(999, (await store.GetStateAsync(cancellationToken)).IssuedThrough);
+
+        await store.AppendAsync(
+            "first-label",
+            [new SignedLabelSnapshot(key.CreateLabel(source: TestServerBuilder.s_issuer, uri: "did:plc:subject", value: "spam", creationTimestamp: DateTimeOffset.UnixEpoch))],
+            cancellationToken: cancellationToken);
+        using HttpResponseMessage afterLabel = await GetAsAsync(fixture, s_administrator, "/Xenon/Lifecycle");
+        Assert.DoesNotContain("Start the label stream at a later number", await afterLabel.Content.ReadAsStringAsync(cancellationToken), StringComparison.Ordinal);
+
+        fields["operationId"] = "stream-start-too-late";
+        fields["firstSequence"] = "5000";
+        fields["confirmationText"] = "5000";
+        using HttpResponseMessage late = await PostAsync(fields);
+        Assert.Equal(HttpStatusCode.OK, late.StatusCode);
+        Assert.Contains(
+            "The label stream start can only be changed before the first label is issued.",
+            await late.Content.ReadAsStringAsync(cancellationToken),
+            StringComparison.Ordinal);
+        Assert.Equal(1000, (await store.GetStateAsync(cancellationToken)).IssuedThrough);
     }
 
     [Theory]

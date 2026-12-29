@@ -32,7 +32,7 @@ public class MySqlIdentityStore : IIdentityStore
     private static readonly TimeSpan s_defaultRefreshLockLength = TimeSpan.FromSeconds(90);
     private static readonly TimeSpan s_defaultExpiredEntrySweepInterval = TimeSpan.FromMinutes(5);
 
-    private readonly string _connectionString;
+    private readonly Func<MySqlConnection> _createConnection;
     private readonly TimeSpan _entryTimeToLive;
     private readonly TimeSpan _refreshLockLength;
     private readonly ExpiredEntrySweepThrottle _sweepThrottle;
@@ -63,6 +63,8 @@ public class MySqlIdentityStore : IIdentityStore
     ///   reclaims the storage it occupies and changes no behaviour. Disable it when an operator reclaims the rows themselves.
     /// </para>
     /// </remarks>
+    [SuppressMessage("ApiDesign", "RS0026:Do not add multiple public overloads with optional parameters", Justification = "Overload with different first parameter type, so calls cannot become ambiguous.")]
+    [SuppressMessage("ApiDesign", "RS0027:API with optional parameter(s) should have the most parameters amongst its public overloads", Justification = "Overload with different first parameter type, so calls cannot become ambiguous.")]
     public MySqlIdentityStore(
         string connectionString,
         TimeSpan? entryTimeToLive = null,
@@ -70,10 +72,79 @@ public class MySqlIdentityStore : IIdentityStore
         IMeterFactory? meterFactory = null,
         ILoggerFactory? loggerFactory = null,
         TimeSpan? expiredEntrySweepInterval = null)
+        : this(
+            createConnection: MySqlConnections.Create(connectionString),
+            entryTimeToLive: entryTimeToLive,
+            refreshLockLength: refreshLockLength,
+            meterFactory: meterFactory,
+            loggerFactory: loggerFactory,
+            expiredEntrySweepInterval: expiredEntrySweepInterval)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(connectionString);
+    }
 
-        _connectionString = new MySqlConnectionStringBuilder(connectionString).ConnectionString;
+    /// <summary>
+    /// Creates a new instance of <see cref="MySqlIdentityStore"/> that opens connections from a data source.
+    /// </summary>
+    /// <param name="dataSource">
+    /// The data source for the MySQL database. The store doesn't take ownership of it; dispose it after the store is no longer used.
+    /// </param>
+    /// <param name="entryTimeToLive">The sliding time to live for stored identities.</param>
+    /// <param name="refreshLockLength">The time to live for refresh locks.</param>
+    /// <param name="meterFactory">An optional meter factory used to record identity store metrics.</param>
+    /// <param name="loggerFactory">An optional logger factory used to report refresh lock contention.</param>
+    /// <param name="expiredEntrySweepInterval">
+    /// How often expired identities and abandoned refresh locks are deleted, or <see cref="TimeSpan.Zero"/> to never
+    /// delete them. Defaults to five minutes.
+    /// </param>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="dataSource"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// Thrown when <paramref name="entryTimeToLive"/> or <paramref name="refreshLockLength"/> is not positive, or when
+    /// <paramref name="expiredEntrySweepInterval"/> is negative.
+    /// </exception>
+    /// <remarks>
+    /// <para>
+    ///   Use a data source to apply settings a connection string can't express, such as validating the server certificate
+    ///   against a certificate authority supplied in memory with
+    ///   <see cref="MySqlDataSourceBuilder.UseRemoteCertificateValidationCallback(System.Net.Security.RemoteCertificateValidationCallback)"/>.
+    /// </para>
+    /// </remarks>
+    [SuppressMessage("ApiDesign", "RS0026:Do not add multiple public overloads with optional parameters", Justification = "Overload with different first parameter type, so calls cannot become ambiguous.")]
+    [SuppressMessage("ApiDesign", "RS0027:API with optional parameter(s) should have the most parameters amongst its public overloads", Justification = "Overload with different first parameter type, so calls cannot become ambiguous.")]
+    public MySqlIdentityStore(
+        MySqlDataSource dataSource,
+        TimeSpan? entryTimeToLive = null,
+        TimeSpan? refreshLockLength = null,
+        IMeterFactory? meterFactory = null,
+        ILoggerFactory? loggerFactory = null,
+        TimeSpan? expiredEntrySweepInterval = null)
+        : this(
+            createConnection: MySqlConnections.Create(dataSource),
+            entryTimeToLive: entryTimeToLive,
+            refreshLockLength: refreshLockLength,
+            meterFactory: meterFactory,
+            loggerFactory: loggerFactory,
+            expiredEntrySweepInterval: expiredEntrySweepInterval)
+    {
+    }
+
+    /// <summary>
+    /// Initializes the store with the validated connection factory shared by the public constructors.
+    /// </summary>
+    /// <param name="createConnection">Creates a new, unopened connection.</param>
+    /// <param name="entryTimeToLive">The sliding time to live for stored identities.</param>
+    /// <param name="refreshLockLength">The time to live for refresh locks.</param>
+    /// <param name="meterFactory">An optional meter factory.</param>
+    /// <param name="loggerFactory">An optional logger factory.</param>
+    /// <param name="expiredEntrySweepInterval">How often expired identities and abandoned refresh locks are deleted.</param>
+    private MySqlIdentityStore(
+        Func<MySqlConnection> createConnection,
+        TimeSpan? entryTimeToLive,
+        TimeSpan? refreshLockLength,
+        IMeterFactory? meterFactory,
+        ILoggerFactory? loggerFactory,
+        TimeSpan? expiredEntrySweepInterval)
+    {
+        _createConnection = createConnection;
         _entryTimeToLive = ValidateTimeToLive(entryTimeToLive ?? s_defaultEntryTimeToLive, nameof(entryTimeToLive));
         _refreshLockLength = ValidateTimeToLive(refreshLockLength ?? s_defaultRefreshLockLength, nameof(refreshLockLength));
         _sweepThrottle = new ExpiredEntrySweepThrottle(
@@ -477,7 +548,7 @@ public class MySqlIdentityStore : IIdentityStore
 
     private async Task<MySqlConnection> OpenConnection(CancellationToken cancellationToken)
     {
-        MySqlConnection connection = new(_connectionString);
+        MySqlConnection connection = _createConnection();
 
         try
         {

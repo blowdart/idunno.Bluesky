@@ -239,7 +239,11 @@ public sealed partial class LabelIssuanceService
                     "Authorized URI-wide record withdrawals require shared version-label storage.");
             }
 
-            observed = await labels.ReadTargetLabelsSnapshotAsync(caller, allVersions, token).ConfigureAwait(false);
+            observed = await labels.ReadTargetLabelsSnapshotAsync(
+                caller: caller,
+                target: allVersions,
+                cancellationToken: token,
+                permission: LabelAdministrationPermission.Issue).ConfigureAwait(false);
         }
         else
         {
@@ -828,7 +832,8 @@ public sealed partial class LabelIssuanceService
                 resolved: receipt.Result.ResolvedTarget,
                 value: receipt.Result.Request.Value,
                 admission: false,
-                token: cancellationToken).ConfigureAwait(false);
+                token: cancellationToken,
+                operationActor: receipt.Result.Request.Context.Actor).ConfigureAwait(false);
             if (!grant.Succeeded)
             {
                 return Report(LabelServiceResult<LabelOperationReceipt>.Failure(grant.Error), "inspect-operation");
@@ -882,6 +887,7 @@ public sealed partial class LabelIssuanceService
     }
 
     /// <summary>Builds the host authorizer's scope, distinguishing coarse admission from a resolved-target check.</summary>
+    /// <remarks><para><paramref name="operationActor"/> is supplied only after a stored receipt has been read.</para></remarks>
     private Task<LabelServiceResult<LabelAuthorizationGrant>> AuthorizeAsync(
         LabelAuthorizationAction action,
         LabelOperationContext context,
@@ -890,7 +896,8 @@ public sealed partial class LabelIssuanceService
         LabelTarget? resolved,
         string? value,
         bool admission,
-        CancellationToken token) =>
+        CancellationToken token,
+        Did? operationActor = null) =>
         _authorizer.AuthorizeAsync(
             new(
                 issuer: _issuer,
@@ -900,7 +907,10 @@ public sealed partial class LabelIssuanceService
                 requestedTarget: requested,
                 resolvedTarget: resolved,
                 value: value,
-                isAdmissionCheck: admission),
+                isAdmissionCheck: admission)
+            {
+                OperationActor = operationActor
+            },
             token);
 
     /// <summary>Prevents a misconfigured service from operating on another issuer's persistent stream.</summary>

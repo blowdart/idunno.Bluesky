@@ -251,3 +251,61 @@ else
 {
     <p role="alert">Retirement status could not be loaded. Refresh to try again. Actions are unavailable until the current status can be checked.</p>
 }
+@if (Model.Publication.ValueKind == JsonValueKind.Object &&
+    Model.Publication.TryGetProperty("state", out JsonElement publication) && publication.ValueKind == JsonValueKind.Object &&
+    publication.GetProperty("phase").GetString() == "Active" &&
+    publication.GetProperty("issuedThrough").GetInt64() == publication.GetProperty("publishedThrough").GetInt64() &&
+    publication.GetProperty("issuedThrough").GetInt64() == publication.GetProperty("replayFloor").GetInt64())
+{
+    long nextLabel = publication.GetProperty("issuedThrough").GetInt64() + 1;
+    <section class="panel" id="stream-start">
+        <h2>Start the label stream at a later number</h2>
+        @if (Model.StreamStartError is string streamStartError)
+        {
+            <p role="alert">@streamStartError</p>
+        }
+        <p>This labeler hasn't issued any labels yet. The next label will use sequence number <strong>@nextLabel</strong>.</p>
+        <p><strong>Only use this if you're replacing a lost or reset label database.</strong> Apps that subscribe to your labels, such as Bluesky, remember the last label number they read. They ignore or refuse labels at or below it, so a replacement database that starts again at 1 can't reach them. Choose a number above every label your old database published, plus a margin. See <a href="https://bluesky.idunno.dev/docs/labeler/troubleshooting.html#if-you-lose-or-reset-the-label-database">If you lose or reset the label database</a>.</p>
+        <p>The change is recorded in the activity history. It can only move forward, and it's refused once any label has been issued. It doesn't withdraw labels other apps already hold from the old database; withdraw those separately.</p>
+        @if (Model.StreamStartIntent is { } streamIntent)
+        {
+            <h3>Review and confirm</h3>
+            <p>Nothing has changed yet.</p>
+            <dl>
+                <dt>Current next label number</dt><dd>@nextLabel</dd>
+                <dt>New next label number</dt><dd><strong>@streamIntent.FirstSequence</strong></dd>
+                <dt>Tracking ID</dt><dd><code>@streamIntent.OperationId</code></dd>
+                <dt>Reason</dt><dd>@streamIntent.Reason</dd>
+            </dl>
+            <form method="post" asp-page-handler="StreamStart">
+                <input type="hidden" name="stage" value="execute" />
+                <input type="hidden" name="firstSequence" value="@streamIntent.FirstSequence" />
+                <input type="hidden" name="operationId" value="@streamIntent.OperationId" />
+                <input type="hidden" name="reason" value="@streamIntent.Reason" />
+                <label class="field">To confirm, type <code>@streamIntent.FirstSequence</code> exactly as shown
+                    <input name="confirmationText" required maxlength="20" autocomplete="off" inputmode="numeric" />
+                </label>
+                <button type="submit">Start the stream at @streamIntent.FirstSequence</button>
+                <a asp-page="./Index">Cancel and refresh</a>
+            </form>
+        }
+        else
+        {
+            <form method="post" asp-page-handler="StreamStart">
+                <input type="hidden" name="stage" value="preview" />
+                <label class="field">First label number<input type="number" name="firstSequence" min="@(nextLabel + 1)" max="@idunno.Bluesky.Labeler.Administration.ILabelAdministrationStore.MaximumStreamStart" required /></label>
+                <label class="field">Tracking ID<input name="operationId" value="@(ViewData["OperationId"] ?? Guid.NewGuid().ToString("N"))" required maxlength="256" /></label>
+                <label class="field">Reason<input name="reason" required maxlength="4096" /></label>
+                <button type="submit">Review the new starting number</button>
+            </form>
+        }
+    </section>
+}
+else if (Model.StreamStartError is string streamStartError)
+{
+    @* A refused change can leave the stream used or paused, which hides the form; still report why. *@
+    <section class="panel" id="stream-start">
+        <h2>Start the label stream at a later number</h2>
+        <p role="alert">@streamStartError</p>
+    </section>
+}

@@ -19,7 +19,30 @@
 * Identity stores use per-sign-in record keys and revision-checked updates, so custom `IIdentityStore` implementations must update; the `IIdentityStore` remarks describe the record key and revision claims they must maintain. Authentication cookies contain only protected record-key references; existing cookies require users to sign in again. SQLite, PostgreSQL and MySQL databases need two new tables, which the stores add automatically, through versioned schema migrations, when their database account is allowed to create tables; otherwise run the upgraded package's `schema.sql` against the existing database, as described in [Upgrading an existing SQL authentication database](https://bluesky.idunno.dev/docs/asp.net.html#upgrading-an-existing-sql-authentication-database). Existing DID-keyed rows are not migrated and are removed when they expire.
 * Nonterminal token refresh failures no longer fail authentication when the stored identity still exists. `ClaimsPrincipal.HasCredentialRefreshFailed()` marks requests that authenticate with credentials that still need refreshing, including when a request stops waiting for another refresh. An `invalid_grant` rejection with no usable replacement credentials, or stored credentials that cannot be refreshed, still fails authentication and removes the sign-in record. Other refresh exceptions can fail authentication for the request without removing the record. The `token_refresh_wait_expired` authentication result is removed. See [Token refresh failures](https://bluesky.idunno.dev/docs/asp.net.html#token-refresh-failures) for details, including how to restore the previous behaviour.
 
+#### idunno.Bluesky.Labeler.SQLite, idunno.Bluesky.Labeler.PostgreSQL and idunno.Bluesky.Labeler.MySQL
+
+* The label database schema is upgraded to version 21 on first start, adding a `label_issuer_entries` table. Earlier versions refuse to start against an upgraded database, so upgrade every host that shares a database together and restore a backup to roll back.
+
 ### ➕ Added
+
+#### idunno.Bluesky.Labeler
+
+* Add the `LabelTeamRole.Issuer` team role for label bots, with the `LabelAdministrationPermission.Issue` permission. An Issuer can issue labels, negate labels whose current decision an Issuer made, list available labels and recover its own operation receipts, but can't inspect the team, audit, moderation queues or other members' operations. Changing a label whose current decision was made by anyone else fails with `LabelServiceErrorCode.ModeratorDecision` and is audited. Moderators and Administrators are unchanged.
+* Add `ILabelAdministrationStore.SetStreamStartAsync`, which lets an Administrator start a label stream that has never issued a label at a later sequence number, so a database replacing a lost one can continue above the sequence numbers subscribers have already seen. The start can only move forward, up to `ILabelAdministrationStore.MaximumStreamStart`, and the change is audited. Refusals use the new `LabelServiceErrorCode.InvalidStreamStart`. See [If you lose or reset the label database](https://bluesky.idunno.dev/docs/labeler/troubleshooting.html#if-you-lose-or-reset-the-label-database).
+
+#### idunno.Bluesky.AspNet.Labeler
+
+* Issuers can use the `dev.idunno.labeler.issuance.*` and matching `dev.idunno.labeler.admin` issuance procedures. `getIssuanceStatus` reports their role as `issuer`, and Ozone omits them from team lists. A refused change returns a `ModeratorDecision` error, and another member's operation receipt is reported as `OperationNotFound`.
+* Add the authenticated `dev.idunno.labeler.issuance.getIssuanceStatus` query for inspecting a caller's team role and active issuance policy.
+* Add `LabelerAdministrationOptions.IssuanceMode`, which gates the `dev.idunno.labeler.issuance.*` routes separately from remote administration. When it isn't set, issuance follows `RemoteMode` as before. `WebUiControlled` shares the existing owner switch.
+* Add `LabelerAdministrationOptions.PlainHttpIssuanceNetworks`, a list of CIDR networks from which issuance requests may use plain HTTP when they reach the host directly, without forwarding headers. Administration and Ozone routes still require HTTPS. The list is empty by default.
+* Add the `setStreamStart` administration method, used by the CLI and Xenon to start an unused label stream at a later sequence number. The caller must repeat the number as confirmation, and it's refused during signing-key maintenance.
+
+#### idunno.Bluesky.AspNet.Labeler.UI
+
+* Xenon's **Team and membership** page can enroll members as, or change them to, Issuer.
+* The **Team and membership** page shows remote administration and bot issuance status separately, and which of them the owner switch controls.
+* The **Lifecycle** page can start a labeler that has never issued a label at a later label number, after a review and a typed confirmation, for replacing a lost label database.
 
 #### idunno.Bluesky.AspNet.Authentication.Redis
 
@@ -29,9 +52,41 @@
 
 * The SQLite, PostgreSQL and MySQL stores have a versioned schema. They record applied migrations in `idunno_bluesky_schema_migrations` and apply any newer packaged migrations on first use when their database account has permission. Look for event **280** (Information) when an upgrade succeeds and **281** (Critical) when it fails. A failed upgrade throws `AuthenticationStoreSchemaException`, which reports the database and required schema versions. While the schema is not current, requests carrying a sign-in cookie are treated as unauthenticated (event **282**, `authentication_store_unavailable` authentication result) rather than failing with a server error, so the login and callback pages can show their sign-in unavailable response. See [Upgrading an existing SQL authentication database](https://bluesky.idunno.dev/docs/asp.net.html#upgrading-an-existing-sql-authentication-database) for details.
 
+#### idunno.Bluesky.AspNet.Authentication.PostgreSQL and idunno.Bluesky.AspNet.Authentication.MySQL
+
+* The identity stores and correlation state caches accept an `NpgsqlDataSource` or `MySqlDataSource`, so an application can configure TLS trust, such as a database CA certificate loaded from configuration, without writing it to a file. The caller owns, and disposes, the data source.
+
+#### idunno.Bluesky.Labeler.SQLite, idunno.Bluesky.Labeler.PostgreSQL and idunno.Bluesky.Labeler.MySQL
+
+* Add the `idunno.bluesky.labeler.sequence.issued` and `idunno.bluesky.labeler.sequence.published` gauges, which report the highest issued and published label sequence numbers last read from the database. Record `sequence.published`: it's the number a replacement database must start above if the database is ever lost.
+
+#### idunno.Bluesky.Labeler.PostgreSQL and idunno.Bluesky.Labeler.MySQL
+
+* Add `AddPostgreSqlLabelStorage(NpgsqlDataSource)` and `AddMySqlLabelStorage(MySqlDataSource)` overloads that store labels through a caller-configured data source.
+
 #### idunno.Bluesky.AspNet.Authentication.UI
 
 * A "Sign-in is unavailable" page, returned with HTTP status 503, is shown when sign-in fails because the authentication database is not at the required schema version. The UI logs event **290** (Critical) with the request ID instead of showing the database error to the user.
+
+#### idunno.Bluesky.Labeler.Agent
+
+* Add `GetIssuanceStatus()` to inspect the authenticated caller's team role and active account/record issuance policy.
+* Add the `ModeratorDecision` error, returned when an Issuer tries to change a label whose current decision a moderator or administrator made.
+* Add `LabelerAgentBuilder.WithPrivateNetworkLabelerService` for calling a labeler by its private IP address, including over plain HTTP, from a trusted private network. Labeler calls use a dedicated SSRF-protected client that permits only that address and doesn't follow redirects.
+
+#### idunno.Bluesky.Labeler.Cli
+
+* `labeler-admin` is published as a .NET tool package, so it can be run without installing it with `dnx idunno.Bluesky.Labeler.Cli`, including on macOS. Prereleases are published to MyGet. The signed standalone Windows and Linux executables are still provided.
+* Add a local browser setup wizard with Bluesky handle suggestions and issuer DID lookup. It prepares deployment settings, a label signing key, a Data Protection certificate and a labeler declaration with each label's name, description, default Warn, Hide or Ignore setting, and optional severity and blurs settings, without sending deployment configuration to a remote service. The database provider must be chosen explicitly, and a PostgreSQL or MySQL CA certificate file can be chosen and is written as an environment setting. It recommends a personal account as the first administrator, warns without blocking when the labeler account is entered, and links to the ownership handover steps. The issuing account defaults to the labeler account. Bot issuance is selected by default and remote administration is a separate, unselected choice. All settings can be downloaded as a `labeler.env` file for import into a hosting platform or `docker run --env-file`.
+* Add a create-only `declaration publish` command for publishing the labeler declaration without Xenon moderation.
+* `team add` and `team update` accept `--role Issuer`.
+* Add the `stream start-at` command, which starts a labeler that has never issued a label at a later label number when replacing a lost database. It warns, and requires the number to be typed again or passed with `--confirm`.
+
+#### idunno.Bluesky.Labeler.Host
+
+* Add a SQLite container image alongside the PostgreSQL and MySQL images.
+* Add non-interactive, OS-authorized bootstrap of the initial Administrator and a distinct Issuer issuing account, with retry-safe setup.
+* Add PostgreSQL and MySQL CA certificate configuration that requires TLS with full certificate and hostname verification. Supply the certificate in `Labeler__DatabaseCaCertificate`, as PEM text or single-line base64 DER, for example by binding DigitalOcean App Platform's `${db.CA_CERT}`, or mount it and set `Labeler__DatabaseCaCertificatePath`.
 
 #### idunno.AtProto
 
@@ -59,6 +114,7 @@
 #### idunno.Bluesky.AspNet.Labeler
 
 * `getAudit` entries include the label target, pinned CID, label value, whether a label was created and its sequence, batch summaries and the policy version. Permission checks and label decisions also include an `invocation` identifier for the request that recorded them. The new `getAuditTargets` method pages through every label a batch event recorded, with the recording event's action.
+* Permission-check audit actions are the permission name followed by `Check`, such as `IssueCheck` or `ModerateCheck`, so a check is never confused with a decision such as `Issue`. Events recorded earlier under the bare permission name are stored unchanged and returned with the new names.
 
 #### idunno.Bluesky.AspNet.Labeler.UI
 
@@ -86,6 +142,12 @@
 
 * Display access-token expiry from authentication metadata without decoding the token, and demonstrate background refresh without modifying the agent's internal timer.
 * Preserve stored credentials on nonterminal refresh failures in the agent-events and React BFF samples; the BFF does not automatically repeat exchanges with uncertain outcomes.
+* Check remote issuance permissions before attempting to issue or negate labels, and explain that an empty 404 may indicate remote administration is disabled.
+
+#### idunno.Bluesky.AspNet.Labeler.UI
+
+* Describe the owner-controlled remote switch as covering administration and label issuance.
+* Allow canonical hosts to load optional operator-authored Terms and Privacy HTML fragments while retaining the Xenon layout.
 
 ### ✅ Fixed
 

@@ -1,6 +1,7 @@
 // Copyright (c) Barry Dorrans. All rights reserved.
 // Licensed under the MIT License.
 
+using System.Data.Common;
 using System.Diagnostics.Metrics;
 
 using idunno.Bluesky.Labeler.Administration;
@@ -32,7 +33,39 @@ public static class MySqlLabelStorageExtensions
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentException.ThrowIfNullOrWhiteSpace(connectionString);
-        MySqlConnectionStringBuilder settings = new(connectionString) { ConnectionTimeout = 15, DefaultCommandTimeout = 15 };
+        string settings = new MySqlConnectionStringBuilder(connectionString) { ConnectionTimeout = 15, DefaultCommandTimeout = 15 }.ConnectionString;
+        return AddStorage(services, () => new MySqlConnection(settings));
+    }
+
+    /// <summary>Registers exactly one label store that opens connections to a dedicated MySQL 8.4 or later database from a data source.</summary>
+    /// <param name="services">The service collection.</param>
+    /// <param name="dataSource">
+    /// The data source for the database. The store doesn't take ownership of it; dispose it after the service provider is disposed.
+    /// </param>
+    /// <returns>The service collection.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="services"/> or <paramref name="dataSource"/> is <see langword="null"/>.</exception>
+    /// <exception cref="InvalidOperationException">A label store is already registered.</exception>
+    /// <remarks>
+    /// <para>
+    ///   Use a data source to apply settings a connection string can't express, such as validating the server certificate against
+    ///   a certificate authority supplied in memory with
+    ///   <see cref="MySqlDataSourceBuilder.UseRemoteCertificateValidationCallback(System.Net.Security.RemoteCertificateValidationCallback)"/>.
+    ///   The store bounds each command and lock wait to 15 seconds itself; the data source's connection timeout applies as configured.
+    /// </para>
+    /// </remarks>
+    public static IServiceCollection AddMySqlLabelStorage(this IServiceCollection services, MySqlDataSource dataSource)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(dataSource);
+        return AddStorage(services, dataSource.CreateConnection);
+    }
+
+    /// <summary>Registers the MySQL store and every storage contract it implements, rejecting a second label storage provider.</summary>
+    /// <param name="services">The service collection.</param>
+    /// <param name="createConnection">Creates a new, unopened connection for each operation.</param>
+    /// <returns>The service collection.</returns>
+    private static IServiceCollection AddStorage(IServiceCollection services, Func<DbConnection> createConnection)
+    {
         if (services.Any(service => service.ServiceType == typeof(ILabelStore) || service.ServiceType == typeof(ILabelDistributionStore)))
         {
             throw new InvalidOperationException("Register exactly one label storage provider.");
@@ -41,7 +74,7 @@ public static class MySqlLabelStorageExtensions
         services.AddLogging();
         services.AddSingleton<ILabelStore>(
             provider => new MySqlLabelStore(
-                settings.ConnectionString,
+                createConnection,
                 provider.GetRequiredService<ILogger<MySqlLabelStore>>(),
                 new StoreMetrics("mysql", provider.GetService<IMeterFactory>())));
         services.AddSingleton<ILabelDistributionStore>(provider => provider.GetRequiredService<ILabelStore>());

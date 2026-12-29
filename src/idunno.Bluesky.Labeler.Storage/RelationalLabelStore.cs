@@ -23,9 +23,9 @@ namespace idunno.Bluesky.Labeler.Storage;
 /// <remarks><para>Linked into each provider assembly. SQL, client types and transaction fault hooks stay
 /// internal; application services submit typed commands rather than holding database connections.</para></remarks>
 internal abstract partial class RelationalLabelStore(ILogger logger, StoreMetrics metrics)
-    : ILabelStore, ILabelAdministrationStore, ILabelMaintenanceStore, ILabelSigningKeySelectionStore, ILabelModerationStore, ILabelPolicyStore, ILabelReportStore, ILabelAppealStore, ILabelTableStore, ILabelSearchStore, ILabelDeletedPostStore, ILabelPolicyAlertStore,     ILabelOzoneStore, ILabelDecisionBatchStore, ILabelAuditTargetStore
+    : ILabelStore, ILabelAdministrationStore, ILabelMaintenanceStore, ILabelSigningKeySelectionStore, ILabelModerationStore, ILabelPolicyStore, ILabelReportStore, ILabelAppealStore, ILabelTableStore, ILabelSearchStore, ILabelDeletedPostStore, ILabelPolicyAlertStore, ILabelOzoneStore, ILabelDecisionBatchStore, ILabelAuditTargetStore
 {
-        private const int SchemaVersion = 20;
+    private const int SchemaVersion = 21;
     private const long MaximumSequence = 9_007_199_254_740_991;
     private static readonly UTF8Encoding s_strictUtf8 = new(false, true);
     /// <summary>Gets or sets the test hook for failures known to occur before commit submission.</summary>
@@ -98,7 +98,7 @@ internal abstract partial class RelationalLabelStore(ILogger logger, StoreMetric
         await ExecuteAsync(
             connection: connection,
             transaction: transaction,
-            sql: "UPDATE label_schema SET version=20 WHERE id=1",
+            sql: "UPDATE label_schema SET version=21 WHERE id=1",
             token: token).ConfigureAwait(false);
         await ExecuteAsync(
             connection: connection,
@@ -125,7 +125,7 @@ internal abstract partial class RelationalLabelStore(ILogger logger, StoreMetric
         await ExecuteAsync(
             connection: connection,
             transaction: transaction,
-            sql: "UPDATE label_schema SET version=20 WHERE id=1",
+            sql: "UPDATE label_schema SET version=21 WHERE id=1",
             token: token).ConfigureAwait(false);
     }
 
@@ -301,6 +301,7 @@ internal abstract partial class RelationalLabelStore(ILogger logger, StoreMetric
                         connection: connection,
                         transaction: transaction,
                         token: token).ConfigureAwait(false);
+                    metrics.State(state);
                     T result = await action(connection, transaction, state).ConfigureAwait(false);
                     if (BeforeCommitAsync is { } beforeCommit)
                     {
@@ -1092,6 +1093,7 @@ internal abstract partial class RelationalLabelStore(ILogger logger, StoreMetric
             {
                 LabelOperationRequest request = decision.Request;
                 AdministrationState? administration = null;
+                bool issuerCaller = false;
                 if (decision.AdministrationCaller is { } caller)
                 {
                     administration = await ReadAdministrationAsync(connection, transaction, cancellationToken).ConfigureAwait(false);
@@ -1101,7 +1103,7 @@ internal abstract partial class RelationalLabelStore(ILogger logger, StoreMetric
                         state: state,
                         administration: administration,
                         caller: caller,
-                        permission: LabelAdministrationPermission.Moderate,
+                        permission: LabelAdministrationPermission.Issue,
                         token: cancellationToken).ConfigureAwait(false))
                     {
                         await AuditAdministrationAsync(
@@ -1123,6 +1125,8 @@ internal abstract partial class RelationalLabelStore(ILogger logger, StoreMetric
                             invocation: LabelAuditInvocation.Current).ConfigureAwait(false);
                         return AdminFailure<LabelOperationReceipt>("The team or credential grant is no longer valid.");
                     }
+
+                    issuerCaller = administration.Members[caller.Actor.Value].Role == LabelTeamRole.Issuer;
                 }
                 else if ((await ReadAdministrationAsync(connection, transaction, cancellationToken).ConfigureAwait(false)).Bootstrapped)
                 {
@@ -1174,14 +1178,54 @@ internal abstract partial class RelationalLabelStore(ILogger logger, StoreMetric
                     return LabelServiceResult<LabelOperationReceipt>.Failure(validated.Error);
                 }
 
-                return LabelServiceResult<LabelOperationReceipt>.Success(await ApplyPreparedDecisionAsync(
+                if (issuerCaller && decision.SignedLabel is not null &&
+                    !await IssuerMayChangeAsync(
+                        connection: connection,
+                        transaction: transaction,
+                        current: validated.Result.CurrentLabel,
+                        token: cancellationToken).ConfigureAwait(false))
+                {
+                    await AuditAdministrationAsync(
+                        connection: connection,
+                        transaction: transaction,
+                        administration: administration!,
+                        actor: decision.AdministrationCaller!.Actor,
+                        localIdentity: decision.AdministrationCaller.LocalIdentity,
+                        operationId: request.OperationId,
+                        action: "issuer-decision-denied",
+                        reason: request.Context.Reason,
+                        succeeded: false,
+                        token: cancellationToken,
+                        targets: [LabelAuditTarget.From(
+                            target: decision.ResolvedTarget,
+                            value: request.Value,
+                            labelSequence: null,
+                            changed: false)],
+                        invocation: LabelAuditInvocation.Current).ConfigureAwait(false);
+                    return LabelServiceResult<LabelOperationReceipt>.Failure(new(
+                        code: LabelServiceErrorCode.ModeratorDecision,
+                        message: "A moderator or administrator made the current decision for this label; an issuer account cannot change it."));
+                }
+
+                LabelOperationReceipt applied = await ApplyPreparedDecisionAsync(
                     connection: connection,
                     transaction: transaction,
                     state: state,
                     decision: decision,
                     current: validated.Result.CurrentLabel,
                     administration: administration,
-                    token: cancellationToken).ConfigureAwait(false));
+                    token: cancellationToken).ConfigureAwait(false);
+                if (issuerCaller && applied.Changed && applied.Label is { } issued)
+                {
+                    await ExecuteAsync(
+                        connection: connection,
+                        transaction: transaction,
+                        sql: "INSERT INTO label_issuer_entries(seq) VALUES(@seq)",
+                        token: cancellationToken,
+                        ("@seq", issued.Sequence)).ConfigureAwait(false);
+                }
+
+                return LabelServiceResult<LabelOperationReceipt>.Success(applied);
             },
                     token: cancellationToken,
                     decisionOperation: true)).ConfigureAwait(false);
@@ -1199,6 +1243,36 @@ internal abstract partial class RelationalLabelStore(ILogger logger, StoreMetric
                     message: "The commit acknowledgement is uncertain; recover the original operation ID before retrying.",
                     exception: exception.InnerException));
         }
+    }
+
+    /// <summary>Decides whether an issuer-role caller may replace the current decision for one label identity.</summary>
+    /// <remarks><para>An issuer may change a label identity that has no decision, whose current decision an issuer
+    /// made, or whose current positive label has expired. Moderator, administrator, case, Ozone, policy and
+    /// maintenance decisions, including their negations, stay authoritative for issuers.</para></remarks>
+    private async Task<bool> IssuerMayChangeAsync(
+        DbConnection connection,
+        DbTransaction transaction,
+        StoredLabel? current,
+        CancellationToken token)
+    {
+        if (current is null)
+        {
+            return true;
+        }
+
+        if (Integer(await ScalarAsync(
+            connection: connection,
+            transaction: transaction,
+            sql: "SELECT COUNT(*) FROM label_issuer_entries WHERE seq=@seq",
+            token: token,
+            ("@seq", current.Sequence)).ConfigureAwait(false)) == 1)
+        {
+            return true;
+        }
+
+        long now = await DatabaseTimeAsync(connection, transaction, token).ConfigureAwait(false);
+        return !current.SignedLabel.Label.IsNegationLabel &&
+            !LabelDecisionRules.IsActive(current.SignedLabel, DateTimeOffset.FromUnixTimeMilliseconds(now));
     }
 
     /// <summary>Appends fixed signed snapshots and all subject/decision/distribution indexes within the caller's mutation transaction.</summary>
@@ -1994,6 +2068,12 @@ internal abstract partial class RelationalLabelStore(ILogger logger, StoreMetric
             connection: connection,
             transaction: transaction,
             sql: "DELETE FROM label_decision_index WHERE seq<=@floor",
+            token: cancellationToken,
+            ("@floor", nextFloor)).ConfigureAwait(false);
+        await ExecuteAsync(
+            connection: connection,
+            transaction: transaction,
+            sql: "DELETE FROM label_issuer_entries WHERE seq<=@floor",
             token: cancellationToken,
             ("@floor", nextFloor)).ConfigureAwait(false);
         await ExecuteAsync(

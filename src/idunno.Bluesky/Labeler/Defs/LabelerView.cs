@@ -12,7 +12,7 @@ namespace idunno.Bluesky.Labeler;
 #pragma warning restore IDE0130 // Namespace does not match folder structure
 
 /// <summary>
-/// Encapsulates a detailed view over a labeller.
+/// Encapsulates a detailed view over a labeler.
 /// </summary>
 [JsonDerivedType(typeof(LabelerView), typeDiscriminator: "app.bsky.labeler.defs#labelerView")]
 [JsonDerivedType(typeof(LabelerViewDetailed), typeDiscriminator: "app.bsky.labeler.defs#labelerViewDetailed")]
@@ -35,12 +35,12 @@ public record LabelerView : View
 
 
     /// <summary>
-    /// Gets the number of times the labeller has been liked, if supplied by the service.
+    /// Gets the number of times the labeler has been liked, if supplied by the service.
     /// </summary>
     public uint? LikeCount { get; init; }
 
     /// <summary>
-    /// Gets a view over the relationship between the actor who requested the view and the labeller.
+    /// Gets a view over the relationship between the actor who requested the view and the labeler.
     /// </summary>
     public LabelerViewerState? Viewer { get; init; }
 
@@ -50,7 +50,7 @@ public record LabelerView : View
     public required DateTimeOffset IndexedAt { get; init; }
 
     /// <summary>
-    /// Gets the labels applied to the labeller.
+    /// Gets the labels applied to the labeler.
     /// </summary>
     /// <remarks>
     /// <para>The deserializer supplies <see langword="null"/> when the JSON carries no labels, so the initializer

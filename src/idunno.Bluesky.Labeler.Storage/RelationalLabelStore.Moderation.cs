@@ -374,8 +374,9 @@ internal abstract partial class RelationalLabelStore
     /// <para>Every read should name what it reads in <paramref name="auditAction"/>. Without one, inspections are recorded as the
     /// neutral <c>inspection</c> and changes as <c>moderation-case</c>, so a denied read is never presented as a case view or a
     /// failed change.</para>
-    /// <para>Successful inspections are not audited unless <paramref name="auditViews"/> is set for a read that exposes sensitive
-    /// case data, which is then recorded as a view.</para></remarks>
+    /// <para>Successful <see cref="LabelAdministrationPermission.Inspect"/> and <see cref="LabelAdministrationPermission.Issue"/>
+    /// calls are reads and are not audited unless <paramref name="auditViews"/> is set for a read that exposes sensitive case
+    /// data, which is then recorded as a view. Only use these permissions for reads.</para></remarks>
     private Task<LabelServiceResult<T>> ModerationAsync<T>(
         LabelAdministrationCaller caller,
         LabelAdministrationPermission permission,
@@ -403,7 +404,7 @@ internal abstract partial class RelationalLabelStore
             }
             LabelServiceResult<T> result = allowed ? await action(connection, transaction, team).ConfigureAwait(false)
                 : CaseFailure<T>(LabelServiceErrorCode.Unauthorized, "Current team authority is required.");
-            bool view = result.Succeeded && permission == LabelAdministrationPermission.Inspect;
+            bool view = result.Succeeded && permission is LabelAdministrationPermission.Inspect or LabelAdministrationPermission.Issue;
             if (!view || auditViews)
             {
                 LabelAuditTarget? target = auditTarget?.Invoke(state);

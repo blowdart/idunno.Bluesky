@@ -2,8 +2,8 @@
 
 ## About
 
-`labeler-admin` is a command-line tool for administering a running AT Protocol labeler.
-It is distributed as a standalone executable and included in the labeler host container, not as a NuGet package.
+`labeler-admin` is a command-line tool for setting up and administering an AT Protocol labeler.
+It is published as a .NET tool package, as signed standalone Windows and Linux executables, and in the labeler host container.
 
 ## Key Features
 
@@ -20,15 +20,24 @@ A full [version history](https://github.com/blowdart/idunno.Bluesky/blob/main/CH
 
 ## How to Use
 
-You need a running labeler host and an authorized local identity or team account.
-Remote access must also be enabled on the host when connecting over HTTPS.
+With the .NET 10 SDK or later, run it without installing it, on Windows, Linux or macOS:
 
-Download and verify the CLI for your platform from the project's
-[releases](https://github.com/blowdart/idunno.Bluesky/releases), or run it from source:
-
-```powershell
-dotnet run --project src\idunno.Bluesky.Labeler.Cli --framework net10.0 -- --help
+```text
+dnx idunno.Bluesky.Labeler.Cli -- --help
 ```
+
+Or install it as a global tool:
+
+```text
+dotnet tool install --global idunno.Bluesky.Labeler.Cli
+labeler-admin --help
+```
+
+Without .NET, download and verify the standalone executable for your platform from the project's
+[releases](https://github.com/blowdart/idunno.Bluesky/releases).
+
+Administration commands need a running labeler host and an authorized local identity or team account.
+Remote access must also be enabled on the host when connecting over HTTPS.
 
 The host container includes the CLI as `labeler-admin`:
 

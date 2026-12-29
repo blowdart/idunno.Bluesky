@@ -242,7 +242,7 @@ jobs:
             --property:PublishTrimmed=true --property:PublishSingleFile=true
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
         }
-        $hosts = @{ postgresql = 'idunno.Bluesky.Labeler.Host.PostgreSQL'; mysql = 'idunno.Bluesky.Labeler.Host.MySQL' }
+        $hosts = @{ postgresql = 'idunno.Bluesky.Labeler.Host.PostgreSQL'; mysql = 'idunno.Bluesky.Labeler.Host.MySQL'; sqlite = 'idunno.Bluesky.Labeler.Host.SQLite' }
         foreach ($name in $hosts.Keys) {
           dotnet publish "src/$($hosts[$name])/$($hosts[$name]).csproj" @common `
             --output (Join-Path $payload "hosts/$name") --property:UseAppHost=false

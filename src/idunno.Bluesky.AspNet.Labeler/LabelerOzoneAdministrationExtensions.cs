@@ -150,6 +150,7 @@ public static class LabelerOzoneAdministrationExtensions
                     context: context,
                     method: new(method),
                     ozone: true,
+                    issuance: false,
                     audience: null,
                     configuration: configuration,
                     remoteOptions: options,
@@ -279,7 +280,8 @@ public static class LabelerOzoneAdministrationExtensions
         bool? disabled = query.ContainsKey("disabled") ? bool.Parse(query["disabled"].ToString()) : null;
         string[] roles = [.. query["roles"].Select(value => value ?? throw new JsonException("A role is required."))];
         OzoneMember[] members = [.. team
-            .Where(member => member.Did.Value.Contains(text, StringComparison.OrdinalIgnoreCase) &&
+            .Where(member => member.Role != LabelTeamRole.Issuer &&
+                member.Did.Value.Contains(text, StringComparison.OrdinalIgnoreCase) &&
                 (disabled is null || disabled == (!member.Active || member.Removed)) &&
                 (roles.Length == 0 || roles.Contains(Role(member.Role), StringComparer.Ordinal)) &&
                 string.CompareOrdinal(member.Did.Value, cursor) > 0)
@@ -303,6 +305,7 @@ public static class LabelerOzoneAdministrationExtensions
     }
 
     /// <summary>Maps existing roles without changing their underlying provider permissions.</summary>
+    /// <remarks><para>Issuers have no Ozone equivalent and are omitted from Ozone member lists.</para></remarks>
     private static string Role(LabelTeamRole role) => role switch
     {
         LabelTeamRole.Administrator => "tools.ozone.team.defs#roleAdmin",

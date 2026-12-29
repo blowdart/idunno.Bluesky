@@ -2,6 +2,7 @@
 // Licensed under the MIT License.
 
 using System.Data.Common;
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -45,7 +46,7 @@ internal sealed partial class AdministrationDispatcher(
     internal static readonly string[] s_methods =
     [
         "getTeam", "getAudit", "getAuditTargets", "changeTeam", "setTeamNotificationEmail", "enroll", "issueLabel", "negateLabel",
-        "getOperation", "getPublicationState", "getMaintenanceState", "authorizeMaintenance",
+        "getOperation", "getPublicationState", "getMaintenanceState", "getIssuanceStatus", "authorizeMaintenance", "setStreamStart",
         "beginRetirement", "advanceRetirement", "beginGracePeriod", "completeRetirement",
         "purgeRetiredData", "getRetirementState", "prepareRetirement", "pauseRetirement", "resumeRetirement",
         "extendGracePeriod", "requestKeyRemoval", "attestKeyRemoval", "confirmRetirementHostStopped", "beginRotation", "confirmHostStopped", "captureRotationBoundary",
@@ -54,11 +55,11 @@ internal sealed partial class AdministrationDispatcher(
     ];
     internal static readonly string[] s_getMethods =
     [
-        "getTeam", "getAudit", "getAuditTargets", "getOperation", "getPublicationState", "getMaintenanceState", "getRetirementState"
+        "getTeam", "getAudit", "getAuditTargets", "getOperation", "getPublicationState", "getMaintenanceState", "getRetirementState", "getIssuanceStatus"
     ];
     internal static readonly string[] s_postMethods =
     [
-        "changeTeam", "setTeamNotificationEmail", "enroll", "issueLabel", "negateLabel", "authorizeMaintenance",
+        "changeTeam", "setTeamNotificationEmail", "enroll", "issueLabel", "negateLabel", "authorizeMaintenance", "setStreamStart",
         "beginRetirement", "advanceRetirement", "beginGracePeriod", "completeRetirement", "purgeRetiredData",
         "prepareRetirement", "pauseRetirement", "resumeRetirement", "extendGracePeriod", "requestKeyRemoval", "attestKeyRemoval",
         "confirmRetirementHostStopped",
@@ -80,7 +81,7 @@ internal sealed partial class AdministrationDispatcher(
         }
 
         AdministrationResponse response;
-        bool labelBearing = command.Method is "issueLabel" or "negateLabel" or "advanceRetirement" ||
+        bool labelBearing = command.Method is "issueLabel" or "negateLabel" or "advanceRetirement" or "setStreamStart" ||
             command.Method == "decideCase" && command.Moderation?.Actions is { Length: > 0 };
         if (labelBearing && host is not null)
         {
@@ -123,6 +124,11 @@ internal sealed partial class AdministrationDispatcher(
         if (command.Method == "getAvailableLabels")
         {
             return await ReadAvailableLabelsAsync(caller, command, token).ConfigureAwait(false);
+        }
+
+        if (command.Method == "getIssuanceStatus")
+        {
+            return await ReadIssuanceStatusAsync(caller, token).ConfigureAwait(false);
         }
 
         if (!s_methods.Contains(command.Method, StringComparer.Ordinal))
@@ -293,18 +299,26 @@ internal sealed partial class AdministrationDispatcher(
                 }
             case "getOperation":
                 {
+                    LabelAdministrationPermission permission = await IssuanceReadPermissionAsync(caller, token).ConfigureAwait(false);
                     LabelServiceResult<LabelAuthorizationGrant> grant = await administration.AuthorizeAsync(
-                        caller: caller, permission: LabelAdministrationPermission.Inspect, reason: command.Reason, cancellationToken: token).ConfigureAwait(false);
+                        caller: caller, permission: permission, reason: command.Reason, cancellationToken: token).ConfigureAwait(false);
                     if (!grant.Succeeded)
                     {
                         return Failure(grant.Error);
                     }
 
                     LabelServiceResult<LabelOperationReceipt> result = await store.GetOperationAsync(command.OperationId, token).ConfigureAwait(false);
+                    if (result.Succeeded && permission == LabelAdministrationPermission.Issue &&
+                        result.Result.Request.Context.Actor != caller.Actor)
+                    {
+                        // Issuers recover only their own operations; another member's receipt is reported as absent.
+                        return new(false, nameof(LabelServiceErrorCode.OperationNotFound), "No retained service receipt exists for this operation.");
+                    }
+
                     if (result.Succeeded)
                     {
                         grant = await administration.AuthorizeAsync(
-                            caller: caller, permission: LabelAdministrationPermission.Inspect, reason: command.Reason, cancellationToken: token).ConfigureAwait(false);
+                            caller: caller, permission: permission, reason: command.Reason, cancellationToken: token).ConfigureAwait(false);
                         if (!grant.Succeeded)
                         {
                             return Failure(grant.Error);
@@ -330,6 +344,44 @@ internal sealed partial class AdministrationDispatcher(
                     {
                         return new(false, "StorageUnavailable", "Publication status could not be read. Restore database access before continuing.");
                     }
+                }
+            case "setStreamStart":
+                {
+                    if (command.FirstSequence is not { } firstSequence
+                        || firstSequence is < 2 or > ILabelAdministrationStore.MaximumStreamStart)
+                    {
+                        return new(false, "InvalidRequest", string.Create(
+                            CultureInfo.InvariantCulture,
+                            $"Supply the first label number for the stream, from 2 to {ILabelAdministrationStore.MaximumStreamStart}."));
+                    }
+
+                    if (!string.Equals(command.Confirmation, firstSequence.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal))
+                    {
+                        return new(false, "InvalidRequest", "Confirm the change by repeating the first label number exactly.");
+                    }
+
+                    LabelServiceResult<LabelAdministrationReceipt> result;
+                    try
+                    {
+                        result = await administration.SetStreamStartAsync(
+                            caller: caller,
+                            operationId: command.OperationId,
+                            firstSequence: firstSequence,
+                            reason: command.Reason,
+                            cancellationToken: token).ConfigureAwait(false);
+                    }
+                    catch (ArgumentException)
+                    {
+                        return new(false, "InvalidRequest", "Supply an operation ID and an audit reason.");
+                    }
+
+                    return result.Succeeded
+                        ? new(
+                            true,
+                            Sequence: result.Result.Sequence,
+                            OperationId: result.Result.OperationId,
+                            State: PublicationView(await store.GetStateAsync(token).ConfigureAwait(false)))
+                        : Failure(result.Error);
                 }
             case "getMaintenanceState":
                 {
@@ -829,7 +881,8 @@ internal sealed record AdministrationCommand(
     Guid? HostInstanceId = null,
     long[]? ExpectedLabelSequences = null,
     long? AuditSequence = null,
-    int AfterOrdinal = 0)
+    int AfterOrdinal = 0,
+    long? FirstSequence = null)
 {
     internal const int MaximumAuditPageSize = 16;
     internal const int MaximumAuditTargetPageSize = 250;
@@ -862,7 +915,8 @@ internal sealed record AdministrationResponse(
     AdministrationAuthorSummaryView[]? AuthorSummaries = null,
     string? Target = null,
     LabelRetirementView? Retirement = null,
-    AdministrationAuditTargetView[]? AuditTargets = null);
+    AdministrationAuditTargetView[]? AuditTargets = null,
+    IssuanceStatusView? IssuanceStatus = null);
 
 /// <summary>Contains the protocol receipt fields exposed by issuance operations.</summary>
 /// <param name="OperationId">The durable operation identifier.</param>
@@ -879,6 +933,17 @@ internal sealed record IssuanceOperationReceiptResponse(
 internal sealed record IssuanceAvailableLabelsResponse(
     ModerationResponse Moderation,
     string? Target = null);
+
+/// <summary>Contains the authenticated caller's issuance role and active target policy.</summary>
+/// <param name="Role">The caller's current team role.</param>
+/// <param name="AllowAccounts">Whether the active policy permits account labels.</param>
+/// <param name="AllowRecords">Whether the active policy permits record labels.</param>
+/// <param name="AllowedRecordCollections">The optional record-collection allowlist.</param>
+internal sealed record IssuanceStatusView(
+    string Role,
+    bool AllowAccounts,
+    bool AllowRecords,
+    string[]? AllowedRecordCollections);
 
 /// <summary>Contains all-time issuer-local report counts for the authors on one authorized case page.</summary>
 internal sealed record AdministrationAuthorSummaryView(string Did, long Reports, long Records, IReadOnlyDictionary<string, long> ReportKinds);
@@ -989,6 +1054,7 @@ internal sealed record AdministrationMaintenanceHostView(
 [JsonSerializable(typeof(AtErrorDetail))]
 [JsonSerializable(typeof(IssuanceOperationReceiptResponse))]
 [JsonSerializable(typeof(IssuanceAvailableLabelsResponse))]
+[JsonSerializable(typeof(IssuanceStatusView))]
 [JsonSerializable(typeof(AdministrationAuditView))]
 [JsonSerializable(typeof(AdministrationAuditTargetView))]
 internal sealed partial class AdministrationJsonContext : JsonSerializerContext;

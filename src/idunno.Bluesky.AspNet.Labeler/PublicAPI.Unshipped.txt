@@ -1,1 +1,5 @@
 #nullable enable
+static idunno.Bluesky.AspNet.Labeler.LabelerLocalAdministration.BootstrapLocalAdministratorWithIssuingAccountAsync(this System.IServiceProvider! services, idunno.AtProto.AtIdentifier! administrator, idunno.AtProto.AtIdentifier! issuingAccount, string! operationId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.Bluesky.Labeler.LabelServiceResult<idunno.Bluesky.Labeler.Administration.LabelAdministrationReceipt!>!>!
+idunno.Bluesky.AspNet.Labeler.LabelerAdministrationOptions.IssuanceMode.get -> idunno.Bluesky.AspNet.Labeler.RemoteAdministrationMode?
+idunno.Bluesky.AspNet.Labeler.LabelerAdministrationOptions.IssuanceMode.set -> void
+idunno.Bluesky.AspNet.Labeler.LabelerAdministrationOptions.PlainHttpIssuanceNetworks.get -> System.Collections.Generic.IList<string!>!

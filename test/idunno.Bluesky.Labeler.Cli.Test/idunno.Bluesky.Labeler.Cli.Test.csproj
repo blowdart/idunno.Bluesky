@@ -19,5 +19,6 @@
     <ProjectReference Include="..\..\src\idunno.Bluesky.Labeler.Host\idunno.Bluesky.Labeler.Host.csproj" />
     <ProjectReference Include="..\..\src\idunno.Bluesky.Labeler.Host.PostgreSQL\idunno.Bluesky.Labeler.Host.PostgreSQL.csproj" />
     <ProjectReference Include="..\..\src\idunno.Bluesky.Labeler.Host.MySQL\idunno.Bluesky.Labeler.Host.MySQL.csproj" />
+    <ProjectReference Include="..\..\src\idunno.Bluesky.Labeler.Host.SQLite\idunno.Bluesky.Labeler.Host.SQLite.csproj" />
   </ItemGroup>
 </Project>

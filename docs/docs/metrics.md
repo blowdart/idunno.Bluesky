@@ -458,13 +458,16 @@ Names below have the prefix `idunno.bluesky.labeler.`.
 | `bytes` | Counter&lt;long&gt; | By | Signed JSON bytes newly committed by `append` or returned by `query` and `replay`; excludes canonical payloads, receipts, database overhead and network traffic. Publication adds no bytes. |
 | `publication.pending` | Histogram&lt;long&gt; | {label} | Number of committed but unpublished labels at an explicit successful snapshot sample. |
 | `publication.oldest` | Histogram&lt;double&gt; | s | Database-clock age of the oldest unpublished label at an explicit successful snapshot sample; zero when no labels await publication. |
+| `sequence.issued` | ObservableGauge&lt;long&gt; | {label} | The highest issued label sequence number, as last read from the database by this process. Not reported until the process has read the stream state. |
+| `sequence.published` | ObservableGauge&lt;long&gt; | {label} | The highest label sequence number published to subscribers, as last read from the database by this process. Record it: it's the [high-water mark](labeler/troubleshooting.md#find-the-old-high-water-mark) a replacement database must start above. |
 
 The duration histogram supplies recommended bucket boundaries of `0.001`, `0.005`, `0.01`, `0.05`,
 `0.1`, `0.5`, `1`, `5` and `15` seconds. Exporters may use different boundaries.
 
 ### Tags and outcome semantics
 
-Every instrument uses bounded `provider`, `operation` and `outcome` tags:
+Every instrument uses bounded `provider`, `operation` and `outcome` tags, except the `sequence.*` gauges,
+which use only `provider`:
 
 | Tag | Values |
 | --- | --- |

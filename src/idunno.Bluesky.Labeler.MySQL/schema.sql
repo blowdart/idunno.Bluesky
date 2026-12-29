@@ -38,6 +38,7 @@ CREATE TABLE IF NOT EXISTS label_decision_index (
     identity_key LONGBLOB NOT NULL,
     INDEX label_decision_index_identity(identity_hash, seq)
 ) ENGINE=InnoDB;
+CREATE TABLE IF NOT EXISTS label_issuer_entries (seq BIGINT PRIMARY KEY CHECK(seq>0)) ENGINE=InnoDB;
 CREATE TABLE IF NOT EXISTS label_operations (
     operation_hash BINARY(32) PRIMARY KEY,
     operation_id TEXT CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_bin NOT NULL,
@@ -312,4 +313,4 @@ CREATE TABLE IF NOT EXISTS label_audit_views (
     seq BIGINT PRIMARY KEY,
     FOREIGN KEY(seq) REFERENCES label_admin_audit(seq) ON DELETE CASCADE
 ) ENGINE=InnoDB;
-INSERT INTO label_schema(id, version) VALUES(1, 20) ON DUPLICATE KEY UPDATE id=id;
+INSERT INTO label_schema(id, version) VALUES(1, 21) ON DUPLICATE KEY UPDATE id=id;

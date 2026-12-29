@@ -23,6 +23,10 @@ Register `services.AddMySqlLabelStorage(connectionString)`, resolve `ILabelStore
 and sync_binlog=1 are required. MariaDB is not a verified substitute.
 Use a dedicated database and verified TLS in production.
 
+To configure TLS trust in code, for example with `MySqlDataSourceBuilder.UseRemoteCertificateValidationCallback` and a CA certificate loaded from
+configuration, build a `MySqlDataSource` and register `services.AddMySqlLabelStorage(dataSource)` instead. Your
+application owns, and disposes, the data source.
+
 `schema.sql` is included in this package. For local development use
 `.artifacts\Start-MySqlLabelerContainer.ps1`, which uses a named Docker data volume
 and returns a MySqlConnector connection string. It is not a production deployment script.

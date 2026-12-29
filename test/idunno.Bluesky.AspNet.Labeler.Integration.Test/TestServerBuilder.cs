@@ -25,6 +25,7 @@ using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -75,10 +76,12 @@ internal sealed class TestServerBuilder(string? database = null) : IAsyncDisposa
         bool controlDatabaseTime = false,
         bool ozoneAdministration = false,
         string[]? ozoneAllowedOrigins = null,
-        bool captureForwardedHeaders = true)
+        bool captureForwardedHeaders = true,
+        Action<IConfigurationBuilder>? configureConfiguration = null)
     {
         TestServerBuilder fixture = new(database);
         WebApplicationBuilder builder = WebApplication.CreateBuilder();
+        configureConfiguration?.Invoke(builder.Configuration);
         builder.Logging.ClearProviders();
         if (network)
         {
@@ -319,14 +322,27 @@ internal sealed class TestServerBuilder(string? database = null) : IAsyncDisposa
         await _app.DisposeAsync();
         if (_ownsDatabase)
         {
-            foreach (string suffix in new[] { string.Empty, "-wal", "-shm" })
-            {
-                File.Delete(DatabasePath + suffix);
-            }
+            DeleteOwnedDatabase();
             if (OwnedSocketDirectory is { } directory)
             {
                 Directory.Delete(directory);
             }
+        }
+    }
+
+    /// <summary>Clears and deletes only this fixture's known SQLite database files.</summary>
+    private void DeleteOwnedDatabase()
+    {
+        if (!_ownsDatabase)
+        {
+            return;
+        }
+
+        using SqliteConnection pooledConnection = new($"Data Source={DatabasePath}");
+        SqliteConnection.ClearPool(pooledConnection);
+        foreach (string suffix in new[] { string.Empty, "-wal", "-shm" })
+        {
+            File.Delete(DatabasePath + suffix);
         }
     }
 }

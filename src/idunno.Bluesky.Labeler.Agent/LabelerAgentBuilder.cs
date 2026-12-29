@@ -12,6 +12,7 @@ public sealed class LabelerAgentBuilder
     private AtProtoAgent? _accountAgent;
     private Did? _labelerDid;
     private Uri? _labelerService;
+    private bool _allowUnencrypted;
 
     /// <summary>Initializes a new instance of the <see cref="LabelerAgentBuilder"/> class.</summary>
     private LabelerAgentBuilder()
@@ -32,18 +33,44 @@ public sealed class LabelerAgentBuilder
     {
         ArgumentNullException.ThrowIfNull(service);
         ArgumentNullException.ThrowIfNull(labelerDid);
-        if (!service.IsAbsoluteUri ||
-            service.Scheme != Uri.UriSchemeHttps ||
-            service.AbsolutePath != "/" ||
-            service.UserInfo.Length != 0 ||
-            service.Query.Length != 0 ||
-            service.Fragment.Length != 0)
+        if (!LabelerAgent.IsValidLabelerService(service, allowUnencrypted: false))
         {
             throw new ArgumentException("The labeler service must be a root HTTPS URI without credentials, query, or fragment.", nameof(service));
         }
 
         _labelerService = service;
         _labelerDid = labelerDid;
+        _allowUnencrypted = false;
+        return this;
+    }
+
+    /// <summary>
+    /// Configures a labeler endpoint on a private network, such as a cloud provider's virtual private network, which may use unencrypted HTTP.
+    /// </summary>
+    /// <param name="service">The HTTP or HTTPS origin of the labeler host on the private network, using its IP address, such as <c>http://10.110.0.5:8080/</c>.</param>
+    /// <param name="labelerDid">The DID reported by the labeler host.</param>
+    /// <returns>The builder.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="service"/> or <paramref name="labelerDid"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException"><paramref name="service"/> is not a root HTTP or HTTPS URI with an IP address host and without credentials, query, or fragment.</exception>
+    /// <remarks>
+    /// <para>Over unencrypted HTTP, service tokens and label requests can be read or altered by anything on the network path. Use this
+    /// only for a private network you control, and only when the labeler host lists that network in its
+    /// <c>LabelerAdministration:PlainHttpIssuanceNetworks</c> setting; the host rejects unencrypted requests from anywhere else.</para>
+    /// <para>Requests to the labeler use a separate SSRF-protected client that allows only this address, and doesn't follow redirects;
+    /// the account agent's client, which still rejects private addresses, is used to obtain service tokens from the PDS.</para>
+    /// </remarks>
+    public LabelerAgentBuilder WithPrivateNetworkLabelerService(Uri service, Did labelerDid)
+    {
+        ArgumentNullException.ThrowIfNull(service);
+        ArgumentNullException.ThrowIfNull(labelerDid);
+        if (!LabelerAgent.IsValidLabelerService(service, allowUnencrypted: true))
+        {
+            throw new ArgumentException("The labeler service must be a root HTTP or HTTPS URI with an IP address host, without credentials, query, or fragment.", nameof(service));
+        }
+
+        _labelerService = service;
+        _labelerDid = labelerDid;
+        _allowUnencrypted = true;
         return this;
     }
 
@@ -91,6 +118,7 @@ public sealed class LabelerAgentBuilder
             accountAgent,
             service,
             new AtProtoServiceReference(labelerDid, Audience.Issuance),
-            ownsAccountAgent);
+            ownsAccountAgent,
+            _allowUnencrypted);
     }
 }

@@ -2,6 +2,7 @@
 // Licensed under the MIT License.
 
 using System.CommandLine;
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Runtime.CompilerServices;
@@ -86,7 +87,10 @@ internal static partial class Program
         root.Subcommands.Add(CreateChangeTeamCommand(name: "change-team", legacy: true));
         root.Subcommands.Add(CreateRetirementCommand());
         root.Subcommands.Add(CreateRotationCommand());
+        root.Subcommands.Add(CreateStreamCommand());
+        root.Subcommands.Add(CreateSetupCommand());
         root.Subcommands.Add(CreatePolicyCommand());
+        root.Subcommands.Add(CreateDeclarationCommand());
         root.Subcommands.Add(CreateListCredentialsCommand());
         root.Subcommands.Add(CreateForgetMeCommand());
         return root;
@@ -174,6 +178,96 @@ internal static partial class Program
         });
         return command;
     }
+
+    /// <summary>Creates the label stream command group.</summary>
+    private static Command CreateStreamCommand()
+    {
+        Command command = new("stream", "Manage the label stream's sequence numbers.");
+        command.Subcommands.Add(CreateStreamStartCommand());
+        return command;
+    }
+
+    /// <summary>Creates the command that starts a never-used label stream at a later sequence number.</summary>
+    private static Command CreateStreamStartCommand()
+    {
+        Command command = new(
+            "start-at",
+            "Make the first label on a new, empty label stream use a later sequence number. Use this only when replacing a lost or reset label database.");
+        TransportOptions transport = AddTransportOptions(command);
+        Argument<long> first = new("first-label") { Description = "The sequence number the next label will use. Choose a number above every label the old database published." };
+        Option<string> operationId = new("--operation-id") { Description = "A stable identifier for safe retries; generated and displayed when omitted." };
+        Option<string> reason = new("--reason") { Description = "The operator's audit reason.", Required = true };
+        Option<string?> confirmation = new("--confirm")
+        {
+            Description = "Repeat the first label number to confirm without an interactive prompt. --yes isn't accepted for this command."
+        };
+        command.Arguments.Add(first);
+        command.Options.Add(operationId);
+        command.Options.Add(reason);
+        command.Options.Add(confirmation);
+        command.SetAction(async (parseResult, cancellationToken) =>
+        {
+            long firstSequence = parseResult.GetValue(first);
+            if (firstSequence is < 2 or > ILabelAdministrationStore.MaximumStreamStart)
+            {
+                await Console.Error.WriteLineAsync(string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"✖   The first label number must be from 2 to {ILabelAdministrationStore.MaximumStreamStart}.")).ConfigureAwait(false);
+                return 2;
+            }
+
+            string expected = firstSequence.ToString(CultureInfo.InvariantCulture);
+            await Console.Error.WriteLineAsync(StreamStartWarning(firstSequence)).ConfigureAwait(false);
+            string? supplied = parseResult.GetValue(confirmation);
+            if (supplied is null)
+            {
+                if (Console.IsInputRedirected)
+                {
+                    await Console.Error.WriteLineAsync("✖   Supply --confirm with the first label number, or run interactively.").ConfigureAwait(false);
+                    return 2;
+                }
+
+                await Console.Error.WriteAsync($"⚠   Type {expected} to confirm: ").ConfigureAwait(false);
+                supplied = await Console.In.ReadLineAsync(cancellationToken).ConfigureAwait(false);
+            }
+
+            if (!IsStreamStartConfirmed(firstSequence, supplied))
+            {
+                await Console.Error.WriteLineAsync("✖   The confirmation didn't match. Nothing was changed.").ConfigureAwait(false);
+                return 2;
+            }
+
+            string operation = await GetOrCreateOperationIdAsync(parseResult.GetValue(operationId), Console.Out).ConfigureAwait(false);
+            return await ExecuteAsync(
+                method: "setStreamStart",
+                request: new(
+                    Method: "setStreamStart",
+                    OperationId: operation,
+                    Reason: parseResult.GetValue(reason) ?? "",
+                    Confirmation: expected,
+                    FirstSequence: firstSequence),
+                transport: transport,
+                parseResult: parseResult,
+                cancellationToken: cancellationToken).ConfigureAwait(false);
+        });
+        return command;
+    }
+
+    /// <summary>Describes what starting the stream at a later number does, and doesn't do, before it's confirmed.</summary>
+    internal static string StreamStartWarning(long firstSequence) => string.Create(
+        CultureInfo.InvariantCulture,
+        $"""
+        ⚠   This makes the next label use sequence number {firstSequence}.
+            Use it only on a new or reset database that has never issued a label, to replace a lost label database.
+            Choose a number above every label the old database published, plus a margin. Subscribers such as
+            Bluesky's AppView remember the last number they read and ignore or refuse labels at or below it.
+            The change is audited and can only move forward. It's refused once any label has been issued.
+            It doesn't withdraw labels subscribers already hold from the old database; negate those separately.
+        """);
+
+    /// <summary>Requires the operator to repeat the exact first sequence number rather than a generic yes.</summary>
+    internal static bool IsStreamStartConfirmed(long firstSequence, string? confirmation) =>
+        string.Equals(confirmation?.Trim(), firstSequence.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal);
 
     /// <summary>Creates a label publication-status command.</summary>
     private static Command CreateStatusCommand()
@@ -365,7 +459,7 @@ internal static partial class Program
         Command command = new(name, "Add a verified DID or handle to the labeler team.") { Hidden = hidden };
         TransportOptions transport = sharedTransport ?? AddTransportOptions(command);
         Argument<string> target = new("target") { Description = "The member DID or handle." };
-        Option<string> role = new("--role") { Description = "Viewer, Moderator, or Administrator.", Required = true };
+        Option<string> role = new("--role") { Description = "Issuer (label bots), Viewer, Moderator, or Administrator.", Required = true };
         Option<string> operationId = new("--operation-id") { Description = "A stable identifier for safe retries; generated and displayed when omitted." };
         Option<string> reason = new("--reason") { Description = "The operator's audit reason.", Required = true };
         Option<bool> yes = new("--yes") { Description = "Confirm without an interactive prompt." };
@@ -385,7 +479,7 @@ internal static partial class Program
                 !AtIdentifier.TryParse(member, out _) ||
                 !TryParseRole(parseResult.GetValue(role), out LabelTeamRole parsedRole))
             {
-                await Console.Error.WriteLineAsync("✖   Supply a valid DID/handle, operation ID, audit reason, and role: Viewer, Moderator, or Administrator.").ConfigureAwait(false);
+                await Console.Error.WriteLineAsync("✖   Supply a valid DID/handle, operation ID, audit reason, and role: Issuer, Viewer, Moderator, or Administrator.").ConfigureAwait(false);
                 return 2;
             }
 
@@ -496,7 +590,7 @@ internal static partial class Program
             {
                 if (!TryParseRole(roleText, out LabelTeamRole result))
                 {
-                    await Console.Error.WriteLineAsync("✖   Role must be Viewer, Moderator, or Administrator.").ConfigureAwait(false);
+                    await Console.Error.WriteLineAsync("✖   Role must be Issuer, Viewer, Moderator, or Administrator.").ConfigureAwait(false);
                     return 2;
                 }
 
@@ -1870,6 +1964,7 @@ internal static partial class Program
             string role = knownRole ? parsedRole.ToString() : $"Unknown ({roleText})";
             string roleIcon = (knownRole, parsedRole) switch
             {
+                (true, LabelTeamRole.Issuer) => "🤖",
                 (true, LabelTeamRole.Viewer) => "👁️",
                 (true, LabelTeamRole.Moderator) => "⚖️",
                 (true, LabelTeamRole.Administrator) => "👑",
@@ -2283,7 +2378,8 @@ internal static partial class Program
         string? Inventory = null,
         Guid? HostInstanceId = null,
         long? AuditSequence = null,
-        int? AfterOrdinal = null);
+        int? AfterOrdinal = null,
+        long? FirstSequence = null);
 
     /// <summary>Separates a bounded administrative response from its presentation.</summary>
     internal sealed record AdministrationReply(string Body, HttpStatusCode StatusCode);

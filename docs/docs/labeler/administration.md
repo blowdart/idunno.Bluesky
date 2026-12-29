@@ -5,7 +5,7 @@ see the [labeler administration CLI reference](cli.md).
 
 The Bean Bureau's public label queries don't establish who may issue labels. Administration is a
 separate, opt-in boundary, shared by remote HTTPS and protected local IPC. Neither a successful
-Bluesky sign-in nor being on the labeller's machine grants a role.
+Bluesky sign-in nor being on the labeler's machine grants a role.
 
 These are SDK services and adapters, not a CLI, moderation UI or runnable host. Those applications
 must consume this boundary rather than construct actor DIDs from request fields or expose raw storage.
@@ -148,6 +148,7 @@ same durable replay store and recheck live team authority; browser cookies, requ
 and Basic credentials grant no permission.
 
 Administrator, Moderator and Viewer map to Ozone's Admin, Moderator and Triage wire roles.
+Issuers have no Ozone equivalent: they can't use Ozone and are omitted from its member lists.
 That mapping does not widen SDK permissions. Ozone derives some visible controls solely from
 roles, so unsupported controls may remain visible and fail explicitly. Team projections omit
 notification email, unverified profiles and unavailable timestamps rather than inventing them.
@@ -274,9 +275,20 @@ signing providers are in `.Signing`, and common targets/results remain in
 
 | Role | Permission |
 |---|---|
+| Issuer | Issue labels, negate labels whose current decision an issuer made, list available labels, read its own issuance status and recover its own operation receipts. Nothing else. |
 | Viewer | Inspect team, administrative audit, operation receipts and publication progress |
 | Moderator | Viewer permissions plus issue and negate labels |
 | Administrator | Moderator permissions plus team/binding management and maintenance authorization |
+
+Issuer is for label bots. It isn't part of the Viewer, Moderator, Administrator ladder: it can't
+inspect the team, audit, reports, cases, appeals or other members' operations, and it can't use Xenon
+or Ozone. An Issuer can change a label only when the label has no decision yet, when an Issuer-role
+account made the current decision, or when the current label is an expired positive label. When a
+moderator, administrator, case decision, Ozone action, policy withdrawal or maintenance made the
+current decision, including a negation, an Issuer's issue or negate request fails with
+`ModeratorDecision` and is audited as `issuer-decision-denied`. The store records which label entries
+an Issuer wrote, so moving a member between Issuer and other roles doesn't change who made earlier
+decisions. Moderators and administrators can still change any label.
 
 When [Xenon](moderation.md) is explicitly enabled, Viewer also inspects confidential
 reports, cases, workflow views, appeals and policy history; Moderator manages cases
@@ -367,15 +379,32 @@ registration does not make public label distribution require sign-in.
 
 ## Remote administration control modes
 
-The standalone host binds `LabelerAdministration:RemoteMode` (environment variable
-`LabelerAdministration__RemoteMode`) to select one of three host policies. The custom SDK host
+The standalone host binds `LabelerAdministration:RemoteMode` and `LabelerAdministration:IssuanceMode`
+(environment variables `LabelerAdministration__RemoteMode` and `LabelerAdministration__IssuanceMode`)
+to select one of three policies for each group of remote routes. The custom SDK host
 example above explicitly chooses its own `Labeler:Administration` section instead.
 
-| Value | Remote CLI access |
+* `RemoteMode` gates remote administration: native administration (`dev.idunno.labeler.admin.*`,
+  used by the remote CLI) and the authenticated Ozone methods.
+* `IssuanceMode` gates bot issuance: labeler-agent issuance (`dev.idunno.labeler.issuance.*`,
+  used by [bots](agent.md)). When `IssuanceMode` isn't set, issuance follows the effective `RemoteMode`,
+  so existing deployments keep their behavior.
+
+You can therefore let bots issue labels without exposing remote administration, for example
+`IssuanceMode=Enabled` with `RemoteMode=Disabled`.
+
+| Value | Result for the routes the setting gates |
 |---|---|
-| `Disabled` | Always unavailable; this is the default. |
+| `Disabled` | Always unavailable; this is the `RemoteMode` default. Requests receive an empty `404` before authentication. |
 | `Enabled` | Available after the existing HTTPS, method-bound service-token and live-team checks. |
-| `WebUiControlled` | Available only while the current labeler owner has enabled the durable switch in Xenon. |
+| `WebUiControlled` | Available only while the current labeler owner has enabled the durable switch in Xenon. While it's off, authenticated requests receive `404` with `RemoteAdministrationDisabled`. |
+
+Both settings share one owner switch. If both use `WebUiControlled`, the switch controls both.
+
+Public label distribution stays available in every mode, so working public queries don't show
+that bot issuance is enabled. A bare `404` from an administration or issuance route can come
+from these gates rather than a missing route. Bot operators should follow the
+[issuance prerequisites](agent.md#prerequisites-for-label-issuance).
 
 When `RemoteMode` is configured, it takes precedence over the legacy
 `LabelerAdministration:RemoteEnabled` Boolean in the standalone host. If `RemoteMode` is absent, `RemoteEnabled`
@@ -385,8 +414,32 @@ whose old setting was absent or false. Monitored mode changes take effect on sub
 Invalid enum text fails configuration binding; an undefined numeric enum value is rejected by
 the request gate. Neither falls back to enabling access through the legacy Boolean.
 
+### Plain HTTP bot issuance on a private network
+
+Administration and issuance routes normally require HTTPS. A bot on the same private network as the
+host, such as a DigitalOcean VPC, can instead call the issuance routes over plain HTTP when the host
+lists that network in `LabelerAdministration:PlainHttpIssuanceNetworks`. Each entry must be an
+IPv4 or IPv6 network in CIDR notation, for example `10.110.0.0/20`; the host doesn't start otherwise.
+The equivalent environment variables are `LabelerAdministration__PlainHttpIssuanceNetworks__0`,
+`__1` and so on.
+
+The exception applies only when all of these are true:
+
+* the route is one of the `dev.idunno.labeler.issuance.*` routes; administration and Ozone routes
+  always require HTTPS,
+* the connection's address is inside a listed network, and
+* the request carries no forwarding headers (`Forwarded`, `X-Forwarded-*` or `X-Original-*`), so
+  it reached the host directly rather than through a proxy.
+
+Service tokens, team roles and policy are still checked. Plain HTTP exposes the short-lived,
+method-bound service token and the request to anyone who can observe the private network, so list
+only networks you trust, and keep the plain-HTTP listener unreachable from the internet. Bots
+connect with
+[`WithPrivateNetworkLabelerService`](agent.md#call-the-labeler-over-a-private-network).
+
 In `WebUiControlled` mode, the switch starts disabled and is changed from **Team and membership**
-in Xenon. The initial owner is the DID that completed the one-time OS-authorized local bootstrap, not the
+in Xenon, under **Remote administration and bot issuance**. The page shows whether each feature is
+enabled and which features the owner switch controls. The initial owner is the DID that completed the one-time OS-authorized local bootstrap, not the
 issuer DID by assumption and not every team member with the Administrator role. The store checks
 current Administrator authority and the owner DID inside the same transaction that changes the
 persisted setting and appends its audit receipt. Legacy installations recover the bootstrap DID
@@ -400,7 +453,7 @@ Only the current owner can transfer ownership to another active Administrator. I
 **Team and membership > Labeler ownership**, select the new owner's handle, give a reason and
 confirm the transfer. The CLI exposes the same operation as
 `team update <administrator-DID> --action TransferOwnership` with the usual transport, operation
-ID and reason options. Ownership protection and control of the remote CLI switch move together
+ID and reason options. Ownership protection and control of the remote administration and issuance switch move together
 in one audited transaction. The switch's enabled state, both members' roles and existing local
 bindings are unchanged. The former owner remains an ordinary Administrator and can then be
 removed, suspended or demoted. Only the new owner can transfer ownership back.
@@ -475,7 +528,8 @@ proxy emits asymmetric values, see the [deployment guidance](deployment.md#nativ
 for the opt-out setting and its security implications.
 
 Set `LabelerAdministration:RemoteMode` to `Disabled` in the standalone host to keep remote routes unavailable while
-leaving a configured local pipe/socket available. The effective default is disabled.
+leaving a configured local pipe/socket available. The effective default is disabled. Unless
+`LabelerAdministration:IssuanceMode` is set, bot issuance is disabled too.
 
 ## Deliberate, browserless setup and local use
 
@@ -536,7 +590,7 @@ particular administrator's PDS or OS credential.
 ## Remote use from an administrator's desktop
 
 Use a **production native public OAuth client**, with its metadata document hosted at a configured
-HTTPS URL on the labeller. The browser and existing local callback listener run on the desktop,
+HTTPS URL on the labeler. The browser and existing local callback listener run on the desktop,
 not on the headless server. No client secret is distributed with the application.
 
 The metadata middleware in `idunno.Bluesky.AspNet.Authentication` can publish an independently
@@ -586,7 +640,7 @@ Metadata can supply a name/logo, but an authorization server need not display un
 After OAuth establishes the expected account DID and authoritative PDS/authorization-server
 relationship, call `GetServiceAuth` using the new `AtProtoServiceReference` overload. Administrative
 methods request the **exact** audience `did:web:labeler.example#labeler_admin` and exact `lxm`.
-The labeler-agent issuance procedures use `did:web:labeler.example#labeler_issuance` on the separate
+The labeler-agent issuance methods use `did:web:labeler.example#labeler_issuance` on the separate
 `dev.idunno.labeler.issuance` namespace. The host derives this audience from the configured administration
 audience's DID; it is not accepted on `dev.idunno.labeler.admin` routes, and `labeler_admin` is not
 accepted on issuance routes. `GetServiceAuth` requests
@@ -626,7 +680,7 @@ strings are rejected; actor identity is never accepted from the body.
 
 `enroll` takes `target` (DID or verified handle), `role`, `operationId` and `reason`.
 `changeTeam` takes a DID `target`, numeric `action`, `operationId`, `reason`, and any action-specific
-`role` or `credential`. Roles are Viewer=0, Moderator=1, Administrator=2. Team actions are Enroll=0
+`role` or `credential`. Roles are Issuer=-1, Viewer=0, Moderator=1, Administrator=2. Team actions are Enroll=0
 (use `enroll`), SetRole=1, Suspend=2, Reinstate=3, Remove=4, BindLocal=5, RevokeLocal=6.
 Binding credentials are `uid:<decimal>` or `sid:<SID>`. Service tokens are short-lived and
 single-use; the provider records consumed issuer/`jti` pairs until expiry and rejects replay.
@@ -637,8 +691,9 @@ Suspend or remove a member to revoke their team access. Do not put raw credentia
 target verification, lifecycle and semantic retries. `getOperation` requires `operationId`;
 these methods remain in the `dev.idunno.labeler.admin` namespace for administrator clients. The
 labeler-agent client uses the separate `dev.idunno.labeler.issuance.issueLabel`,
-`dev.idunno.labeler.issuance.negateLabel`, `dev.idunno.labeler.issuance.getOperationReceipt`, and
-`dev.idunno.labeler.issuance.getAvailableLabels` procedures, authenticated with the
+`dev.idunno.labeler.issuance.negateLabel` procedures and the
+`dev.idunno.labeler.issuance.getOperationReceipt`, `dev.idunno.labeler.issuance.getAvailableLabels` and
+`dev.idunno.labeler.issuance.getIssuanceStatus` queries, authenticated with the
 `labeler_issuance` audience. Both namespaces enter the same team authorization, issuance policy,
 replay protection and storage boundary.
 `getAudit` accepts `afterSequence` and `limit` (1-16), bounding the maximum serialized audit
@@ -666,8 +721,12 @@ the event's `sequence`, an exclusive `afterOrdinal` (default 0) and `limit` (1-2
 16 like other paged methods), and returns `auditTargets` with each `ordinal`, `target`, `repository`, `cid`, `value`,
 `labelSequence`, `changed`, `requested`, the event's `succeeded` and its `eventAction`. A target recorded by a
 denied request has `succeeded: false`, whether or not its target was resolved. A permission check's
-targets (`eventAction` such as `Moderate`) identify what the check guarded, so their `changed` value is not a label
-outcome. A missing event returns `OperationNotFound`.
+targets (`eventAction` such as `IssueCheck`) identify what the check guarded, so their `changed` value is not a label
+outcome. A permission check's action is the permission it checked followed by `Check`: `InspectCheck`, `ModerateCheck`,
+`IssueCheck`, `ManageTeamCheck`, `MaintainCheck` or `ManagePolicyCheck`, so it can't be confused with a decision such
+as `Issue`. Earlier versions recorded checks under the bare permission name, such as `Moderate`. Those events are
+stored unchanged but are always returned with their `Check` names. Issuing and withdrawing labels is guarded by
+`IssueCheck`; checks recorded before the issue permission existed guarded them as `ModerateCheck`. A missing event returns `OperationNotFound`.
 Permission checks and label issue and negate events also include `invocation`, a random identifier
 for the label operation that recorded them. Each call that issues or withdraws labels, or decides a case
 or Ozone event, gets a new identifier, even when an application reuses one authenticated caller or
@@ -703,6 +762,13 @@ identity where applicable. Required denial audit failures fail closed.
 `ILabelAdministrationStore.AuditMaintenanceAsync` distinguishes intent, completed and failed
 coordinator outcomes. These audit events are distinct from the durable maintenance lease and
 cross-host rotation coordinator described below.
+
+`setStreamStart` (POST) takes `firstSequence`, `operationId`, `reason`, and `confirmation`, which must
+repeat `firstSequence` exactly. It calls `ILabelAdministrationStore.SetStreamStartAsync`, requires an
+Administrator, and returns the new publication state. The store refuses it with `InvalidStreamStart` once
+any label has been issued, outside the Active phase, or if the start doesn't move forward; the dispatcher
+also refuses it during signing-key maintenance. See
+[if you lose or reset the label database](troubleshooting.md#if-you-lose-or-reset-the-label-database).
 
 The `retire` CLI commands use the shared authorization path and durable retirement service.
 Follow the [retirement runbook](retirement.md) for action-specific preflight/challenge examples,
@@ -744,7 +810,10 @@ HTTPS administration endpoint. New OAuth sessions are temporary unless `--rememb
 explicitly supplied; existing saved sessions are reused automatically. The CLI never accepts a
 private label-signing key.
 
-Download the executable matching the operating system and architecture from the GitHub release
+With the .NET 10 SDK or later, the simplest option on any operating system, including macOS, is to run
+the CLI's tool package with `dnx idunno.Bluesky.Labeler.Cli -- <command>`; see
+[installing the CLI](cli.md#install-and-run). Otherwise, download the executable matching the operating
+system and architecture from the GitHub release
 or the labeler's **CLI Downloads** page. Windows executables have the Xenon icon and are
 Authenticode signed. Downloads are standalone binaries, not archives; there is nothing to extract.
 Verify the build provenance before running it:

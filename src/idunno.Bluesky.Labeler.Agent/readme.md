@@ -15,6 +15,7 @@ authorization, policy enforcement, signing and durable storage.
 * Public applied-label queries without forwarding account credentials
 * Typed labeler errors through AT Protocol HTTP results
 * Support for owned or borrowed account agents
+* Optional plain HTTP calls to a labeler's private IP address on a trusted private network
 
 ## Version History
 

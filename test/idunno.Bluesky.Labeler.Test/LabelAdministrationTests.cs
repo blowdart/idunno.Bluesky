@@ -14,6 +14,7 @@ using idunno.Bluesky.Labeler.Issuance;
 using idunno.Bluesky.Labeler.Maintenance;
 using idunno.Bluesky.Labeler.Storage;
 
+using Microsoft.Extensions.Diagnostics.Metrics.Testing;
 using Microsoft.Extensions.Time.Testing;
 
 namespace idunno.Bluesky.Labeler.Test;
@@ -652,6 +653,39 @@ public abstract class LabelAdministrationTests : LabelAdministrationTestBase
         Assert.Equal(LabelTeamRole.Administrator, member.Role);
     }
 
+    [Fact]
+    public async Task BootstrapWithDifferentIssuingAccountAddsIssuerAtomically()
+    {
+        string engine = Engine;
+        await using StoreFixture fixture = await StoreFixture.CreateAsync(engine);
+        ILabelAdministrationStore store = (ILabelAdministrationStore)fixture.Store;
+
+        LabelServiceResult<LabelAdministrationReceipt> first = await store.BootstrapWithIssuingAccountAsync(
+            administrator: s_administrator,
+            issuingAccount: s_member,
+            localIdentity: "uid:0",
+            operationId: "bootstrap-with-issuer",
+            cancellationToken: TestContext.Current.CancellationToken);
+        Assert.True(first.Succeeded, first.Error?.Message);
+        Assert.Equal(first.Result, (await store.BootstrapWithIssuingAccountAsync(
+            administrator: s_administrator,
+            issuingAccount: s_member,
+            localIdentity: "uid:0",
+            operationId: "bootstrap-with-issuer",
+            cancellationToken: TestContext.Current.CancellationToken)).Result);
+
+        LabelAdministrationCaller caller = (await store.AuthenticateLocalAsync(
+            "uid:0",
+            TestContext.Current.CancellationToken)).Result!;
+        IReadOnlyList<LabelTeamMember> members = (await store.GetTeamAsync(
+            caller,
+            TestContext.Current.CancellationToken)).Result!;
+
+        Assert.Equal(2, members.Count);
+        Assert.Contains(members, member => member.Did == s_administrator && member.Role == LabelTeamRole.Administrator);
+        Assert.Contains(members, member => member.Did == s_member && member.Role == LabelTeamRole.Issuer);
+    }
+
 
     [Fact]
     public async Task BrowserCallerEvidenceUsesDatabaseTimeAndExpiresAfterTenMinutes()
@@ -1024,6 +1058,118 @@ public abstract class LabelAdministrationTests : LabelAdministrationTestBase
 
 
     [Fact]
+    public async Task IssuerChangesOnlyIssuerDecisionsAndInspectsOnlyItsOwnReceipts()
+    {
+        CancellationToken token = TestContext.Current.CancellationToken;
+        FakeTimeProvider clock = new(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
+        await using StoreFixture fixture = await StoreFixture.CreateAsync(Engine, databaseClock: clock);
+        ILabelAdministrationStore store = (ILabelAdministrationStore)fixture.Store;
+        LabelAdministrationCaller administrator = await BootstrapAsync(store);
+        await EnrollAndBindAsync(store, administrator, LabelTeamRole.Issuer);
+        LabelAdministrationCaller issuer = (await store.AuthenticateLocalAsync("uid:1", token)).Result!;
+
+        Assert.True((await store.AuthorizeAsync(issuer, LabelAdministrationPermission.Issue, "Issue.", token)).Succeeded);
+        Assert.False((await store.AuthorizeAsync(issuer, LabelAdministrationPermission.Inspect, "Inspect.", token)).Succeeded);
+        Assert.False((await store.AuthorizeAsync(issuer, LabelAdministrationPermission.Moderate, "Moderate.", token)).Succeeded);
+        Assert.False((await store.GetTeamAsync(issuer, token)).Succeeded);
+        Assert.Equal(LabelTeamRole.Issuer, (await ((ILabelTableStore)store).ReadCallerRoleAsync(issuer, token)).Result!.Role);
+
+        using LabelSigningKey key = LabelSigningKey.Generate(LabelSigningCurve.P256);
+        using HttpClient http = new(new TargetResolutionHandler());
+        TestLabelIssuancePolicyProvider policy = new(new("policy", ["spam", "abuse"], true, true));
+        LabelIssuanceService Service(LabelAdministrationCaller caller) => new(
+            issuer: StoreFixture.s_issuer,
+            signingKey: key,
+            store: fixture.Store,
+            authorizer: new LabelTeamAuthorizer(store, caller),
+            policyProvider: policy,
+            httpClient: http,
+            timeProvider: clock);
+        LabelTarget subject = LabelTarget.Account(new Did(TargetResolutionHandler.SubjectDid));
+        async Task<LabelServiceResult<LabelOperationReceipt>> RunAsync(
+            LabelAdministrationCaller caller,
+            string operationId,
+            string value,
+            bool negate = false,
+            DateTimeOffset? expiresAt = null)
+        {
+            LabelOperationContext context = new(caller.Actor, "Issuer boundary.");
+            return await Service(caller).ExecuteAsync(
+                negate
+                    ? LabelOperationRequest.Negate(operationId: operationId, target: subject, value: value, context: context)
+                    : LabelOperationRequest.Issue(operationId: operationId, target: subject, value: value, context: context, expiresAt: expiresAt),
+                token);
+        }
+
+        LabelServiceResult<LabelOperationReceipt> issued = await RunAsync(issuer, "issuer-issue", "spam");
+        Assert.True(issued.Succeeded, issued.Error?.Message);
+        LabelServiceResult<LabelOperationReceipt> negated = await RunAsync(issuer, "issuer-negate", "spam", negate: true);
+        Assert.True(negated.Succeeded, negated.Error?.Message);
+        Assert.True(negated.Result!.Changed);
+        Assert.True((await RunAsync(issuer, "issuer-reissue", "spam")).Succeeded);
+
+        Assert.True((await RunAsync(administrator, "moderator-negate", "spam", negate: true)).Succeeded);
+        LabelServiceResult<LabelOperationReceipt> reissue = await RunAsync(issuer, "issuer-over-negation", "spam");
+        Assert.False(reissue.Succeeded);
+        Assert.Equal(LabelServiceErrorCode.ModeratorDecision, reissue.Error!.Code);
+
+        Assert.True((await RunAsync(administrator, "moderator-issue", "abuse", expiresAt: clock.GetUtcNow().AddHours(1))).Succeeded);
+        LabelServiceResult<LabelOperationReceipt> denied = await RunAsync(issuer, "issuer-negate-moderator", "abuse", negate: true);
+        Assert.False(denied.Succeeded);
+        Assert.Equal(LabelServiceErrorCode.ModeratorDecision, denied.Error!.Code);
+        Assert.False((await fixture.Store.GetOperationAsync("issuer-negate-moderator", token)).Succeeded);
+        Assert.Contains(
+            (await store.GetAdministrationAuditAsync(administrator, cancellationToken: token)).Result!,
+            entry => entry is { OperationId: "issuer-negate-moderator", Action: "issuer-decision-denied", Succeeded: false });
+
+        AtUri post = new($"at://{TargetResolutionHandler.SubjectDid}/app.bsky.feed.post/3n5e7ruosmk2j");
+        Assert.True((await Service(administrator).ExecuteAsync(
+            LabelOperationRequest.Issue(
+                operationId: "moderator-record",
+                target: LabelTarget.Record(post, new Cid(TargetResolutionHandler.RecordCid)),
+                value: "abuse",
+                context: new(administrator.Actor, "Moderator record decision.")),
+            token)).Succeeded);
+        LabelServiceResult<LabelOperationReceipt> deniedRecord = await Service(issuer).ExecuteAsync(
+            LabelOperationRequest.Negate(
+                operationId: "issuer-negate-record",
+                target: LabelTarget.Record(post),
+                value: "abuse",
+                context: new(issuer.Actor, "Issuer boundary.")),
+            token);
+        Assert.False(deniedRecord.Succeeded);
+        Assert.Equal(LabelServiceErrorCode.ModeratorDecision, deniedRecord.Error!.Code);
+
+        LabelTablePage targetAudit = (await ((ILabelTableStore)store).ReadTableAsync(
+            administrator,
+            new(LabelTableKind.Audit, Sort: LabelTableSort.Number, AuditTarget: TargetResolutionHandler.SubjectDid, AuditIncludeRecords: true),
+            token)).Result!;
+        LabelAdministrationReceipt accountDenial = Assert.Single(
+            targetAudit.Audit!, entry => entry is { OperationId: "issuer-negate-moderator", Action: "issuer-decision-denied" });
+        Assert.Equal(TargetResolutionHandler.SubjectDid, accountDenial.Target);
+        Assert.Equal("abuse", accountDenial.LabelValue);
+        LabelAdministrationReceipt recordDenial = Assert.Single(
+            targetAudit.Audit!, entry => entry is { OperationId: "issuer-negate-record", Action: "issuer-decision-denied" });
+        Assert.Equal(post.ToString(), recordDenial.Target);
+        Assert.Equal("abuse", recordDenial.LabelValue);
+
+        clock.Advance(TimeSpan.FromHours(2));
+        Assert.True((await RunAsync(issuer, "issuer-after-expiry", "abuse")).Succeeded);
+
+        LabelOperationContext recovery = new(issuer.Actor, "Recover a receipt.");
+        LabelServiceResult<LabelOperationReceipt> own = await Service(issuer).GetOperationAsync("issuer-issue", recovery, token);
+        Assert.True(own.Succeeded, own.Error?.Message);
+        Assert.Equal("issuer-issue", own.Result!.Request.OperationId);
+        LabelServiceResult<LabelOperationReceipt> other = await Service(issuer).GetOperationAsync("moderator-negate", recovery, token);
+        Assert.False(other.Succeeded);
+        Assert.Equal(LabelServiceErrorCode.OperationNotFound, other.Error!.Code);
+        Assert.False((await Service(issuer).GetPublicationStateAsync(recovery, token)).Succeeded);
+        Assert.True((await Service(administrator).GetOperationAsync(
+            "issuer-issue", new(administrator.Actor, "Inspect a receipt."), token)).Succeeded);
+    }
+
+
+    [Fact]
     public async Task SuccessfulAndNoOpDecisionsCarryOsAndOperationAuditAndRecoveryRequiresLiveAuthority()
     {
         string engine = Engine;
@@ -1148,7 +1294,7 @@ public abstract class LabelAdministrationTests : LabelAdministrationTestBase
         Assert.Contains(decision.Invocation, attempts);
         foreach (string attempt in attempts)
         {
-            LabelAdministrationReceipt[] checks = [.. audit.Where(entry => entry.Action == "Moderate" && entry.Invocation == attempt)];
+            LabelAdministrationReceipt[] checks = [.. audit.Where(entry => entry.Action == "IssueCheck" && entry.Invocation == attempt)];
             Assert.Contains(checks, check => check.Target is null);
             Assert.Contains(checks, check => check.Target == account.Value);
         }
@@ -1224,14 +1370,14 @@ public abstract class LabelAdministrationTests : LabelAdministrationTestBase
         Assert.Equal(("Negate", otherPost.ToString(), (bool?)false, (long?)null),
             (nothing.Action, nothing.Target, nothing.Changed, nothing.LabelSequence));
         LabelAdministrationReceipt denied = Assert.Single(audit, entry => !entry.Succeeded && entry.Target == account.Value);
-        Assert.Equal(("Moderate", account.Value, true, "spam", (bool?)null),
+        Assert.Equal(("IssueCheck", account.Value, true, "spam", (bool?)null),
             (denied.Action, denied.Target, denied.TargetRequested, denied.LabelValue, denied.Changed));
         LabelAdministrationReceipt deniedByHandle = Assert.Single(audit, entry => !entry.Succeeded && entry.Target == deniedHandle);
         Assert.True(deniedByHandle.TargetRequested);
         long[] Checks(string operation)
         {
             LabelAdministrationReceipt[] checks = [.. audit.Where(
-                entry => entry.Succeeded && entry.Action == "Moderate" && entry.OperationId == operation && entry.Target is not null)];
+                entry => entry.Succeeded && entry.Action == "IssueCheck" && entry.OperationId == operation && entry.Target is not null)];
             Assert.NotEmpty(checks);
             Assert.All(checks, check => Assert.Equal(("spam", false, (bool?)null, (long?)null),
                 (check.LabelValue, check.TargetRequested, check.Changed, check.LabelSequence)));
@@ -1240,7 +1386,7 @@ public abstract class LabelAdministrationTests : LabelAdministrationTestBase
 
         LabelAdministrationReceipt admission = Assert.Single(
             audit,
-            entry => entry.Succeeded && entry.Action == "Moderate" && entry.OperationId == "account" && entry.Target is null);
+            entry => entry.Succeeded && entry.Action == "IssueCheck" && entry.OperationId == "account" && entry.Target is null);
         long accountCheck = Assert.Single(Checks("account"));
         Assert.Equal(account.Value, audit.Single(entry => entry.Sequence == accountCheck).Target);
         Assert.Equal(2, Checks("withdraw-nothing").Length);
@@ -1281,7 +1427,7 @@ public abstract class LabelAdministrationTests : LabelAdministrationTestBase
         LabelAuditTarget target = Assert.Single((await targets.ReadAuditTargetsAsync(administrator, matched.Sequence, 0, 10, token)).Result!);
         Assert.Equal(new LabelAuditTarget(account.Value, account.Value, null, "spam", accountSequence, false) { Ordinal = 1, EventAction = "Issue" }, target);
         LabelAuditTarget checkTarget = Assert.Single((await targets.ReadAuditTargetsAsync(administrator, accountCheck, 0, 10, token)).Result!);
-        Assert.Equal(("Moderate", true), (checkTarget.EventAction, checkTarget.EventSucceeded));
+        Assert.Equal(("IssueCheck", true), (checkTarget.EventAction, checkTarget.EventSucceeded));
         Assert.Equal(post.Authority.ToString(),
             Assert.Single((await targets.ReadAuditTargetsAsync(administrator, pinned.Sequence, 0, 10, token)).Result!).Repository);
         Assert.Empty((await targets.ReadAuditTargetsAsync(administrator, matched.Sequence, 1, 10, token)).Result!);
@@ -1317,6 +1463,120 @@ public abstract class LabelAdministrationTests : LabelAdministrationTestBase
         }
 
         Assert.Equal(0, (await fixture.Store.GetStateAsync(TestContext.Current.CancellationToken)).IssuedThrough);
+    }
+
+
+    [Fact]
+    public async Task StreamStartMovesOnlyForwardOnAnUnusedStreamAndAudits()
+    {
+        string engine = Engine;
+        CancellationToken token = TestContext.Current.CancellationToken;
+        await using StoreFixture fixture = await StoreFixture.CreateAsync(engine);
+        using MetricCollector<long> issued = new(fixture.MeterFactory, LabelPersistenceMetrics.MeterName, "idunno.bluesky.labeler.sequence.issued");
+        using MetricCollector<long> published = new(fixture.MeterFactory, LabelPersistenceMetrics.MeterName, "idunno.bluesky.labeler.sequence.published");
+        ILabelAdministrationStore store = (ILabelAdministrationStore)fixture.Store;
+        LabelAdministrationCaller owner = await BootstrapAsync(store);
+        await EnrollAndBindAsync(store, owner, LabelTeamRole.Moderator);
+        LabelAdministrationCaller moderator = (await store.AuthenticateLocalAsync("uid:1", token)).Result!;
+
+        LabelServiceResult<LabelAdministrationReceipt> denied = await store.SetStreamStartAsync(
+            caller: moderator,
+            operationId: "moderator-start",
+            firstSequence: 1000,
+            reason: "A moderator must not move the stream.",
+            cancellationToken: token);
+        Assert.Equal(LabelServiceErrorCode.Unauthorized, denied.Error?.Code);
+
+        LabelServiceResult<LabelAdministrationReceipt> started = await store.SetStreamStartAsync(
+            caller: owner,
+            operationId: "start-1000",
+            firstSequence: 1000,
+            reason: "Replacing a lost database.",
+            cancellationToken: token);
+        Assert.True(started.Succeeded, started.Error?.Message);
+        Assert.Equal(started.Result, (await store.SetStreamStartAsync(
+            caller: owner,
+            operationId: "start-1000",
+            firstSequence: 1000,
+            reason: "Replacing a lost database.",
+            cancellationToken: token)).Result);
+        LabelStoreState state = await fixture.Store.GetStateAsync(token);
+        Assert.Equal((999, 999, 999), (state.IssuedThrough, state.PublishedThrough, state.ReplayFloor));
+
+        foreach (long rejected in new long[] { 500, 1000 })
+        {
+            LabelServiceResult<LabelAdministrationReceipt> backwards = await store.SetStreamStartAsync(
+                caller: owner,
+                operationId: "backwards-" + rejected,
+                firstSequence: rejected,
+                reason: "The start can only move forward.",
+                cancellationToken: token);
+            Assert.Equal(LabelServiceErrorCode.InvalidStreamStart, backwards.Error?.Code);
+        }
+
+        Assert.True((await store.SetStreamStartAsync(
+            caller: owner,
+            operationId: "start-2000",
+            firstSequence: 2000,
+            reason: "Correcting the start before the first label.",
+            cancellationToken: token)).Succeeded);
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => store.SetStreamStartAsync(
+            caller: owner,
+            operationId: "start-too-high",
+            firstSequence: ILabelAdministrationStore.MaximumStreamStart + 1,
+            reason: "Beyond the supported start.",
+            cancellationToken: token));
+
+        using LabelSigningKey key = LabelSigningKey.Generate(LabelSigningCurve.P256);
+        SignedLabelSnapshot signed = new(key.CreateLabel(
+            source: StoreFixture.s_issuer, uri: "did:plc:subject", value: "spam",
+            creationTimestamp: new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.Zero)));
+        LabelAppendReceipt appended = await fixture.Store.AppendAsync("first-label", [signed], cancellationToken: token);
+        Assert.Equal(2000, appended.FirstSequence);
+        await fixture.Store.PublishAsync(cancellationToken: token);
+        Assert.Equal(LabelServiceErrorCode.InvalidStreamStart, (await store.SetStreamStartAsync(
+            caller: owner,
+            operationId: "start-after-label",
+            firstSequence: 5000,
+            reason: "Too late once a label exists.",
+            cancellationToken: token)).Error?.Code);
+
+        _ = await fixture.Store.GetStateAsync(token);
+        issued.RecordObservableInstruments();
+        published.RecordObservableInstruments();
+        Assert.Equal(2000, issued.LastMeasurement?.Value);
+        Assert.Equal(2000, published.LastMeasurement?.Value);
+
+        IReadOnlyList<LabelAdministrationReceipt> audit = (await store.GetAdministrationAuditAsync(owner, cancellationToken: token)).Result!;
+        Assert.Contains(audit, receipt => receipt is { Action: "stream-start", OperationId: "start-2000", Succeeded: true });
+        Assert.Contains(audit, receipt => receipt is { Action: "stream-start", OperationId: "moderator-start", Succeeded: false });
+    }
+
+    [Fact]
+    public async Task StreamStartIsRefusedDuringSigningKeyMaintenance()
+    {
+        string engine = Engine;
+        CancellationToken token = TestContext.Current.CancellationToken;
+        await using StoreFixture fixture = await StoreFixture.CreateAsync(engine);
+        ILabelAdministrationStore store = (ILabelAdministrationStore)fixture.Store;
+        LabelAdministrationCaller owner = await BootstrapAsync(store);
+        ILabelMaintenanceStore maintenance = (ILabelMaintenanceStore)fixture.Store;
+        await maintenance.RegisterHostAsync(Guid.NewGuid(), token);
+        await maintenance.BeginRotationAsync(
+            operationId: "rotation",
+            previousKeyId: "active",
+            replacementKeyId: "replacement",
+            replacementPublicKey: "zreplacement",
+            cancellationToken: token);
+
+        LabelServiceResult<LabelAdministrationReceipt> refused = await store.SetStreamStartAsync(
+            caller: owner,
+            operationId: "start-during-maintenance",
+            firstSequence: 1000,
+            reason: "Replacing a lost database.",
+            cancellationToken: token);
+        Assert.Equal(LabelServiceErrorCode.InvalidStreamStart, refused.Error?.Code);
+        Assert.Equal(0, (await fixture.Store.GetStateAsync(token)).IssuedThrough);
     }
 
 
@@ -1381,7 +1641,71 @@ public abstract class LabelAdministrationTests : LabelAdministrationTestBase
         await connection.OpenAsync(token);
         await using DbCommand command = connection.CreateCommand();
         command.CommandText = "SELECT version FROM label_schema";
-        Assert.Equal(20L, Convert.ToInt64(await command.ExecuteScalarAsync(token)));
+        Assert.Equal(21L, Convert.ToInt64(await command.ExecuteScalarAsync(token)));
+    }
+
+
+    [Fact]
+    public async Task VersionTwentyUpgradeAddsIssuerEntries()
+    {
+        string engine = Engine;
+        CancellationToken token = TestContext.Current.CancellationToken;
+        await using StoreFixture fixture = await StoreFixture.CreateAsync(engine);
+        await fixture.ExecuteAsync("""
+            DROP TABLE label_issuer_entries;
+            UPDATE label_schema SET version=20;
+            """);
+        ILabelStore reopened = fixture.NewStore();
+        await reopened.InitializeAsync(StoreFixture.s_issuer, token);
+        await using DbConnection connection = fixture.Connection();
+        await connection.OpenAsync(token);
+        await using DbCommand command = connection.CreateCommand();
+        command.CommandText = "SELECT COUNT(*) FROM label_issuer_entries";
+        Assert.Equal(0L, Convert.ToInt64(await command.ExecuteScalarAsync(token)));
+        command.CommandText = "SELECT version FROM label_schema";
+        Assert.Equal(21L, Convert.ToInt64(await command.ExecuteScalarAsync(token)));
+    }
+
+
+    [Theory]
+    [InlineData(LabelAdministrationPermission.Inspect, "Inspect")]
+    [InlineData(LabelAdministrationPermission.Moderate, "Moderate")]
+    [InlineData(LabelAdministrationPermission.ManageTeam, "ManageTeam")]
+    public async Task LegacyPermissionCheckNamesAreReadAsCheckNamesWithoutRewritingTheEvent(
+        LabelAdministrationPermission permission,
+        string legacyAction)
+    {
+        CancellationToken token = TestContext.Current.CancellationToken;
+        await using StoreFixture fixture = await StoreFixture.CreateAsync(Engine);
+        ILabelAdministrationStore store = (ILabelAdministrationStore)fixture.Store;
+        LabelAdministrationCaller administrator = await BootstrapAsync(store);
+        Assert.True((await store.AuthorizeAsync(administrator, permission, "Legacy check.", token)).Succeeded);
+        string current = legacyAction + "Check";
+        long sequence = Assert.Single(
+            (await store.GetAdministrationAuditAsync(administrator, cancellationToken: token)).Result!,
+            entry => entry.Action == current).Sequence;
+        await using DbConnection connection = fixture.Connection();
+        await connection.OpenAsync(token);
+        await using (DbCommand update = connection.CreateCommand())
+        {
+            await using DbCommand read = connection.CreateCommand();
+            read.CommandText = $"SELECT payload FROM label_admin_audit WHERE seq={sequence}";
+            string json = Encoding.UTF8.GetString((byte[])(await read.ExecuteScalarAsync(token))!);
+            update.CommandText = $"UPDATE label_admin_audit SET payload=@payload WHERE seq={sequence}";
+            DbParameter parameter = update.CreateParameter();
+            parameter.ParameterName = "@payload";
+            parameter.Value = Encoding.UTF8.GetBytes(json.Replace($"\"{current}\"", $"\"{legacyAction}\"", StringComparison.Ordinal));
+            update.Parameters.Add(parameter);
+            await update.ExecuteNonQueryAsync(token);
+        }
+
+        LabelAdministrationReceipt legacy = Assert.Single(
+            (await store.GetAdministrationAuditAsync(administrator, cancellationToken: token)).Result!,
+            entry => entry.Sequence == sequence);
+        Assert.Equal(current, legacy.Action);
+        await using DbCommand stored = connection.CreateCommand();
+        stored.CommandText = $"SELECT payload FROM label_admin_audit WHERE seq={sequence}";
+        Assert.Contains($"\"{legacyAction}\"", Encoding.UTF8.GetString((byte[])(await stored.ExecuteScalarAsync(token))!), StringComparison.Ordinal);
     }
 
 

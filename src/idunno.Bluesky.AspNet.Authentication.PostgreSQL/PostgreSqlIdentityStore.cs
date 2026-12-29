@@ -34,7 +34,7 @@ public class PostgreSqlIdentityStore : IIdentityStore
     private static readonly TimeSpan s_defaultRefreshLockLength = TimeSpan.FromSeconds(90);
     private static readonly TimeSpan s_defaultExpiredEntrySweepInterval = TimeSpan.FromMinutes(5);
 
-    private readonly string _connectionString;
+    private readonly Func<NpgsqlConnection> _createConnection;
     private readonly TimeSpan _entryTimeToLive;
     private readonly TimeSpan _refreshLockLength;
     private readonly ExpiredEntrySweepThrottle _sweepThrottle;
@@ -65,6 +65,8 @@ public class PostgreSqlIdentityStore : IIdentityStore
     ///   reclaims the storage it occupies and changes no behaviour. Disable it when an operator reclaims the rows themselves.
     /// </para>
     /// </remarks>
+    [SuppressMessage("ApiDesign", "RS0026:Do not add multiple public overloads with optional parameters", Justification = "Overload with different first parameter type, so calls cannot become ambiguous.")]
+    [SuppressMessage("ApiDesign", "RS0027:API with optional parameter(s) should have the most parameters amongst its public overloads", Justification = "Overload with different first parameter type, so calls cannot become ambiguous.")]
     public PostgreSqlIdentityStore(
         string connectionString,
         TimeSpan? entryTimeToLive = null,
@@ -72,10 +74,78 @@ public class PostgreSqlIdentityStore : IIdentityStore
         IMeterFactory? meterFactory = null,
         ILoggerFactory? loggerFactory = null,
         TimeSpan? expiredEntrySweepInterval = null)
+        : this(
+            createConnection: PostgreSqlConnections.Create(connectionString),
+            entryTimeToLive: entryTimeToLive,
+            refreshLockLength: refreshLockLength,
+            meterFactory: meterFactory,
+            loggerFactory: loggerFactory,
+            expiredEntrySweepInterval: expiredEntrySweepInterval)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(connectionString);
+    }
 
-        _connectionString = new NpgsqlConnectionStringBuilder(connectionString).ConnectionString;
+    /// <summary>
+    /// Initializes a new instance of the <see cref="PostgreSqlIdentityStore"/> class that opens connections from a data source.
+    /// </summary>
+    /// <param name="dataSource">
+    /// The data source for the PostgreSQL database. The store doesn't take ownership of it; dispose it after the store is no longer used.
+    /// </param>
+    /// <param name="entryTimeToLive">The sliding time to live for stored identities.</param>
+    /// <param name="refreshLockLength">The time to live for refresh locks.</param>
+    /// <param name="meterFactory">An optional meter factory used to record identity store metrics.</param>
+    /// <param name="loggerFactory">An optional logger factory used to report refresh lock contention.</param>
+    /// <param name="expiredEntrySweepInterval">
+    /// How often expired identities and abandoned refresh locks are deleted, or <see cref="TimeSpan.Zero"/> to never
+    /// delete them. Defaults to five minutes.
+    /// </param>
+    /// <exception cref="ArgumentNullException"><paramref name="dataSource"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// <paramref name="entryTimeToLive"/> or <paramref name="refreshLockLength"/> is not positive, or
+    /// <paramref name="expiredEntrySweepInterval"/> is negative.
+    /// </exception>
+    /// <remarks>
+    /// <para>
+    ///   Use a data source to apply settings a connection string can't express, such as a trusted root certificate
+    ///   supplied in memory with <see cref="NpgsqlDataSourceBuilder.UseRootCertificate(System.Security.Cryptography.X509Certificates.X509Certificate2?)"/>.
+    /// </para>
+    /// </remarks>
+    [SuppressMessage("ApiDesign", "RS0026:Do not add multiple public overloads with optional parameters", Justification = "Overload with different first parameter type, so calls cannot become ambiguous.")]
+    [SuppressMessage("ApiDesign", "RS0027:API with optional parameter(s) should have the most parameters amongst its public overloads", Justification = "Overload with different first parameter type, so calls cannot become ambiguous.")]
+    public PostgreSqlIdentityStore(
+        NpgsqlDataSource dataSource,
+        TimeSpan? entryTimeToLive = null,
+        TimeSpan? refreshLockLength = null,
+        IMeterFactory? meterFactory = null,
+        ILoggerFactory? loggerFactory = null,
+        TimeSpan? expiredEntrySweepInterval = null)
+        : this(
+            createConnection: PostgreSqlConnections.Create(dataSource),
+            entryTimeToLive: entryTimeToLive,
+            refreshLockLength: refreshLockLength,
+            meterFactory: meterFactory,
+            loggerFactory: loggerFactory,
+            expiredEntrySweepInterval: expiredEntrySweepInterval)
+    {
+    }
+
+    /// <summary>
+    /// Initializes the store with the validated connection factory shared by the public constructors.
+    /// </summary>
+    /// <param name="createConnection">Creates a new, unopened connection.</param>
+    /// <param name="entryTimeToLive">The sliding time to live for stored identities.</param>
+    /// <param name="refreshLockLength">The time to live for refresh locks.</param>
+    /// <param name="meterFactory">An optional meter factory.</param>
+    /// <param name="loggerFactory">An optional logger factory.</param>
+    /// <param name="expiredEntrySweepInterval">How often expired identities and abandoned refresh locks are deleted.</param>
+    private PostgreSqlIdentityStore(
+        Func<NpgsqlConnection> createConnection,
+        TimeSpan? entryTimeToLive,
+        TimeSpan? refreshLockLength,
+        IMeterFactory? meterFactory,
+        ILoggerFactory? loggerFactory,
+        TimeSpan? expiredEntrySweepInterval)
+    {
+        _createConnection = createConnection;
         _entryTimeToLive = ValidateTimeToLive(entryTimeToLive ?? s_defaultEntryTimeToLive, nameof(entryTimeToLive));
         _refreshLockLength = ValidateTimeToLive(refreshLockLength ?? s_defaultRefreshLockLength, nameof(refreshLockLength));
         _sweepThrottle = new ExpiredEntrySweepThrottle(
@@ -466,7 +536,7 @@ public class PostgreSqlIdentityStore : IIdentityStore
 
     private async Task<NpgsqlConnection> OpenConnection(CancellationToken cancellationToken)
     {
-        NpgsqlConnection connection = new(_connectionString);
+        NpgsqlConnection connection = _createConnection();
 
         try
         {

@@ -14,6 +14,7 @@ namespace idunno.Bluesky.Labeler.Agent;
 [JsonSerializable(typeof(AdministrationResponse))]
 [JsonSerializable(typeof(AdministrationModeration))]
 [JsonSerializable(typeof(AdministrationLabelChoice))]
+[JsonSerializable(typeof(AdministrationIssuanceStatus))]
 internal sealed partial class LabelerAgentJsonContext : JsonSerializerContext;
 
 /// <summary>Represents one bounded administration command sent to the labeler host.</summary>
@@ -64,3 +65,14 @@ internal sealed record AdministrationLabelChoice(
     bool OtherVersion,
     bool UriWide,
     DateTimeOffset? ExpiresAt);
+
+/// <summary>Contains the current caller's team role and active issuance policy.</summary>
+/// <param name="Role">The caller's current team role.</param>
+/// <param name="AllowAccounts">Whether the active policy permits account labels.</param>
+/// <param name="AllowRecords">Whether the active policy permits record labels.</param>
+/// <param name="AllowedRecordCollections">The optional record-collection allowlist.</param>
+internal sealed record AdministrationIssuanceStatus(
+    string? Role = null,
+    bool? AllowAccounts = null,
+    bool? AllowRecords = null,
+    string[]? AllowedRecordCollections = null);

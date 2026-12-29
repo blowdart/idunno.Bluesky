@@ -78,10 +78,12 @@ internal abstract partial class RelationalLabelStore
     Task<LabelServiceResult<LabelTargetLabelsSnapshot>> ILabelTableStore.ReadTargetLabelsSnapshotAsync(
         LabelAdministrationCaller caller,
         LabelTarget target,
-        CancellationToken cancellationToken) =>
+        CancellationToken cancellationToken,
+        LabelAdministrationPermission permission) =>
         ModerationAsync(
             caller: caller,
-            permission: LabelAdministrationPermission.Inspect,
+            permission: permission is LabelAdministrationPermission.Inspect or LabelAdministrationPermission.Issue
+                ? permission : throw new ArgumentOutOfRangeException(nameof(permission)),
             operationId: string.Empty,
             reason: "Inspect manual target labels.",
             action: async (connection, transaction, _) =>

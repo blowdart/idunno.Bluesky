@@ -391,3 +391,6 @@ sleet/
 
 # NuGet packages output folder
 .assets/*.nupkg
+
+# Labeler CLI publish output from build-labeler-cli.ps1
+.assets/labeler-cli/

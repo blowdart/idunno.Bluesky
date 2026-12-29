@@ -144,13 +144,16 @@
     <File Path="docs/docs/labeler/agent.md" />
     <File Path="docs/docs/labeler/cli.md" />
     <File Path="docs/docs/labeler/deployment.md" />
+    <File Path="docs/docs/labeler/gettingStarted.md" />
     <File Path="docs/docs/labeler/hosting.md" />
     <File Path="docs/docs/labeler/issuance.md" />
     <File Path="docs/docs/labeler/moderation.md" />
     <File Path="docs/docs/labeler/overview.md" />
     <File Path="docs/docs/labeler/persistence.md" />
     <File Path="docs/docs/labeler/retirement.md" />
+    <File Path="docs/docs/labeler/troubleshooting.md" />
     <File Path="docs/docs/labeler/ui.md" />
+    <File Path="docs/docs/labeler/upgrading10.md" />
   </Folder>
   <Folder Name="/docs/docs/includes/">
     <File Path="docs/docs/includes/production-configuration.md" />
@@ -245,6 +248,7 @@
   <Folder Name="/lexicons/dev/idunno/labeler/issuance/">
     <File Path="lexicons/dev/idunno/labeler/issuance/defs.json" />
     <File Path="lexicons/dev/idunno/labeler/issuance/getAvailableLabels.json" />
+    <File Path="lexicons/dev/idunno/labeler/issuance/getIssuanceStatus.json" />
     <File Path="lexicons/dev/idunno/labeler/issuance/getOperationReceipt.json" />
     <File Path="lexicons/dev/idunno/labeler/issuance/issueLabel.json" />
     <File Path="lexicons/dev/idunno/labeler/issuance/negateLabel.json" />
@@ -403,6 +407,7 @@
     <Project Path="src/idunno.Bluesky.Labeler.Host/idunno.Bluesky.Labeler.Host.csproj" />
     <Project Path="src/idunno.Bluesky.Labeler.Host.MySQL/idunno.Bluesky.Labeler.Host.MySQL.csproj" />
     <Project Path="src/idunno.Bluesky.Labeler.Host.PostgreSQL/idunno.Bluesky.Labeler.Host.PostgreSQL.csproj" />
+    <Project Path="src/idunno.Bluesky.Labeler.Host.SQLite/idunno.Bluesky.Labeler.Host.SQLite.csproj" />
     <Project Path="src/idunno.Bluesky.Labeler/idunno.Bluesky.Labeler.csproj" />
   </Folder>
   <Folder Name="/samples/Bots/">

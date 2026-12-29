@@ -15,9 +15,9 @@ namespace idunno.Bluesky;
 public static partial class BlueskyServer
 {
     /// <summary>
-    /// Gets information about the labeller services identified by the specified <paramref name="dids"/>.
+    /// Gets information about the labeler services identified by the specified <paramref name="dids"/>.
     /// </summary>
-    /// <param name="dids">A collection of <see cref="Did"/>s for the labellers whose service views should be returned</param>
+    /// <param name="dids">A collection of <see cref="Did"/>s for the labelers whose service views should be returned</param>
     /// <param name="getDetailedViews">Flag indicating whether a detailed view for each service should be returned.</param>
     /// <param name="service">The <see cref="Uri"/> of the service to retrieve the profile from.</param>
     /// <param name="accessCredentials">Optional <see cref="AccessCredentials"/> used to authenticate to <paramref name="service"/>.</param>

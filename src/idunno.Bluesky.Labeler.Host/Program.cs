@@ -1,6 +1,7 @@
 // Copyright (c) Barry Dorrans. All rights reserved.
 // Licensed under the MIT License.
 
+using System.Data.Common;
 using System.Diagnostics.CodeAnalysis;
 using System.Net;
 using System.Reflection;
@@ -40,6 +41,7 @@ internal static partial class Program
     /// <summary>Runs the canonical application with explicitly supplied provider registration.</summary>
     internal static async Task<int> RunAsync(string[] args, Action<WebApplicationBuilder>? configureStorage)
     {
+        bool bootstrapCommand = args is ["--bootstrap"];
         if (args is ["--health-check", ..])
         {
             if (args.Length != 2 ||
@@ -54,7 +56,7 @@ internal static partial class Program
             return await CheckReadinessAsync(endpoint, CancellationToken.None).ConfigureAwait(false);
         }
 
-        WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
+        WebApplicationBuilder builder = WebApplication.CreateBuilder(bootstrapCommand ? [] : args);
         string? additionalConfiguration = Environment.GetEnvironmentVariable("LABELER_ADDITIONAL_CONFIGURATION");
         if (!string.IsNullOrWhiteSpace(additionalConfiguration))
         {
@@ -74,17 +76,33 @@ internal static partial class Program
 
         WebApplication app = builder.Build();
         await using ConfiguredAsyncDisposable appDisposal = app.ConfigureAwait(false);
+        // Provider integrations register their shared data source by factory. Resolving it makes the container own it,
+        // so its connection pool closes when the application is disposed, including after a bootstrap-only run.
+        _ = app.Services.GetService<DbDataSource>();
         await app.InitializeCanonicalBlueskyLabelerAsync(keyRing, app.Lifetime.ApplicationStopping).ConfigureAwait(false);
 
-        string? bootstrapAdministrator = builder.Configuration["bootstrap-admin"];
+        string? bootstrapAdministrator = bootstrapCommand
+            ? Required(builder.Configuration, "Labeler:BootstrapAdministrator")
+            : builder.Configuration["bootstrap-admin"];
         if (bootstrapAdministrator is not null)
         {
-            string operationId = Required(builder.Configuration, "bootstrap-operation-id");
+            string operationId = bootstrapCommand
+                ? "labeler-bootstrap-v1"
+                : Required(builder.Configuration, "bootstrap-operation-id");
+            string? issuingAccount = bootstrapCommand
+                ? Required(builder.Configuration, "Labeler:IssuingAccount")
+                : null;
             LabelServiceResult<LabelAdministrationReceipt> bootstrap = await DatabaseRetry.ExecuteStartupAsync(
-                token => app.Services.BootstrapLocalAdministratorAsync(
-                    AtIdentifier.Create(bootstrapAdministrator),
-                    operationId,
-                    token),
+                async token => issuingAccount is null
+                    ? await app.Services.BootstrapLocalAdministratorAsync(
+                        AtIdentifier.Create(bootstrapAdministrator),
+                        operationId,
+                        token).ConfigureAwait(false)
+                    : await app.Services.BootstrapLocalAdministratorWithIssuingAccountAsync(
+                        AtIdentifier.Create(bootstrapAdministrator),
+                        AtIdentifier.Create(issuingAccount),
+                        operationId,
+                        token).ConfigureAwait(false),
                 app.Services.GetRequiredService<TimeProvider>(),
                 app.Logger,
                 "administrator bootstrap",
@@ -493,7 +511,7 @@ internal static partial class Program
         string[] methods =
         [
             "getTeam", "getAudit", "getAuditTargets", "changeTeam", "enroll", "issueLabel", "negateLabel",
-            "getOperation", "getPublicationState", "getMaintenanceState", "authorizeMaintenance",
+            "getOperation", "getPublicationState", "getMaintenanceState", "authorizeMaintenance", "setStreamStart",
             "beginRetirement", "advanceRetirement", "beginGracePeriod", "completeRetirement",
             "getRetirementState", "prepareRetirement", "pauseRetirement", "resumeRetirement",
             "extendGracePeriod", "requestKeyRemoval", "attestKeyRemoval", "confirmRetirementHostStopped",

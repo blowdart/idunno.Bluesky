@@ -1,1 +1,2 @@
 #nullable enable
+static idunno.Bluesky.Labeler.PostgreSqlLabelStorageExtensions.AddPostgreSqlLabelStorage(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, Npgsql.NpgsqlDataSource! dataSource) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!

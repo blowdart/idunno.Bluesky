@@ -78,6 +78,37 @@ public static class LabelerLocalAdministration
             cancellationToken: cancellationToken);
     }
 
+    /// <summary>Bootstraps a local administrator and a distinct issuing account in one database transaction.</summary>
+    /// <param name="services">The configured service provider.</param>
+    /// <param name="administrator">The administrator's DID or verified handle.</param>
+    /// <param name="issuingAccount">The DID or verified handle of the account that will issue labels.</param>
+    /// <param name="operationId">The stable setup retry identity.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The durable bootstrap result.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="services"/> or an account identifier is <see langword="null"/>.</exception>
+    /// <exception cref="PlatformNotSupportedException">The current platform is not supported.</exception>
+    /// <remarks><para>Invoke only from a deliberate setup process running as the service OS identity.
+    /// The issuing account receives the Issuer role unless it is also the administrator.</para></remarks>
+    public static Task<LabelServiceResult<LabelAdministrationReceipt>> BootstrapLocalAdministratorWithIssuingAccountAsync(
+        this IServiceProvider services,
+        AtIdentifier administrator,
+        AtIdentifier issuingAccount,
+        string operationId,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(administrator);
+        ArgumentNullException.ThrowIfNull(issuingAccount);
+        AdministrationConfiguration configuration = services.GetRequiredService<AdministrationConfiguration>();
+        return new LabelTeamService(services.GetRequiredService<ILabelAdministrationStore>(), configuration.HttpClient)
+            .BootstrapWithIssuingAccountAsync(
+                administrator: administrator,
+                issuingAccount: issuingAccount,
+                localIdentity: CurrentIdentity(),
+                operationId: operationId,
+                cancellationToken: cancellationToken);
+    }
+
     /// <summary>Sends one bounded JSON command over a protected local channel, never loopback TCP.</summary>
     /// <param name="endpoint">The configured pipe name or absolute socket filename.</param>
     /// <param name="command">The UTF-8 JSON administration command.</param>
