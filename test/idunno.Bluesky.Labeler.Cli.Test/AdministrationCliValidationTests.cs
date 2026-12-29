@@ -65,6 +65,25 @@ public class AdministrationCliValidationTests
             options.Scopes);
     }
 
+    [Theory]
+    [InlineData("setStreamStart")]
+    [InlineData("getAuditTargets")]
+    public void CanonicalHostAdvertisesTheScopesRemoteCommandsRequire(string method)
+    {
+        Uri endpoint = new("https://labeler.example");
+        AtProtoServiceReference audience = new(new Did("did:plc:labeler"), "labeler_admin");
+        AtProto.Authentication.OAuthOptions advertised = Host.Program.CreateNativeOAuthOptions(endpoint, audience);
+
+        bool created = Program.TryCreateRemoteOAuthOptions(
+            clientId: new Uri(advertised.ClientId),
+            audience: audience,
+            requiredMethods: Program.SelectRemoteRequiredMethods(method, hasWorkflow: false),
+            advertisedScope: string.Join(' ', advertised.Scopes),
+            options: out AtProto.Authentication.OAuthOptions? _);
+
+        Assert.True(created);
+    }
+
     [Fact]
     public void RemoteAdminSignInRejectsUnadvertisedPermissions()
     {

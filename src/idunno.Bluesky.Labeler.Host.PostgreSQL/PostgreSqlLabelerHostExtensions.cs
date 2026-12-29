@@ -69,6 +69,9 @@ public static class PostgreSqlLabelerHostExtensions
             }
 
             dataSource.ConnectionStringBuilder.SslMode = SslMode.VerifyFull;
+            // We deliberately add no extended key usage (EKU) requirement. The certificates MySQL and PostgreSQL generate by
+            // default don't carry an EKU, and neither do many issued by database hosting providers. Trust comes from the chain
+            // to the configured authority and the host name match.
             dataSource.UseRootCertificate(certificateAuthority);
         }
 

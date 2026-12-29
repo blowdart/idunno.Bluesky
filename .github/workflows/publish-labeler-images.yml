@@ -188,6 +188,13 @@ jobs:
         subject-digest: ${{ steps.images.outputs.mysql }}
         push-to-registry: true
 
+    - name: Attest SQLite image
+      uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+      with:
+        subject-name: ghcr.io/blowdart/idunno-bluesky-labeler-sqlite
+        subject-digest: ${{ steps.images.outputs.sqlite }}
+        push-to-registry: true
+
     - name: Verify GitHub image attestations
       shell: bash
       env:
@@ -195,7 +202,7 @@ jobs:
       run: |
         set -euo pipefail
         docker logout ghcr.io
-        for variant in base postgresql mysql; do
+        for variant in base postgresql mysql sqlite; do
           reference="$(cat "${RUNNER_TEMP}/labeler-images/idunno.Bluesky.Labeler.${variant}.image-digest.txt")"
           gh attestation verify "oci://${reference}" --repo blowdart/idunno.Bluesky
         done

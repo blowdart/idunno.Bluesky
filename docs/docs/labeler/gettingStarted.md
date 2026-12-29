@@ -14,9 +14,11 @@ You'll need:
   [handover section](#4-hand-administration-to-your-own-account) explains why.
 * **An account for your bot** to issue labels with. It can be the labeler account, but a separate
   account keeps the labeler's credentials out of your bot.
-* **A domain name** for the labeler, such as `labeler.example`, and somewhere to run a container that
-  serves it over HTTPS. For example, DigitalOcean App Platform, Azure Container Apps, or a Docker host
-  behind a reverse proxy such as Caddy.
+* **A domain name** for the labeler, such as `labeler.example`. Apps reach your labeler at this
+  address.
+* **Somewhere to run a container** that serves the labeler over HTTPS on that domain. For example,
+  DigitalOcean App Platform, Azure Container Apps, or a Docker host behind a reverse proxy such as
+  Caddy.
 * **A database.** SQLite is the simplest, but needs a single host with a persistent volume. Otherwise,
   use PostgreSQL 17 or later, or MySQL 8.4 or later.
 * **The .NET 10 SDK or later** on your computer, to run the setup wizard. On Windows and Linux you can

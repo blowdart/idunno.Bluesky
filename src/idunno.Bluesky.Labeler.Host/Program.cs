@@ -511,7 +511,7 @@ internal static partial class Program
         string[] methods =
         [
             "getTeam", "getAudit", "getAuditTargets", "changeTeam", "enroll", "issueLabel", "negateLabel",
-            "getOperation", "getPublicationState", "getMaintenanceState", "authorizeMaintenance",
+            "getOperation", "getPublicationState", "getMaintenanceState", "authorizeMaintenance", "setStreamStart",
             "beginRetirement", "advanceRetirement", "beginGracePeriod", "completeRetirement",
             "getRetirementState", "prepareRetirement", "pauseRetirement", "resumeRetirement",
             "extendGracePeriod", "requestKeyRemoval", "attestKeyRemoval", "confirmRetirementHostStopped",

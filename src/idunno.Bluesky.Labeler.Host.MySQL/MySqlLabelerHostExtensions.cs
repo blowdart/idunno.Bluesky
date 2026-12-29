@@ -105,6 +105,9 @@ public static class MySqlLabelerHostExtensions
 
         using X509Certificate2 server = X509CertificateLoader.LoadCertificate(certificate.GetRawCertData());
         using X509Chain chain = new();
+        // There is deliberately no extended key usage (EKU) check. The certificates MySQL and PostgreSQL generate by default
+        // don't carry an EKU, and neither do many issued by database hosting providers. Trust comes from the chain to the
+        // configured authority and the host name match.
         chain.ChainPolicy.TrustMode = X509ChainTrustMode.CustomRootTrust;
         chain.ChainPolicy.CustomTrustStore.Add(certificateAuthority);
         chain.ChainPolicy.RevocationMode = X509RevocationMode.NoCheck;
