@@ -537,6 +537,7 @@ internal static partial class Program
               <label for="databaseCaFile">Database CA certificate (optional)</label><input type="file" id="databaseCaFile" accept=".crt,.cer,.pem" aria-describedby="database-ca-hint">
               <input type="hidden" id="databaseCa" name="databaseCa">
               <p class="hint" id="database-ca-hint">Choose the CA certificate your database provider publishes, as a .crt, .cer or .pem file. The host then requires an encrypted connection and checks the server certificate and hostname against only this CA. It becomes an environment variable, so you don't need to mount a file.</p>
+                            <p class="hint">Managed databases often use their own certificate authority, which the container's operating system doesn't trust. If the connection fails with a certificate error, choose your provider's CA certificate here. Don't switch to <code>SSL Mode=Require</code> or <code>SslMode=Required</code> to get past it: those encrypt the connection but don't check which server you're connected to.</p>
               </div>
               </fieldset>
               <fieldset id="labels"><legend>Labels</legend>
@@ -577,8 +578,8 @@ internal static partial class Program
               const databaseCa = document.getElementById("databaseCa");
               const connectionPlaceholders = {
                   sqlite: "Data Source=/data/labels.db",
-                  postgresql: "Host=db.example;Database=labels;Username=labeler;Password=...;SSL Mode=Require",
-                  mysql: "Server=db.example;Database=labels;User ID=labeler;Password=...;SslMode=Required"
+                  postgresql: "Host=db.example;Database=labels;Username=labeler;Password=...;SSL Mode=VerifyFull",
+                  mysql: "Server=db.example;Database=labels;User ID=labeler;Password=...;SslMode=VerifyFull"
               };
               provider.addEventListener("change", () => {
                   connectionString.placeholder = connectionPlaceholders[provider.value] ?? "";
