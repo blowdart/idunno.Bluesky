@@ -20,7 +20,7 @@ The labeler operator must confirm each of these before a bot issues labels:
 
 ### Verify access before issuing
 
-Use the authenticated, read-only `getAvailableLabels` procedure before issuing labels. It doesn't create or change labels. With the sample, run the `list` command shown [below](#use-the-command-line-sample); in code, call [`GetAvailableLabels`](#discover-available-and-applied-labels).
+Use the authenticated, read-only `getAvailableLabels` query before issuing labels. It doesn't create or change labels. With the sample, run the `list` command shown [below](#use-the-command-line-sample); in code, call [`GetAvailableLabels`](#discover-available-and-applied-labels).
 
 A successful response confirms that:
 
@@ -29,7 +29,7 @@ A successful response confirms that:
 * the bot is an active team member, and
 * the active issuance policy is available. Check that the returned values include the label you intend to issue.
 
-It doesn't confirm that the bot can issue labels or that the policy permits your target. `getAvailableLabels` also succeeds for a Viewer, and lists declared values without account or record target permissions. Call the authenticated, read-only [`getIssuanceStatus`](#discover-available-and-applied-labels) procedure to read the bot's current role and active account/record policy. The role must be `issuer`, `moderator` or `administrator` to issue labels. An allowed record-collection list of `null` means any collection; an empty list means none. Every mutation still rechecks the current team permission and policy.
+It doesn't confirm that the bot can issue labels or that the policy permits your target. `getAvailableLabels` also succeeds for a Viewer, and lists declared values without account or record target permissions. Call the authenticated, read-only [`getIssuanceStatus`](#discover-available-and-applied-labels) query to read the bot's current role and active account/record policy. The role must be `issuer`, `moderator` or `administrator` to issue labels. An allowed record-collection list of `null` means any collection; an empty list means none. Every mutation still rechecks the current team permission and policy.
 
 The operator can also check the gate without credentials. Over HTTPS, an unauthenticated `GET /xrpc/dev.idunno.labeler.issuance.getAvailableLabels` returns an empty `404` while the gate is disabled. When the mode is `Enabled` or `WebUiControlled`, it returns `401` with `AuthenticationRequired`, whatever the state of the owner switch. The host records an unauthenticated probe as a denied invocation, subject to its denial audit budget.
 
@@ -243,4 +243,4 @@ The labeler administration UI retains its separate `dev.idunno.labeler.admin.get
 
 Issuance success bodies contain only the result declared by their lexicon; success is determined from the HTTP status, not a response `succeeded` field. Errors use the standard XRPC `{ "error": "...", "message": "..." }` body: authentication and permission failures use `AuthenticationRequired` and `Forbidden`, and malformed requests use `InvalidRequest`. Other lexicon-defined failures are mapped to typed `LabelerAgentError` subclasses; standard AT Protocol errors retain their existing typed mappings. `TargetNotFound`, `CidMismatch` and `TargetAccountDeleted` are permanent for the same request. `TargetAccountUnavailable` won't succeed until the target's account is restored. `TargetResolutionFailed` may be temporary. The host checks current team membership, permissions, policy, lifecycle, target identity and durable idempotency on every mutation and protected lookup. An unauthenticated or logged-out agent cannot make a protected call; no anonymous fallback is attempted. Applied-label queries are explicitly public.
 
-A disabled issuance gate returns `404` with an empty body before authentication, so the client has no XRPC error to map. Treat an unexpected bare `404` from an issuance procedure as a possible configuration problem rather than a missing route; see [troubleshoot issuance responses](#troubleshoot-issuance-responses).
+A disabled issuance gate returns `404` with an empty body before authentication, so the client has no XRPC error to map. Treat an unexpected bare `404` from an issuance method as a possible configuration problem rather than a missing route; see [troubleshoot issuance responses](#troubleshoot-issuance-responses).

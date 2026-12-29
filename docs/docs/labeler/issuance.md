@@ -28,7 +28,7 @@ label queries keep working while it's off, so they don't show that issuance is e
 - [ ] The active issuance policy declares the value and permits the account or record target. See
   [the policy below](#set-up-the-boundary).
 
-Before issuing, verify access with the authenticated, read-only `getAvailableLabels` procedure as
+Before issuing, verify access with the authenticated, read-only `getAvailableLabels` query as
 described in [verify access before issuing](agent.md#verify-access-before-issuing). It confirms the gate,
 authentication and declared values, but also succeeds for a Viewer, so it doesn't prove the role or target
 permission above. The [bot prerequisites](agent.md#prerequisites-for-label-issuance) explain each item.

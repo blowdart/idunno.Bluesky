@@ -640,7 +640,7 @@ Metadata can supply a name/logo, but an authorization server need not display un
 After OAuth establishes the expected account DID and authoritative PDS/authorization-server
 relationship, call `GetServiceAuth` using the new `AtProtoServiceReference` overload. Administrative
 methods request the **exact** audience `did:web:labeler.example#labeler_admin` and exact `lxm`.
-The labeler-agent issuance procedures use `did:web:labeler.example#labeler_issuance` on the separate
+The labeler-agent issuance methods use `did:web:labeler.example#labeler_issuance` on the separate
 `dev.idunno.labeler.issuance` namespace. The host derives this audience from the configured administration
 audience's DID; it is not accepted on `dev.idunno.labeler.admin` routes, and `labeler_admin` is not
 accepted on issuance routes. `GetServiceAuth` requests
@@ -691,8 +691,9 @@ Suspend or remove a member to revoke their team access. Do not put raw credentia
 target verification, lifecycle and semantic retries. `getOperation` requires `operationId`;
 these methods remain in the `dev.idunno.labeler.admin` namespace for administrator clients. The
 labeler-agent client uses the separate `dev.idunno.labeler.issuance.issueLabel`,
-`dev.idunno.labeler.issuance.negateLabel`, `dev.idunno.labeler.issuance.getOperationReceipt`, and
-`dev.idunno.labeler.issuance.getAvailableLabels` procedures, authenticated with the
+`dev.idunno.labeler.issuance.negateLabel` procedures and the
+`dev.idunno.labeler.issuance.getOperationReceipt`, `dev.idunno.labeler.issuance.getAvailableLabels` and
+`dev.idunno.labeler.issuance.getIssuanceStatus` queries, authenticated with the
 `labeler_issuance` audience. Both namespaces enter the same team authorization, issuance policy,
 replay protection and storage boundary.
 `getAudit` accepts `afterSequence` and `limit` (1-16), bounding the maximum serialized audit
