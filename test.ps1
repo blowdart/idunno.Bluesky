@@ -14,12 +14,19 @@ The build uses default MSBuild parallelism and shared compilation. By default it
 pass -Full for the clean, analyzer-enabled Debug build that matches CI. Each database container is limited to 4 GiB of
 memory and a 2 GiB temporary data filesystem. Docker and Podman also cap combined memory and swap;
 WSL Containers does not expose a per-container swap limit.
+When every framework is tested, the ASP.NET Core shared runtimes for each test target framework are installed
+or updated to their latest patch in a per-user folder outside the repository (LocalApplicationData/idunno.Bluesky/test-runtimes),
+using Microsoft's dotnet-install script, and DOTNET_ROOT points the tests at them. Runtimes that are no longer installed
+machine-wide can therefore still be tested, and nothing is installed machine-wide. On Windows the script's Authenticode
+signature must be valid and from Microsoft Corporation. If an update cannot be downloaded, an existing runtime for that
+channel is used with a warning.
 
 .PARAMETER Full
 Runs the clean (--no-incremental) build with analyzers enabled, and every target framework, instead of the fast local run.
 
 .PARAMETER AllFrameworks
 Runs the tests on every target framework. By default the fast local run tests net10.0 only; -Full implies this.
+Sets TestAllTargetFrameworks for the build and test runs, so the older framework test builds are test applications.
 
 .PARAMETER ContainerEngine
 Selects Docker, WSL Containers (wslc), or Podman. Auto (the default) tries them in that order.
@@ -40,7 +47,12 @@ $PSNativeCommandUseErrorActionPreference = $false
 $suffix = [Guid]::NewGuid().ToString('N')
 $logDirectory = Join-Path $PSScriptRoot ".artifacts/test-runs/$suffix"
 $containers = [System.Collections.Generic.List[string]]::new()
+$runtimeArchitecture = [Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture.ToString().ToUpperInvariant()
+$runtimeLock = $null
 $environmentNames = @(
+    'TestAllTargetFrameworks',
+    'DOTNET_ROOT',
+    "DOTNET_ROOT_$runtimeArchitecture",
     'POSTGRES_PASSWORD',
     'MYSQL_ROOT_PASSWORD',
     'LABELER_TEST_POSTGRESQL_CONNECTION',
@@ -144,6 +156,121 @@ function Find-ContainerEngine
     throw "No usable container engine for -ContainerEngine $Selection. $($failures -join '; ')."
 }
 
+# Opens the lock file guarding the private runtime folder. Concurrent runs (for example from other worktrees) share
+# a read lock while testing; an install takes it exclusively, so a runtime is never updated while another run uses it.
+function Open-RuntimeLock
+{
+    param([string] $Path, [switch] $Exclusive)
+
+    $access = if ($Exclusive) { [IO.FileAccess]::ReadWrite } else { [IO.FileAccess]::Read }
+    $share = if ($Exclusive) { [IO.FileShare]::None } else { [IO.FileShare]::Read }
+    $deadline = [DateTimeOffset]::UtcNow.AddMinutes(30)
+    $announced = $false
+    while ($true)
+    {
+        try
+        {
+            return [IO.File]::Open($Path, [IO.FileMode]::OpenOrCreate, $access, $share)
+        }
+        catch [IO.IOException]
+        {
+            if ([DateTimeOffset]::UtcNow -ge $deadline) { throw "Timed out waiting for the test runtime lock $Path." }
+            if (!$announced)
+            {
+                Write-Host "Waiting for another test run to release $Path."
+                $announced = $true
+            }
+            Start-Sleep -Seconds 2
+        }
+    }
+}
+
+# Installs, or updates to the latest patch, the ASP.NET Core shared runtime (which includes the base runtime) for each
+# test target framework into a per-user folder, so frameworks that are not installed machine-wide can still be tested.
+# Returns a read lock on the folder that must be held while tests use it.
+function Install-TestRuntimes
+{
+    param([string] $InstallDirectory)
+
+    [xml] $testProps = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'test/Directory.Build.props') -Raw
+    $channels = @($testProps.SelectNodes('//TargetFrameworks') | ForEach-Object { $_.InnerText -split ';' } |
+        ForEach-Object { if ($_.Trim() -match '^net(\d+\.\d+)$') { $Matches[1] } } | Sort-Object -Unique)
+    if ($channels.Count -eq 0) { throw 'No test target frameworks were found in test/Directory.Build.props.' }
+
+    New-Item -ItemType Directory -Force -Path $InstallDirectory | Out-Null
+    $lockPath = Join-Path $InstallDirectory '.lock'
+    $lock = Open-RuntimeLock -Path $lockPath -Exclusive
+    try
+    {
+        $scriptName = if ($IsWindows) { 'dotnet-install.ps1' } else { 'dotnet-install.sh' }
+        $installScript = Join-Path $logDirectory $scriptName
+        $scriptAvailable = $true
+        try
+        {
+            Invoke-WebRequest -Uri "https://dot.net/v1/$scriptName" -OutFile $installScript
+        }
+        catch
+        {
+            $scriptAvailable = $false
+            Write-Warning "Could not download ${scriptName}: $_"
+        }
+        if ($scriptAvailable -and $IsWindows)
+        {
+            $signature = Get-AuthenticodeSignature -FilePath $installScript
+            $expectedSigner = 'CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US'
+            if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -ne $expectedSigner)
+            {
+                throw "$scriptName signature was not valid and from Microsoft Corporation: $($signature.Status) $($signature.SignerCertificate.Subject)"
+            }
+        }
+
+        foreach ($channel in $channels)
+        {
+            $installLog = Join-Path $logDirectory "runtime-$channel.log"
+            $installed = $false
+            if ($scriptAvailable)
+            {
+                try
+                {
+                    if ($IsWindows)
+                    {
+                        & $installScript -Runtime aspnetcore -Channel $channel -InstallDir $InstallDirectory -NoPath *> $installLog
+                        $installed = $true
+                    }
+                    else
+                    {
+                        & bash $installScript --runtime aspnetcore --channel $channel --install-dir $InstallDirectory --no-path *> $installLog
+                        $installed = $LASTEXITCODE -eq 0
+                    }
+                }
+                catch
+                {
+                    "$_" | Add-Content -LiteralPath $installLog
+                }
+            }
+            if (!$installed)
+            {
+                $existing = Get-ChildItem -Directory -ErrorAction SilentlyContinue `
+                    -Path (Join-Path $InstallDirectory 'shared/Microsoft.AspNetCore.App') -Filter "$channel.*"
+                if ($null -eq $existing) { throw "The .NET $channel runtime could not be installed. Log: $installLog" }
+                Write-Warning "The .NET $channel runtime could not be updated; using the existing installation. Log: $installLog"
+            }
+        }
+    }
+    finally
+    {
+        $lock.Dispose()
+    }
+
+    $readLock = Open-RuntimeLock -Path $lockPath
+    foreach ($framework in 'Microsoft.NETCore.App', 'Microsoft.AspNetCore.App')
+    {
+        $versions = (Get-ChildItem -Directory -Path (Join-Path $InstallDirectory "shared/$framework")).Name -join ', '
+        "Test runtimes ${framework}: $versions" | Tee-Object -FilePath (Join-Path $logDirectory 'timing.log') -Append | Out-Host
+    }
+    return $readLock
+}
+
 # Authenticates and pings over the published port, so the check is made from the test runner rather than inside the container.
 function Test-RedisConnection
 {
@@ -202,7 +329,19 @@ try
     {
         $buildArguments += '-p:RunAnalyzers=false'
     }
+    # By default only the net10.0 test builds are test applications (see test/Directory.Build.targets); opt every
+    # framework in for both the build and the test runs.
+    $env:TestAllTargetFrameworks = if ($Full -or $AllFrameworks) { 'true' } else { $null }
     Invoke-DotNet -Name 'build' -Arguments $buildArguments
+
+    if ($Full -or $AllFrameworks)
+    {
+        $runtimeDirectory = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'idunno.Bluesky/test-runtimes'
+        $runtimeLock = Install-TestRuntimes -InstallDirectory $runtimeDirectory
+        # The architecture-specific variable takes precedence, so set both in case either is already set.
+        $env:DOTNET_ROOT = $runtimeDirectory
+        [Environment]::SetEnvironmentVariable("DOTNET_ROOT_$runtimeArchitecture", $runtimeDirectory, 'Process')
+    }
 
     $password = [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
     $env:POSTGRES_PASSWORD = $password
@@ -360,6 +499,7 @@ finally
     {
         [Environment]::SetEnvironmentVariable($name, $previousEnvironment[$name], 'Process')
     }
+    if ($null -ne $runtimeLock) { $runtimeLock.Dispose() }
     $total.Stop()
     "Total build/setup/tests/cleanup: $($total.Elapsed)" |
         Tee-Object -FilePath (Join-Path $logDirectory 'timing.log') -Append | Out-Host

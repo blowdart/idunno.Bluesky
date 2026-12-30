@@ -29,7 +29,7 @@ env:
 
 jobs:
   build:
-    name: Build and Test
+    name: Build and Test (${{ matrix.name }})
     runs-on: ubuntu-latest
     environment: cibuild
     permissions:
@@ -37,6 +37,36 @@ jobs:
       issues: read
       pull-requests: write
       checks: write
+    strategy:
+      fail-fast: false
+      matrix:
+        # Each test target framework is tested in its own job, on its own runtime. Every job builds every framework,
+        # so the build and analyzers are verified in each; the build artifacts and front end tests come from .NET 10.
+        include:
+        - name: '.NET 8'
+          framework: net8.0
+          dotnet-version: |
+            8.0.x
+            10.0.x
+            11.0.x
+          primary: false
+        - name: '.NET 9'
+          framework: net9.0
+          dotnet-version: |
+            9.0.x
+            10.0.x
+            11.0.x
+          primary: false
+        - name: '.NET 10'
+          framework: net10.0
+          dotnet-version: |
+            10.0.x
+            11.0.x
+          primary: true
+    env:
+      # Older framework test builds are only test applications when this is set (see test/Directory.Build.targets).
+      # Without it, dotnet test --framework fails with "No test projects were found" rather than silently passing.
+      TestAllTargetFrameworks: 'true'
     services:
       postgres:
         image: postgres:17
@@ -78,11 +108,7 @@ jobs:
     - name: 'Setup .NET SDK'
       uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
       with:
-        dotnet-version: | 
-          8.0.x
-          9.0.x
-          10.0.x
-          11.0.x
+        dotnet-version: ${{ matrix.dotnet-version }}
 
     - name: 'Setup Node'
       uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -173,7 +199,7 @@ jobs:
       if: ${{ !cancelled() && steps.build.outcome == 'failure' }}
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
-        name: failed-build-diagnostics
+        name: failed-build-diagnostics-${{ matrix.framework }}
         path: |
           build.*.binlog
           samples/Samples.AspNetAuthentication/obj/**/generated/Microsoft.CodeAnalysis.Razor.Compiler/**/*.cs
@@ -182,6 +208,7 @@ jobs:
         retention-days: 5
 
     - name: Upload Build Artifacts
+      if: matrix.primary
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: build-artifacts
@@ -203,14 +230,18 @@ jobs:
         BOTSDK_TEST_MYSQL_CONNECTION: "Server=127.0.0.1;Port=${{ job.services.mysql.ports['3306'] }};User ID=root;Password=botsdk-ci-only"
       with:
         configuration: Debug
-        arguments: -bl:test.{}.binlog --max-parallel-test-modules 4 --max-threads 4 --results-directory ${{ env.TEST_RESULTS }} --coverlet --report-xunit-junit
+        arguments: -bl:test.{}.binlog --framework ${{ matrix.framework }} --max-parallel-test-modules 4 --max-threads 4 --results-directory ${{ env.TEST_RESULTS }} --coverlet --report-xunit-junit
         provider-arguments: --results-directory ${{ env.TEST_RESULTS }} --coverlet --report-xunit-junit
+        frameworks: ${{ matrix.framework }}
+        frontend: ${{ matrix.primary }}
         excluded-classes: '*AllocationBudgetTests'
         frontend-arguments: --reporter=default --reporter=github-actions --reporter=junit --outputFile.junit=${{ env.TEST_RESULTS }}/react-bff.junit.xml
     - name: 'Allocation budgets'
       id: allocations
       if: ${{ !cancelled() && steps.build.outcome == 'success' }}
       shell: bash
+      env:
+        FRAMEWORK: ${{ matrix.framework }}
       run: |
         set -o pipefail
         diagnostics="${TEST_RESULTS}/allocation-diagnostics"
@@ -219,7 +250,7 @@ jobs:
         uname -a > "${diagnostics}/system.txt"
         status=0
         for project in idunno.AtProto.Test idunno.Bluesky.Test; do
-          for framework in net8.0 net9.0 net10.0; do
+          for framework in ${FRAMEWORK}; do
             name="${project}.${framework}"
             # Isolate the runtime counter from background GC and coverage instrumentation.
             if env DOTNET_gcConcurrent=0 \
@@ -250,13 +281,14 @@ jobs:
       uses: EnricoMi/publish-unit-test-result-action@da5b7be67623cd59bbbd1a0ce4f022050a55605f # v2.26.0
       if: always()
       with:
+        check_name: Test Results (${{ matrix.name }})
         files: ${{ env.TEST_RESULTS }}/*.junit.xml
 
     - name: Upload Test Artifacts
       if: ${{ !cancelled() && steps.build.outcome == 'success' }}
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
-        name: test-results
+        name: test-results-${{ matrix.framework }}
         path: |
           ${{ env.TEST_RESULTS }}/*.junit.xml
           ${{ env.TEST_RESULTS }}/coverage.cobertura.*.xml
@@ -271,7 +303,7 @@ jobs:
         targetdir: "${{ env.COVERAGE_REPORT }}"
         reporttypes: "Cobertura,MarkdownSummaryGithub"
         verbosity: "Info"
-        title: "Code Coverage"
+        title: "Code Coverage (${{ matrix.name }})"
         tag: "${{ github.run_number }}_${{ github.run_id }}"
         toolpath: "reportgeneratortool"
         license: ${{ secrets.REPORT_GENERATOR_LICENSE }}
@@ -283,11 +315,34 @@ jobs:
     - name: Upload Code Coverage Results
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
-        name: coverage-results
+        name: coverage-results-${{ matrix.framework }}
         path: | 
           ${{ env.COVERAGE_REPORT }}
           ${{ env.TEST_RESULTS }}/coverage.cobertura.*.xml
         retention-days: 5
+
+  # The Development Branches ruleset requires a check named "Build and Test"; it passes only if every framework passed.
+  build-and-test:
+    name: Build and Test
+    needs: build
+    if: always()
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+    - name: 'Harden Runner'
+      uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+      with:
+        egress-policy: audit
+
+    - name: 'Require every framework to pass'
+      env:
+        RESULT: ${{ needs.build.result }}
+      shell: bash
+      run: |
+        if [[ "${RESULT}" != "success" ]]; then
+          echo "::error::Build and Test did not succeed for every framework (${RESULT})."
+          exit 1
+        fi
 
   format:
     name: Format verification

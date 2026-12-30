@@ -7,13 +7,13 @@ DTOs are built from the AtProto and Bluesky [lexicon]https://github.com/bluesky-
 
 ## Build, test, and lint
 
-* Requires the .NET SDK pinned in `global.json` (SDK 10). The solution file is `idunno.Bluesky.slnx`.
+* Requires the .NET SDK pinned in `global.json` (SDK 11, rolling forward to the latest minor version). The solution file is `idunno.Bluesky.slnx`.
 * Build (also runs all code + documentation analyzers): `dotnet build` from the repository root.
 * Tests run on **Microsoft.Testing.Platform (MTP)**, selected by `global.json`, with xUnit v3. Use the [MTP `dotnet test` options](https://learn.microsoft.com/en-us/dotnet/core/tools/dotnet-test-mtp) and the test application's `dotnet test --help` for framework-specific filters; do not assume VSTest option formats or interpret MTP exit code 5 as zero tests.
-* Run the full test suite: `dotnet test` from the repository root.
+* Run the test suite: `dotnet test` from the repository root. By default this runs the net10.0 tests only (see below).
 * Run a single test project: `dotnet test --project test/idunno.Bluesky.Test/idunno.Bluesky.Test.csproj`.
 * Run a single test class: `dotnet test --project test/idunno.Bluesky.Test/idunno.Bluesky.Test.csproj --filter-class idunno.Bluesky.Test.PostBuilderTests`. Use `--filter-method` with a fully qualified method name for a single test.
-* Tests multi-target `net8.0;net9.0;net10.0`. Restrict to one framework with `-f net10.0` to iterate faster.
+* Tests multi-target `net8.0;net9.0;net10.0`, and every framework is always built. `test/Directory.Build.targets` makes only the net10.0 builds test applications unless `TestAllTargetFrameworks` is `true`, so plain `dotnet test` and Visual Studio's Test Explorer run net10.0 only and need only the .NET 10 runtime. Set `TestAllTargetFrameworks=true` (environment variable or `-p:`) for both the build and the test run to include net8.0 and net9.0; without it, `dotnet test --framework net8.0` fails with "No test projects were found". Anything that must cover every framework (CI, `test.ps1 -Full`/`-AllFrameworks`, `benchmarks/capture.ps1`) sets it. CI runs one `ci-build.yml` matrix job per framework, plus a `Build and Test` job that the Development Branches ruleset requires and that passes only when every framework passed. The root `Directory.Build.targets` replaces Visual Studio's `CollectSuggestedVisualStudioComponentIds` design-time target so opening the solution does not prompt for the out-of-support .NET 8 and 9 runtimes; `test/Directory.Build.targets` must keep importing it.
 * Build analyzers (SonarAnalyzer, PublicApiAnalyzers, documentation analyzers) run during `dotnet build`, and `<TreatWarningsAsErrors>` is on. The pre-commit gate also requires separate informational-severity style and analyzer checks; a clean build alone does not establish that informational diagnostics are clean.
 * **CI builds `Debug`, not `Release`.** Some analyzers, notably the documentation analyzers (`CSENSE*`), only run in `Debug`, so a clean `Release` build proves nothing about CI.
 * **Never trust an incremental build as a pre-commit gate.** If you have just built an individual project, a subsequent solution build reuses that result and silently skips its analyzers. Pass `--no-incremental`.
@@ -63,6 +63,11 @@ project on net10.0 only with default test parallelism (`-AllFrameworks` runs eve
 for the clean, analyzer-enabled build on every framework that matches CI; run it before committing, because the fast build does not run
 the code, documentation or spelling analyzers.
 
+When testing every framework (`-Full` or `-AllFrameworks`), `test.ps1` installs, or updates to the latest patch, the ASP.NET Core
+runtime for each test target framework in a per-user folder (`LocalApplicationData/idunno.Bluesky/test-runtimes`) and points the tests
+at it with `DOTNET_ROOT`. Older runtimes therefore do not need to be installed machine-wide. Running every framework with plain
+`dotnet test` and `TestAllTargetFrameworks=true` needs every target runtime installed machine-wide; use `test.ps1` instead of installing them.
+
 * Set `LABELER_TEST_POSTGRESQL_CONNECTION` and `LABELER_TEST_MYSQL_CONNECTION` in the test process to administrative connections on those disposable servers. The labeler fixtures create and drop their own databases; never point them at a live labeler database or reuse production containers, credentials, or volumes.
 * Set `AUTH_TEST_REDIS_CONNECTION` and `AUTH_TEST_REDIS_CLUSTER_CONNECTION` to StackExchange.Redis configuration strings for the disposable standalone server and cluster. The cluster must announce its published loopback port so clients can follow it. Redis store tests never skip; they run against both, because only a cluster rejects scripts whose keys span hash slots.
 * Use unique test-container names, generated temporary passwords, disposable storage, and loopback-only published ports. Verify authenticated database connections through the published ports from the test runner before launching the full suite; a running container or an in-container readiness probe alone is insufficient.
@@ -74,7 +79,7 @@ These database prerequisites also apply to targeted runs that include PostgreSQL
 Before *every* commit, run all of these from the repository root and require every step to be clean:
 
 1. `dotnet build idunno.Bluesky.slnx -c Debug --no-incremental` — must report 0 warnings and 0 errors. This is the only step that restores and builds.
-2. `dotnet test --no-build --no-restore` — every test in every test project must pass.
+2. `dotnet test --no-build --no-restore` — every test in every test project must pass on every target framework. Plain `dotnet test` covers net10.0 only, so use `test.ps1 -Full`, which builds and tests every framework with private runtimes, for steps 1 and 2.
 3. `dotnet format style idunno.Bluesky.slnx --no-restore --severity info --verify-no-changes` — must exit 0 with no outstanding style diagnostics.
 4. `dotnet format analyzers idunno.Bluesky.slnx --no-restore --severity info --verify-no-changes` — must exit 0 with no outstanding analyzer diagnostics.
 

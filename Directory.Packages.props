@@ -114,7 +114,8 @@
     <PackageVersion Include="Microsoft.Extensions.Telemetry.Abstractions" Version="11.0.0" />
     <PackageVersion Include="System.Formats.Cbor" Version="11.0.0" />
   </ItemGroup>
-  <ItemGroup Condition="'$(IsTestProject)' == 'true' And ('$(TargetFramework)' == 'net8.0' Or '$(TargetFramework)' == 'net9.0')">
+  <!-- Keyed on the test runner rather than IsTestProject, which test/Directory.Build.targets turns off for frameworks that are built but not run. -->
+  <ItemGroup Condition="'$(UseMicrosoftTestingPlatformRunner)' == 'true' And ('$(TargetFramework)' == 'net8.0' Or '$(TargetFramework)' == 'net9.0')">
     <!-- Test tooling brings in the 10.x JSON dependency; keep the library targets on their existing major version. -->
     <PackageVersion Update="System.Text.Json" Version="10.0.16" />
   </ItemGroup>

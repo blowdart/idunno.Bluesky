@@ -1,0 +1,12 @@
+<Project>
+  <Import Project="..\Directory.Build.targets" />
+
+  <!-- Every target framework is built, but by default dotnet test and Visual Studio only run the net10.0 tests,
+       which need only the runtime that ships with the SDK. The older framework tests need their runtimes, so they
+       only run when TestAllTargetFrameworks is true; CI and test.ps1 -Full / -AllFrameworks set it.
+       This is a .targets file so it is evaluated after the test packages' props set IsTestProject. -->
+  <PropertyGroup Condition="'$(TargetFramework)' != '' and '$(TargetFramework)' != 'net10.0' and '$(TestAllTargetFrameworks)' != 'true'">
+    <IsTestProject>false</IsTestProject>
+    <IsTestingPlatformApplication>false</IsTestingPlatformApplication>
+  </PropertyGroup>
+</Project>
