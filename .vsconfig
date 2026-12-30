@@ -5,8 +5,6 @@
         "Component.Microsoft.Web.LibraryManager",
         "Microsoft.Component.MSBuild",
         "Microsoft.NetCore.Component.DevelopmentTools",
-        "Microsoft.NetCore.Component.Runtime.8.0",
-        "Microsoft.NetCore.Component.Runtime.9.0",
         "Microsoft.NetCore.Component.Runtime.10.0",
         "Microsoft.NetCore.Component.SDK",
         "Microsoft.NetCore.Component.Web",
@@ -21,7 +19,6 @@
         "Microsoft.VisualStudio.Workload.CoreEditor",
         "Microsoft.VisualStudio.ComponentGroup.Web",
         "Microsoft.VisualStudio.ComponentGroup.WebToolsExtensions",
-        "Microsoft.VisualStudio.Workload.CoreEditor",
         "Microsoft.VisualStudio.Workload.NetWeb",
         "Microsoft.VisualStudio.Workload.Node"
     ],

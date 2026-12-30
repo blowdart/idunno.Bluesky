@@ -25,19 +25,30 @@ inputs:
     description: 'Additional arguments passed to npm test, separated by spaces.'
     required: false
     default: ''
+  frameworks:
+    description: >-
+      Target frameworks, separated by spaces, to run the database provider tests on. The solution wide run covers
+      the frameworks whose test builds are test applications, set with TestTargetFrameworks or TestAllTargetFrameworks
+      (see test/Directory.Build.targets); keep both selections the same.
+    required: false
+    default: 'net8.0 net9.0 net10.0'
+  frontend:
+    description: 'Whether to run the front end tests; they do not depend on the .NET target framework.'
+    required: false
+    default: 'true'
 
 runs:
   using: composite
   steps:
   - name: 'Test frontend'
-    if: inputs.configuration != 'Release'
+    if: inputs.configuration != 'Release' && inputs.frontend == 'true'
     shell: bash
     working-directory: samples/Samples.ReactBff/ClientApp
     env:
       FRONTEND_ARGUMENTS: ${{ inputs.frontend-arguments }}
     run: npm test -- ${FRONTEND_ARGUMENTS}
 
-  # The provider classes are excluded here because the next step runs them against every framework with skips disallowed.
+  # The provider classes are excluded here because the next step runs them against each requested framework with skips disallowed.
   - name: 'Test'
     shell: bash
     env:
@@ -61,9 +72,10 @@ runs:
     env:
       CONFIGURATION: ${{ inputs.configuration }}
       ARGUMENTS: ${{ inputs.provider-arguments }}
+      FRAMEWORKS: ${{ inputs.frameworks }}
     run: |
       status=0
-      for framework in net8.0 net9.0 net10.0; do
+      for framework in ${FRAMEWORKS}; do
         # Each framework must run at least the current 29 cases for each of the three providers.
         if dotnet "test/idunno.Bluesky.BotSdk.Test/bin/${CONFIGURATION}/${framework}/idunno.Bluesky.BotSdk.Test.dll" \
           --filter-class idunno.Bluesky.BotSdk.Test.RelationalProviderSqliteTests idunno.Bluesky.BotSdk.Test.RelationalProviderMySqlTests idunno.Bluesky.BotSdk.Test.RelationalProviderPostgresTests idunno.Bluesky.BotSdk.Test.ActionStorageSqliteTests idunno.Bluesky.BotSdk.Test.ActionStorageMySqlTests idunno.Bluesky.BotSdk.Test.ActionStoragePostgresTests \

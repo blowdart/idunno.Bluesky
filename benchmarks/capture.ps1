@@ -119,6 +119,9 @@ finally {
 Write-Host 'Measuring allocations...' -ForegroundColor Cyan
 $reportDirectory = Join-Path ([System.IO.Path]::GetTempPath()) ("idunno-allocations-" + [guid]::NewGuid().ToString('n'))
 $env:IDUNNO_ALLOCATION_REPORT = $reportDirectory
+# Budgets are measured on every target framework, not just the default net10.0 (see test/Directory.Build.targets).
+$originalTestAllTargetFrameworks = $env:TestAllTargetFrameworks
+$env:TestAllTargetFrameworks = 'true'
 try {
     # A failure here is expected when a new corpus moves allocations past a budget, so report rather than stop.
     $budgetsPassed = $true
@@ -129,6 +132,7 @@ try {
 }
 finally {
     Remove-Item Env:\IDUNNO_ALLOCATION_REPORT
+    $env:TestAllTargetFrameworks = $originalTestAllTargetFrameworks
 }
 
 if (-not (Test-Path $reportDirectory)) {

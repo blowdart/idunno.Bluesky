@@ -46,6 +46,11 @@ When creating a pull request please create an issue first, unless it's a simple 
 
 Tests use the new MTP runner. If you attempt to `dotnet test --nologo` it will report "Zero tests ran" with an exit code of 5. Remove the `--nologo` parameter.
 
+Every target framework is built, but `dotnet test` and Visual Studio's Test Explorer only run the net10.0 tests by default,
+so only the .NET 10 runtime is needed. Set the `TestAllTargetFrameworks` environment variable, or MSBuild property, to `true`
+for both the build and the test run to also run the net8.0 and net9.0 tests; those need their runtimes installed, or use
+`test.ps1 -AllFrameworks`, which installs private copies. CI tests each framework in a separate job.
+
 ### Full local validation
 
 Run `pwsh -File ./test.ps1` from the repository root with a Linux container engine available. The script uses the

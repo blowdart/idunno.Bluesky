@@ -1,0 +1,22 @@
+<Project>
+  <!--
+    Visual Studio's design-time targets suggest installing a .NET runtime for every target framework a project
+    targets, so opening the solution prompts for the out-of-support .NET 8 and 9 runtimes. They are not needed:
+    building those frameworks uses reference packs from NuGet, and dotnet test and Visual Studio run only the net10.0
+    tests by default (see test/Directory.Build.targets). test.ps1 -Full and -AllFrameworks install private runtimes.
+
+    This replaces Visual Studio's CollectSuggestedVisualStudioComponentIds target, from
+    MSBuild/Microsoft/VisualStudio/Managed/Microsoft.Managed.DesignTime.targets, keeping its workload and Roslyn SDK
+    suggestions but dropping its TargetFrameworkVersion to runtime component mapping. It works because this file is
+    imported after the design-time targets, so the last definition wins; a target that runs afterwards cannot change
+    the result Visual Studio reads. The target only runs inside Visual Studio. If Visual Studio renames it, or moves
+    this data into the SDK (https://github.com/dotnet/sdk/issues/25575), the prompt returns and this needs revisiting.
+  -->
+  <Target Name="CollectSuggestedVisualStudioComponentIds"
+          Returns="@(SuggestedVisualStudioComponentId)"
+          DependsOnTargets="_CollectSuggestedWorkloadsFromSdk">
+    <ItemGroup>
+      <SuggestedVisualStudioComponentId Condition="'$(IsRoslynComponent)' == 'true'" Include="Microsoft.Component.CodeAnalysis.SDK" />
+    </ItemGroup>
+  </Target>
+</Project>
