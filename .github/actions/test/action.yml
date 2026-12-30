@@ -27,9 +27,9 @@ inputs:
     default: ''
   frameworks:
     description: >-
-      Target frameworks, separated by spaces, to run the database provider tests on. Pass the same framework
-      with --framework in arguments to restrict the solution wide run. TestAllTargetFrameworks must be true
-      for any framework other than net10.0 (see test/Directory.Build.targets).
+      Target frameworks, separated by spaces, to run the database provider tests on. The solution wide run covers
+      the frameworks whose test builds are test applications, set with TestTargetFrameworks or TestAllTargetFrameworks
+      (see test/Directory.Build.targets); keep both selections the same.
     required: false
     default: 'net8.0 net9.0 net10.0'
   frontend:

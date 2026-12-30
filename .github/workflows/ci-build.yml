@@ -64,9 +64,10 @@ jobs:
             11.0.x
           primary: true
     env:
-      # Older framework test builds are only test applications when this is set (see test/Directory.Build.targets).
-      # Without it, dotnet test --framework fails with "No test projects were found" rather than silently passing.
-      TestAllTargetFrameworks: 'true'
+      # Only this job's framework builds are test applications (see test/Directory.Build.targets), so the solution
+      # wide dotnet test runs just that framework. Passing --framework instead would also retarget the net10.0-only
+      # test projects, whose net8.0 and net9.0 outputs do not exist.
+      TestTargetFrameworks: ${{ matrix.framework }}
     services:
       postgres:
         image: postgres:17
@@ -230,7 +231,7 @@ jobs:
         BOTSDK_TEST_MYSQL_CONNECTION: "Server=127.0.0.1;Port=${{ job.services.mysql.ports['3306'] }};User ID=root;Password=botsdk-ci-only"
       with:
         configuration: Debug
-        arguments: -bl:test.{}.binlog --framework ${{ matrix.framework }} --max-parallel-test-modules 4 --max-threads 4 --results-directory ${{ env.TEST_RESULTS }} --coverlet --report-xunit-junit
+        arguments: -bl:test.{}.binlog --max-parallel-test-modules 4 --max-threads 4 --results-directory ${{ env.TEST_RESULTS }} --coverlet --report-xunit-junit
         provider-arguments: --results-directory ${{ env.TEST_RESULTS }} --coverlet --report-xunit-junit
         frameworks: ${{ matrix.framework }}
         frontend: ${{ matrix.primary }}

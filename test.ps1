@@ -16,7 +16,9 @@ memory and a 2 GiB temporary data filesystem. Docker and Podman also cap combine
 WSL Containers does not expose a per-container swap limit.
 When every framework is tested, the ASP.NET Core shared runtimes for each test target framework are installed
 or updated to their latest patch in a per-user folder outside the repository (LocalApplicationData/idunno.Bluesky/test-runtimes),
-using Microsoft's dotnet-install script, and DOTNET_ROOT points the tests at them. Runtimes that are no longer installed
+using Microsoft's dotnet-install script, and DOTNET_ROOT points the tests at them. The SDK version global.json selects
+is installed there too and runs the tests, because dotnet test can point test hosts at the directory of the dotnet that
+launched them. Runtimes that are no longer installed
 machine-wide can therefore still be tested, and nothing is installed machine-wide. On Windows the script's Authenticode
 signature must be valid and from Microsoft Corporation. If an update cannot be downloaded, an existing runtime for that
 channel is used with a warning.
@@ -51,6 +53,7 @@ $runtimeArchitecture = [Runtime.InteropServices.RuntimeInformation]::ProcessArch
 $runtimeLock = $null
 $environmentNames = @(
     'TestAllTargetFrameworks',
+    'TestTargetFrameworks',
     'DOTNET_ROOT',
     "DOTNET_ROOT_$runtimeArchitecture",
     'POSTGRES_PASSWORD',
@@ -64,6 +67,8 @@ $environmentNames = @(
     'AUTH_TEST_REDIS_CLUSTER_CONNECTION'
 )
 $previousEnvironment = @{}
+# The machine-wide dotnet builds; when every framework is tested, the tests run with the private installation instead.
+$script:dotnetCommand = 'dotnet'
 $total = [Diagnostics.Stopwatch]::StartNew()
 
 function Invoke-DotNet
@@ -73,7 +78,7 @@ function Invoke-DotNet
     $logPath = Join-Path $logDirectory "$Name.log"
     Write-Host "Running $Name. Log: $logPath"
     $watch = [Diagnostics.Stopwatch]::StartNew()
-    & dotnet @Arguments *> $logPath
+    & $script:dotnetCommand @Arguments *> $logPath
     $result = $LASTEXITCODE
     $watch.Stop()
     Get-Content -LiteralPath $logPath -Tail 12 | Out-Host
@@ -187,6 +192,8 @@ function Open-RuntimeLock
 
 # Installs, or updates to the latest patch, the ASP.NET Core shared runtime (which includes the base runtime) for each
 # test target framework into a per-user folder, so frameworks that are not installed machine-wide can still be tested.
+# The SDK that global.json selects is installed there too, so the tests can be run with that folder's dotnet: dotnet test
+# can point test hosts at the directory of the dotnet that launched them, overriding DOTNET_ROOT.
 # Returns a read lock on the folder that must be held while tests use it.
 function Install-TestRuntimes
 {
@@ -196,6 +203,14 @@ function Install-TestRuntimes
     $channels = @($testProps.SelectNodes('//TargetFrameworks') | ForEach-Object { $_.InnerText -split ';' } |
         ForEach-Object { if ($_.Trim() -match '^net(\d+\.\d+)$') { $Matches[1] } } | Sort-Object -Unique)
     if ($channels.Count -eq 0) { throw 'No test target frameworks were found in test/Directory.Build.props.' }
+    $sdkVersion = (& dotnet --version).Trim()
+    if ($LASTEXITCODE -ne 0 -or $sdkVersion -notmatch '^\d+\.\d+\.\d+') { throw "Could not determine the SDK version: $sdkVersion" }
+    $installs = @($channels | ForEach-Object {
+            @{ Name = ".NET $_ runtime"; Log = "runtime-$_"; Existing = "shared/Microsoft.AspNetCore.App/$_.*"
+                Arguments = @{ Runtime = 'aspnetcore'; Channel = $_ }; ShArguments = @('--runtime', 'aspnetcore', '--channel', $_) }
+        })
+    $installs += @{ Name = ".NET SDK $sdkVersion"; Log = "sdk-$sdkVersion"; Existing = "sdk/$sdkVersion"
+        Arguments = @{ Version = $sdkVersion }; ShArguments = @('--version', $sdkVersion) }
 
     New-Item -ItemType Directory -Force -Path $InstallDirectory | Out-Null
     $lockPath = Join-Path $InstallDirectory '.lock'
@@ -224,9 +239,9 @@ function Install-TestRuntimes
             }
         }
 
-        foreach ($channel in $channels)
+        foreach ($install in $installs)
         {
-            $installLog = Join-Path $logDirectory "runtime-$channel.log"
+            $installLog = Join-Path $logDirectory "$($install.Log).log"
             $installed = $false
             if ($scriptAvailable)
             {
@@ -234,12 +249,13 @@ function Install-TestRuntimes
                 {
                     if ($IsWindows)
                     {
-                        & $installScript -Runtime aspnetcore -Channel $channel -InstallDir $InstallDirectory -NoPath *> $installLog
+                        $arguments = $install.Arguments
+                        & $installScript @arguments -InstallDir $InstallDirectory -NoPath *> $installLog
                         $installed = $true
                     }
                     else
                     {
-                        & bash $installScript --runtime aspnetcore --channel $channel --install-dir $InstallDirectory --no-path *> $installLog
+                        & bash $installScript @($install.ShArguments) --install-dir $InstallDirectory --no-path *> $installLog
                         $installed = $LASTEXITCODE -eq 0
                     }
                 }
@@ -250,10 +266,8 @@ function Install-TestRuntimes
             }
             if (!$installed)
             {
-                $existing = Get-ChildItem -Directory -ErrorAction SilentlyContinue `
-                    -Path (Join-Path $InstallDirectory 'shared/Microsoft.AspNetCore.App') -Filter "$channel.*"
-                if ($null -eq $existing) { throw "The .NET $channel runtime could not be installed. Log: $installLog" }
-                Write-Warning "The .NET $channel runtime could not be updated; using the existing installation. Log: $installLog"
+                if (!(Test-Path -Path (Join-Path $InstallDirectory $install.Existing))) { throw "The $($install.Name) could not be installed. Log: $installLog" }
+                Write-Warning "The $($install.Name) could not be updated; using the existing installation. Log: $installLog"
             }
         }
     }
@@ -268,6 +282,7 @@ function Install-TestRuntimes
         $versions = (Get-ChildItem -Directory -Path (Join-Path $InstallDirectory "shared/$framework")).Name -join ', '
         "Test runtimes ${framework}: $versions" | Tee-Object -FilePath (Join-Path $logDirectory 'timing.log') -Append | Out-Host
     }
+    "Test SDK: $sdkVersion" | Tee-Object -FilePath (Join-Path $logDirectory 'timing.log') -Append | Out-Host
     return $readLock
 }
 
@@ -332,6 +347,7 @@ try
     # By default only the net10.0 test builds are test applications (see test/Directory.Build.targets); opt every
     # framework in for both the build and the test runs.
     $env:TestAllTargetFrameworks = if ($Full -or $AllFrameworks) { 'true' } else { $null }
+    $env:TestTargetFrameworks = $null
     Invoke-DotNet -Name 'build' -Arguments $buildArguments
 
     if ($Full -or $AllFrameworks)
@@ -341,6 +357,7 @@ try
         # The architecture-specific variable takes precedence, so set both in case either is already set.
         $env:DOTNET_ROOT = $runtimeDirectory
         [Environment]::SetEnvironmentVariable("DOTNET_ROOT_$runtimeArchitecture", $runtimeDirectory, 'Process')
+        $script:dotnetCommand = Join-Path $runtimeDirectory ($IsWindows ? 'dotnet.exe' : 'dotnet')
     }
 
     $password = [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
