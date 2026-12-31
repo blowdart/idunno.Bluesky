@@ -15,10 +15,12 @@ internal static class BlueskyAgentOptionsWithTimeProvider
             HttpJsonOptions = configured.HttpJsonOptions,
             LoggerFactory = configured.LoggerFactory,
             MaximumResponseSize = configured.MaximumResponseSize,
+            MaximumHandleResolutionRedirects = configured.MaximumHandleResolutionRedirects,
             MaximumWellKnownResponseSize = configured.MaximumWellKnownResponseSize,
             OAuthOptions = configured.OAuthOptions,
             PlcDirectoryServer = configured.PlcDirectoryServer,
             PublicAppViewUri = configured.PublicAppViewUri,
+            RestrictHandleResolutionRedirectsToSameOrigin = configured.RestrictHandleResolutionRedirectsToSameOrigin,
             TimeProvider = timeProvider
         };
 

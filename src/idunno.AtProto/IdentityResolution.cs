@@ -21,8 +21,8 @@ namespace idunno.AtProto;
 /// registered with
 /// <see cref="ServiceCollectionExtensions.AddAtProtoHttpClient(Microsoft.Extensions.DependencyInjection.IServiceCollection)"/>
 /// or provide equivalent checks in a custom handler.</para>
-/// <para>Disable automatic redirects on the handler. Otherwise, a redirect can send a request to an unchecked
-/// destination before the caller can inspect the response.</para>
+/// <para>Use a dedicated client that does not send credentials or cookies, and disable automatic redirects on its
+/// handler. Handle resolution follows a limited number of HTTPS redirects itself.</para>
 /// </remarks>
 public static class IdentityResolution
 {
@@ -47,15 +47,55 @@ public static class IdentityResolution
     /// </para>
     /// </remarks>
     [SuppressMessage("ApiDesign", "RS0026:Do not add multiple public overloads with optional parameters", Justification = "Overload with different first parameter type for convenience")]
-    public static async Task<Did?> ResolveHandleAsync(
+    public static Task<Did?> ResolveHandleAsync(
         string handle,
         ILoggerFactory? loggerFactory = null,
         HttpClient? httpClient = null,
         TimeSpan? timeout = null,
         int maximumWellKnownResponseSize = AtProtoServer.DefaultMaximumWellKnownResponseSize,
+        CancellationToken cancellationToken = default) =>
+        ResolveHandleAsync(
+            handle: handle,
+            maximumHandleResolutionRedirects: AtProtoServer.DefaultMaximumHandleResolutionRedirects,
+            loggerFactory: loggerFactory,
+            httpClient: httpClient,
+            timeout: timeout,
+            maximumWellKnownResponseSize: maximumWellKnownResponseSize,
+            cancellationToken: cancellationToken);
+
+    /// <summary>
+    /// Resolves a handle to a DID, allowing a limited number of HTTPS redirects in the well-known lookup.
+    /// </summary>
+    /// <param name="maximumHandleResolutionRedirects">The maximum number of redirects to follow. Zero disables redirects.</param>
+    /// <param name="handle">The handle to resolve.</param>
+    /// <param name="loggerFactory">An optional logger factory.</param>
+    /// <param name="httpClient">An optional client that blocks non-public destinations at connection time and does not send credentials or cookies or follow redirects automatically.</param>
+    /// <param name="timeout">An optional HTTP request timeout when no client is supplied.</param>
+    /// <param name="maximumWellKnownResponseSize">The maximum number of bytes to read from the well-known response.</param>
+    /// <param name="restrictHandleResolutionRedirectsToSameOrigin">
+    /// <see langword="true"/> to follow only redirects whose scheme, host and port match the handle's <c>https://</c> origin;
+    /// <see langword="false"/> to also follow redirects to other HTTPS hosts.
+    /// </param>
+    /// <param name="cancellationToken">A token that can cancel the lookup.</param>
+    /// <returns>A task whose result is the resolved DID, or <see langword="null"/> if resolution fails.</returns>
+    /// <exception cref="ArgumentNullException">Thrown when the handle is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException">Thrown when the handle is empty or whitespace.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">Thrown when the redirect limit is negative or the response size is not positive.</exception>
+    /// <remarks>
+    /// <para>A redirect from HTTPS to any other scheme is always rejected.</para>
+    /// </remarks>
+    [SuppressMessage("ApiDesign", "RS0026:Do not add multiple public overloads with optional parameters", Justification = "Preserves existing overloads while allowing an explicit redirect limit.")]
+    public static async Task<Did?> ResolveHandleAsync(
+        int maximumHandleResolutionRedirects,
+        string handle,
+        ILoggerFactory? loggerFactory = null,
+        HttpClient? httpClient = null,
+        TimeSpan? timeout = null,
+        int maximumWellKnownResponseSize = AtProtoServer.DefaultMaximumWellKnownResponseSize,
+        bool restrictHandleResolutionRedirectsToSameOrigin = false,
         CancellationToken cancellationToken = default)
     {
-        ArgumentException.ThrowIfNullOrEmpty(handle);
+        ArgumentException.ThrowIfNullOrWhiteSpace(handle);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maximumWellKnownResponseSize);
 
         loggerFactory ??= NullLoggerFactory.Instance;
@@ -66,10 +106,12 @@ public static class IdentityResolution
         using (HttpClientLease lease = new(httpClient, timeout))
         {
             Did? result = await AtProtoServer.ResolveHandle(
-                handle,
+                handle: new Handle(handle),
                 httpClient: lease.Client,
+                maximumHandleResolutionRedirects: maximumHandleResolutionRedirects,
                 loggerFactory: loggerFactory,
                 maximumWellKnownResponseSize: maximumWellKnownResponseSize,
+                restrictHandleResolutionRedirectsToSameOrigin: restrictHandleResolutionRedirectsToSameOrigin,
                 cancellationToken: cancellationToken).ConfigureAwait(false);
 
             if (result is null)

@@ -32,6 +32,15 @@ if (pds is null)
 }
 ```
 
+The HTTPS `/.well-known/atproto-did` lookup follows at most one redirect by default. Pass `maximumHandleResolutionRedirects: 0`
+to `IdentityResolution.ResolveHandleAsync` to disable redirects, or a higher value to allow more hops. For agents, set
+`AtProtoAgentOptions.MaximumHandleResolutionRedirects`. Redirects must stay on HTTPS; a redirect to HTTP or any other scheme
+is always rejected. By default a redirect may go to another HTTPS host. To require every redirect to keep the handle's scheme,
+host and port, set `AtProtoAgentOptions.RestrictHandleResolutionRedirectsToSameOrigin` to `true`, or pass
+`restrictHandleResolutionRedirectsToSameOrigin: true` to a resolver that takes an explicit redirect limit. A rejected redirect,
+including one that exceeds the limit, is logged with the reason, and resolution returns `null`. If you supply an HTTP client, disable its
+automatic redirects, do not send credentials or cookies, and ensure it blocks non-public destinations at connection time.
+
 Before you can use the `AtProtoServer` class you need to create a c# `HttpClient`.
 
 ```c#

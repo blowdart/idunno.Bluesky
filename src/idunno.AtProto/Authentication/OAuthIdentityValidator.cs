@@ -18,7 +18,9 @@ internal sealed class OAuthIdentityValidator(
     ILoggerFactory loggerFactory,
     int maximumResponseSize,
     int maximumWellKnownResponseSize,
-    bool allowInsecureProtocols)
+    bool allowInsecureProtocols,
+    int maximumHandleResolutionRedirects = AtProtoServer.DefaultMaximumHandleResolutionRedirects,
+    bool restrictHandleResolutionRedirectsToSameOrigin = false)
 {
     private const string OAuthDiscoveryDocumentEndpoint = "/.well-known/oauth-authorization-server";
 
@@ -41,10 +43,12 @@ internal sealed class OAuthIdentityValidator(
         {
             Did identifierDid => identifierDid,
             Handle handle => await IdentityResolution.ResolveHandleAsync(
-                handle: handle,
+                maximumHandleResolutionRedirects: maximumHandleResolutionRedirects,
+                handle: handle.Value,
                 loggerFactory: loggerFactory,
                 httpClient: client,
                 maximumWellKnownResponseSize: maximumWellKnownResponseSize,
+                restrictHandleResolutionRedirectsToSameOrigin: restrictHandleResolutionRedirectsToSameOrigin,
                 cancellationToken: cancellationToken).ConfigureAwait(false)
                 ?? throw new OAuthException("Could not resolve the handle to a DID."),
             _ => throw new OAuthException("The account identifier is not a handle or DID.")

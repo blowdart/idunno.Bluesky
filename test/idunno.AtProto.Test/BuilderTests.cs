@@ -122,6 +122,26 @@ public class BuilderTests
             serviceProvider.GetRequiredService<IOptionsMonitor<AtProtoAgentOptions>>().CurrentValue.TimeProvider);
     }
 
+    [Theory]
+    [InlineData(0, true)]
+    [InlineData(3, false)]
+    public void AddAtProtoAgentOptionsPreservesHandleResolutionRedirectSettings(int redirectLimit, bool sameOriginOnly)
+    {
+        AtProtoAgentOptions options = new(NullLoggerFactory.Instance)
+        {
+            MaximumHandleResolutionRedirects = redirectLimit,
+            RestrictHandleResolutionRedirectsToSameOrigin = sameOriginOnly
+        };
+        ServiceCollection services = new();
+        services.AddAtProtoAgentOptions(options);
+
+        using ServiceProvider serviceProvider = services.BuildServiceProvider();
+        AtProtoAgentOptions resolved = serviceProvider.GetRequiredService<IOptionsMonitor<AtProtoAgentOptions>>().CurrentValue;
+
+        Assert.Equal(redirectLimit, resolved.MaximumHandleResolutionRedirects);
+        Assert.Equal(sameOriginOnly, resolved.RestrictHandleResolutionRedirectsToSameOrigin);
+    }
+
     [Fact]
     public void BuilderWithServiceUriCreatesCorrectly()
     {

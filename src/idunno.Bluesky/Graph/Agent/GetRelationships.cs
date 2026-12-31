@@ -30,16 +30,18 @@ public partial class BlueskyAgent
         ArgumentNullException.ThrowIfNull(actor);
         ArgumentNullException.ThrowIfNull(others);
 
-        return await BlueskyServer.GetRelationships(
-            actor,
-            others,
+        // Resolve handles in others through the agent, so its configured redirect policy applies to them.
+        return await BlueskyServer.GetRelationshipsCore(
+            actor: actor,
+            others: others,
             service: AuthenticatedOrUnauthenticatedServiceUri,
             accessCredentials: Credentials,
             httpClient: HttpClient,
             onCredentialsUpdated: InternalOnCredentialsUpdatedCallBack,
             loggerFactory: LoggerFactory,
             maximumResponseSize: MaximumResponseSize,
-            cancellationToken: cancellationToken).ConfigureAwait(false);
+            cancellationToken: cancellationToken,
+            resolveHandle: ResolveHandle).ConfigureAwait(false);
     }
 
     /// <summary>

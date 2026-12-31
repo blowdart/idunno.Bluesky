@@ -437,4 +437,68 @@ public class GraphPagingAndFilteringTests
         Assert.True(result.Succeeded);
         Assert.Equal($"?actor={Uri.EscapeDataString(s_did.ToString())}", queryString);
     }
+
+    [Theory]
+    [InlineData(1, false, true)]
+    [InlineData(0, false, false)]
+    [InlineData(1, true, false)]
+    public async Task GetRelationshipsResolvesHandlesWithTheAgentsRedirectPolicy(int maximumRedirects, bool sameOriginOnly, bool followsRedirect)
+    {
+        const string redirectedDid = "did:plc:redirected";
+        Handle other = new(TestServerBuilder.DefaultDomainName);
+        List<string> redirectTargetRequests = [];
+        string? queryString = null;
+        using TestServer testServer = TestServerBuilder.CreateServer(TestServerBuilder.DefaultUri, async context =>
+        {
+            if (context.Request.Path == "/.well-known/atproto-did")
+            {
+                context.Response.Redirect("https://redirect.example/identity");
+                return;
+            }
+
+            if (context.Request.Host.Host == "redirect.example")
+            {
+                redirectTargetRequests.Add(context.Request.Path.Value!);
+                await context.Response.WriteAsync(redirectedDid, TestContext.Current.CancellationToken);
+                return;
+            }
+
+            Assert.Equal("/xrpc/app.bsky.graph.getRelationships", context.Request.Path);
+            queryString = context.Request.QueryString.Value;
+            context.Response.ContentType = "application/json";
+            await context.Response.WriteAsync("""{"actor":"did:plc:test","relationships":[]}""", TestContext.Current.CancellationToken);
+        });
+        BlueskyAgentOptions options = new()
+        {
+            MaximumHandleResolutionRedirects = maximumRedirects,
+            RestrictHandleResolutionRedirectsToSameOrigin = sameOriginOnly
+        };
+        using BlueskyAgent agent = new(new TestHttpClientFactory(testServer), options)
+        {
+            Credentials = CreateCredentials(),
+            Service = TestServerBuilder.DefaultUri
+        };
+        Func<string, CancellationToken, Task<IReadOnlyList<string>>>? previousDns = AtProtoServer.DnsTextRecordResolver;
+        AtProtoServer.DnsTextRecordResolver = (_, _) => Task.FromResult<IReadOnlyList<string>>([]);
+
+        try
+        {
+            AtProtoHttpResult<RelationshipMap> result = await agent.GetRelationships(
+                s_did,
+                [other],
+                TestContext.Current.CancellationToken);
+
+            Assert.True(result.Succeeded);
+        }
+        finally
+        {
+            AtProtoServer.DnsTextRecordResolver = previousDns;
+        }
+
+        string expectedOther = followsRedirect ? redirectedDid : other.ToString();
+        Assert.Equal(
+            $"?actor={Uri.EscapeDataString(s_did.ToString())}&others={Uri.EscapeDataString(expectedOther)}",
+            queryString);
+        Assert.Equal(followsRedirect ? 1 : 0, redirectTargetRequests.Count);
+    }
 }

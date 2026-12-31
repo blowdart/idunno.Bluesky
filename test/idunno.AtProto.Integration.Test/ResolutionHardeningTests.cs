@@ -6,6 +6,8 @@ using System.Text;
 
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Testing;
 
 namespace idunno.AtProto.Integration.Test;
 
@@ -82,6 +84,207 @@ public class ResolutionHardeningTests
 
             Assert.NotNull(did);
             Assert.Equal("did:plc:identifier", did.Value);
+        }
+    }
+
+    [Fact]
+    public async Task ResolveHandleDoesNotFollowAnInsecureRedirect()
+    {
+        using TestDns dns = TestDns.WithNoTextRecords();
+        int requests = 0;
+        using TestServer testServer = TestServerBuilder.CreateServer(TestServerBuilder.DefaultUri, context =>
+        {
+            requests++;
+            context.Response.Redirect("http://redirect.example/identity");
+            return Task.CompletedTask;
+        });
+        using HttpClient client = testServer.CreateClient();
+
+        Did? did = await AtProtoServer.ResolveHandle(
+            new Handle(TestServerBuilder.DefaultDomainName), client, cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.Null(did);
+        Assert.Equal(1, requests);
+    }
+
+    [Theory]
+    [InlineData(null, 1, 2, true)]
+    [InlineData(null, 2, 2, false)]
+    [InlineData(0, 1, 1, false)]
+    [InlineData(2, 2, 3, true)]
+    public async Task ResolveHandleHonoursTheConfiguredRedirectLimit(int? limit, int redirects, int expectedRequests, bool succeeds)
+    {
+        using TestDns dns = TestDns.WithNoTextRecords();
+        List<(string Host, string? Path)> requests = [];
+        using TestServer testServer = TestServerBuilder.CreateServer(TestServerBuilder.DefaultUri, async context =>
+        {
+            requests.Add((context.Request.Host.Host, context.Request.Path.Value));
+            if (requests.Count <= redirects)
+            {
+                string destination = requests.Count == 1 ? "https://redirect.example/identity" : "/final";
+                context.Response.Redirect(destination, permanent: true);
+                return;
+            }
+
+            await context.Response.WriteAsync("did:plc:identifier");
+        });
+        AtProtoAgentOptions options = new();
+        if (limit is int maximum)
+        {
+            options.MaximumHandleResolutionRedirects = maximum;
+        }
+
+        using AtProtoAgent agent = new(TestServerBuilder.DefaultUri, new TestHttpClientFactory(testServer), options);
+
+        Did? did = await agent.ResolveHandle(new Handle(TestServerBuilder.DefaultDomainName), TestContext.Current.CancellationToken);
+
+        Assert.Equal(expectedRequests, requests.Count);
+        Assert.Equal((TestServerBuilder.DefaultDomainName, "/.well-known/atproto-did"), requests[0]);
+        if (expectedRequests > 1)
+        {
+            Assert.Equal(("redirect.example", "/identity"), requests[1]);
+        }
+
+        if (expectedRequests > 2)
+        {
+            Assert.Equal(("redirect.example", "/final"), requests[2]);
+        }
+
+        Assert.Equal(succeeds ? "did:plc:identifier" : null, did?.Value);
+    }
+
+    [Theory]
+    [InlineData(false, 1, "https://redirect.example/identity", true, 510)]
+    [InlineData(true, 1, "https://redirect.example/identity", false, 513)]
+    [InlineData(true, 1, "/identity", true, 510)]
+    [InlineData(true, 1, "https://{host}/identity", true, 510)]
+    [InlineData(true, 1, "https://{HOST}/identity", true, 510)]
+    [InlineData(true, 1, "https://{host}:443/identity", true, 510)]
+    [InlineData(true, 1, "https://{host}:8443/identity", false, 513)]
+    [InlineData(false, 1, "http://redirect.example/identity", false, 512)]
+    [InlineData(false, 0, "http://redirect.example/identity", false, 512)]
+    [InlineData(true, 1, "http://{host}/identity", false, 512)]
+    [InlineData(false, 0, "https://redirect.example/identity", false, 511)]
+    [InlineData(false, 1, "https://user:secret@redirect.example/identity", false, 514)]
+    public async Task ResolveHandleAppliesTheRedirectPolicyAndLogsTheOutcome(
+        bool sameOriginOnly,
+        int limit,
+        string location,
+        bool succeeds,
+        int expectedEventId)
+    {
+        using TestDns dns = TestDns.WithNoTextRecords();
+        string destination = location
+            .Replace("{host}", TestServerBuilder.DefaultDomainName, StringComparison.Ordinal)
+            .Replace("{HOST}", TestServerBuilder.DefaultDomainName.ToUpperInvariant(), StringComparison.Ordinal);
+        int requests = 0;
+        using TestServer testServer = TestServerBuilder.CreateServer(TestServerBuilder.DefaultUri, async context =>
+        {
+            if (++requests == 1)
+            {
+                context.Response.Redirect(destination);
+                return;
+            }
+
+            await context.Response.WriteAsync("did:plc:identifier");
+        });
+        using FakeLoggerProvider provider = new();
+        using ILoggerFactory loggerFactory = LoggerFactory.Create(builder => builder.SetMinimumLevel(LogLevel.Debug).AddProvider(provider));
+        AtProtoAgentOptions options = new(loggerFactory)
+        {
+            MaximumHandleResolutionRedirects = limit,
+            RestrictHandleResolutionRedirectsToSameOrigin = sameOriginOnly
+        };
+        using AtProtoAgent agent = new(TestServerBuilder.DefaultUri, new TestHttpClientFactory(testServer), options);
+
+        Did? did = await agent.ResolveHandle(new Handle(TestServerBuilder.DefaultDomainName), TestContext.Current.CancellationToken);
+
+        Assert.Equal(succeeds ? "did:plc:identifier" : null, did?.Value);
+        Assert.Equal(succeeds ? 2 : 1, requests);
+        Assert.Single(provider.Collector.GetSnapshot(), record => record.Id.Id == expectedEventId);
+        Assert.DoesNotContain(provider.Collector.GetSnapshot(), record => record.Message.Contains("secret", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task ResolveHandleRejectsARedirectWhenTheClientSendsCookiesByDefault()
+    {
+        using TestDns dns = TestDns.WithNoTextRecords();
+        int requests = 0;
+        using TestServer testServer = TestServerBuilder.CreateServer(TestServerBuilder.DefaultUri, context =>
+        {
+            requests++;
+            context.Response.Redirect("https://redirect.example/identity");
+            return Task.CompletedTask;
+        });
+        using HttpClient client = testServer.CreateClient();
+        client.DefaultRequestHeaders.Add("Cookie", "session=value");
+        using FakeLoggerProvider provider = new();
+        using ILoggerFactory loggerFactory = LoggerFactory.Create(builder => builder.SetMinimumLevel(LogLevel.Debug).AddProvider(provider));
+
+        Did? did = await AtProtoServer.ResolveHandle(
+            handle: new Handle(TestServerBuilder.DefaultDomainName),
+            httpClient: client,
+            loggerFactory: loggerFactory,
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.Null(did);
+        Assert.Equal(1, requests);
+        Assert.Single(provider.Collector.GetSnapshot(), record => record.Id.Id == 515);
+    }
+
+    [Theory]
+    [InlineData("https://192.0.2.1/atproto-did")]
+    [InlineData("https://127.0.0.1/atproto-did")]
+    [InlineData("https://10.0.0.1/atproto-did")]
+    public async Task ResolveHandleBlocksARedirectToANonPublicAddressThroughTheProtectedTransport(string target)
+    {
+        using TestDns dns = TestDns.WithNoTextRecords();
+        using RedirectThroughTransportHandler handler = new(
+            Agent.CreateHttpMessageHandler(httpClientOptions: null, loggerFactory: null),
+            new Uri(target));
+        using HttpClient client = new(handler) { Timeout = TimeSpan.FromSeconds(30) };
+
+        Did? did = await AtProtoServer.ResolveHandle(
+            handle: new Handle(TestServerBuilder.DefaultDomainName),
+            httpClient: client,
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.Null(did);
+        Assert.Equal(1, handler.WellKnownRequests);
+        HttpRequestException transportException = Assert.IsType<HttpRequestException>(handler.TargetException);
+        Assert.IsType<idunno.Security.SsrfException>(transportException.InnerException);
+    }
+
+    /// <summary>
+    /// Answers the handle's well-known request in-process with a redirect, and sends every other request, including the
+    /// redirect target, through the protected transport so its connection-time SSRF checks run.
+    /// </summary>
+    private sealed class RedirectThroughTransportHandler(HttpMessageHandler innerHandler, Uri target) : DelegatingHandler(innerHandler)
+    {
+        internal int WellKnownRequests { get; private set; }
+
+        internal Exception? TargetException { get; private set; }
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            if (request.RequestUri?.Host == TestServerBuilder.DefaultDomainName)
+            {
+                WellKnownRequests++;
+                HttpResponseMessage redirect = new(System.Net.HttpStatusCode.Found);
+                redirect.Headers.Location = target;
+
+                return redirect;
+            }
+
+            try
+            {
+                return await base.SendAsync(request, cancellationToken).ConfigureAwait(false);
+            }
+            catch (HttpRequestException exception)
+            {
+                TargetException = exception;
+                throw;
+            }
         }
     }
 

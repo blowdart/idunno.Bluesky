@@ -471,15 +471,17 @@ public partial class AtProtoAgent : Agent
     /// <exception cref="ArgumentException">Thrown when <paramref name="handle"/> is <see langword="null"/>.</exception>
     public async Task<Did?> ResolveHandle(string handle, CancellationToken cancellationToken = default)
     {
-        ArgumentException.ThrowIfNullOrEmpty(handle);
+        ArgumentException.ThrowIfNullOrWhiteSpace(handle);
 
         Logger.ResolveHandleCalled(_logger, handle);
 
         Did? result = await AtProtoServer.ResolveHandle(
-            handle,
+            handle: new Handle(handle),
             httpClient: HttpClient,
+            maximumHandleResolutionRedirects: Options?.MaximumHandleResolutionRedirects ?? AtProtoServer.DefaultMaximumHandleResolutionRedirects,
             loggerFactory: LoggerFactory,
             maximumWellKnownResponseSize: Options?.MaximumWellKnownResponseSize ?? AtProtoServer.DefaultMaximumWellKnownResponseSize,
+            restrictHandleResolutionRedirectsToSameOrigin: Options?.RestrictHandleResolutionRedirectsToSameOrigin ?? false,
             cancellationToken: cancellationToken).ConfigureAwait(false);
 
         if (result is null)
