@@ -2,7 +2,7 @@
 
 ## 10.0.0 - *Unreleased*
 
-**This release contains breaking changes.**
+**This release contains breaking changes. You will need to update your code.**
 
 * For Bluesky clients see the [Upgrading to version 10](https://bluesky.idunno.dev/docs/upgrading10.html) guide.
 * For labeler hosts see the [Upgrading a labeler to version 10](https://bluesky.idunno.dev/docs/labeler/upgrading10.html) guide.
@@ -30,10 +30,39 @@
 
 ### ➕ Added
 
+#### idunno.AtProto
+
+* Added `PlcDirectoryStream` to read sequenced PLC directory operations over WebSocket, with cursor-based resumption and access to server close reasons. Operations decode to typed `Update`, `Tombstone`, legacy `Create` and `UnknownOperation` classes, each exposing its original `RawJson`. The stream uses an SSRF-protected `wss://` transport by default and accepts a custom `HttpClient` or `IHttpClientFactory` for scenarios such as local `ws://` testing. `PlcDirectoryStreamOptions` configures the receive-idle timeout and the default transport's TCP keep-alive probes.
+* Added `AddPlcDirectoryStreamMetrics()` to collect PLC WebSocket connection, retry, and operation metrics through OpenTelemetry.
+* Treat OAuth and password-session access tokens as opaque. The agent uses authentication-response metadata for identity, expiry and granted scope, and supports a configurable fallback refresh interval and safe pre-send retry attempts.
+* An `ExpiredToken` response, or an OAuth `401 Unauthorized` response carrying a `WWW-Authenticate: DPoP error="invalid_token"` challenge, can trigger a credential refresh. The original request is not replayed; its result includes the refresh outcome. Credential persistence can be awaited through `CredentialsUpdatedAsync`.
+* `AtProtoAgent.RefreshCredentials(AtProtoCredential, Did?, CancellationToken)` accepts the DID saved alongside a `RefreshCredential` or `DPoPRefreshCredential`. When it is supplied, credentials the server issues for a different account, or without identifying the account, are rejected before the agent's credentials are replaced or `CredentialsUpdatedAsync` is invoked.
+* OAuth login verifies the authorized DID against the account or the DID document's PDS and authorization server. Authorization-server issuers are restricted to origins, as required by the [AT Protocol OAuth specification](https://atproto.com/specs/oauth#server-metadata).
+* Confidential-client assertions use the complete authorization-server issuer as their audience, and token/revocation metadata discovery preserves issuer ports.
+* HTTPS handle-to-DID resolution follows one well-known redirect by default. Set `MaximumHandleResolutionRedirects` on agent options or pass an explicit limit to a standalone resolver; zero disables redirects. Set `RestrictHandleResolutionRedirectsToSameOrigin` to keep redirects on the handle's scheme, host and port. Redirects away from HTTPS are always rejected, and rejected redirects are logged with their reason.
+
+
+#### idunno.Bluesky.AspNet.Authentication
+
+* The SQLite, PostgreSQL and MySQL stores have a versioned schema. They record applied migrations in `idunno_bluesky_schema_migrations` and apply any newer packaged migrations on first use when their database account has permission. Look for event **280** (Information) when an upgrade succeeds and **281** (Critical) when it fails. A failed upgrade throws `AuthenticationStoreSchemaException`, which reports the database and required schema versions. While the schema is not current, requests carrying a sign-in cookie are treated as unauthenticated (event **282**, `authentication_store_unavailable` authentication result) rather than failing with a server error, so the login and callback pages can show their sign-in unavailable response. See [Upgrading an existing SQL authentication database](https://bluesky.idunno.dev/docs/asp.net.html#upgrading-an-existing-sql-authentication-database) for details.
+
+#### idunno.Bluesky.AspNet.Authentication.UI
+
+* A "Sign-in is unavailable" page, returned with HTTP status 503, is shown when sign-in fails because the authentication database is not at the required schema version. The UI logs event **290** (Critical) with the request ID instead of showing the database error to the user.
+
+#### idunno.Bluesky.AspNet.Authentication.PostgreSQL and idunno.Bluesky.AspNet.Authentication.MySQL
+
+* The identity stores and correlation state caches accept an `NpgsqlDataSource` or `MySqlDataSource`, so an application can configure TLS trust, such as a database CA certificate loaded from configuration, without writing it to a file. The caller owns, and disposes, the data source.
+
+#### idunno.Bluesky.AspNet.Authentication.Redis
+
+* The Redis stores support Redis Cluster. Each sign-in record's keys share a hash tag, so instance names must not contain braces.
+
 #### idunno.Bluesky.Labeler
 
 * Add the `LabelTeamRole.Issuer` team role for label bots, with the `LabelAdministrationPermission.Issue` permission. An Issuer can issue labels, negate labels whose current decision an Issuer made, list available labels and recover its own operation receipts, but can't inspect the team, audit, moderation queues or other members' operations. Changing a label whose current decision was made by anyone else fails with `LabelServiceErrorCode.ModeratorDecision` and is audited. Moderators and Administrators are unchanged.
 * Add `ILabelAdministrationStore.SetStreamStartAsync`, which lets an Administrator start a label stream that has never issued a label at a later sequence number, so a database replacing a lost one can continue above the sequence numbers subscribers have already seen. The start can only move forward, up to `ILabelAdministrationStore.MaximumStreamStart`, and the change is audited. Refusals use the new `LabelServiceErrorCode.InvalidStreamStart`. See [If you lose or reset the label database](https://bluesky.idunno.dev/docs/labeler/troubleshooting.html#if-you-lose-or-reset-the-label-database).
+* `LabelAdministrationReceipt` records what a label issue or negate event concerned and its outcome: `Target`, `TargetCid`, `TargetRequested`, `LabelValue`, `Changed` and `LabelSequence`. A request that matched an existing label is distinguishable from one that created a label. Policy withdrawal and retirement batch events report `TargetCount`, `FirstLabelSequence` and `LastLabelSequence`, and policy events report `PolicyVersion`.
 
 #### idunno.Bluesky.AspNet.Labeler
 
@@ -49,18 +78,6 @@
 * The **Team and membership** page shows remote administration and bot issuance status separately, and which of them the owner switch controls.
 * The **Lifecycle** page can start a labeler that has never issued a label at a later label number, after a review and a typed confirmation, for replacing a lost label database.
 
-#### idunno.Bluesky.AspNet.Authentication.Redis
-
-* The Redis stores support Redis Cluster. Each sign-in record's keys share a hash tag, so instance names must not contain braces.
-
-#### idunno.Bluesky.AspNet.Authentication
-
-* The SQLite, PostgreSQL and MySQL stores have a versioned schema. They record applied migrations in `idunno_bluesky_schema_migrations` and apply any newer packaged migrations on first use when their database account has permission. Look for event **280** (Information) when an upgrade succeeds and **281** (Critical) when it fails. A failed upgrade throws `AuthenticationStoreSchemaException`, which reports the database and required schema versions. While the schema is not current, requests carrying a sign-in cookie are treated as unauthenticated (event **282**, `authentication_store_unavailable` authentication result) rather than failing with a server error, so the login and callback pages can show their sign-in unavailable response. See [Upgrading an existing SQL authentication database](https://bluesky.idunno.dev/docs/asp.net.html#upgrading-an-existing-sql-authentication-database) for details.
-
-#### idunno.Bluesky.AspNet.Authentication.PostgreSQL and idunno.Bluesky.AspNet.Authentication.MySQL
-
-* The identity stores and correlation state caches accept an `NpgsqlDataSource` or `MySqlDataSource`, so an application can configure TLS trust, such as a database CA certificate loaded from configuration, without writing it to a file. The caller owns, and disposes, the data source.
-
 #### idunno.Bluesky.Labeler.SQLite, idunno.Bluesky.Labeler.PostgreSQL and idunno.Bluesky.Labeler.MySQL
 
 * Add the `idunno.bluesky.labeler.sequence.issued` and `idunno.bluesky.labeler.sequence.published` gauges, which report the highest issued and published label sequence numbers last read from the database. Record `sequence.published`: it's the number a replacement database must start above if the database is ever lost.
@@ -68,10 +85,6 @@
 #### idunno.Bluesky.Labeler.PostgreSQL and idunno.Bluesky.Labeler.MySQL
 
 * Add `AddPostgreSqlLabelStorage(NpgsqlDataSource)` and `AddMySqlLabelStorage(MySqlDataSource)` overloads that store labels through a caller-configured data source.
-
-#### idunno.Bluesky.AspNet.Authentication.UI
-
-* A "Sign-in is unavailable" page, returned with HTTP status 503, is shown when sign-in fails because the authentication database is not at the required schema version. The UI logs event **290** (Critical) with the request ID instead of showing the database error to the user.
 
 #### idunno.Bluesky.Labeler.Agent
 
@@ -92,25 +105,6 @@
 * Add a SQLite container image alongside the PostgreSQL and MySQL images.
 * Add non-interactive, OS-authorized bootstrap of the initial Administrator and a distinct Issuer issuing account, with retry-safe setup.
 * Add PostgreSQL and MySQL CA certificate configuration that requires TLS with full certificate and hostname verification. Supply the certificate in `Labeler__DatabaseCaCertificate`, as PEM text or single-line base64 DER, for example by binding DigitalOcean App Platform's `${db.CA_CERT}`, or mount it and set `Labeler__DatabaseCaCertificatePath`.
-
-#### idunno.AtProto
-
-* Added `PlcDirectoryStream` to read sequenced PLC directory operations over WebSocket, with cursor-based resumption and access to server close reasons. Operations decode to typed `Update`, `Tombstone`, legacy `Create` and `UnknownOperation` classes, each exposing its original `RawJson`. The stream uses an SSRF-protected `wss://` transport by default and accepts a custom `HttpClient` or `IHttpClientFactory` for scenarios such as local `ws://` testing. `PlcDirectoryStreamOptions` configures the receive-idle timeout and the default transport's TCP keep-alive probes.
-* Added `AddPlcDirectoryStreamMetrics()` to collect PLC WebSocket connection, retry, and operation metrics through OpenTelemetry.
-* Treat OAuth and password-session access tokens as opaque. The agent uses authentication-response metadata for identity, expiry and granted scope, and supports a configurable fallback refresh interval and safe pre-send retry attempts.
-* An `ExpiredToken` response, or an OAuth `401 Unauthorized` response carrying a `WWW-Authenticate: DPoP error="invalid_token"` challenge, can trigger a credential refresh. The original request is not replayed; its result includes the refresh outcome. Credential persistence can be awaited through `CredentialsUpdatedAsync`.
-* `AtProtoAgent.RefreshCredentials(AtProtoCredential, Did?, CancellationToken)` accepts the DID saved alongside a `RefreshCredential` or `DPoPRefreshCredential`. When it is supplied, credentials the server issues for a different account, or without identifying the account, are rejected before the agent's credentials are replaced or `CredentialsUpdatedAsync` is invoked.
-* OAuth login verifies the authorized DID against the account or the DID document's PDS and authorization server. Authorization-server issuers are restricted to origins, as required by the [AT Protocol OAuth specification](https://atproto.com/specs/oauth#server-metadata).
-* Confidential-client assertions use the complete authorization-server issuer as their audience, and token/revocation metadata discovery preserves issuer ports.
-* HTTPS handle-to-DID resolution follows one well-known redirect by default. Set `MaximumHandleResolutionRedirects` on agent options or pass an explicit limit to a standalone resolver; zero disables redirects. Set `RestrictHandleResolutionRedirectsToSameOrigin` to keep redirects on the handle's scheme, host and port. Redirects away from HTTPS are always rejected, and rejected redirects are logged with their reason.
-
-#### Samples
-
-* Added `Samples.DirectoryStream` to tail PLC directory operations or resume from a saved sequence.
-
-#### idunno.Bluesky.Labeler
-
-* `LabelAdministrationReceipt` records what a label issue or negate event concerned and its outcome: `Target`, `TargetCid`, `TargetRequested`, `LabelValue`, `Changed` and `LabelSequence`. A request that matched an existing label is distinguishable from one that created a label. Policy withdrawal and retirement batch events report `TargetCount`, `FirstLabelSequence` and `LastLabelSequence`, and policy events report `PolicyVersion`.
 
 #### idunno.Bluesky.Labeler.SQLite / PostgreSQL / MySQL
 
@@ -134,6 +128,10 @@
 
 * Added `audit-targets` to list the labels a batch audit event recorded. Remote sign-in now also requests the `getAuditTargets` permission, so cached sign-ins may need to be approved again.
 
+#### Samples
+
+* Added `Samples.DirectoryStream` to tail PLC directory operations or resume from a saved sequence.
+
 ### 🟢 Changed
 
 #### idunno.Bluesky.Labeler.SQLite / PostgreSQL / MySQL
@@ -144,16 +142,16 @@
 
 * Restoring saved credentials requires the refresh to be issued for `Bot:Did`. A refresh for another account fails with `InvalidResponse` before the agent holds that account's credentials.
 
+#### idunno.Bluesky.AspNet.Labeler.UI
+
+* Describe the owner-controlled remote switch as covering administration and label issuance.
+* Allow canonical hosts to load optional operator-authored Terms and Privacy HTML fragments while retaining the Xenon layout.
+
 #### Samples
 
 * Display access-token expiry from authentication metadata without decoding the token, and demonstrate background refresh without modifying the agent's internal timer.
 * Preserve stored credentials on nonterminal refresh failures in the agent-events and React BFF samples; the BFF does not automatically repeat exchanges with uncertain outcomes.
 * Check remote issuance permissions before attempting to issue or negate labels, and explain that an empty 404 may indicate remote administration is disabled.
-
-#### idunno.Bluesky.AspNet.Labeler.UI
-
-* Describe the owner-controlled remote switch as covering administration and label issuance.
-* Allow canonical hosts to load optional operator-authored Terms and Privacy HTML fragments while retaining the Xenon layout.
 
 ### ✅ Fixed
 
