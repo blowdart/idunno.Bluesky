@@ -45,5 +45,10 @@ idunno.Bluesky.AspNet.Authentication.UI.Areas.Bluesky.Pages.LogoutModel.InputMod
 idunno.Bluesky.AspNet.Authentication.UI.Areas.Bluesky.Pages.LogoutModel.InputModel.ReturnUrl.set -> void
 idunno.Bluesky.AspNet.Authentication.UI.Areas.Bluesky.Pages.LogoutModel.LogoutModel(idunno.Bluesky.AspNet.Authentication.BlueskySignInManager! blueskySignInManager) -> void
 idunno.Bluesky.AspNet.Authentication.UI.Areas.Bluesky.Pages.LogoutModel.OnPost(string? returnUrl = null) -> System.Threading.Tasks.Task<Microsoft.AspNetCore.Mvc.IActionResult!>!
+idunno.Bluesky.AspNet.Authentication.UI.Areas.Bluesky.Pages.SignInUnavailableModel
+idunno.Bluesky.AspNet.Authentication.UI.Areas.Bluesky.Pages.SignInUnavailableModel.OnGet() -> void
+idunno.Bluesky.AspNet.Authentication.UI.Areas.Bluesky.Pages.SignInUnavailableModel.RequestId.get -> string?
+idunno.Bluesky.AspNet.Authentication.UI.Areas.Bluesky.Pages.SignInUnavailableModel.RequestId.set -> void
+idunno.Bluesky.AspNet.Authentication.UI.Areas.Bluesky.Pages.SignInUnavailableModel.SignInUnavailableModel() -> void
 Microsoft.Extensions.DependencyInjection.BlueskyAuthenticationUIExtensions
 static Microsoft.Extensions.DependencyInjection.BlueskyAuthenticationUIExtensions.AddBlueskyAuthenticationUI(this Microsoft.AspNetCore.Authentication.AuthenticationBuilder! builder) -> Microsoft.AspNetCore.Authentication.AuthenticationBuilder!

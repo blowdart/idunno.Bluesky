@@ -1,6 +1,8 @@
 #nullable enable
 idunno.Bluesky.AspNet.Labeler.LabelerAdministrationExtensions
 idunno.Bluesky.AspNet.Labeler.LabelerAdministrationOptions
+idunno.Bluesky.AspNet.Labeler.LabelerAdministrationOptions.IssuanceMode.get -> idunno.Bluesky.AspNet.Labeler.RemoteAdministrationMode?
+idunno.Bluesky.AspNet.Labeler.LabelerAdministrationOptions.IssuanceMode.set -> void
 idunno.Bluesky.AspNet.Labeler.LabelerAdministrationOptions.LabelerAdministrationOptions() -> void
 idunno.Bluesky.AspNet.Labeler.LabelerAdministrationOptions.MaximumConcurrentRequestsPerPeer.get -> int
 idunno.Bluesky.AspNet.Labeler.LabelerAdministrationOptions.MaximumConcurrentRequestsPerPeer.set -> void
@@ -8,6 +10,7 @@ idunno.Bluesky.AspNet.Labeler.LabelerAdministrationOptions.MaximumDenialAuditsPe
 idunno.Bluesky.AspNet.Labeler.LabelerAdministrationOptions.MaximumDenialAuditsPerMinute.set -> void
 idunno.Bluesky.AspNet.Labeler.LabelerAdministrationOptions.MaximumTrackedPeers.get -> int
 idunno.Bluesky.AspNet.Labeler.LabelerAdministrationOptions.MaximumTrackedPeers.set -> void
+idunno.Bluesky.AspNet.Labeler.LabelerAdministrationOptions.PlainHttpIssuanceNetworks.get -> System.Collections.Generic.IList<string!>!
 idunno.Bluesky.AspNet.Labeler.LabelerAdministrationOptions.RemoteEnabled.get -> bool
 idunno.Bluesky.AspNet.Labeler.LabelerAdministrationOptions.RemoteEnabled.set -> void
 idunno.Bluesky.AspNet.Labeler.LabelerAdministrationOptions.RemoteMode.get -> idunno.Bluesky.AspNet.Labeler.RemoteAdministrationMode?
@@ -86,6 +89,7 @@ static idunno.Bluesky.AspNet.Labeler.LabelerHostingOptions.operator !=(idunno.Bl
 static idunno.Bluesky.AspNet.Labeler.LabelerHostingOptions.operator ==(idunno.Bluesky.AspNet.Labeler.LabelerHostingOptions? left, idunno.Bluesky.AspNet.Labeler.LabelerHostingOptions? right) -> bool
 static idunno.Bluesky.AspNet.Labeler.LabelerLocalAdministration.AddLabelerLocalAdministration(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, string! endpoint) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
 static idunno.Bluesky.AspNet.Labeler.LabelerLocalAdministration.BootstrapLocalAdministratorAsync(this System.IServiceProvider! services, idunno.AtProto.AtIdentifier! administrator, string! operationId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.Bluesky.Labeler.LabelServiceResult<idunno.Bluesky.Labeler.Administration.LabelAdministrationReceipt!>!>!
+static idunno.Bluesky.AspNet.Labeler.LabelerLocalAdministration.BootstrapLocalAdministratorWithIssuingAccountAsync(this System.IServiceProvider! services, idunno.AtProto.AtIdentifier! administrator, idunno.AtProto.AtIdentifier! issuingAccount, string! operationId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.Bluesky.Labeler.LabelServiceResult<idunno.Bluesky.Labeler.Administration.LabelAdministrationReceipt!>!>!
 static idunno.Bluesky.AspNet.Labeler.LabelerLocalAdministration.SendLocalCommandAsync(string! endpoint, string! command, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<string!>!
 static idunno.Bluesky.AspNet.Labeler.LabelerModerationExtensions.AddLabelerModeration(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, idunno.AtProto.Did! issuer, System.Net.Http.HttpClient! httpClient, idunno.Bluesky.AspNet.Labeler.LabelerModerationOptions? options = null) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
 static idunno.Bluesky.AspNet.Labeler.LabelerModerationExtensions.MapLabelerModeration(this Microsoft.AspNetCore.Routing.IEndpointRouteBuilder! endpoints) -> Microsoft.AspNetCore.Routing.IEndpointRouteBuilder!

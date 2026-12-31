@@ -2,6 +2,11 @@
 
 ## 10.0.0 - *Unreleased*
 
+**This release contains breaking changes.**
+
+* For Bluesky clients see the [Upgrading to version 10](https://bluesky.idunno.dev/docs/upgrading10.html) guide.
+* For labeler hosts see the [Upgrading a labeler to version 10](https://bluesky.idunno.dev/docs/labeler/upgrading10.html) guide.
+
 ### ⚠️ Breaking Changes
 
 #### idunno.AtProto

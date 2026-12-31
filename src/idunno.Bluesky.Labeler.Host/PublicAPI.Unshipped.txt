@@ -1,4 +1,1 @@
 #nullable enable
-idunno.Bluesky.Labeler.Host.ILabelerHostAuthenticationPersistence.DeleteUnencryptedKeysAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<int>!
-idunno.Bluesky.Labeler.Host.LabelerDatabaseCertificate
-static idunno.Bluesky.Labeler.Host.LabelerDatabaseCertificate.Load(Microsoft.Extensions.Configuration.IConfiguration! configuration) -> System.Security.Cryptography.X509Certificates.X509Certificate2?
