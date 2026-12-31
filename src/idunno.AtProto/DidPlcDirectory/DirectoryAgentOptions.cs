@@ -18,7 +18,13 @@ public sealed class DirectoryAgentOptions
     /// Specifies the server to use when resolving plc DIDs.
     /// </summary>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="value"/> is <see langword="null"/>.</exception>
-    /// <exception cref="ArgumentException">Thrown when <paramref name="value"/> is not an HTTPS URI.</exception>>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="value"/> is not an HTTPS URI or an HTTP loopback URI.</exception>
+    /// <remarks>
+    /// <para>
+    ///   The server must use HTTPS, except that HTTP is accepted for a loopback host, such as <c>http://localhost:2582</c>, so a local
+    ///   development PLC directory can be used without a trusted certificate.
+    /// </para>
+    /// </remarks>
     public Uri PlcDirectoryUri
     {
         get;
@@ -27,9 +33,9 @@ public sealed class DirectoryAgentOptions
         {
             ArgumentNullException.ThrowIfNull(value);
 
-            if (value.Scheme != Uri.UriSchemeHttps)
+            if (!IdentityResolution.IsSupportedServiceEndpoint(value))
             {
-                throw new ArgumentException("The PLC directory server must be an HTTPS URI.", nameof(value));
+                throw new ArgumentException("The PLC directory server must be an HTTPS URI, or an HTTP URI for a loopback host.", nameof(value));
             }
 
             field = value;

@@ -174,19 +174,24 @@ public class AdministrationCliValidationTests
         Assert.Equal(expected, reference is not null);
     }
 
-    [Fact]
-    public void PLCRecoveryRequiresTheExactPublishedKeyAndEndpoint()
+    [Theory]
+    [InlineData("did:plc:labeler#atproto_label", "did:plc:labeler#atproto_labeler", true)]
+    [InlineData("#atproto_label", "#atproto_labeler", true)]
+    [InlineData("did:plc:labeler#atproto_label", "#atproto_labeler", true)]
+    [InlineData("did:plc:other#atproto_label", "#atproto_labeler", false)]
+    [InlineData("#atproto_label", "did:plc:other#atproto_labeler", false)]
+    public void PLCRecoveryRequiresTheExactPublishedKeyAndEndpoint(string keyId, string serviceId, bool expected)
     {
         Did did = new("did:plc:labeler");
         const string publicKey = "zreplacement";
         Uri endpoint = new("https://labeler.example");
         DidDocument document = JsonSerializer.Deserialize<DidDocument>(
-            """
+            $$"""
             {
               "id": "did:plc:labeler",
               "verificationMethod": [
                 {
-                  "id": "did:plc:labeler#atproto_label",
+                  "id": "{{keyId}}",
                   "type": "Multikey",
                   "controller": "did:plc:labeler",
                   "publicKeyMultibase": "zreplacement"
@@ -194,7 +199,7 @@ public class AdministrationCliValidationTests
               ],
               "service": [
                 {
-                  "id": "did:plc:labeler#atproto_labeler",
+                  "id": "{{serviceId}}",
                   "type": "AtprotoLabeler",
                   "serviceEndpoint": "https://labeler.example"
                 }
@@ -203,7 +208,7 @@ public class AdministrationCliValidationTests
             """,
             AtProtoJsonSerializerOptions.Default)!;
 
-        Assert.True(Program.HasPublishedPlcIdentity(document, did, publicKey, endpoint));
+        Assert.Equal(expected, Program.HasPublishedPlcIdentity(document, did, publicKey, endpoint));
         Assert.False(Program.HasPublishedPlcIdentity(document, did, "zother", endpoint));
         Assert.False(Program.HasPublishedPlcIdentity(document, did, publicKey, new Uri("https://other.example")));
     }

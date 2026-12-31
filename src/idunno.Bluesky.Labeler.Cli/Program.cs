@@ -1235,6 +1235,9 @@ internal static partial class Program
     }
 
     /// <summary>Checks that a resolved PLC document publishes the exact requested label key and origin.</summary>
+    /// <remarks>
+    /// <para>Entries may be identified relative to the document, as <c>#fragment</c>, or absolutely, as <c>did#fragment</c>.</para>
+    /// </remarks>
     internal static bool HasPublishedPlcIdentity(
         DidDocument document,
         Did did,
@@ -1242,13 +1245,18 @@ internal static partial class Program
         Uri labelerEndpoint) =>
         document.Id == did &&
         document.VerificationMethods?.Any(method =>
-            method.Id == did.Value + "#atproto_label" &&
+            HasFragment(method.Id, did, "atproto_label") &&
             method.Controller == did &&
             method.PublicKeyMultibase == publicKeyMultibase) == true &&
         document.Services?.Any(service =>
-            service.Id == did.Value + "#atproto_labeler" &&
+            HasFragment(service.Id, did, "atproto_labeler") &&
             service.Type == "AtprotoLabeler" &&
             service.ServiceEndpoint == labelerEndpoint) == true;
+
+    /// <summary>Determines whether a DID document entry identifier is <c>#fragment</c> or <c>did#fragment</c>.</summary>
+    private static bool HasFragment(string? identifier, Did did, string fragment) =>
+        string.Equals(identifier, $"#{fragment}", StringComparison.Ordinal) ||
+        string.Equals(identifier, $"{did}#{fragment}", StringComparison.Ordinal);
 
     /// <summary>Authenticates the administrator with the PDS, then asks it to publish and verify the public label key.</summary>
     private static async Task<int> ExecutePlcPublicationAsync(

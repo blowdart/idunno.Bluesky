@@ -61,6 +61,47 @@ public class ResolutionHardeningTests
     }
 
     [Theory]
+    [InlineData("#atproto_pds")]
+    [InlineData("did:plc:identifier#atproto_pds")]
+    public async Task ResolvePdsAcceptsRelativeOrAbsoluteServiceIdentifiers(string serviceId)
+    {
+        Uri server = new("https://test.invalid");
+        const string did = "did:plc:identifier";
+        string didDocument = $$"""
+            {
+                "id": "{{did}}",
+                "service": [
+                    {
+                        "id": "{{serviceId}}",
+                        "type": "AtprotoPersonalDataServer",
+                        "serviceEndpoint": "https://pds.example.org"
+                    }
+                ]
+            }
+            """;
+
+        TestServer testServer = TestServerBuilder.CreateServer(server, async context =>
+        {
+            if (context.Request.Host.Host == "plc.directory" && context.Request.Path.Value == $"/{did}")
+            {
+                context.Response.StatusCode = 200;
+                context.Response.ContentType = "application/json";
+                await context.Response.WriteAsync(didDocument);
+                return;
+            }
+
+            context.Response.StatusCode = 404;
+        });
+
+        using (AtProtoAgent agent = new(server, new TestHttpClientFactory(testServer)))
+        {
+            Uri? pds = await agent.ResolvePds(new Did(did), TestContext.Current.CancellationToken);
+
+            Assert.Equal(new Uri("https://pds.example.org"), pds);
+        }
+    }
+
+    [Theory]
     [InlineData("did:plc:identifier")]
     [InlineData("did:plc:identifier\n")]
     [InlineData("did:plc:identifier\r\n")]

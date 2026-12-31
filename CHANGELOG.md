@@ -134,6 +134,10 @@
 
 ### 🟢 Changed
 
+#### idunno.AtProto
+
+* `DirectoryAgentOptions.PlcDirectoryUri`, and so `AtProtoAgentOptions.PlcDirectoryServer`, accept an `http` URI for a loopback host, such as a local development PLC directory. Other URIs must still use HTTPS. The default SSRF protection still blocks loopback connections; supply an `IHttpClientFactory` to the agent to reach one.
+
 #### idunno.Bluesky.Labeler.SQLite / PostgreSQL / MySQL
 
 * Successful reads of a case, its history or activity, or a case decision are now audited as views with the case's account or post as the target, including reads made through the Ozone compatibility endpoints. Other successful inspections are still not audited.
@@ -154,6 +158,14 @@
 * Check remote issuance permissions before attempting to issue or negate labels, and explain that an empty 404 may indicate remote administration is disabled.
 
 ### ✅ Fixed
+
+#### idunno.AtProto
+
+* Find DID document verification methods and services whether they are identified relative to the document (`#atproto`) or absolutely (`did#atproto`), as the reference implementation does. Signature, space delegation and space KEM key verification previously required absolute identifiers, and PDS resolution required relative identifiers, so documents from the reference development PLC directory failed verification.
+
+#### idunno.Bluesky.Labeler.Cli
+
+* PLC identity verification accepts relative `#atproto_label` and `#atproto_labeler` identifiers. `plc.directory` publishes services with relative identifiers, so verification could not previously succeed against it.
 
 #### idunno.Bluesky
 

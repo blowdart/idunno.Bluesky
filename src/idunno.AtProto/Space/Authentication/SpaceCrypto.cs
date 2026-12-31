@@ -60,13 +60,13 @@ internal static class SpaceCrypto
     {
         try
         {
-            SigningKey key = SigningKeyVerifier.GetKey(document, repo, "atproto_kem");
-            if (document?.VerificationMethods?.Single(method => method.Id == $"{repo}#atproto_kem").Type != "Multikey")
+            VerificationMethod method = SigningKeyVerifier.GetVerificationMethod(document, repo, "atproto_kem");
+            if (method.Type != "Multikey")
             {
                 throw new InvalidDataException("The repository's KEM verification method must be a Multikey.");
             }
 
-            return key.CreateKeyAgreement();
+            return SigningKeyVerifier.ParseKey(method.PublicKeyMultibase!).CreateKeyAgreement();
         }
         catch (InvalidDataException exception)
         {
