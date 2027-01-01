@@ -6,8 +6,11 @@ Runs the clean Debug build and full test suite against disposable databases.
 Requires PowerShell 7 and a running Linux container engine. Creates unique, loopback-only PostgreSQL 17 and
 MySQL 8.4 servers, plus a standalone Redis 7.4 server and a single node Redis 7.4 cluster, with temporary
 storage and generated passwords, verifies authenticated access from the test runner, runs every
-test project and framework with the default test parallelism, and removes only this run's containers in finally.
+test project and framework, and removes only this run's containers in finally.
 Runs PostgreSQL and other tests first, then MySQL-named tests, so the two providers do not compete during the suite.
+These passes run one test application at a time, with the default test parallelism inside each. The Redis tests run
+last in a pass of their own, because on a shared machine starting every test application at once could delay Redis
+replies past the client timeout.
 Logs, the build binary log, JUnit results, and elapsed times are retained under the ignored .artifacts/test-runs directory.
 Both database servers permit up to 500 connections to accommodate concurrent test fixtures across frameworks.
 The build uses default MSBuild parallelism and shared compilation. By default it is incremental and skips analyzers;
@@ -443,11 +446,26 @@ try
             "-bl:$logDirectory\database-preflight-$provider-{}.binlog") + $frameworkArguments)
     }
 
+    # The database passes run one test application at a time and exclude the Redis tests, which run last on their own;
+    # on a shared machine, starting every test application at once can delay Redis replies past the client's timeout.
+    $solution = Join-Path $PSScriptRoot 'idunno.Bluesky.slnx'
+    $redisTestProject = 'test/idunno.Bluesky.AspNet.Authentication.Redis.Test/idunno.Bluesky.AspNet.Authentication.Redis.Test.csproj'
+    $solutionProjects = @(([xml](Get-Content -LiteralPath $solution -Raw)).SelectNodes('//Project') | ForEach-Object { $_.Path })
+    $databaseProjects = @($solutionProjects | Where-Object { $_ -ne $redisTestProject })
+    if ($databaseProjects.Count -ne $solutionProjects.Count - 1)
+    {
+        throw "Could not exclude $redisTestProject from $solution."
+    }
+    $databaseSolutionFilter = Join-Path $logDirectory 'database-tests.slnf'
+    @{ solution = @{ path = $solution; projects = $databaseProjects } } |
+        ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $databaseSolutionFilter -Encoding utf8NoBOM
+    $sequentialArguments = @('--solution', $databaseSolutionFilter, '--max-parallel-test-modules', '1')
+
     $mysqlConnection = $env:LABELER_TEST_MYSQL_CONNECTION
     $env:LABELER_TEST_MYSQL_CONNECTION = $null
     $env:BOTSDK_TEST_MYSQL_CONNECTION = $null
     Invoke-DotNet -Name 'tests-postgresql' -Arguments (@(
-        'test', '--no-build', '--no-restore', '--results-directory', "$logDirectory\results\postgresql",
+        'test') + $sequentialArguments + @('--no-build', '--no-restore', '--results-directory', "$logDirectory\results\postgresql",
         '--report-xunit-junit', '--filter-not-display-name', '*mysql*',
         "-bl:$logDirectory\tests-postgresql-{}.binlog") + $frameworkArguments)
     if (Select-String -Path (Join-Path $logDirectory 'tests-postgresql.log') -Quiet `
@@ -462,13 +480,23 @@ try
     $env:BOTSDK_TEST_MYSQL_CONNECTION = $mysqlConnection
     # Modules without MySQL-named tests return exit code 8; require at least one test overall.
     Invoke-DotNet -Name 'tests-mysql' -Arguments (@(
-        'test', '--no-build', '--no-restore', '--results-directory', "$logDirectory\results\mysql",
+        'test') + $sequentialArguments + @('--no-build', '--no-restore', '--results-directory', "$logDirectory\results\mysql",
         '--report-xunit-junit', '--filter-display-name', '*mysql*', '--ignore-exit-code', '8',
         '--minimum-expected-tests', '1', "-bl:$logDirectory\tests-mysql-{}.binlog") + $frameworkArguments)
     if (Select-String -Path (Join-Path $logDirectory 'tests-mysql.log') -Quiet `
         -Pattern '^\s*Set ((BOTSDK|LABELER)_TEST_(MYSQL|POSTGRESQL)|AUTH_TEST_REDIS(_CLUSTER)?)_CONNECTION\b')
     {
         throw "A database test was skipped because its connection was missing. Logs: $logDirectory"
+    }
+
+    Invoke-DotNet -Name 'tests-redis' -Arguments (@(
+        'test', '--project', $redisTestProject, '--no-build', '--no-restore',
+        '--results-directory', "$logDirectory\results\redis", '--report-xunit-junit',
+        "-bl:$logDirectory\tests-redis-{}.binlog") + $frameworkArguments)
+    if (Select-String -Path (Join-Path $logDirectory 'tests-redis.log') -Quiet `
+        -Pattern '^\s*Set AUTH_TEST_REDIS(_CLUSTER)?_CONNECTION\b')
+    {
+        throw "A Redis test was skipped because its connection was missing. Logs: $logDirectory"
     }
 }
 finally

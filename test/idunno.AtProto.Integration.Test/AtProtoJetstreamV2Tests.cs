@@ -2711,113 +2711,120 @@ public class AtProtoJetstreamV2Tests
 
             _ = Task.Run(async () =>
             {
-                while (!_cancellationTokenSource.IsCancellationRequested)
+                try
                 {
-                    HttpListenerContext context = await _listener.GetContextAsync();
-
-                    string path = context.Request.Url?.AbsolutePath ?? string.Empty;
-                    string query = context.Request.Url?.Query ?? string.Empty;
-
-                    if (string.Equals(path, "/xrpc/network.bsky.jetstream.getZstdDictionary", StringComparison.Ordinal))
+                    while (!_cancellationTokenSource.IsCancellationRequested)
                     {
-                        Interlocked.Increment(ref _dictionaryRequests);
+                        HttpListenerContext context = await _listener.GetContextAsync();
 
-                        if (BeforeDictionary is not null)
+                        string path = context.Request.Url?.AbsolutePath ?? string.Empty;
+                        string query = context.Request.Url?.Query ?? string.Empty;
+
+                        if (string.Equals(path, "/xrpc/network.bsky.jetstream.getZstdDictionary", StringComparison.Ordinal))
                         {
-                            await BeforeDictionary().ConfigureAwait(false);
-                        }
+                            Interlocked.Increment(ref _dictionaryRequests);
 
-                        await Respond(context, HttpStatusCode.OK, "application/octet-stream", Dictionary ?? []);
-                        continue;
-                    }
+                            if (BeforeDictionary is not null)
+                            {
+                                await BeforeDictionary().ConfigureAwait(false);
+                            }
 
-                    if (!context.Request.IsWebSocketRequest)
-                    {
-                        if (ArchiveRequest is not null && path.EndsWith(".planSnapshot", StringComparison.Ordinal))
-                        {
-                            await ArchiveRequest(context);
+                            await Respond(context, HttpStatusCode.OK, "application/octet-stream", Dictionary ?? []);
                             continue;
                         }
 
-                        (HttpStatusCode StatusCode, string Body)? refusal = RefuseWith?.Invoke(query, Volatile.Read(ref _upgradeAttempts));
-
-                        if (refusal is not null)
+                        if (!context.Request.IsWebSocketRequest)
                         {
-                            await Respond(context, refusal.Value.StatusCode, "application/json", Encoding.UTF8.GetBytes(refusal.Value.Body));
-                        }
-                        else
-                        {
-                            await Respond(context, HttpStatusCode.UpgradeRequired, "text/plain", []);
-                        }
-
-                        continue;
-                    }
-
-                    (HttpStatusCode StatusCode, string Body)? upgradeRefusal = RefuseWith?.Invoke(query, Interlocked.Increment(ref _upgradeAttempts));
-
-                    if (upgradeRefusal is not null)
-                    {
-                        await Respond(context, upgradeRefusal.Value.StatusCode, "application/json", Encoding.UTF8.GetBytes(upgradeRefusal.Value.Body));
-                        continue;
-                    }
-
-                    string? subProtocol = context.Request.Headers["Sec-WebSocket-Protocol"];
-
-                    if (BeforeUpgrade is not null)
-                    {
-                        await BeforeUpgrade(Interlocked.Increment(ref _upgrades)).ConfigureAwait(false);
-                    }
-
-                    HttpListenerWebSocketContext webSocketContext = await context.AcceptWebSocketAsync(subProtocol);
-
-                    _connections.Enqueue(new Connection(path, query, webSocketContext.WebSocket.SubProtocol));
-                    Assert.True(_connected.Writer.TryWrite(true));
-
-                    int connectionNumber = Interlocked.Increment(ref _connectionCount);
-
-                    _ = Task.Run(async () =>
-                    {
-                        using (WebSocket webSocket = webSocketContext.WebSocket)
-                        {
-                            try
+                            if (ArchiveRequest is not null && path.EndsWith(".planSnapshot", StringComparison.Ordinal))
                             {
-                                await onConnected(webSocket, connectionNumber, _cancellationTokenSource.Token);
+                                await ArchiveRequest(context);
+                                continue;
+                            }
 
-                                if (webSocket.State == WebSocketState.Aborted)
+                            (HttpStatusCode StatusCode, string Body)? refusal = RefuseWith?.Invoke(query, Volatile.Read(ref _upgradeAttempts));
+
+                            if (refusal is not null)
+                            {
+                                await Respond(context, refusal.Value.StatusCode, "application/json", Encoding.UTF8.GetBytes(refusal.Value.Body));
+                            }
+                            else
+                            {
+                                await Respond(context, HttpStatusCode.UpgradeRequired, "text/plain", []);
+                            }
+
+                            continue;
+                        }
+
+                        (HttpStatusCode StatusCode, string Body)? upgradeRefusal = RefuseWith?.Invoke(query, Interlocked.Increment(ref _upgradeAttempts));
+
+                        if (upgradeRefusal is not null)
+                        {
+                            await Respond(context, upgradeRefusal.Value.StatusCode, "application/json", Encoding.UTF8.GetBytes(upgradeRefusal.Value.Body));
+                            continue;
+                        }
+
+                        string? subProtocol = context.Request.Headers["Sec-WebSocket-Protocol"];
+
+                        if (BeforeUpgrade is not null)
+                        {
+                            await BeforeUpgrade(Interlocked.Increment(ref _upgrades)).ConfigureAwait(false);
+                        }
+
+                        HttpListenerWebSocketContext webSocketContext = await context.AcceptWebSocketAsync(subProtocol);
+
+                        _connections.Enqueue(new Connection(path, query, webSocketContext.WebSocket.SubProtocol));
+                        Assert.True(_connected.Writer.TryWrite(true));
+
+                        int connectionNumber = Interlocked.Increment(ref _connectionCount);
+
+                        _ = Task.Run(async () =>
+                        {
+                            using (WebSocket webSocket = webSocketContext.WebSocket)
+                            {
+                                try
                                 {
-                                    // On Linux with .NET 8/9, aborting the WebSocket alone can leave the
-                                    // HttpListener transport open, so the peer never observes the disconnect.
-                                    context.Response.Abort();
-                                }
+                                    await onConnected(webSocket, connectionNumber, _cancellationTokenSource.Token);
 
-                                // Read until the client closes and the close answered, as a real server does.
-                                byte[] buffer = new byte[16 * 1024];
-
-                                while (webSocket.State == WebSocketState.Open && !_cancellationTokenSource.IsCancellationRequested)
-                                {
-                                    WebSocketReceiveResult result = await webSocket.ReceiveAsync(buffer, _cancellationTokenSource.Token);
-
-                                    if (result.MessageType == WebSocketMessageType.Close)
+                                    if (webSocket.State == WebSocketState.Aborted)
                                     {
-                                        CloseReceived.TrySetResult();
-                                        if (HoldCloseResponse)
-                                        {
-                                            await Task.Delay(Timeout.InfiniteTimeSpan, _cancellationTokenSource.Token);
-                                        }
+                                        // On Linux with .NET 8/9, aborting the WebSocket alone can leave the
+                                        // HttpListener transport open, so the peer never observes the disconnect.
+                                        context.Response.Abort();
+                                    }
 
-                                        await webSocket.CloseAsync(WebSocketCloseStatus.NormalClosure, null, _cancellationTokenSource.Token);
-                                        break;
+                                    // Read until the client closes and the close answered, as a real server does.
+                                    byte[] buffer = new byte[16 * 1024];
+
+                                    while (webSocket.State == WebSocketState.Open && !_cancellationTokenSource.IsCancellationRequested)
+                                    {
+                                        WebSocketReceiveResult result = await webSocket.ReceiveAsync(buffer, _cancellationTokenSource.Token);
+
+                                        if (result.MessageType == WebSocketMessageType.Close)
+                                        {
+                                            CloseReceived.TrySetResult();
+                                            if (HoldCloseResponse)
+                                            {
+                                                await Task.Delay(Timeout.InfiniteTimeSpan, _cancellationTokenSource.Token);
+                                            }
+
+                                            await webSocket.CloseAsync(WebSocketCloseStatus.NormalClosure, null, _cancellationTokenSource.Token);
+                                            break;
+                                        }
                                     }
                                 }
+                                catch (OperationCanceledException)
+                                {
+                                }
+                                catch (WebSocketException)
+                                {
+                                }
                             }
-                            catch (OperationCanceledException)
-                            {
-                            }
-                            catch (WebSocketException)
-                            {
-                            }
-                        }
-                    }, _cancellationTokenSource.Token);
+                        }, _cancellationTokenSource.Token);
+                    }
+                }
+                catch (Exception exception) when (_cancellationTokenSource.IsCancellationRequested && (exception is HttpListenerException or ObjectDisposedException or WebSocketException or OperationCanceledException))
+                {
+                    // Dispose cancels, then closes the listener, which fails the pending accept.
                 }
             }, _cancellationTokenSource.Token);
 

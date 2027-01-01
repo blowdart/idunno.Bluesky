@@ -389,7 +389,9 @@ tags and counting details.
 The common suite requires on-disk SQLite plus real PostgreSQL/MySQL in **disposable Docker containers**.
 Set `LABELER_TEST_POSTGRESQL_CONNECTION` and `LABELER_TEST_MYSQL_CONNECTION` to administrative
 connections on those test servers: fixtures create/drop uniquely named databases per case and framework.
-Never point these variables at production/shared databases. Missing/unreachable engines fail; they do not skip.
+Never point these variables at production/shared databases. A missing engine connection skips its tests, unless
+`IDUNNO_TEST_REQUIRE_EXTERNAL_SERVICES` is `true`, when it fails; the repository's test script and CI set it.
+An unreachable engine always fails.
 Use root/admin access only in these isolated tests, not application deployment.
 
 ```powershell

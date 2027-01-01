@@ -266,32 +266,64 @@ public class OAuthClientSigningKeyTests
         Assert.Equal("custom-kid", key.KeyId);
     }
 
-    public static TheoryData<string> InvalidPems()
-    {
-        using ECDsa p256 = ECDsa.Create(ECCurve.NamedCurves.nistP256);
-        using ECDsa p384 = ECDsa.Create(ECCurve.NamedCurves.nistP384);
-        using RSA rsa = RSA.Create(2048);
-
-        return
-        [
-            p256.ExportSubjectPublicKeyInfoPem(),
-            p384.ExportPkcs8PrivateKeyPem(),
-            rsa.ExportPkcs8PrivateKeyPem(),
-            p256.ExportEncryptedPkcs8PrivateKeyPem(
-                "password",
-                new PbeParameters(PbeEncryptionAlgorithm.Aes256Cbc, HashAlgorithmName.SHA256, 1000)),
-            "not a pem",
-            " "
-        ];
-    }
-
     [Theory]
-    [MemberData(nameof(InvalidPems))]
-    public void FromPemRejectsKeysThatAreNotUnencryptedP256PrivateKeys(string pem)
+    [InlineData("P-256 public key")]
+    [InlineData("P-384 private key")]
+    [InlineData("RSA private key")]
+    [InlineData("Encrypted P-256 private key")]
+    [InlineData("not a pem")]
+    [InlineData(" ")]
+    public void FromPemRejectsKeysThatAreNotUnencryptedP256PrivateKeys(string pemCase)
     {
+        string pem = InvalidPem(pemCase);
+
         ArgumentException exception = Assert.ThrowsAny<ArgumentException>(() => OAuthClientSigningKey.FromPem(pem));
 
         Assert.Equal("pem", exception.ParamName);
+    }
+
+    /// <summary>
+    /// Creates the PEM for a <see cref="FromPemRejectsKeysThatAreNotUnencryptedP256PrivateKeys"/> case.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    ///   Keys are generated here rather than in the theory data, because a test case's ID includes its data, and Visual Studio
+    ///   runs discovered cases by ID after enumerating the data again; newly generated keys would never match.
+    /// </para>
+    /// </remarks>
+    private static string InvalidPem(string pemCase)
+    {
+        switch (pemCase)
+        {
+            case "P-256 public key":
+            {
+                using ECDsa p256 = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+                return p256.ExportSubjectPublicKeyInfoPem();
+            }
+
+            case "P-384 private key":
+            {
+                using ECDsa p384 = ECDsa.Create(ECCurve.NamedCurves.nistP384);
+                return p384.ExportPkcs8PrivateKeyPem();
+            }
+
+            case "RSA private key":
+            {
+                using RSA rsa = RSA.Create(2048);
+                return rsa.ExportPkcs8PrivateKeyPem();
+            }
+
+            case "Encrypted P-256 private key":
+            {
+                using ECDsa p256 = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+                return p256.ExportEncryptedPkcs8PrivateKeyPem(
+                    "password",
+                    new PbeParameters(PbeEncryptionAlgorithm.Aes256Cbc, HashAlgorithmName.SHA256, 1000));
+            }
+
+            default:
+                return pemCase;
+        }
     }
 
     [Theory]

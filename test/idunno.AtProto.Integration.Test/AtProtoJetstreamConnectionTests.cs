@@ -966,54 +966,61 @@ public class AtProtoJetstreamConnectionTests
 
             _ = Task.Run(async () =>
             {
-                while (!_cancellationTokenSource.IsCancellationRequested)
+                try
                 {
-                    HttpListenerContext context = await _listener.GetContextAsync();
-
-                    AcceptRequested.TrySetResult();
-                    await AcceptConnection.WaitAsync(_cancellationTokenSource.Token);
-
-                    HttpListenerWebSocketContext webSocketContext = await context.AcceptWebSocketAsync(subProtocol: null);
-
-                    int connectionNumber = Interlocked.Increment(ref _connectionCount);
-
-                    _ = Task.Run(async () =>
+                    while (!_cancellationTokenSource.IsCancellationRequested)
                     {
-                        using (WebSocket webSocket = webSocketContext.WebSocket)
+                        HttpListenerContext context = await _listener.GetContextAsync();
+
+                        AcceptRequested.TrySetResult();
+                        await AcceptConnection.WaitAsync(_cancellationTokenSource.Token);
+
+                        HttpListenerWebSocketContext webSocketContext = await context.AcceptWebSocketAsync(subProtocol: null);
+
+                        int connectionNumber = Interlocked.Increment(ref _connectionCount);
+
+                        _ = Task.Run(async () =>
                         {
-                            await onConnected(webSocket, connectionNumber, _cancellationTokenSource.Token);
-
-                            try
+                            using (WebSocket webSocket = webSocketContext.WebSocket)
                             {
-                                if (DrainSockets)
+                                await onConnected(webSocket, connectionNumber, _cancellationTokenSource.Token);
+
+                                try
                                 {
-                                    byte[] buffer = new byte[16 * 1024];
-
-                                    while (webSocket.State == WebSocketState.Open && !_cancellationTokenSource.IsCancellationRequested)
+                                    if (DrainSockets)
                                     {
-                                        WebSocketReceiveResult result = await webSocket.ReceiveAsync(buffer, _cancellationTokenSource.Token);
+                                        byte[] buffer = new byte[16 * 1024];
 
-                                        if (result.MessageType == WebSocketMessageType.Close)
+                                        while (webSocket.State == WebSocketState.Open && !_cancellationTokenSource.IsCancellationRequested)
                                         {
-                                            await webSocket.CloseAsync(WebSocketCloseStatus.NormalClosure, null, _cancellationTokenSource.Token);
-                                            break;
+                                            WebSocketReceiveResult result = await webSocket.ReceiveAsync(buffer, _cancellationTokenSource.Token);
+
+                                            if (result.MessageType == WebSocketMessageType.Close)
+                                            {
+                                                await webSocket.CloseAsync(WebSocketCloseStatus.NormalClosure, null, _cancellationTokenSource.Token);
+                                                break;
+                                            }
                                         }
                                     }
+                                    else
+                                    {
+                                        // Held open, and unread, until the test disposes the server.
+                                        await Task.Delay(Timeout.Infinite, _cancellationTokenSource.Token);
+                                    }
                                 }
-                                else
+                                catch (OperationCanceledException)
                                 {
-                                    // Held open, and unread, until the test disposes the server.
-                                    await Task.Delay(Timeout.Infinite, _cancellationTokenSource.Token);
+                                }
+                                catch (WebSocketException)
+                                {
                                 }
                             }
-                            catch (OperationCanceledException)
-                            {
-                            }
-                            catch (WebSocketException)
-                            {
-                            }
-                        }
-                    }, _cancellationTokenSource.Token);
+                        }, _cancellationTokenSource.Token);
+                    }
+                }
+                catch (Exception exception) when (_cancellationTokenSource.IsCancellationRequested && (exception is HttpListenerException or ObjectDisposedException or WebSocketException or OperationCanceledException))
+                {
+                    // Dispose cancels, then closes the listener, which fails the pending accept.
                 }
             }, _cancellationTokenSource.Token);
 

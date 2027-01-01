@@ -775,7 +775,17 @@ public class AtProtoJetstreamReceiveTests
             {
                 while (true)
                 {
-                    HttpListenerContext context = await _listener.GetContextAsync().WaitAsync(cancellationToken);
+                    Task<HttpListenerContext> accept = _listener.GetContextAsync();
+
+                    // Cancelling the wait abandons the accept, which faults when the listener is closed; observe that fault
+                    // so it is not reported as an unobserved task exception.
+                    _ = accept.ContinueWith(
+                        static task => _ = task.Exception,
+                        CancellationToken.None,
+                        TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+                        TaskScheduler.Default);
+
+                    HttpListenerContext context = await accept.WaitAsync(cancellationToken);
 
                     RequestQuery = context.Request.Url?.Query;
 

@@ -144,9 +144,16 @@ internal sealed partial class LabelerHost
         }
         finally
         {
-            await CloseAsync(socket, receive).ConfigureAwait(false);
-            await lifetime.CancelAsync().ConfigureAwait(false);
-            await receive.ConfigureAwait(false);
+            try
+            {
+                await CloseAsync(socket, receive).ConfigureAwait(false);
+            }
+            finally
+            {
+                // The receive is joined even if closing fails, because the caller disposes lifetime on return.
+                await lifetime.CancelAsync().ConfigureAwait(false);
+                await receive.ConfigureAwait(false);
+            }
         }
     }
 
@@ -303,9 +310,10 @@ internal sealed partial class LabelerHost
         {
             // The send loop or host has already selected the terminal outcome.
         }
-        catch (WebSocketException)
+        catch (Exception exception) when (exception is WebSocketException or IOException)
         {
-            // Remote transport loss is propagated to the send loop by lifetime cancellation.
+            // Remote transport loss is propagated to the send loop by lifetime cancellation. Some transports report a
+            // torn-down connection as an IOException rather than a WebSocketException.
         }
         finally
         {
@@ -329,7 +337,7 @@ internal sealed partial class LabelerHost
             await socket.CloseOutputAsync(closeStatus, description, deadline.Token).ConfigureAwait(false);
             await receive.WaitAsync(deadline.Token).ConfigureAwait(false);
         }
-        catch (Exception exception) when (exception is OperationCanceledException or WebSocketException)
+        catch (Exception exception) when (exception is OperationCanceledException or WebSocketException or IOException)
         {
             Disconnected(logger, "close deadline or transport");
             socket.Abort();
