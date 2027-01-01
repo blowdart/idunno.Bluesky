@@ -75,7 +75,8 @@ public class ResolutionHardeningTests
                         "id": "{{serviceId}}",
                         "type": "AtprotoPersonalDataServer",
                         "serviceEndpoint": "https://pds.example.org"
-                    }
+                    },
+                    null
                 ]
             }
             """;

@@ -33,6 +33,7 @@ public class DidDocumentIdsTests
     [Theory]
     [InlineData(new[] { "#atproto_pds" }, "#atproto_pds")]
     [InlineData(new[] { "#other", Did + "#atproto_pds" }, Did + "#atproto_pds")]
+    [InlineData(new[] { "#atproto_pds", null }, "#atproto_pds")]
     [InlineData(new[] { "#atproto_pds", Did + "#atproto_pds" }, null)]
     [InlineData(new[] { "#atproto_pds", "#atproto_pds" }, null)]
     [InlineData(new[] { "#other" }, null)]

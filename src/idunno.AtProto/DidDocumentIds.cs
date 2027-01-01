@@ -54,7 +54,7 @@ internal static class DidDocumentIds
     /// </para>
     /// </remarks>
     /// <typeparam name="T">The type of entry.</typeparam>
-    /// <param name="entries">The verification methods or services to search.</param>
+    /// <param name="entries">The verification methods or services to search. <see langword="null"/> entries, which a deserialized document may contain, are ignored.</param>
     /// <param name="getId">Gets the identifier of an entry.</param>
     /// <param name="did">The <see cref="Did"/> of the document containing the entries.</param>
     /// <param name="fragment">The fragment, without a leading <c>#</c>, to match.</param>
@@ -66,7 +66,7 @@ internal static class DidDocumentIds
             return null;
         }
 
-        T[] matches = [.. entries.Where(entry => Matches(getId(entry), did, fragment)).Take(2)];
+        T[] matches = [.. entries.Where(entry => entry is not null && Matches(getId(entry), did, fragment)).Take(2)];
         return matches is [T match] ? match : null;
     }
 }

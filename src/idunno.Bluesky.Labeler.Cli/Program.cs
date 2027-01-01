@@ -1253,8 +1253,8 @@ internal static partial class Program
             return false;
         }
 
-        VerificationMethod[] methods = [.. (document.VerificationMethods ?? []).Where(method => HasFragment(method.Id, did, "atproto_label")).Take(2)];
-        DidDocService[] services = [.. (document.Services ?? []).Where(service => HasFragment(service.Id, did, "atproto_labeler")).Take(2)];
+        VerificationMethod[] methods = [.. (document.VerificationMethods ?? []).Where(method => method is not null && HasFragment(method.Id, did, "atproto_label")).Take(2)];
+        DidDocService[] services = [.. (document.Services ?? []).Where(service => service is not null && HasFragment(service.Id, did, "atproto_labeler")).Take(2)];
 
         return methods is [{ } method] &&
             method.Controller == did &&

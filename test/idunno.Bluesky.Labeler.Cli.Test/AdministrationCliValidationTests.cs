@@ -195,14 +195,16 @@ public class AdministrationCliValidationTests
                   "type": "Multikey",
                   "controller": "did:plc:labeler",
                   "publicKeyMultibase": "zreplacement"
-                }
+                },
+                null
               ],
               "service": [
                 {
                   "id": "{{serviceId}}",
                   "type": "AtprotoLabeler",
                   "serviceEndpoint": "https://labeler.example"
-                }
+                },
+                null
               ]
             }
             """,
