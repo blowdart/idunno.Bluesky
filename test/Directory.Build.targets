@@ -15,5 +15,19 @@
   <PropertyGroup Condition="'$(TargetFramework)' != '' and '$(TestAllTargetFrameworks)' != 'true' and !$([System.String]::Copy(';$(TestTargetFrameworks);').Contains(';$(TargetFramework);'))">
     <IsTestProject>false</IsTestProject>
     <IsTestingPlatformApplication>false</IsTestingPlatformApplication>
+    <_IdunnoExcludedTestTargetFramework>true</_IdunnoExcludedTestTargetFramework>
   </PropertyGroup>
+
+  <!-- The test packages' props declare these capabilities regardless of IsTestProject. Visual Studio Test Explorer
+       uses them to choose test sources, and would otherwise try to run the excluded builds through VSTest. -->
+  <ItemGroup Condition="'$(_IdunnoExcludedTestTargetFramework)' == 'true'">
+    <ProjectCapability Remove="TestContainer" />
+    <ProjectCapability Remove="TestingPlatformServer" />
+    <ProjectCapability Remove="TestingPlatformServer.ExitOnProcessExitCapability" />
+    <ProjectCapability Remove="TestingPlatformServer.UseListTestsOptionForDiscoveryCapability" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="$(MSBuildThisFileDirectory)Shared\TestProcessDefaults.cs" LinkBase="Shared" />
+  </ItemGroup>
 </Project>

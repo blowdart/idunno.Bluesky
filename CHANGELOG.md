@@ -182,6 +182,10 @@
 
 * Map the `TargetAccountDeleted` and `TargetAccountUnavailable` issuance errors to typed errors.
 
+#### idunno.Bluesky.AspNet.Labeler
+
+* Treat a label subscription transport that fails with an `IOException` as a disconnect, and always wait for the subscription's receive loop before releasing it, so a torn-down connection no longer leaves an unobserved task exception.
+
 #### idunno.Bluesky.AspNet.Labeler.UI
 
 * Show when the reported post CID differs from the current CID without assuming the reported version is older.

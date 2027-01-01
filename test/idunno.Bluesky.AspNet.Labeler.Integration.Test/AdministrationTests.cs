@@ -121,9 +121,12 @@ public partial class AdministrationTests
             retirementWorker: fixture.Services.GetRequiredService<RetirementWorker>());
         SqliteLabelStore store = (SqliteLabelStore)fixture.Store;
         int transaction = 0;
+
+        // Count only the request's own commits; background administration work can commit on the same store.
+        AsyncLocal<bool> dispatching = new();
         store.AfterCommitAsync = async (_, _) =>
         {
-            if (++transaction == 2 && revoked)
+            if (dispatching.Value && ++transaction == 2 && revoked)
             {
                 store.AfterCommitAsync = null;
                 Assert.True((await team.ChangeTeamAsync(
@@ -137,8 +140,10 @@ public partial class AdministrationTests
                     cancellationToken: token)).Succeeded);
             }
         };
+        dispatching.Value = true;
         AdministrationResponse inspected = await dispatcher.DispatchAsync(
             caller, new(Method: "getOperation", OperationId: "retained"), token);
+        dispatching.Value = false;
         store.AfterCommitAsync = null;
         Assert.Equal(!revoked, inspected.Succeeded);
         if (revoked)
@@ -209,8 +214,16 @@ public partial class AdministrationTests
         int transaction = 0;
         bool failed = false;
         bool blockedPause = false;
+
+        // Count only the request's own commits; background administration work can commit on the same store.
+        AsyncLocal<bool> dispatching = new();
         store.BeforeCommitAsync = (_, _, _) =>
         {
+            if (!dispatching.Value)
+            {
+                return Task.CompletedTask;
+            }
+
             transaction++;
             if (failure == "read" && transaction == 3 || failure == "publication" && transaction == 5)
             {
@@ -228,7 +241,7 @@ public partial class AdministrationTests
         };
         store.AfterCommitAsync = (_, _) =>
         {
-            if (failure == "commit" && transaction == 4)
+            if (dispatching.Value && failure == "commit" && transaction == 4)
             {
                 failed = true;
                 throw new SqliteException("Injected lost retirement acknowledgement.", 10);
@@ -236,8 +249,10 @@ public partial class AdministrationTests
 
             return Task.CompletedTask;
         };
+        dispatching.Value = true;
         Task<AdministrationResponse> attempt = dispatcher.DispatchAsync(
             caller, new(Method: "advanceRetirement", Reason: "Withdraw selected labels."), requestLifetime.Token);
+        dispatching.Value = false;
         if (retryPause)
         {
             await pauseFailed.Task.WaitAsync(TimeSpan.FromSeconds(30), token);
@@ -627,9 +642,13 @@ public partial class AdministrationTests
         SqliteLabelStore store = (SqliteLabelStore)fixture.Store;
         int transactions = 0;
         bool replacementWritten = false;
+
+        // Background administration work can commit on the same store while the request runs, so count only the
+        // request's own commits; the hook runs in the committing caller's async flow.
+        AsyncLocal<bool> dispatching = new();
         store.AfterCommitAsync = async (_, _) =>
         {
-            if (++transactions == 4)
+            if (dispatching.Value && ++transactions == 4)
             {
                 // Replace the label immediately after the manual-label read commits.
                 store.AfterCommitAsync = null;
@@ -649,6 +668,7 @@ public partial class AdministrationTests
         AdministrationResponse response;
         try
         {
+            dispatching.Value = true;
             response = await fixture.Services.GetRequiredService<AdministrationDispatcher>().DispatchAsync(
                 caller,
                 new(

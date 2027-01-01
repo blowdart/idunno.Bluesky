@@ -17,6 +17,15 @@
     <WarningsNotAsErrors>CS1591</WarningsNotAsErrors>
   </PropertyGroup>
 
+  <!-- Visual Studio loads, builds and asks Test Explorer about every target framework, and the net8.0 and net9.0 test
+       builds cannot run without runtimes that are out of support. Inside Visual Studio the test projects therefore
+       target only TestTargetFrameworks (net10.0 by default); command-line builds and CI still compile every framework.
+       Projects that set their own TargetFrameworks are unaffected. -->
+  <PropertyGroup Condition="'$(BuildingInsideVisualStudio)' == 'true' and '$(TestAllTargetFrameworks)' != 'true'">
+    <TargetFrameworks Condition="'$(TestTargetFrameworks)' == ''">net10.0</TargetFrameworks>
+    <TargetFrameworks Condition="'$(TestTargetFrameworks)' != ''">$(TestTargetFrameworks)</TargetFrameworks>
+  </PropertyGroup>
+
   <ItemGroup>
     <AssemblyAttribute Include="System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage" />
   </ItemGroup>

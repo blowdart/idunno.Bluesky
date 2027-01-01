@@ -1698,6 +1698,11 @@ public class AtProtoFirehoseTests
             catch (HttpListenerException)
             {
             }
+            catch (InvalidOperationException)
+            {
+                // On Linux, Abort() can flush an unanswered response while another thread disposes its stream; the
+                // managed listener then throws from between NetworkStream's disposed and CanWrite checks.
+            }
             finally
             {
                 _cancellationTokenSource.Dispose();
