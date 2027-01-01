@@ -1236,22 +1236,33 @@ internal static partial class Program
 
     /// <summary>Checks that a resolved PLC document publishes the exact requested label key and origin.</summary>
     /// <remarks>
-    /// <para>Entries may be identified relative to the document, as <c>#fragment</c>, or absolutely, as <c>did#fragment</c>.</para>
+    /// <para>
+    ///   Entries may be identified relative to the document, as <c>#fragment</c>, or absolutely, as <c>did#fragment</c>. A document
+    ///   that identifies the key or the service more than once, even with matching values, is ambiguous and is not verified, as the
+    ///   signing key verifier and labeler identity checks also reject it.
+    /// </para>
     /// </remarks>
     internal static bool HasPublishedPlcIdentity(
         DidDocument document,
         Did did,
         string publicKeyMultibase,
-        Uri labelerEndpoint) =>
-        document.Id == did &&
-        document.VerificationMethods?.Any(method =>
-            HasFragment(method.Id, did, "atproto_label") &&
+        Uri labelerEndpoint)
+    {
+        if (document.Id != did)
+        {
+            return false;
+        }
+
+        VerificationMethod[] methods = [.. (document.VerificationMethods ?? []).Where(method => HasFragment(method.Id, did, "atproto_label")).Take(2)];
+        DidDocService[] services = [.. (document.Services ?? []).Where(service => HasFragment(service.Id, did, "atproto_labeler")).Take(2)];
+
+        return methods is [{ } method] &&
             method.Controller == did &&
-            method.PublicKeyMultibase == publicKeyMultibase) == true &&
-        document.Services?.Any(service =>
-            HasFragment(service.Id, did, "atproto_labeler") &&
+            method.PublicKeyMultibase == publicKeyMultibase &&
+            services is [{ } service] &&
             service.Type == "AtprotoLabeler" &&
-            service.ServiceEndpoint == labelerEndpoint) == true;
+            service.ServiceEndpoint == labelerEndpoint;
+    }
 
     /// <summary>Determines whether a DID document entry identifier is <c>#fragment</c> or <c>did#fragment</c>.</summary>
     private static bool HasFragment(string? identifier, Did did, string fragment) =>

@@ -102,6 +102,52 @@ public class ResolutionHardeningTests
     }
 
     [Theory]
+    [InlineData("https://pds.example.org")]
+    [InlineData("https://other.example.org")]
+    public async Task ResolvePdsRejectsAPdsServiceIdentifiedTwice(string secondEndpoint)
+    {
+        Uri server = new("https://test.invalid");
+        const string did = "did:plc:identifier";
+        string didDocument = $$"""
+            {
+                "id": "{{did}}",
+                "service": [
+                    {
+                        "id": "#atproto_pds",
+                        "type": "AtprotoPersonalDataServer",
+                        "serviceEndpoint": "https://pds.example.org"
+                    },
+                    {
+                        "id": "{{did}}#atproto_pds",
+                        "type": "AtprotoPersonalDataServer",
+                        "serviceEndpoint": "{{secondEndpoint}}"
+                    }
+                ]
+            }
+            """;
+
+        TestServer testServer = TestServerBuilder.CreateServer(server, async context =>
+        {
+            if (context.Request.Host.Host == "plc.directory" && context.Request.Path.Value == $"/{did}")
+            {
+                context.Response.StatusCode = 200;
+                context.Response.ContentType = "application/json";
+                await context.Response.WriteAsync(didDocument);
+                return;
+            }
+
+            context.Response.StatusCode = 404;
+        });
+
+        using (AtProtoAgent agent = new(server, new TestHttpClientFactory(testServer)))
+        {
+            Uri? pds = await agent.ResolvePds(new Did(did), TestContext.Current.CancellationToken);
+
+            Assert.Null(pds);
+        }
+    }
+
+    [Theory]
     [InlineData("did:plc:identifier")]
     [InlineData("did:plc:identifier\n")]
     [InlineData("did:plc:identifier\r\n")]

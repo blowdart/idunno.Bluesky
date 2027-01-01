@@ -161,11 +161,11 @@
 
 #### idunno.AtProto
 
-* Find DID document verification methods and services whether they are identified relative to the document (`#atproto`) or absolutely (`did#atproto`), as the reference implementation does. Signature, space delegation and space KEM key verification previously required absolute identifiers, and PDS resolution required relative identifiers, so documents from the reference development PLC directory failed verification.
+* Find DID document verification methods and services whether they are identified relative to the document (`#atproto`) or absolutely (`did#atproto`), as the reference implementation does. Signature, space delegation and space KEM key verification previously required absolute identifiers, and PDS resolution required relative identifiers, so documents from the reference development PLC directory failed verification. A document that identifies the same entry in both forms is treated as ambiguous: PDS resolution finds no PDS, and key verification fails.
 
 #### idunno.Bluesky.Labeler.Cli
 
-* PLC identity verification accepts relative `#atproto_label` and `#atproto_labeler` identifiers. `plc.directory` publishes services with relative identifiers, so verification could not previously succeed against it.
+* PLC identity verification accepts relative `#atproto_label` and `#atproto_labeler` identifiers. `plc.directory` publishes services with relative identifiers, so verification could not previously succeed against it. A key or service identified more than once is ambiguous and is not verified.
 
 #### idunno.Bluesky
 

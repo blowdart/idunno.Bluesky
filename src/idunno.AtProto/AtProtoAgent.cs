@@ -563,7 +563,7 @@ public partial class AtProtoAgent : Agent
 
             if (didDocument is not null && didDocument.Services is not null)
             {
-                pds = didDocument.Services.FirstOrDefault(s => DidDocumentIds.Matches(s.Id, didDocument.Id, "atproto_pds"))?.ServiceEndpoint;
+                pds = DidDocumentIds.FindSingle(didDocument.Services, s => s.Id, didDocument.Id, "atproto_pds")?.ServiceEndpoint;
 
                 if (pds is not null && !IdentityResolution.IsSupportedServiceEndpoint(pds))
                 {

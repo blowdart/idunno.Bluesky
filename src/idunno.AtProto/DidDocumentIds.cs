@@ -42,4 +42,31 @@ internal static class DidDocumentIds
             id[didValue.Length] == '#' &&
             id.EndsWith(fragment, StringComparison.Ordinal);
     }
+
+    /// <summary>
+    /// Gets the single entry in <paramref name="entries"/> whose identifier matches <paramref name="fragment"/>.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    ///   Because both identifier forms are accepted, a document can identify the same fragment twice, for example as
+    ///   <c>#atproto_pds</c> and <c>did#atproto_pds</c>. Choosing one would depend on the order of the entries, so a duplicate,
+    ///   even one whose values agree, is treated as ambiguous and nothing is returned.
+    /// </para>
+    /// </remarks>
+    /// <typeparam name="T">The type of entry.</typeparam>
+    /// <param name="entries">The verification methods or services to search.</param>
+    /// <param name="getId">Gets the identifier of an entry.</param>
+    /// <param name="did">The <see cref="Did"/> of the document containing the entries.</param>
+    /// <param name="fragment">The fragment, without a leading <c>#</c>, to match.</param>
+    /// <returns>The matching entry, or <see langword="null"/> if no entry or more than one entry matches.</returns>
+    internal static T? FindSingle<T>(IEnumerable<T>? entries, Func<T, string?> getId, Did did, string fragment) where T : class
+    {
+        if (entries is null)
+        {
+            return null;
+        }
+
+        T[] matches = [.. entries.Where(entry => Matches(getId(entry), did, fragment)).Take(2)];
+        return matches is [T match] ? match : null;
+    }
 }

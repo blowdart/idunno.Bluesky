@@ -31,6 +31,15 @@ public class DidDocumentIdsTests
         Assert.Equal(expected, DidDocumentIds.Matches(id, new Did(Did), "atproto"));
 
     [Theory]
+    [InlineData(new[] { "#atproto_pds" }, "#atproto_pds")]
+    [InlineData(new[] { "#other", Did + "#atproto_pds" }, Did + "#atproto_pds")]
+    [InlineData(new[] { "#atproto_pds", Did + "#atproto_pds" }, null)]
+    [InlineData(new[] { "#atproto_pds", "#atproto_pds" }, null)]
+    [InlineData(new[] { "#other" }, null)]
+    public void FindSingleReturnsOnlyAnUnambiguousMatch(string[] ids, string? expected) =>
+        Assert.Equal(expected, DidDocumentIds.FindSingle(ids, id => id, new Did(Did), "atproto_pds"));
+
+    [Theory]
     [InlineData("#atproto")]
     [InlineData(Did + "#atproto")]
     public void SigningKeyIsFoundByRelativeOrAbsoluteIdentifier(string id)

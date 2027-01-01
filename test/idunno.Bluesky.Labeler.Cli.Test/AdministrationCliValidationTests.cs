@@ -214,6 +214,29 @@ public class AdministrationCliValidationTests
     }
 
     [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void PLCRecoveryRejectsAKeyOrServiceIdentifiedTwice(bool duplicateKey, bool duplicateService)
+    {
+        Did did = new("did:plc:labeler");
+        string key = """{ "id": "#atproto_label", "type": "Multikey", "controller": "did:plc:labeler", "publicKeyMultibase": "zreplacement" }""";
+        string absoluteKey = """{ "id": "did:plc:labeler#atproto_label", "type": "Multikey", "controller": "did:plc:labeler", "publicKeyMultibase": "zreplacement" }""";
+        string service = """{ "id": "#atproto_labeler", "type": "AtprotoLabeler", "serviceEndpoint": "https://labeler.example" }""";
+        string absoluteService = """{ "id": "did:plc:labeler#atproto_labeler", "type": "AtprotoLabeler", "serviceEndpoint": "https://labeler.example" }""";
+        DidDocument document = JsonSerializer.Deserialize<DidDocument>(
+            $$"""
+            {
+              "id": "did:plc:labeler",
+              "verificationMethod": [ {{(duplicateKey ? $"{key}, {absoluteKey}" : key)}} ],
+              "service": [ {{(duplicateService ? $"{service}, {absoluteService}" : service)}} ]
+            }
+            """,
+            AtProtoJsonSerializerOptions.Default)!;
+
+        Assert.False(Program.HasPublishedPlcIdentity(document, did, "zreplacement", new Uri("https://labeler.example")));
+    }
+
+    [Theory]
     [InlineData("https://labeler.example", true)]
     [InlineData("https://labeler.example/", true)]
     [InlineData("http://labeler.example", false)]
