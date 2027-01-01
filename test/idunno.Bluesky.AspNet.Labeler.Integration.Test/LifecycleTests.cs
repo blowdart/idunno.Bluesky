@@ -1,6 +1,7 @@
 // Copyright (c) Barry Dorrans. All rights reserved.
 // Licensed under the MIT License.
 
+using System.Diagnostics;
 using System.Diagnostics.Metrics;
 using System.Formats.Cbor;
 using System.Net;
@@ -14,6 +15,8 @@ using idunno.Bluesky.Labeler.Maintenance;
 using idunno.Bluesky.Labeler.Signing;
 using idunno.Bluesky.Labeler.Storage;
 
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.Metrics.Testing;
 
@@ -618,6 +621,46 @@ public class LifecycleTests
         Assert.Equal(1, Assert.Single(frames.GetMeasurementSnapshot()).Value);
     }
 
+    [Theory]
+    [InlineData(true, null)]
+    [InlineData(false, typeof(IOException))]
+    [InlineData(false, typeof(WebSocketException))]
+    [InlineData(false, typeof(InvalidOperationException))]
+    public async Task SubscriptionTransportFailuresJoinTheReceiveBeforeDisposalAndReleaseAdmission(bool receiveFails, Type? closeFailure)
+    {
+        CancellationToken token = TestContext.Current.CancellationToken;
+        await using TestServerBuilder fixture = await TestServerBuilder.CreateAsync();
+        IMeterFactory factory = fixture.Services.GetRequiredService<IMeterFactory>();
+        MetricCollector<long> connections = new(factory, Meter, Prefix + "subscriptions");
+        FailingWebSocket socket = new(
+            receiveFailure: receiveFails ? new IOException("The transport was torn down.") : null,
+            closeFailure: closeFailure is null ? null : (Exception)Activator.CreateInstance(closeFailure)!);
+        DefaultHttpContext context = new()
+        {
+            RequestServices = fixture.Services
+        };
+        context.Features.Set<IHttpWebSocketFeature>(new AcceptingWebSocketFeature(socket));
+        context.Request.Method = HttpMethods.Get;
+        // An invalid cursor ends the stream without cancelling the connection, so only closing can end a pending receive.
+        context.Request.QueryString = new QueryString("?cursor=invalid");
+
+        Task subscription = fixture.Host.SubscribeAsync(context);
+        if (closeFailure == typeof(InvalidOperationException))
+        {
+            await Assert.ThrowsAsync<InvalidOperationException>(() => subscription.WaitAsync(TimeSpan.FromSeconds(30), token));
+        }
+        else
+        {
+            await subscription.WaitAsync(TimeSpan.FromSeconds(30), token);
+        }
+
+        Assert.Equal(!receiveFails, socket.ReceivePendingAtClose);
+        Assert.True(socket.Disposed);
+        Assert.False(socket.ReceivePendingAtDispose);
+        IReadOnlyList<CollectedMeasurement<long>> subscriptions = connections.GetMeasurementSnapshot();
+        Assert.Equal([1L, -1L], subscriptions.Select(measurement => measurement.Value));
+    }
+
     /// <summary>Queues one event without publication so startup recovery is exercised by every seeded fixture.</summary>
     private static async Task SeedAsync(ILabelStore store, LabelSigningKey key) =>
         await store.AppendAsync("first", [Signed(key, "did:plc:first", DateTimeOffset.UnixEpoch)], cancellationToken: TestContext.Current.CancellationToken);
@@ -659,5 +702,96 @@ public class LifecycleTests
         reader.ReadStartMap();
         Assert.Contains(reader.ReadTextString(), s_errorFields);
         return reader.ReadTextString();
+    }
+
+    /// <summary>Supplies a test-owned socket to the host's WebSocket upgrade without a network transport.</summary>
+    private sealed class AcceptingWebSocketFeature(WebSocket socket) : IHttpWebSocketFeature
+    {
+        public bool IsWebSocketRequest => true;
+
+        public Task<WebSocket> AcceptAsync(WebSocketAcceptContext context) => Task.FromResult(socket);
+    }
+
+    /// <summary>
+    /// Fails receive or close with a chosen exception and records whether a receive was still running when the host closed
+    /// or disposed the socket. Without a receive failure, a receive ends only when its cancellation token is cancelled.
+    /// </summary>
+    private sealed class FailingWebSocket(Exception? receiveFailure, Exception? closeFailure) : WebSocket
+    {
+        private WebSocketState _state = WebSocketState.Open;
+        private int _pendingReceives;
+
+        public bool ReceivePendingAtClose { get; private set; }
+
+        public bool ReceivePendingAtDispose { get; private set; }
+
+        public bool Disposed { get; private set; }
+
+        public override WebSocketCloseStatus? CloseStatus => null;
+
+        public override string? CloseStatusDescription => null;
+
+        public override WebSocketState State => _state;
+
+        public override string? SubProtocol => null;
+
+        public override async ValueTask<ValueWebSocketReceiveResult> ReceiveAsync(Memory<byte> buffer, CancellationToken cancellationToken)
+        {
+            Interlocked.Increment(ref _pendingReceives);
+            try
+            {
+                if (receiveFailure is not null)
+                {
+                    throw receiveFailure;
+                }
+
+                await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+                throw new UnreachableException();
+            }
+            finally
+            {
+                Interlocked.Decrement(ref _pendingReceives);
+            }
+        }
+
+        public override Task<WebSocketReceiveResult> ReceiveAsync(ArraySegment<byte> buffer, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public override Task SendAsync(
+            ArraySegment<byte> buffer,
+            WebSocketMessageType messageType,
+            bool endOfMessage,
+            CancellationToken cancellationToken) =>
+            Task.CompletedTask;
+
+        public override Task CloseOutputAsync(
+            WebSocketCloseStatus closeStatus,
+            string? statusDescription,
+            CancellationToken cancellationToken)
+        {
+            ReceivePendingAtClose = Volatile.Read(ref _pendingReceives) != 0;
+            if (closeFailure is not null)
+            {
+                throw closeFailure;
+            }
+
+            _state = WebSocketState.CloseSent;
+            return Task.CompletedTask;
+        }
+
+        public override Task CloseAsync(
+            WebSocketCloseStatus closeStatus,
+            string? statusDescription,
+            CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public override void Abort() => _state = WebSocketState.Aborted;
+
+        public override void Dispose()
+        {
+            ReceivePendingAtDispose = Volatile.Read(ref _pendingReceives) != 0;
+            Disposed = true;
+            _state = WebSocketState.Closed;
+        }
     }
 }
