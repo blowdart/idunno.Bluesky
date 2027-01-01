@@ -4,4 +4,9 @@
     <ProjectReference Include="..\..\src\idunno.Bluesky.AspNet.Authentication.Redis\idunno.Bluesky.AspNet.Authentication.Redis.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Compile Include="..\Shared\ExternalTestService.cs" LinkBase="Shared" />
+    <Using Include="idunno.Test" />
+  </ItemGroup>
+
 </Project>

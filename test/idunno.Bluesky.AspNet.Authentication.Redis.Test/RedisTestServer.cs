@@ -10,8 +10,8 @@ namespace idunno.Bluesky.AspNet.Authentication.Redis.Test;
 /// </summary>
 /// <remarks>
 /// <para>
-///   The tests never skip. <c>test.ps1</c> and the CI workflow start a standalone server and a single node cluster, and set
-///   the connection variables, so a missing variable means the run is misconfigured rather than that Redis is optional.
+///   <c>test.ps1</c> and the CI workflows start a standalone server and a single node cluster, set the connection variables,
+///   and require them, so a missing variable fails those runs. Elsewhere the tests are skipped; see <see cref="ExternalTestService"/>.
 /// </para>
 /// </remarks>
 internal static class RedisTestServer
@@ -42,8 +42,7 @@ internal static class RedisTestServer
 
     private static async Task<ConnectionMultiplexer> Connect(string variable)
     {
-        string configuration = Environment.GetEnvironmentVariable(variable)
-            ?? throw new InvalidOperationException($"Set {variable} to a disposable Redis server. Redis store tests never skip.");
+        string configuration = ExternalTestService.GetConnection(variable, "a disposable Redis server");
 
         return await ConnectionMultiplexer.ConnectAsync(configuration).ConfigureAwait(false);
     }

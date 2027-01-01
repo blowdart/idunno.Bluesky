@@ -89,6 +89,11 @@ database per test, reuse bounded connection pools within that database, and clea
 the database. SQLite remains unpooled. Do not remove isolation, clear all pools, use a production database or change
 machine-wide TCP settings to make tests faster.
 
+Visual Studio's Test Explorer and plain `dotnet test` skip PostgreSQL, MySQL and Redis tests whose connection
+variables are missing. `test.ps1` and CI require these tests to run; skipped service tests do not count as passing the
+gate. Set `IDUNNO_TEST_REQUIRE_EXTERNAL_SERVICES=true` to make missing connections fail in the Labeler, Labeler CLI
+and Redis test projects when running them directly.
+
 For targeted database tests, provision disposable servers and set `LABELER_TEST_POSTGRESQL_CONNECTION` and
 `LABELER_TEST_MYSQL_CONNECTION` in the test process. Targeted tests are useful for iteration, not a substitute for the
 full pre-commit gate. Changes affecting trimming, NativeAOT or package coverage also require `pwsh -File ./trimTest.ps1`;

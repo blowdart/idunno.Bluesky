@@ -61,8 +61,7 @@ internal sealed class StoreFixture : IAsyncDisposable
         else
         {
             string variable = engine == "mysql" ? "LABELER_TEST_MYSQL_CONNECTION" : "LABELER_TEST_POSTGRESQL_CONNECTION";
-            fixture._admin = Environment.GetEnvironmentVariable(variable)
-                ?? throw new InvalidOperationException($"Set {variable} to an administrative connection on a disposable Docker database server. Real-engine conformance never skips.");
+            fixture._admin = ExternalTestService.GetConnection(variable, "an administrative connection on a disposable Docker database server");
             fixture._admin = engine == "mysql"
                 ? new MySqlConnectionStringBuilder(fixture._admin)
                 {

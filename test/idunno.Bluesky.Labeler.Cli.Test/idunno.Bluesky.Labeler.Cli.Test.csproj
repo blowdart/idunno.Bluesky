@@ -21,4 +21,8 @@
     <ProjectReference Include="..\..\src\idunno.Bluesky.Labeler.Host.MySQL\idunno.Bluesky.Labeler.Host.MySQL.csproj" />
     <ProjectReference Include="..\..\src\idunno.Bluesky.Labeler.Host.SQLite\idunno.Bluesky.Labeler.Host.SQLite.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <Compile Include="..\Shared\ExternalTestService.cs" LinkBase="Shared" />
+    <Using Include="idunno.Test" />
+  </ItemGroup>
 </Project>

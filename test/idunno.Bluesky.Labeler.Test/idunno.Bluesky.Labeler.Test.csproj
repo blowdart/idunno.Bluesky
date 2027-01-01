@@ -6,4 +6,8 @@
     <ProjectReference Include="..\..\src\idunno.Bluesky.Labeler.PostgreSQL\idunno.Bluesky.Labeler.PostgreSQL.csproj" />
     <ProjectReference Include="..\..\src\idunno.Bluesky.Labeler.MySQL\idunno.Bluesky.Labeler.MySQL.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <Compile Include="..\Shared\ExternalTestService.cs" LinkBase="Shared" />
+    <Using Include="idunno.Test" />
+  </ItemGroup>
 </Project>

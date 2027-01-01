@@ -515,6 +515,7 @@
     <File Path="test/.editorconfig" />
     <File Path="test/Directory.Build.props" />
     <File Path="test/Directory.Build.targets" />
+    <File Path="test/Shared/ExternalTestService.cs" />
     <Project Path="test/Samples.AspNetCalendar.Test/Samples.AspNetCalendar.Test.csproj">
       <Build Solution="CodeQL|*" Project="false" />
       <Build Solution="Release|*" Project="false" />

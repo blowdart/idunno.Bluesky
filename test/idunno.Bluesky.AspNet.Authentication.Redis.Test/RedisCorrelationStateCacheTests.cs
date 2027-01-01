@@ -123,10 +123,12 @@ public abstract class RedisCorrelationStateCacheTests
     }
 
     [Fact]
-    public void ANonPositiveTimeToLiveIsRejected()
+    public async Task ANonPositiveTimeToLiveIsRejected()
     {
+        ConnectionMultiplexer connection = await Connect();
+
         Assert.Throws<ArgumentOutOfRangeException>(
-            () => new RedisCorrelationStateCache(Connect().GetAwaiter().GetResult(), entryTimeToLive: TimeSpan.Zero));
+            () => new RedisCorrelationStateCache(connection, entryTimeToLive: TimeSpan.Zero));
     }
 }
 
