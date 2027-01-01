@@ -54,6 +54,7 @@ $runtimeLock = $null
 $environmentNames = @(
     'TestAllTargetFrameworks',
     'TestTargetFrameworks',
+    'IDUNNO_TEST_REQUIRE_EXTERNAL_SERVICES',
     'DOTNET_ROOT',
     "DOTNET_ROOT_$runtimeArchitecture",
     'POSTGRES_PASSWORD',
@@ -427,6 +428,7 @@ try
     $env:BOTSDK_TEST_MYSQL_CONNECTION = $env:LABELER_TEST_MYSQL_CONNECTION
     $env:AUTH_TEST_REDIS_CONNECTION = "127.0.0.1:$redisPort,password=$password"
     $env:AUTH_TEST_REDIS_CLUSTER_CONNECTION = "127.0.0.1:$redisClusterPort,password=$password"
+    $env:IDUNNO_TEST_REQUIRE_EXTERNAL_SERVICES = 'true'
     $frameworkArguments = @()
     if (-not ($Full -or $AllFrameworks))
     {

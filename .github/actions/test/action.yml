@@ -52,6 +52,7 @@ runs:
   - name: 'Test'
     shell: bash
     env:
+      IDUNNO_TEST_REQUIRE_EXTERNAL_SERVICES: 'true'
       CONFIGURATION: ${{ inputs.configuration }}
       ARGUMENTS: ${{ inputs.arguments }}
       EXCLUDED_CLASSES: ${{ inputs.excluded-classes }}

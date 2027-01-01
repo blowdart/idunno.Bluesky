@@ -175,8 +175,7 @@ public class RelationalAuthenticationStoreSchemaTests
         public static async Task<DisposableDatabase> Create(string engine, CancellationToken cancellationToken)
         {
             string variable = engine == "mysql" ? "LABELER_TEST_MYSQL_CONNECTION" : "LABELER_TEST_POSTGRESQL_CONNECTION";
-            string administrativeConnection = Environment.GetEnvironmentVariable(variable)
-                ?? throw new InvalidOperationException($"Set {variable} to an administrative connection on a disposable database server.");
+            string administrativeConnection = ExternalTestService.GetConnection(variable, "an administrative connection on a disposable database server");
 
             string name = $"auth_schema_{Guid.NewGuid():N}";
             string connectionString = engine == "mysql"

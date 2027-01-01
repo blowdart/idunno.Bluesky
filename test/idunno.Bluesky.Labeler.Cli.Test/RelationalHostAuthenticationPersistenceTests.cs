@@ -43,8 +43,7 @@ public class RelationalHostAuthenticationPersistenceTests
     public async Task RestartRetainsCookieIdentityLoginStateAndRevocation(string engine, int invocation)
     {
         string variable = engine == "mysql" ? "LABELER_TEST_MYSQL_CONNECTION" : "LABELER_TEST_POSTGRESQL_CONNECTION";
-        string administrativeConnection = Environment.GetEnvironmentVariable(variable)
-            ?? throw new InvalidOperationException($"Set {variable} to an administrative connection on a disposable database server. Authentication conformance never skips.");
+        string administrativeConnection = ExternalTestService.GetConnection(variable, "an administrative connection on a disposable database server");
         administrativeConnection = engine == "mysql"
             ? new MySqlConnectionStringBuilder(administrativeConnection)
             {
