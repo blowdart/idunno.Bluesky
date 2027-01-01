@@ -174,38 +174,68 @@ public class AdministrationCliValidationTests
         Assert.Equal(expected, reference is not null);
     }
 
-    [Fact]
-    public void PLCRecoveryRequiresTheExactPublishedKeyAndEndpoint()
+    [Theory]
+    [InlineData("did:plc:labeler#atproto_label", "did:plc:labeler#atproto_labeler", true)]
+    [InlineData("#atproto_label", "#atproto_labeler", true)]
+    [InlineData("did:plc:labeler#atproto_label", "#atproto_labeler", true)]
+    [InlineData("did:plc:other#atproto_label", "#atproto_labeler", false)]
+    [InlineData("#atproto_label", "did:plc:other#atproto_labeler", false)]
+    public void PLCRecoveryRequiresTheExactPublishedKeyAndEndpoint(string keyId, string serviceId, bool expected)
     {
         Did did = new("did:plc:labeler");
         const string publicKey = "zreplacement";
         Uri endpoint = new("https://labeler.example");
         DidDocument document = JsonSerializer.Deserialize<DidDocument>(
-            """
+            $$"""
             {
               "id": "did:plc:labeler",
               "verificationMethod": [
                 {
-                  "id": "did:plc:labeler#atproto_label",
+                  "id": "{{keyId}}",
                   "type": "Multikey",
                   "controller": "did:plc:labeler",
                   "publicKeyMultibase": "zreplacement"
-                }
+                },
+                null
               ],
               "service": [
                 {
-                  "id": "did:plc:labeler#atproto_labeler",
+                  "id": "{{serviceId}}",
                   "type": "AtprotoLabeler",
                   "serviceEndpoint": "https://labeler.example"
-                }
+                },
+                null
               ]
             }
             """,
             AtProtoJsonSerializerOptions.Default)!;
 
-        Assert.True(Program.HasPublishedPlcIdentity(document, did, publicKey, endpoint));
+        Assert.Equal(expected, Program.HasPublishedPlcIdentity(document, did, publicKey, endpoint));
         Assert.False(Program.HasPublishedPlcIdentity(document, did, "zother", endpoint));
         Assert.False(Program.HasPublishedPlcIdentity(document, did, publicKey, new Uri("https://other.example")));
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void PLCRecoveryRejectsAKeyOrServiceIdentifiedTwice(bool duplicateKey, bool duplicateService)
+    {
+        Did did = new("did:plc:labeler");
+        string key = """{ "id": "#atproto_label", "type": "Multikey", "controller": "did:plc:labeler", "publicKeyMultibase": "zreplacement" }""";
+        string absoluteKey = """{ "id": "did:plc:labeler#atproto_label", "type": "Multikey", "controller": "did:plc:labeler", "publicKeyMultibase": "zreplacement" }""";
+        string service = """{ "id": "#atproto_labeler", "type": "AtprotoLabeler", "serviceEndpoint": "https://labeler.example" }""";
+        string absoluteService = """{ "id": "did:plc:labeler#atproto_labeler", "type": "AtprotoLabeler", "serviceEndpoint": "https://labeler.example" }""";
+        DidDocument document = JsonSerializer.Deserialize<DidDocument>(
+            $$"""
+            {
+              "id": "did:plc:labeler",
+              "verificationMethod": [ {{(duplicateKey ? $"{key}, {absoluteKey}" : key)}} ],
+              "service": [ {{(duplicateService ? $"{service}, {absoluteService}" : service)}} ]
+            }
+            """,
+            AtProtoJsonSerializerOptions.Default)!;
+
+        Assert.False(Program.HasPublishedPlcIdentity(document, did, "zreplacement", new Uri("https://labeler.example")));
     }
 
     [Theory]

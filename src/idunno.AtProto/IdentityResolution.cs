@@ -659,7 +659,7 @@ public static class IdentityResolution
 
         if (didDocument is not null && didDocument.Services is not null)
         {
-            pds = didDocument.Services.FirstOrDefault(s => s.Id == @"#atproto_pds")?.ServiceEndpoint;
+            pds = DidDocumentIds.FindSingle(didDocument.Services, s => s.Id, didDocument.Id, "atproto_pds")?.ServiceEndpoint;
 
             if (pds is not null && !IsSupportedServiceEndpoint(pds))
             {

@@ -53,14 +53,29 @@ internal static class SigningKeyVerifier
     /// <param name="fragment">The fragment, without a leading <c>#</c>, naming the verification method to use.</param>
     /// <returns>The public key.</returns>
     /// <exception cref="InvalidDataException">The DID document is missing, is for another DID, or has no usable key.</exception>
-    internal static SigningKey GetKey(DidDocument? didDocument, Did did, string fragment)
+    internal static SigningKey GetKey(DidDocument? didDocument, Did did, string fragment) =>
+        ParseKey(GetVerificationMethod(didDocument, did, fragment).PublicKeyMultibase!);
+
+    /// <summary>
+    /// Gets the single verification method identified by <paramref name="fragment"/> in <paramref name="didDocument"/>.
+    /// </summary>
+    /// <param name="didDocument">The resolved DID document for <paramref name="did"/>.</param>
+    /// <param name="did">The DID whose verification method is wanted.</param>
+    /// <param name="fragment">The fragment, without a leading <c>#</c>, naming the verification method.</param>
+    /// <returns>
+    /// The verification method, which is controlled by <paramref name="did"/> and has a public multibase key. It may be identified as
+    /// <c>#fragment</c> or <c>did#fragment</c>.
+    /// </returns>
+    /// <exception cref="InvalidDataException">
+    /// The DID document is missing, is for another DID, or does not contain exactly one usable matching verification method.
+    /// </exception>
+    internal static VerificationMethod GetVerificationMethod(DidDocument? didDocument, Did did, string fragment)
     {
         if (didDocument is null || didDocument.Id != did)
         {
             throw new InvalidDataException($"The DID document for '{did}' could not be resolved.");
         }
 
-        string methodId = $"{did}#{fragment}";
         VerificationMethod? verificationMethod = null;
         foreach (VerificationMethod? method in didDocument.VerificationMethods ?? [])
         {
@@ -69,7 +84,7 @@ internal static class SigningKeyVerifier
                 throw new InvalidDataException($"The DID document for '{did}' contains a null verification method.");
             }
 
-            if (method.Id == methodId)
+            if (DidDocumentIds.Matches(method.Id, did, fragment))
             {
                 if (verificationMethod is not null)
                 {
@@ -87,7 +102,7 @@ internal static class SigningKeyVerifier
             throw new InvalidDataException($"The DID document for '{did}' has no usable #{fragment} verification key.");
         }
 
-        return ParseKey(verificationMethod.PublicKeyMultibase);
+        return verificationMethod;
     }
 
     /// <summary>Decodes a supported public multikey and validates its compressed elliptic curve point.</summary>
