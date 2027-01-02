@@ -178,6 +178,8 @@ items:
         href: jetstream.md
       - name: Network replay and snapshots
         href: jetstreamReplay.md
+      - name: Jetstream for Spaces
+        href: jetstreamSpaces.md
       - name: Migrating from v1 to v2
         href: jetstreamMigration.md
 

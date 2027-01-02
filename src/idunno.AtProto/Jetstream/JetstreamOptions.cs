@@ -48,6 +48,7 @@ public record JetstreamOptions
             .Append(", MeterFactory = ").Append(MeterFactory)
             .Append(", TimeProvider = ").Append(TimeProvider)
             .Append(", ProtocolVersion = ").Append(ProtocolVersion)
+            .Append(", UseSpaces = ").Append(UseSpaces)
             .Append(", UseCompression = ").Append(UseCompression)
             .Append(", Dictionary = ").Append(Dictionary)
             .Append(", TaskFactory = ").Append(TaskFactory)
@@ -128,6 +129,19 @@ public record JetstreamOptions
             field = value;
         }
     } = JetstreamProtocolVersion.V2;
+
+    /// <summary>
+    /// Gets a flag indicating whether to connect to the private endpoints of a <c>jetstream-spaces</c> sidecar. Defaults to <see langword="false"/>.
+    /// </summary>
+    /// <remarks>
+    /// <para>When set the live stream, compression dictionary and archive use the <c>network.bsky.jetstream.spaces</c>
+    /// endpoints, the archive is read without an API key, <see cref="AtProtoJetstream.SpaceTypeFilter"/> and
+    /// <see cref="JetStreamEventKind.Scope"/> filters can be used, and archive segments can use format version 2.
+    /// Requires <see cref="JetstreamProtocolVersion.V2"/> and an explicit service URI, because there is no public Spaces service.</para>
+    /// <para>The sidecar's event and archive endpoints serve the private data of the spaces it manages without any
+    /// authentication, so only connect to a sidecar over a trusted network.</para>
+    /// </remarks>
+    public bool UseSpaces { get; init; }
 
     /// <summary>
     /// Gets a flag indicating whether the underlying WebSocket should use compression. Defaults to <see langword="true"/>.

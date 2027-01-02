@@ -11,7 +11,7 @@ internal sealed class ArchiveDownload(
     string name,
     int? blockIndex,
     string checksum,
-    string apiKey,
+    ArchiveAccess access,
     Uri service,
     HttpClient httpClient,
     long offset,
@@ -158,9 +158,9 @@ internal sealed class ArchiveDownload(
         {
             string? resumeEtag = Position == 0 ? null : _etag;
             AtProtoHttpResult<Stream> response = blockIndex is int index
-                ? await AtProtoServer.GetBlockCore(name, index, service, apiKey, httpClient,
+                ? await AtProtoServer.GetBlockCore(name, index, service, access, httpClient,
                     Position, resumeEtag, null, allowCrossOriginRedirect, cancellationToken).ConfigureAwait(false)
-                : await AtProtoServer.GetSegmentCore(name, service, apiKey, httpClient,
+                : await AtProtoServer.GetSegmentCore(name, service, access, httpClient,
                     Position, resumeEtag, null, allowCrossOriginRedirect, cancellationToken).ConfigureAwait(false);
             if (response.StatusCode == HttpStatusCode.TooManyRequests)
             {

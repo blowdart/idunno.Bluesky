@@ -76,19 +76,23 @@ public partial class AtProtoJetstream
             throw new InvalidOperationException("The archive API requires a Jetstream v2 service.");
         }
 
-        string key = Options.ApiKey ?? throw new InvalidOperationException(
-            "Jetstream archive access requires an API key. Configure JetstreamOptions.ApiKey or AtProtoJetstreamBuilder.WithApiKey().");
+        if (!Options.UseSpaces && Options.ApiKey is null)
+        {
+            throw new InvalidOperationException(
+                "Jetstream archive access requires an API key. Configure JetstreamOptions.ApiKey or AtProtoJetstreamBuilder.WithApiKey().");
+        }
+
         SnapshotRequest capturedRequest = request.SnapshotFilters();
-        ValidateSnapshotRequest(capturedRequest, checkpoint, _uri);
-        return SnapshotCoreAsync(capturedRequest, checkpoint, onCheckpoint, key, capturedRequest.Fingerprint(_uri),
-            onArchiveError, cancellationToken);
+        ValidateSnapshotRequest(capturedRequest, checkpoint, _uri, Options.UseSpaces);
+        return SnapshotCoreAsync(capturedRequest, checkpoint, onCheckpoint, ArchiveAccess,
+            capturedRequest.Fingerprint(_uri, Options.UseSpaces), onArchiveError, cancellationToken);
     }
 
     private async IAsyncEnumerable<JetstreamEvent> SnapshotCoreAsync(
         SnapshotRequest request,
         SnapshotCheckpoint? checkpoint,
         Action<SnapshotCheckpoint>? onCheckpoint,
-        string key,
+        ArchiveAccess key,
         string fingerprint,
         Func<long?, Exception, JetstreamArchiveErrorAction>? onArchiveError,
         [EnumeratorCancellation] CancellationToken cancellationToken)
@@ -104,6 +108,8 @@ public partial class AtProtoJetstream
                 .Select(collection => collection.ToString()).ToHashSet(StringComparer.Ordinal) : null;
         string[] wildcardPrefixes = request.Collections is { Count: > 0 }
             ? [.. request.Collections.Where(collection => collection.IsWildcard).Select(collection => collection.ToString()[..^1])] : [];
+        HashSet<string>? spaceTypes = request.SpaceTypes is { Count: > 0 }
+            ? request.SpaceTypes.Select(spaceType => spaceType.ToString()).ToHashSet(StringComparer.Ordinal) : null;
 
         if (pinned is long sealedTip && after >= sealedTip && !seeking)
         {
@@ -117,9 +123,9 @@ public partial class AtProtoJetstream
             AtProtoHttpResult<SnapshotPlan> result;
             while (true)
             {
-                result = await AtProtoServer.PlanSnapshot(
+                result = await AtProtoServer.PlanSnapshotCore(
                     request with { AfterSeq = after, BeforeSeq = pinned ?? request.BeforeSeq },
-                    _uri, key, _httpClient, cancellationToken: cancellationToken).ConfigureAwait(false);
+                    _uri, key, _httpClient, httpClientOptions: null, cancellationToken).ConfigureAwait(false);
                 if (result.StatusCode != HttpStatusCode.TooManyRequests)
                 {
                     break;
@@ -165,6 +171,11 @@ public partial class AtProtoJetstream
 
                 foundResumeSegment = true;
                 seeking = false;
+                if (segment.FormatVersion is not (1 or 2))
+                {
+                    throw new InvalidDataException($"The archive segment format version {segment.FormatVersion} is not supported.");
+                }
+
                 bool sameGeneration = segment.Name == checkpoint?.SegmentName &&
                     string.Equals(segment.Checksum, checkpoint.SegmentChecksum, StringComparison.Ordinal);
                 int startBlock = sameGeneration ? checkpoint!.NextBlockIndex : 0;
@@ -191,12 +202,12 @@ public partial class AtProtoJetstream
                         for (int block = Math.Max(range.First, startBlock); block <= range.Last; block++)
                         {
                             byte[] frame = await DownloadFrame(segment.Name, block, segment.Checksum, key, cancellationToken).ConfigureAwait(false);
-                            if (TryDecodeArchiveBlock(frame, onArchiveError, out IReadOnlyList<JssRow>? rows))
+                            if (TryDecodeArchiveBlock(frame, segment.FormatVersion, onArchiveError, out IReadOnlyList<JssRow>? rows))
                             {
                                 foreach (JssRow row in rows)
                                 {
                                     cancellationToken.ThrowIfCancellationRequested();
-                                    if (MatchesSnapshot(row, request, after, plan.PlannedThroughSeq, pinned.Value, dids, collections, wildcardPrefixes))
+                                    if (MatchesSnapshot(row, request, after, plan.PlannedThroughSeq, pinned.Value, dids, collections, wildcardPrefixes, spaceTypes))
                                     {
                                         if (!TryDecodeArchiveRow(row, onArchiveError, out JetstreamEvent? decodedEvent, out bool skipBlock))
                                         {
@@ -245,7 +256,7 @@ public partial class AtProtoJetstream
                     {
                         byte[] header = new byte[256];
                         await download.ReadExactlyAsync(header, cancellationToken).ConfigureAwait(false);
-                        int blockCount = ReadSegmentBlockCount(header);
+                        int blockCount = ReadSegmentBlockCount(header, segment.FormatVersion);
                         if (sameGeneration && startBlock > blockCount)
                         {
                             throw new InvalidDataException("The checkpoint block index exceeds the segment header.");
@@ -254,12 +265,12 @@ public partial class AtProtoJetstream
                         for (int block = 0; block < blockCount; block++)
                         {
                             byte[] frame = await ReadSegmentBlock(download, cancellationToken).ConfigureAwait(false);
-                            if (TryDecodeArchiveBlock(frame, onArchiveError, out IReadOnlyList<JssRow>? rows))
+                            if (TryDecodeArchiveBlock(frame, segment.FormatVersion, onArchiveError, out IReadOnlyList<JssRow>? rows))
                             {
                                 foreach (JssRow row in rows)
                                 {
                                     cancellationToken.ThrowIfCancellationRequested();
-                                    if (MatchesSnapshot(row, request, after, plan.PlannedThroughSeq, pinned.Value, dids, collections, wildcardPrefixes))
+                                    if (MatchesSnapshot(row, request, after, plan.PlannedThroughSeq, pinned.Value, dids, collections, wildcardPrefixes, spaceTypes))
                                     {
                                         if (!TryDecodeArchiveRow(row, onArchiveError, out JetstreamEvent? decodedEvent, out bool skipBlock))
                                         {
@@ -300,7 +311,7 @@ public partial class AtProtoJetstream
                     {
                         // Resume by reading the block count from the header in a separate ranged request.
                         int blockCount = await GetSegmentBlockCount(
-                            segment.Name, segment.Checksum, key, cancellationToken).ConfigureAwait(false);
+                            segment.Name, segment.Checksum, segment.FormatVersion, key, cancellationToken).ConfigureAwait(false);
                         if (startBlock > blockCount)
                         {
                             throw new InvalidDataException("The checkpoint block index exceeds the segment header.");
@@ -309,12 +320,12 @@ public partial class AtProtoJetstream
                         for (int block = startBlock; block < blockCount; block++)
                         {
                             byte[] frame = await ReadSegmentBlock(download, cancellationToken).ConfigureAwait(false);
-                            if (TryDecodeArchiveBlock(frame, onArchiveError, out IReadOnlyList<JssRow>? rows))
+                            if (TryDecodeArchiveBlock(frame, segment.FormatVersion, onArchiveError, out IReadOnlyList<JssRow>? rows))
                             {
                                 foreach (JssRow row in rows)
                                 {
                                     cancellationToken.ThrowIfCancellationRequested();
-                                    if (MatchesSnapshot(row, request, after, plan.PlannedThroughSeq, pinned.Value, dids, collections, wildcardPrefixes))
+                                    if (MatchesSnapshot(row, request, after, plan.PlannedThroughSeq, pinned.Value, dids, collections, wildcardPrefixes, spaceTypes))
                                     {
                                         if (!TryDecodeArchiveRow(row, onArchiveError, out JetstreamEvent? decodedEvent, out bool skipBlock))
                                         {
@@ -379,12 +390,13 @@ public partial class AtProtoJetstream
 
     private static bool TryDecodeArchiveBlock(
         byte[] frame,
+        int formatVersion,
         Func<long?, Exception, JetstreamArchiveErrorAction>? onArchiveError,
         [NotNullWhen(true)] out IReadOnlyList<JssRow>? rows)
     {
         try
         {
-            rows = JssBlockReader.Decode(frame);
+            rows = JssBlockReader.Decode(frame, formatVersion);
             return true;
         }
         catch (Exception exception) when (onArchiveError is not null &&
@@ -455,7 +467,7 @@ public partial class AtProtoJetstream
     }
 
     private async Task<byte[]> DownloadFrame(
-        string name, int index, string checksum, string key, CancellationToken cancellationToken)
+        string name, int index, string checksum, ArchiveAccess key, CancellationToken cancellationToken)
     {
         ArchiveDownload download = new(name, index, checksum, key, _uri, _httpClient, 0, _metrics,
             Options.ArchiveReadTimeout, allowCrossOriginRedirect: _serviceProvider is not null,
@@ -465,7 +477,7 @@ public partial class AtProtoJetstream
     }
 
     private async Task<int> GetSegmentBlockCount(
-        string name, string checksum, string key, CancellationToken cancellationToken)
+        string name, string checksum, int formatVersion, ArchiveAccess key, CancellationToken cancellationToken)
     {
         ArchiveDownload download = new(name, null, checksum, key, _uri, _httpClient, 0, _metrics,
             Options.ArchiveReadTimeout, allowCrossOriginRedirect: _serviceProvider is not null,
@@ -473,13 +485,14 @@ public partial class AtProtoJetstream
         await using ConfiguredAsyncDisposable disposal = download.ConfigureAwait(false);
         byte[] header = new byte[256];
         await download.ReadExactlyAsync(header, cancellationToken).ConfigureAwait(false);
-        return ReadSegmentBlockCount(header);
+        return ReadSegmentBlockCount(header, formatVersion);
     }
 
-    private static int ReadSegmentBlockCount(ReadOnlySpan<byte> header)
+    private static int ReadSegmentBlockCount(ReadOnlySpan<byte> header, int formatVersion)
     {
-        if (!header[..4].SequenceEqual("jss0"u8) ||
-            BinaryPrimitives.ReadUInt16LittleEndian(header.Slice(12, 2)) != 1)
+        // The header layout is the same in both format versions; a header version of zero means version 1.
+        ushort headerVersion = BinaryPrimitives.ReadUInt16LittleEndian(header.Slice(12, 2));
+        if (!header[..4].SequenceEqual("jss0"u8) || (headerVersion == 0 ? 1 : headerVersion) != formatVersion)
         {
             throw new InvalidDataException("The archive segment header is invalid.");
         }
@@ -494,12 +507,14 @@ public partial class AtProtoJetstream
     }
 
     private static bool MatchesSnapshot(JssRow row, SnapshotRequest request, long after, long through, long tip,
-        HashSet<string>? dids, HashSet<string>? collections, string[] wildcardPrefixes)
+        HashSet<string>? dids, HashSet<string>? collections, string[] wildcardPrefixes, HashSet<string>? spaceTypes)
     {
+        // A space deletion has no author, so a DID filter cannot exclude it.
         if (row.Seq <= after || row.Seq > through || row.Seq > tip ||
             (request.BeforeSeq is long before && row.Seq > before) ||
-            (dids is not null && !dids.Contains(row.Did)) ||
-            (request.Kinds is { Count: > 0 } && !request.Kinds.Contains(row.EventKind)))
+            (dids is not null && (row.EventKind != JetStreamEventKind.Scope || row.Did.Length != 0) && !dids.Contains(row.Did)) ||
+            (request.Kinds is { Count: > 0 } && !request.Kinds.Contains(row.EventKind)) ||
+            !MatchesSpaceTypes(row, spaceTypes))
         {
             return false;
         }
@@ -510,12 +525,50 @@ public partial class AtProtoJetstream
              wildcardPrefixes.Any(prefix => row.Collection.StartsWith(prefix, StringComparison.Ordinal)));
     }
 
-    private static void ValidateSnapshotRequest(SnapshotRequest request, SnapshotCheckpoint? checkpoint, Uri service)
+    /// <summary>
+    /// Checks a row matches a space type filter, as a Spaces sidecar's own filter would.
+    /// </summary>
+    /// <param name="row">The archive row.</param>
+    /// <param name="spaceTypes">The space types to match, or <see langword="null"/> to match every row.</param>
+    /// <returns><see langword="true"/> when the row matches.</returns>
+    /// <remarks><para>Account and identity rows which are not scoped to a space always match, and a malformed space never does.</para></remarks>
+    private static bool MatchesSpaceTypes(JssRow row, HashSet<string>? spaceTypes)
     {
+        if (spaceTypes is null)
+        {
+            return true;
+        }
+
+        if (row.Space.Length == 0)
+        {
+            return row.EventKind is JetStreamEventKind.Account or JetStreamEventKind.Identity;
+        }
+
+        return SpaceAtUri.TryParse(row.Space, out SpaceAtUri? space) && !space.IsRecord &&
+            spaceTypes.Contains(space.SpaceType.ToString());
+    }
+
+    private static void ValidateSnapshotRequest(SnapshotRequest request, SnapshotCheckpoint? checkpoint, Uri service, bool spaces)
+    {
+        if (request.SpaceTypes is { Count: > 0 } && !spaces)
+        {
+            throw new ArgumentException("A snapshot request can only filter on space types in Spaces mode.", nameof(request));
+        }
+
+        if (request.SpaceTypes is not null)
+        {
+            ValidateSpaceTypes(request.SpaceTypes, nameof(request));
+        }
+
+        if (!spaces && request.Kinds is not null && request.Kinds.Contains(JetStreamEventKind.Scope))
+        {
+            throw new ArgumentException("A snapshot request can only include scope events in Spaces mode.", nameof(request));
+        }
+
         if (request.AfterSeq < 0 || request.BeforeSeq < 0 ||
             (request.AfterSeq is long after && request.BeforeSeq is long before && after > before) ||
             request.Dids?.Count > MaximumV2Dids ||
-            request.Collections?.Count > MaximumV2Collections || request.Kinds?.Count > 4 ||
+            request.Collections?.Count > MaximumV2Collections || request.Kinds?.Count > 5 ||
             (request.Collections is { Count: > 0 } && request.Kinds is { Count: > 0 } &&
              !request.Kinds.Contains(JetStreamEventKind.Commit)) ||
             (request.Kinds?.Any(kind => kind is JetStreamEventKind.Unknown || !Enum.IsDefined(kind)) ?? false))
@@ -523,7 +576,7 @@ public partial class AtProtoJetstream
             throw new ArgumentException("The snapshot request has invalid bounds or filters.", nameof(request));
         }
 
-        if (checkpoint is not null && (checkpoint.RequestFingerprint != request.Fingerprint(service) ||
+        if (checkpoint is not null && (checkpoint.RequestFingerprint != request.Fingerprint(service, spaces) ||
             checkpoint.ReplayAfterSeq is not null || checkpoint.PlanAfterSeq < (request.AfterSeq ?? 0) ||
             checkpoint.SealedTipSeq < 0 || checkpoint.PlanAfterSeq < 0 ||
             (checkpoint.PlanAfterSeq > checkpoint.SealedTipSeq &&

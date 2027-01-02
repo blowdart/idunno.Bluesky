@@ -260,3 +260,9 @@ A check mark indicates SDK implementation, not availability on every service. So
 | | [network.bsky.jetstream.getSegment](https://github.com/bluesky-social/jetstream/blob/main/lexicons/network/bsky/jetstream/getSegment.json) | `AtProtoServer.GetSegment()` | ✔ |
 | | [network.bsky.jetstream.listSegments](https://github.com/bluesky-social/jetstream/blob/main/lexicons/network/bsky/jetstream/listSegments.json) | `AtProtoServer.ListSegments()` | ✔ |
 | | [network.bsky.jetstream.planSnapshot](https://github.com/bluesky-social/jetstream/blob/main/lexicons/network/bsky/jetstream/planSnapshot.json) | `AtProtoServer.PlanSnapshot()`; `AtProtoJetstream.SnapshotAsync()` / `ReplayAsync()` | ✔ |
+
+## Jetstream Spaces Endpoints
+
+| Group | Endpoint | Class / Method | Status |
+| ----- | -------- | -------------- | ------ |
+| **Spaces** | [network.bsky.jetstream.spaces.getStatus](https://github.com/bluesky-social/jetstream-spaces/blob/main/lexicons/network/bsky/jetstream/spaces/getStatus.json) | `AtProtoServer.GetJetstreamSpacesStatus()` | ✔ |

@@ -15,27 +15,18 @@ namespace idunno.AtProto.Jetstream;
 public record AtJetstreamEvent
 {
     /// <summary>
-    /// The <see cref="AtProto.Did"/> of the account the event refers to.
+    /// The <see cref="AtProto.Did"/> of the account the event refers to, or <see langword="null"/> when the event has no author.
     /// </summary>
-    /// <exception cref="ArgumentNullException">Thrown when the value being set is <see langword="null"/>.</exception>
     /// <remarks>
-    /// <para>Guarded because the property is declared non-nullable and a jetstream is remote input. Marking a property
-    /// as required makes the serializer insist the property is present, not that its value is not <see langword="null" />, so
-    /// without this a message carrying an explicit <see langword="null" /> leaves a <see langword="null" /> behind a non-nullable annotation.</para>
+    /// <para>Commit, identity, account and sync events always carry a DID; an event of one of those kinds without one
+    /// is treated as malformed and is not raised. Only a <see cref="JetStreamEventKind.Scope"/> event which deletes a whole
+    /// space, or an event of a kind this library does not know, can have no DID.</para>
+    /// <para>The DID is the event's author. For an event about a space it is never replaced with the space authority, as
+    /// that would merge the contributions of different authors.</para>
     /// </remarks>
     [JsonInclude]
     [JsonRequired]
-    public required Did Did
-    {
-        get;
-
-        init
-        {
-            ArgumentNullException.ThrowIfNull(value);
-
-            field = value;
-        }
-    }
+    public required Did? Did { get; init; }
 
     /// <summary>
     /// Gets the timestamp for the record, in Unix microseconds.

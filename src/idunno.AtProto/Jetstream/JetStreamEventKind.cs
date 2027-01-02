@@ -43,5 +43,14 @@ public enum JetStreamEventKind
     /// <remarks>
     /// <para>Only sent by <see cref="JetstreamProtocolVersion.V2"/> servers.</para>
     /// </remarks>
-    Sync
+    Sync,
+
+    /// <summary>
+    /// The message is a service-owned lifecycle statement about a space, such as the removal of an author's records
+    /// from a space or the deletion of a whole space.
+    /// </summary>
+    /// <remarks>
+    /// <para>Only sent by <see cref="JetstreamProtocolVersion.V2"/> servers. See <see cref="JetstreamScopeEvent"/>.</para>
+    /// </remarks>
+    Scope
 }

@@ -5,6 +5,7 @@
 
 using System.Buffers.Binary;
 using System.Globalization;
+using System.Text.Json;
 
 using idunno.AtProto.Jetstream;
 using idunno.AtProto.Jetstream.Events;
@@ -234,6 +235,69 @@ public class JetstreamV2Tests
     }
 
     [Fact]
+    public void FilteringOnAnNsidStillFiltersOnCollections()
+    {
+        using AtProtoJetstream jetstream = AtProtoJetstreamBuilder.Create()
+            .FilterTo([new Nsid("app.bsky.feed.post")])
+            .Build();
+
+        Assert.Equal([new CollectionSelector("app.bsky.feed.post")], jetstream.CollectionFilter);
+        Assert.Empty(jetstream.SpaceTypeFilter);
+    }
+
+    [Fact]
+    public void TheBuilderConfiguresSpacesMode()
+    {
+        using AtProtoJetstream jetstream = AtProtoJetstreamBuilder.Create()
+            .ConnectTo(s_server)
+            .UseSpaces()
+            .FilterTo([JetStreamEventKind.Commit, JetStreamEventKind.Scope])
+            .FilterToSpaceTypes([new Nsid("app.bsky.bookmark")])
+            .Build();
+
+        Assert.True(jetstream.Options.UseSpaces);
+        Assert.Equal([JetStreamEventKind.Commit, JetStreamEventKind.Scope], jetstream.KindFilter);
+        Assert.Equal([new Nsid("app.bsky.bookmark")], jetstream.SpaceTypeFilter);
+    }
+
+    [Fact]
+    public void TheBuilderCanTurnSpacesModeOff()
+    {
+        AtProtoJetstreamBuilder builder = AtProtoJetstreamBuilder.Create()
+            .ConnectTo(s_server)
+            .UseSpaces()
+            .UseSpaces(false);
+
+        Assert.False(builder.EnableSpaces);
+
+        using AtProtoJetstream jetstream = builder.Build();
+
+        Assert.False(jetstream.Options.UseSpaces);
+    }
+
+    [Fact]
+    public void TheBuilderRejectsSpacesModeWithoutAServiceOrOnV1()
+    {
+        Assert.Throws<InvalidOperationException>(AtProtoJetstreamBuilder.Create().UseSpaces().Build);
+        Assert.Throws<InvalidOperationException>(AtProtoJetstreamBuilder.Create()
+            .ConnectTo(s_server)
+            .UseProtocolVersion(JetstreamProtocolVersion.V1)
+            .UseSpaces()
+            .Build);
+    }
+
+    [Fact]
+    public void TheBuilderRejectsSpacesFiltersOutsideSpacesMode()
+    {
+        Assert.Throws<NotSupportedException>(AtProtoJetstreamBuilder.Create()
+            .FilterToSpaceTypes([new Nsid("app.bsky.bookmark")])
+            .Build);
+        Assert.Throws<InvalidOperationException>(AtProtoJetstreamBuilder.Create()
+            .FilterTo([JetStreamEventKind.Scope])
+            .Build);
+    }
+
+    [Fact]
     public void AKindFilterIsNotSupportedByV1()
     {
         using AtProtoJetstream jetstream = CreateJetstream(JetstreamProtocolVersion.V1);
@@ -395,7 +459,7 @@ public class JetstreamV2Tests
         JetstreamCommitEvent commitEvent = Assert.IsType<JetstreamCommitEvent>(derivedEvent);
 
         Assert.Equal(JetStreamEventKind.Commit, commitEvent.Kind);
-        Assert.Equal(TestDid, commitEvent.Did.ToString());
+        Assert.Equal(TestDid, commitEvent.Did?.ToString());
         Assert.Equal(42, commitEvent.Sequence);
         Assert.Equal(new DateTimeOffset(2026, 9, 26, 0, 19, 35, 500, TimeSpan.Zero), commitEvent.WitnessedAt);
         Assert.Equal((DateTimeOffset.Parse("2026-09-26T00:19:35.411026Z", CultureInfo.InvariantCulture).UtcTicks - DateTimeOffset.UnixEpoch.UtcTicks) / TimeSpan.TicksPerMicrosecond, commitEvent.TimeStamp);
@@ -519,6 +583,220 @@ public class JetstreamV2Tests
 
         Assert.True(jetstream.TryDeriveV2Event(Message(kind, string.Empty), out AtJetstreamEvent? derivedEvent));
         Assert.Null(derivedEvent);
+    }
+
+    [Fact]
+    public void CapturedSpacesFramesAreDerived()
+    {
+        using Stream fixture = typeof(JetstreamV2Tests).Assembly.GetManifestResourceStream(
+            "idunno.AtProto.Test.Fixtures.JetstreamSpacesFrames.json")
+            ?? throw new InvalidOperationException("The captured jetstream-spaces fixture is missing.");
+        using JsonDocument capture = JsonDocument.Parse(fixture);
+        using AtProtoJetstream jetstream = CreateSpacesJetstream();
+
+        List<AtJetstreamEvent> events = [];
+        foreach (JsonElement frame in capture.RootElement.GetProperty("frames").EnumerateArray())
+        {
+            Assert.True(jetstream.TryDeriveV2Event(frame.GetString()!, out AtJetstreamEvent? derivedEvent));
+            events.Add(derivedEvent!);
+        }
+
+        Assert.Equal(
+            [JetStreamEventKind.Sync, JetStreamEventKind.Commit, JetStreamEventKind.Sync, JetStreamEventKind.Commit,
+             JetStreamEventKind.Commit, JetStreamEventKind.Commit, JetStreamEventKind.Scope, JetStreamEventKind.Scope],
+            events.Select(e => e.Kind));
+        Assert.Equal([1L, 2, 3, 4, 5, 6, 7, 8], events.Select(e => e.Sequence));
+
+        SpaceAtUri space = new("at:space/did:plc:iqt2nd7dycl2upg6qrh2oqkq/com.example.board/3n5za3qu7dmwr");
+        Did alice = new("did:plc:iqt2nd7dycl2upg6qrh2oqkq");
+
+        JetstreamSyncEvent sync = Assert.IsType<JetstreamSyncEvent>(events[0]);
+        Assert.Equal(space, sync.Space);
+        Assert.Equal(alice, sync.Sync.Did);
+        Assert.Equal("3n5za3qwf2k26", sync.Sync.Rev);
+        Assert.Equal(new DateTimeOffset(2027, 1, 1, 3, 12, 47, TimeSpan.Zero).AddTicks(5223029), sync.Sync.TimeStamp);
+
+        JetstreamCommitEvent create = Assert.IsType<JetstreamCommitEvent>(events[1]);
+        Assert.Equal(space, create.Space);
+        Assert.Equal(alice, create.Did);
+        Assert.Equal(JetstreamCommitOperation.Create, create.Commit.Operation);
+        Assert.Equal(new Nsid("com.example.note"), create.Commit.Collection);
+        Assert.Equal(new RecordKey("3n5za3qvvj2wr"), create.Commit.RKey);
+        Assert.NotNull(create.Commit.Cid);
+        Assert.Equal("alice: written before sync", create.Commit.Record!.Value.GetProperty("text").GetString());
+
+        JetstreamCommitEvent delete = Assert.IsType<JetstreamCommitEvent>(events[5]);
+        Assert.Equal(JetstreamCommitOperation.Delete, delete.Commit.Operation);
+        Assert.Null(delete.Commit.Cid);
+        Assert.Null(delete.Commit.Record);
+
+        foreach (JetstreamScopeEvent scope in events.Skip(6).Cast<JetstreamScopeEvent>())
+        {
+            Assert.Equal(space, scope.Space);
+            Assert.Equal(JetstreamScopeOperation.RepoRemoved, scope.Operation);
+            Assert.Equal("catalogueWithdrawn", scope.Cause);
+            Assert.NotNull(scope.Did);
+            Assert.NotNull(scope.LastKnownRev);
+        }
+    }
+    private const string SpaceUri = "at:space/did:plc:owner/app.bsky.bookmark/self";
+
+    private static AtProtoJetstream CreateSpacesJetstream() =>
+        new(uri: s_server, options: new JetstreamOptions { UseSpaces = true, UseCompression = false, MaxMessageSize = 1024 });
+
+    private static string ScopeMessage(string? did, string body) =>
+        $$$"""
+        {"$type":"message","payload":{"$type":"{{{TypePrefix}}}scope",{{{(did is null ? "" : $"\"did\":\"{did}\",")}}}"seq":42,"time":"2026-09-26T00:19:35.411026Z","witnessedAt":"2026-09-26T00:19:35.5Z"{{{body}}}}}
+        """;
+
+    [Fact]
+    public void AV2RepoRemovalScopeEventIsDerived()
+    {
+        using AtProtoJetstream jetstream = CreateSpacesJetstream();
+
+        string json = ScopeMessage(TestDid, $$""","space":"{{SpaceUri}}","operation":"repoRemoved","cause":"removed","lastKnownRev":"3lomhhw5ccf2j","extra":1""");
+
+        Assert.True(jetstream.TryDeriveV2Event(json, out AtJetstreamEvent? derivedEvent));
+
+        JetstreamScopeEvent scopeEvent = Assert.IsType<JetstreamScopeEvent>(derivedEvent);
+        Assert.Equal(JetStreamEventKind.Scope, scopeEvent.Kind);
+        Assert.Equal(TestDid, scopeEvent.Did?.Value);
+        Assert.Equal(new SpaceAtUri(SpaceUri), scopeEvent.Space);
+        Assert.Equal(JetstreamScopeOperation.RepoRemoved, scopeEvent.Operation);
+        Assert.Equal("removed", scopeEvent.Cause);
+        Assert.Equal("3lomhhw5ccf2j", scopeEvent.LastKnownRev);
+        Assert.NotNull(scopeEvent.ExtensionData);
+        Assert.True(scopeEvent.ExtensionData.ContainsKey("extra"));
+        Assert.False(scopeEvent.ExtensionData.ContainsKey("space"));
+        Assert.False(scopeEvent.ExtensionData.ContainsKey("operation"));
+    }
+
+    [Theory]
+    [InlineData("spaceDeleted", JetstreamScopeOperation.SpaceDeleted, false)]
+    [InlineData("spaceArchived", JetstreamScopeOperation.Unknown, false)]
+    [InlineData("spaceArchived", JetstreamScopeOperation.Unknown, true)]
+    public void AV2ScopeEventWithoutARequiredAuthorIsDerived(string operation, JetstreamScopeOperation expected, bool withAuthor)
+    {
+        using AtProtoJetstream jetstream = CreateSpacesJetstream();
+
+        string json = ScopeMessage(withAuthor ? TestDid : null, $$""","space":"{{SpaceUri}}","operation":"{{operation}}" """);
+
+        Assert.True(jetstream.TryDeriveV2Event(json, out AtJetstreamEvent? derivedEvent));
+
+        JetstreamScopeEvent scopeEvent = Assert.IsType<JetstreamScopeEvent>(derivedEvent);
+        Assert.Equal(expected, scopeEvent.Operation);
+        Assert.Equal(withAuthor ? TestDid : null, scopeEvent.Did?.Value);
+        Assert.Null(scopeEvent.Cause);
+        Assert.Null(scopeEvent.LastKnownRev);
+    }
+
+    [Theory]
+    [InlineData(null, "repoRemoved", SpaceUri)]
+    [InlineData(TestDid, "spaceDeleted", SpaceUri)]
+    [InlineData(null, "spaceDeleted", null)]
+    [InlineData(null, "spaceDeleted", "not a space")]
+    [InlineData(null, "spaceDeleted", SpaceUri + "/did:plc:member/app.bsky.feed.post/rkey")]
+    public void AMalformedV2ScopeEventIsRejected(string? did, string operation, string? space)
+    {
+        using AtProtoJetstream jetstream = CreateSpacesJetstream();
+
+        string spaceProperty = space is null ? "" : $$""","space":"{{space}}" """;
+        string json = ScopeMessage(did, $$"""{{spaceProperty}},"operation":"{{operation}}" """);
+
+        Assert.Throws<JsonException>(() => jetstream.TryDeriveV2Event(json, out _));
+    }
+
+    [Theory]
+    [InlineData("commit", ""","rev":"3lomhhw5ccf2j","operation":"delete","collection":"app.bsky.feed.post","rkey":"3lomhhw4vkn2j" """)]
+    [InlineData("identity", ""","identity":{"did":"did:plc:g6ylltenitt4tp27bpwalh7b","seq":7,"time":"2026-09-26T00:19:35Z"}""")]
+    [InlineData("account", ""","account":{"did":"did:plc:g6ylltenitt4tp27bpwalh7b","active":true,"seq":7,"time":"2026-09-26T00:19:35Z"}""")]
+    [InlineData("sync", ""","sync":{"did":"did:plc:g6ylltenitt4tp27bpwalh7b","rev":"3lomhhw5ccf2j","blocks":{"$bytes":"AQID"},"seq":7,"time":"2026-09-26T00:19:35Z"}""")]
+    public void AV2EventOtherThanScopeWithoutADidIsRejected(string kind, string body)
+    {
+        using AtProtoJetstream jetstream = CreateJetstream();
+
+        string json = Message(kind, body).Replace($"\"did\":\"{TestDid}\",\"seq\"", "\"seq\"", StringComparison.Ordinal);
+
+        Assert.Throws<JsonException>(() => jetstream.TryDeriveV2Event(json, out _));
+    }
+
+    [Theory]
+    [InlineData("commit", ""","rev":"3lomhhw5ccf2j","operation":"delete","collection":"app.bsky.feed.post","rkey":"3lomhhw4vkn2j" """)]
+    [InlineData("sync", ""","sync":{"did":"did:plc:g6ylltenitt4tp27bpwalh7b","rev":"3lomhhw5ccf2j","blocks":{"$bytes":"AQID"},"seq":7,"time":"2026-09-26T00:19:35Z"}""")]
+    public void AV2SpaceIsParsedStrictly(string kind, string body)
+    {
+        using AtProtoJetstream jetstream = CreateSpacesJetstream();
+
+        Assert.True(jetstream.TryDeriveV2Event(Message(kind, body + $$""","space":"{{SpaceUri}}" """), out AtJetstreamEvent? derivedEvent));
+        SpaceAtUri? space = derivedEvent switch
+        {
+            JetstreamCommitEvent commit => commit.Space,
+            JetstreamSyncEvent sync => sync.Space,
+            _ => throw new InvalidOperationException("Unexpected event type.")
+        };
+        Assert.Equal(new SpaceAtUri(SpaceUri), space);
+        Assert.False(derivedEvent.ExtensionData?.ContainsKey("space"));
+
+        Assert.Throws<JsonException>(() => jetstream.TryDeriveV2Event(Message(kind, body + ""","space":"not a space" """, sequence: 43), out _));
+    }
+
+    [Fact]
+    public void SpacesModeNeedsAV2JetstreamAndAnExplicitUri()
+    {
+        Assert.Throws<ArgumentException>("options", () => new AtProtoJetstream(
+            uri: s_server,
+            options: new JetstreamOptions { UseSpaces = true, ProtocolVersion = JetstreamProtocolVersion.V1 }));
+        Assert.Throws<ArgumentException>("uri", () => new AtProtoJetstream(
+            options: new JetstreamOptions { UseSpaces = true }));
+    }
+
+    [Fact]
+    public void ScopeEventsCanOnlyBeFilteredOnInSpacesMode()
+    {
+        using AtProtoJetstream jetstream = CreateJetstream();
+        using AtProtoJetstream spaces = CreateSpacesJetstream();
+
+        Assert.Throws<ArgumentException>(() => jetstream.KindFilter = [JetStreamEventKind.Scope]);
+
+        spaces.KindFilter = [JetStreamEventKind.Scope];
+
+        Assert.Equal([JetStreamEventKind.Scope], spaces.KindFilter);
+    }
+
+    [Fact]
+    public void ASpaceTypeFilterNeedsSpacesModeAndIsLimited()
+    {
+        using AtProtoJetstream jetstream = CreateJetstream();
+        using AtProtoJetstream spaces = CreateSpacesJetstream();
+        Nsid[] spaceTypes = [.. Enumerable.Range(0, AtProtoJetstream.MaximumSpaceTypes + 1).Select(i => new Nsid($"com.example.s{i}"))];
+
+        Assert.Throws<NotSupportedException>(() => jetstream.SpaceTypeFilter = [new Nsid("app.bsky.bookmark")]);
+        jetstream.SpaceTypeFilter = [];
+        Assert.Throws<ArgumentException>(() => spaces.SpaceTypeFilter = spaceTypes);
+
+        spaces.SpaceTypeFilter = spaceTypes[..AtProtoJetstream.MaximumSpaceTypes];
+
+        Assert.Equal(AtProtoJetstream.MaximumSpaceTypes, spaces.SpaceTypeFilter.Count);
+    }
+
+    [Fact]
+    public void TheSpacesSubscriptionUriUsesTheSpacesNamespaceAndSpaceTypes()
+    {
+        using AtProtoJetstream jetstream = CreateSpacesJetstream();
+
+        Uri uri = jetstream.BuildSubscriptionUri(
+            s_server,
+            cursor: 5,
+            collections: [],
+            dids: [],
+            kinds: [JetStreamEventKind.Commit, JetStreamEventKind.Scope],
+            dictionaryId: 0,
+            spaceTypes: [new Nsid("app.bsky.bookmark"), new Nsid("com.example.group")]);
+
+        Assert.Equal(
+            "wss://jetstream.example.com/xrpc/network.bsky.jetstream.spaces.subscribeEvents?kinds=commit&kinds=scope&spaceTypes=app.bsky.bookmark&spaceTypes=com.example.group&cursor=5&maxMessageSizeBytes=1024",
+            uri.AbsoluteUri,
+            ignoreCase: true);
     }
 
     [Fact]

@@ -38,7 +38,7 @@ public class JetstreamHardeningTests
 
         Assert.NotNull(actual);
         Assert.Equal(JetStreamEventKind.Unknown, actual.Kind);
-        Assert.Equal(TestDid, actual.Did);
+        Assert.Equal(TestDid, actual.Did?.Value);
     }
 
     [Theory]
@@ -176,14 +176,18 @@ public class JetstreamHardeningTests
     }
 
     [Fact]
-    public void AnExplicitNullForTheEventDidIsRejected()
+    public void AnExplicitNullForTheEventDidDeserializesAsUnattributed()
     {
         string json = """
             {"did":null,"time_us":1725911162329308,"kind":"identity"}
             """;
 
-        Assert.ThrowsAny<ArgumentNullException>(
-            () => JsonSerializer.Deserialize<AtJetstreamEvent>(json, SourceGenerationContext.Default.AtJetstreamEvent));
+        // Spaces scope events may have no author, so the wire model accepts a null DID; the parser rejects it for
+        // other kinds.
+        AtJetstreamEvent? evt = JsonSerializer.Deserialize<AtJetstreamEvent>(json, SourceGenerationContext.Default.AtJetstreamEvent);
+
+        Assert.NotNull(evt);
+        Assert.Null(evt.Did);
     }
 
     [Theory]

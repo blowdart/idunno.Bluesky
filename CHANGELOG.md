@@ -18,6 +18,7 @@
 * `AtProtoAgent.RefreshCredentials(AtProtoCredential, CancellationToken)` is replaced by `RefreshCredentials(AtProtoCredential, Did?, CancellationToken)`. Calls that pass a cancellation token positionally after the credential must name it, for example `RefreshCredentials(credential, cancellationToken: cancellationToken)`.
 * Service-auth requests reject account credentials bound to a different issuing service.
 * In-flight OAuth logins saved without identity-binding state must be restarted. The direct OAuth login overload pins its supplied PDS, and restored login state allows an unknown PDS for authority-only logins.
+* `AtJetstreamEvent.Did` is now nullable, because a Jetstream Spaces `spaceDeleted` scope event has no author. Match on a non-null `Did`, for example `case JetstreamCommitEvent { Did: Did did }`.
 
 #### idunno.Bluesky.AspNet.Authentication
 
@@ -40,6 +41,10 @@
 * OAuth login verifies the authorized DID against the account or the DID document's PDS and authorization server. Authorization-server issuers are restricted to origins, as required by the [AT Protocol OAuth specification](https://atproto.com/specs/oauth#server-metadata).
 * Confidential-client assertions use the complete authorization-server issuer as their audience, and token/revocation metadata discovery preserves issuer ports.
 * HTTPS handle-to-DID resolution follows one well-known redirect by default. Set `MaximumHandleResolutionRedirects` on agent options or pass an explicit limit to a standalone resolver; zero disables redirects. Set `RestrictHandleResolutionRedirectsToSameOrigin` to keep redirects on the handle's scheme, host and port. Redirects away from HTTPS are always rejected, and rejected redirects are logged with their reason.
+* Added support for the pre-release [`jetstream-spaces`](https://github.com/bluesky-social/jetstream-spaces) sidecar, which streams permissioned space records. See [Jetstream for Spaces](https://bluesky.idunno.dev/docs/jetstreamSpaces.html).
+  * `JetstreamOptions.UseSpaces` and `AtProtoJetstreamBuilder.UseSpaces()` read the sidecar's live stream and archive. Commit and sync events carry their `Space`, `JetstreamScopeEvent` reports authors and spaces leaving the stream, and `FilterToSpaceTypes()`, `SpaceTypeFilter` and `SnapshotRequest.SpaceTypes` filter by space type.
+  * `JetstreamSpacesAppClient` runs an application's control connection to the sidecar, serving its catalogue of managed spaces through `IJetstreamSpacesAppBackend`, answering its authorization requests with delegations, and notifying it of new spaces. It reconnects automatically and publishes metrics on the `idunno.AtProto.Jetstream.Spaces` meter, which `AddAtProtoJetstreamSpacesMetrics()` registers with OpenTelemetry.
+  * `AtProtoServer.GetJetstreamSpacesStatus()` reads the sidecar's status.
 
 
 #### idunno.Bluesky.AspNet.Authentication

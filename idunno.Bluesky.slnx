@@ -10,6 +10,7 @@
     <File Path=".artifacts/Start-PostgreSqlAuthenticationContainer.ps1" />
     <File Path=".artifacts/Start-PostgreSqlLabelerContainer.ps1" />
     <File Path=".artifacts/Start-RedisAuthenticationContainer.ps1" />
+    <File Path=".artifacts/Start-SpacesJetstreamHarness.ps1" />
   </Folder>
   <Folder Name="/.assets/">
     <File Path=".assets/.gitkeep" />
@@ -114,6 +115,7 @@
     <File Path="docs/docs/jetstream.md" />
     <File Path="docs/docs/jetstreamMigration.md" />
     <File Path="docs/docs/jetstreamReplay.md" />
+    <File Path="docs/docs/jetstreamSpaces.md" />
     <File Path="docs/docs/labels.md" />
     <File Path="docs/docs/logging.md" />
     <File Path="docs/docs/metrics.md" />

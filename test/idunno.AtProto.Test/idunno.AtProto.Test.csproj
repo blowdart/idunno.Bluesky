@@ -11,6 +11,7 @@
 
   <ItemGroup>
     <EmbeddedResource Include="Fixtures\JetstreamArchiveLikes.json" />
+    <EmbeddedResource Include="Fixtures\JetstreamSpacesFrames.json" />
   </ItemGroup>
 
   <!-- The allocation budget tests replay the benchmark corpora through the benchmark helpers. -->

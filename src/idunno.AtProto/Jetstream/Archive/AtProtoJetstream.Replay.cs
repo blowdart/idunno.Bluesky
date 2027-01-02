@@ -65,14 +65,14 @@ public partial class AtProtoJetstream
     {
         ArgumentNullException.ThrowIfNull(request);
         ObjectDisposedException.ThrowIf(_disposed, this);
-        if (Options.ProtocolVersion != JetstreamProtocolVersion.V2 || Options.ApiKey is null)
+        if (Options.ProtocolVersion != JetstreamProtocolVersion.V2 || (Options.ApiKey is null && !Options.UseSpaces))
         {
-            throw new InvalidOperationException("Jetstream replay requires a v2 service and an archive API key.");
+            throw new InvalidOperationException("Jetstream replay requires a v2 service and, outside Spaces mode, an archive API key.");
         }
 
         SnapshotRequest capturedRequest = request.SnapshotFilters();
-        ValidateSnapshotRequest(capturedRequest, null, _uri);
-        if (checkpoint is not null && (checkpoint.RequestFingerprint != capturedRequest.Fingerprint(_uri) ||
+        ValidateSnapshotRequest(capturedRequest, null, _uri, Options.UseSpaces);
+        if (checkpoint is not null && (checkpoint.RequestFingerprint != capturedRequest.Fingerprint(_uri, Options.UseSpaces) ||
             checkpoint.ReplayAfterSeq < (capturedRequest.AfterSeq ?? 0) ||
             (checkpoint.LiveAfterSeq is null && checkpoint.ReplayAfterSeq is null &&
              checkpoint.PlanAfterSeq < (capturedRequest.AfterSeq ?? 0))))
@@ -106,7 +106,7 @@ public partial class AtProtoJetstream
         SnapshotRequest currentRequest = checkpoint?.ReplayAfterSeq is long replayAfter
             ? request with { AfterSeq = replayAfter, BeforeSeq = null }
             : request;
-        string fingerprint = request.Fingerprint(_uri);
+        string fingerprint = request.Fingerprint(_uri, Options.UseSpaces);
 
         while (true)
         {
@@ -120,7 +120,7 @@ public partial class AtProtoJetstream
             {
                 SnapshotCheckpoint? archiveResume = resume is null ? null : resume with
                 {
-                    RequestFingerprint = currentRequest.Fingerprint(_uri),
+                    RequestFingerprint = currentRequest.Fingerprint(_uri, Options.UseSpaces),
                     ReplayAfterSeq = null
                 };
                 await foreach (JetstreamEvent item in SnapshotAsync(
@@ -301,6 +301,11 @@ public partial class AtProtoJetstream
                 TaskContinuationOptions.ExecuteSynchronously,
                 TaskScheduler.Default);
 #pragma warning restore CS4014
+        }
+
+        if (request.SpaceTypes is { Count: > 0 })
+        {
+            live.SpaceTypeFilter = [.. request.SpaceTypes];
         }
 
         if (request.Kinds is { Count: > 0 })

@@ -1,1 +1,173 @@
 #nullable enable
+*REMOVED*idunno.AtProto.Jetstream.AtJetstreamEvent.Did.get -> idunno.AtProto.Did!
+idunno.AtProto.Jetstream.AtJetstreamEvent.Did.get -> idunno.AtProto.Did?
+idunno.AtProto.Jetstream.JetstreamCommitEvent.Space.get -> idunno.AtProto.SpaceAtUri?
+idunno.AtProto.Jetstream.JetstreamCommitEvent.Space.init -> void
+idunno.AtProto.Jetstream.JetStreamEventKind.Scope = 5 -> idunno.AtProto.Jetstream.JetStreamEventKind
+idunno.AtProto.Jetstream.JetstreamScopeEvent
+idunno.AtProto.Jetstream.JetstreamScopeEvent.Cause.get -> string?
+idunno.AtProto.Jetstream.JetstreamScopeEvent.Cause.init -> void
+idunno.AtProto.Jetstream.JetstreamScopeEvent.Equals(idunno.AtProto.Jetstream.JetstreamScopeEvent? other) -> bool
+idunno.AtProto.Jetstream.JetstreamScopeEvent.JetstreamScopeEvent() -> void
+idunno.AtProto.Jetstream.JetstreamScopeEvent.LastKnownRev.get -> string?
+idunno.AtProto.Jetstream.JetstreamScopeEvent.LastKnownRev.init -> void
+idunno.AtProto.Jetstream.JetstreamScopeEvent.Operation.get -> idunno.AtProto.Jetstream.JetstreamScopeOperation
+idunno.AtProto.Jetstream.JetstreamScopeEvent.Operation.init -> void
+idunno.AtProto.Jetstream.JetstreamScopeEvent.Space.get -> idunno.AtProto.SpaceAtUri!
+idunno.AtProto.Jetstream.JetstreamScopeEvent.Space.init -> void
+idunno.AtProto.Jetstream.JetstreamScopeOperation
+idunno.AtProto.Jetstream.JetstreamScopeOperation.RepoRemoved = 1 -> idunno.AtProto.Jetstream.JetstreamScopeOperation
+idunno.AtProto.Jetstream.JetstreamScopeOperation.SpaceDeleted = 2 -> idunno.AtProto.Jetstream.JetstreamScopeOperation
+idunno.AtProto.Jetstream.JetstreamScopeOperation.Unknown = 0 -> idunno.AtProto.Jetstream.JetstreamScopeOperation
+idunno.AtProto.Jetstream.JetstreamSyncEvent.Space.get -> idunno.AtProto.SpaceAtUri?
+idunno.AtProto.Jetstream.JetstreamSyncEvent.Space.init -> void
+override idunno.AtProto.Jetstream.JetstreamScopeEvent.<Clone>$() -> idunno.AtProto.Jetstream.JetstreamScopeEvent!
+override idunno.AtProto.Jetstream.JetstreamScopeEvent.Equals(object? obj) -> bool
+override idunno.AtProto.Jetstream.JetstreamScopeEvent.GetHashCode() -> int
+override idunno.AtProto.Jetstream.JetstreamScopeEvent.ToString() -> string!
+override sealed idunno.AtProto.Jetstream.JetstreamScopeEvent.Equals(idunno.AtProto.Jetstream.JetstreamEvent? other) -> bool
+static idunno.AtProto.Jetstream.JetstreamScopeEvent.operator !=(idunno.AtProto.Jetstream.JetstreamScopeEvent? left, idunno.AtProto.Jetstream.JetstreamScopeEvent? right) -> bool
+static idunno.AtProto.Jetstream.JetstreamScopeEvent.operator ==(idunno.AtProto.Jetstream.JetstreamScopeEvent? left, idunno.AtProto.Jetstream.JetstreamScopeEvent? right) -> bool
+idunno.AtProto.Jetstream.Archive.PlannedSegment.FormatVersion.get -> int
+idunno.AtProto.Jetstream.Archive.PlannedSegment.FormatVersion.init -> void
+idunno.AtProto.Jetstream.Archive.SegmentInfo.FormatVersion.get -> int
+idunno.AtProto.Jetstream.Archive.SegmentInfo.FormatVersion.init -> void
+idunno.AtProto.Jetstream.Archive.SnapshotRequest.SpaceTypes.get -> System.Collections.Generic.IReadOnlyList<idunno.AtProto.Nsid!>?
+idunno.AtProto.Jetstream.Archive.SnapshotRequest.SpaceTypes.init -> void
+idunno.AtProto.Jetstream.AtProtoJetstream.SpaceTypeFilter.get -> System.Collections.Generic.IReadOnlyCollection<idunno.AtProto.Nsid!>!
+idunno.AtProto.Jetstream.AtProtoJetstream.SpaceTypeFilter.set -> void
+idunno.AtProto.Jetstream.AtProtoJetstreamBuilder.EnableSpaces.get -> bool
+idunno.AtProto.Jetstream.AtProtoJetstreamBuilder.EnableSpaces.set -> void
+idunno.AtProto.Jetstream.AtProtoJetstreamBuilder.FilterToSpaceTypes(idunno.AtProto.Nsid![]! spaceTypes) -> idunno.AtProto.Jetstream.AtProtoJetstreamBuilder!
+idunno.AtProto.Jetstream.AtProtoJetstreamBuilder.SpaceTypesToFilterOn.get -> System.Collections.Generic.ICollection<idunno.AtProto.Nsid!>?
+idunno.AtProto.Jetstream.AtProtoJetstreamBuilder.SpaceTypesToFilterOn.set -> void
+idunno.AtProto.Jetstream.AtProtoJetstreamBuilder.UseSpaces(bool useSpaces = true) -> idunno.AtProto.Jetstream.AtProtoJetstreamBuilder!
+idunno.AtProto.Jetstream.JetstreamOptions.UseSpaces.get -> bool
+idunno.AtProto.Jetstream.JetstreamOptions.UseSpaces.init -> void
+idunno.AtProto.Jetstream.Spaces.JetstreamSpacesStatus
+idunno.AtProto.Jetstream.Spaces.JetstreamSpacesStatus.Equals(idunno.AtProto.Jetstream.Spaces.JetstreamSpacesStatus? other) -> bool
+idunno.AtProto.Jetstream.Spaces.JetstreamSpacesStatus.ArchiveId.get -> string?
+idunno.AtProto.Jetstream.Spaces.JetstreamSpacesStatus.ArchiveId.init -> void
+idunno.AtProto.Jetstream.Spaces.JetstreamSpacesStatus.Phase.get -> string!
+idunno.AtProto.Jetstream.Spaces.JetstreamSpacesStatus.Phase.init -> void
+idunno.AtProto.Jetstream.Spaces.JetstreamSpacesStatus.Error.get -> string?
+idunno.AtProto.Jetstream.Spaces.JetstreamSpacesStatus.Error.init -> void
+idunno.AtProto.Jetstream.Spaces.JetstreamSpacesStatus.KnownSpaces.get -> long
+idunno.AtProto.Jetstream.Spaces.JetstreamSpacesStatus.KnownSpaces.init -> void
+idunno.AtProto.Jetstream.Spaces.JetstreamSpacesStatus.CompletedSpaces.get -> long
+idunno.AtProto.Jetstream.Spaces.JetstreamSpacesStatus.CompletedSpaces.init -> void
+idunno.AtProto.Jetstream.Spaces.JetstreamSpacesStatus.Cursor.get -> string?
+idunno.AtProto.Jetstream.Spaces.JetstreamSpacesStatus.Cursor.init -> void
+idunno.AtProto.Jetstream.Spaces.JetstreamSpacesStatus.Sources.get -> System.Collections.Generic.IReadOnlyList<idunno.AtProto.Jetstream.Spaces.JetstreamSpacesSourceStatus!>!
+idunno.AtProto.Jetstream.Spaces.JetstreamSpacesStatus.Sources.init -> void
+idunno.AtProto.Jetstream.Spaces.JetstreamSpacesStatus.Account.get -> idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAccountStatus!
+idunno.AtProto.Jetstream.Spaces.JetstreamSpacesStatus.Account.init -> void
+override idunno.AtProto.Jetstream.Spaces.JetstreamSpacesStatus.<Clone>$() -> idunno.AtProto.Jetstream.Spaces.JetstreamSpacesStatus!
+override idunno.AtProto.Jetstream.Spaces.JetstreamSpacesStatus.Equals(object? obj) -> bool
+override idunno.AtProto.Jetstream.Spaces.JetstreamSpacesStatus.GetHashCode() -> int
+override idunno.AtProto.Jetstream.Spaces.JetstreamSpacesStatus.ToString() -> string!
+override sealed idunno.AtProto.Jetstream.Spaces.JetstreamSpacesStatus.Equals(idunno.AtProto.Repo.AtProtoObject? other) -> bool
+static idunno.AtProto.Jetstream.Spaces.JetstreamSpacesStatus.operator !=(idunno.AtProto.Jetstream.Spaces.JetstreamSpacesStatus? left, idunno.AtProto.Jetstream.Spaces.JetstreamSpacesStatus? right) -> bool
+static idunno.AtProto.Jetstream.Spaces.JetstreamSpacesStatus.operator ==(idunno.AtProto.Jetstream.Spaces.JetstreamSpacesStatus? left, idunno.AtProto.Jetstream.Spaces.JetstreamSpacesStatus? right) -> bool
+idunno.AtProto.Jetstream.Spaces.JetstreamSpacesSourceStatus
+idunno.AtProto.Jetstream.Spaces.JetstreamSpacesSourceStatus.Equals(idunno.AtProto.Jetstream.Spaces.JetstreamSpacesSourceStatus? other) -> bool
+idunno.AtProto.Jetstream.Spaces.JetstreamSpacesSourceStatus.Space.get -> idunno.AtProto.SpaceAtUri!
+idunno.AtProto.Jetstream.Spaces.JetstreamSpacesSourceStatus.Space.init -> void
+idunno.AtProto.Jetstream.Spaces.JetstreamSpacesSourceStatus.Complete.get -> bool
+idunno.AtProto.Jetstream.Spaces.JetstreamSpacesSourceStatus.Complete.init -> void
+idunno.AtProto.Jetstream.Spaces.JetstreamSpacesSourceStatus.Error.get -> string?
+idunno.AtProto.Jetstream.Spaces.JetstreamSpacesSourceStatus.Error.init -> void
+idunno.AtProto.Jetstream.Spaces.JetstreamSpacesSourceStatus.Authorization.get -> idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAuthorizationState?
+idunno.AtProto.Jetstream.Spaces.JetstreamSpacesSourceStatus.AuthorizationValue.get -> string?
+idunno.AtProto.Jetstream.Spaces.JetstreamSpacesSourceStatus.AuthorizationValue.init -> void
+idunno.AtProto.Jetstream.Spaces.JetstreamSpacesSourceStatus.CredentialExpiresAt.get -> System.DateTimeOffset?
+idunno.AtProto.Jetstream.Spaces.JetstreamSpacesSourceStatus.CredentialExpiresAt.init -> void
+override idunno.AtProto.Jetstream.Spaces.JetstreamSpacesSourceStatus.<Clone>$() -> idunno.AtProto.Jetstream.Spaces.JetstreamSpacesSourceStatus!
+override idunno.AtProto.Jetstream.Spaces.JetstreamSpacesSourceStatus.Equals(object? obj) -> bool
+override idunno.AtProto.Jetstream.Spaces.JetstreamSpacesSourceStatus.GetHashCode() -> int
+override idunno.AtProto.Jetstream.Spaces.JetstreamSpacesSourceStatus.ToString() -> string!
+override sealed idunno.AtProto.Jetstream.Spaces.JetstreamSpacesSourceStatus.Equals(idunno.AtProto.Repo.AtProtoObject? other) -> bool
+static idunno.AtProto.Jetstream.Spaces.JetstreamSpacesSourceStatus.operator !=(idunno.AtProto.Jetstream.Spaces.JetstreamSpacesSourceStatus? left, idunno.AtProto.Jetstream.Spaces.JetstreamSpacesSourceStatus? right) -> bool
+static idunno.AtProto.Jetstream.Spaces.JetstreamSpacesSourceStatus.operator ==(idunno.AtProto.Jetstream.Spaces.JetstreamSpacesSourceStatus? left, idunno.AtProto.Jetstream.Spaces.JetstreamSpacesSourceStatus? right) -> bool
+idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAccountStatus
+idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAccountStatus.Equals(idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAccountStatus? other) -> bool
+idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAccountStatus.Connected.get -> bool
+idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAccountStatus.Connected.init -> void
+idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAccountStatus.ReceivedCursor.get -> string!
+idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAccountStatus.ReceivedCursor.init -> void
+idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAccountStatus.AppliedCursor.get -> string!
+idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAccountStatus.AppliedCursor.init -> void
+idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAccountStatus.Error.get -> string?
+idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAccountStatus.Error.init -> void
+idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAccountStatus.ReplayGapAt.get -> System.DateTimeOffset?
+idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAccountStatus.ReplayGapAt.init -> void
+override idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAccountStatus.<Clone>$() -> idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAccountStatus!
+override idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAccountStatus.Equals(object? obj) -> bool
+override idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAccountStatus.GetHashCode() -> int
+override idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAccountStatus.ToString() -> string!
+override sealed idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAccountStatus.Equals(idunno.AtProto.Repo.AtProtoObject? other) -> bool
+static idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAccountStatus.operator !=(idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAccountStatus? left, idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAccountStatus? right) -> bool
+static idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAccountStatus.operator ==(idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAccountStatus? left, idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAccountStatus? right) -> bool
+idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAuthorizationState
+idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAuthorizationState.Pending = 0 -> idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAuthorizationState
+idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAuthorizationState.Authorized = 1 -> idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAuthorizationState
+idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAuthorizationState.Renewing = 2 -> idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAuthorizationState
+idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAuthorizationState.Idle = 3 -> idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAuthorizationState
+idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAuthorizationState.NoEligibleGrant = 4 -> idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAuthorizationState
+idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAuthorizationState.InsufficientScope = 5 -> idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAuthorizationState
+idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAuthorizationState.SpaceNotManaged = 6 -> idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAuthorizationState
+idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAuthorizationState.ProviderInvalidResponse = 7 -> idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAuthorizationState
+idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAuthorizationState.ProviderUnavailable = 8 -> idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAuthorizationState
+idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAuthorizationState.UserNotAuthorized = 9 -> idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAuthorizationState
+idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAuthorizationState.AppNotAuthorized = 10 -> idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAuthorizationState
+idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAuthorizationState.NotAuthorized = 11 -> idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAuthorizationState
+idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAuthorizationState.DelegationInvalid = 12 -> idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAuthorizationState
+idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAuthorizationState.AttestationInvalid = 13 -> idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAuthorizationState
+idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAuthorizationState.SpaceNotFound = 14 -> idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAuthorizationState
+idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAuthorizationState.SpaceDeleted = 15 -> idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAuthorizationState
+idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAuthorizationState.AuthorityUnavailable = 16 -> idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAuthorizationState
+idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAuthorizationState.AuthorityRefused = 17 -> idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAuthorizationState
+idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAuthorizationState.CredentialInvalid = 18 -> idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAuthorizationState
+idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAuthorizationState.CredentialRejected = 19 -> idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAuthorizationState
+idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAuthorizationState.Unknown = 20 -> idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAuthorizationState
+static idunno.AtProto.AtProtoServer.GetJetstreamSpacesStatus(System.Uri! service, System.Net.Http.HttpClient! httpClient, int? limit = null, string? cursor = null, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null, int maximumResponseSize = 33554432, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.AtProtoHttpResult<idunno.AtProto.Jetstream.Spaces.JetstreamSpacesStatus!>!>!
+idunno.AtProto.Jetstream.Spaces.IJetstreamSpacesAppBackend
+idunno.AtProto.Jetstream.Spaces.IJetstreamSpacesAppBackend.Authorize(idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAuthorizationRequest! request, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAuthorizationRefusal?>
+idunno.AtProto.Jetstream.Spaces.IJetstreamSpacesAppBackend.ListManagedSpaces(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyCollection<idunno.AtProto.SpaceAtUri!>!>
+idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAppClient
+idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAppClient.DisposeAsync() -> System.Threading.Tasks.ValueTask
+idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAppClient.IsConnected.get -> bool
+idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAppClient.JetstreamSpacesAppClient(System.Uri! service, string! brokerSecret, idunno.AtProto.Jetstream.Spaces.IJetstreamSpacesAppBackend! backend, idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAppClientOptions? options = null) -> void
+idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAppClient.NotifySpaceAvailable(idunno.AtProto.SpaceAtUri! space, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAppError?>!
+idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAppClient.RunAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAppClientOptions
+idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAppClientOptions.JetstreamSpacesAppClientOptions() -> void
+idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAppClientOptions.LoggerFactory.get -> Microsoft.Extensions.Logging.ILoggerFactory?
+idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAppClientOptions.LoggerFactory.init -> void
+idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAppClientOptions.MaximumReconnectDelay.get -> System.TimeSpan
+idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAppClientOptions.MaximumReconnectDelay.init -> void
+idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAppClientOptions.MeterFactory.get -> System.Diagnostics.Metrics.IMeterFactory?
+idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAppClientOptions.MeterFactory.init -> void
+idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAppClientOptions.TimeProvider.get -> System.TimeProvider!
+idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAppClientOptions.TimeProvider.init -> void
+idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAppError
+idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAppError.InsufficientScope = 6 -> idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAppError
+idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAppError.InternalServerError = 2 -> idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAppError
+idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAppError.InvalidRequest = 0 -> idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAppError
+idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAppError.MethodNotFound = 1 -> idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAppError
+idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAppError.NoEligibleGrant = 5 -> idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAppError
+idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAppError.SpaceNotManaged = 4 -> idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAppError
+idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAppError.Unavailable = 3 -> idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAppError
+idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAppMetrics
+idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAuthorizationRefusal
+idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAuthorizationRefusal.InsufficientScope = 2 -> idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAuthorizationRefusal
+idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAuthorizationRefusal.NoEligibleGrant = 1 -> idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAuthorizationRefusal
+idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAuthorizationRefusal.SpaceNotManaged = 0 -> idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAuthorizationRefusal
+idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAuthorizationRefusal.Unavailable = 3 -> idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAuthorizationRefusal
+idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAuthorizationRequest
+idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAuthorizationRequest.ExcludeGrantIds.get -> System.Collections.Generic.IReadOnlyList<string!>!
+idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAuthorizationRequest.RespondAsync(idunno.AtProto.Space.SpaceDelegationToken! delegationToken, string! grantId, string? clientAttestation = null) -> System.Threading.Tasks.Task!
+idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAuthorizationRequest.Space.get -> idunno.AtProto.SpaceAtUri!
+static idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAppMetrics.MeterName.get -> string!
+static idunno.AtProto.Jetstream.Spaces.JetstreamSpacesAppMetrics.MeterVersion.get -> string!
+static OpenTelemetry.Metrics.AtProtoMetricsExtensions.AddAtProtoJetstreamSpacesMetrics(this OpenTelemetry.Metrics.MeterProviderBuilder! builder) -> OpenTelemetry.Metrics.MeterProviderBuilder!

@@ -171,6 +171,9 @@ Each lexicon record must also declare its own `[JsonPolymorphic]` and `[JsonDeri
 
 * Target the latest C# language version (currently C# 13); do not use preview language features.
 * Apply the formatting in `.editorconfig`. Use file-scoped namespaces and single-line `using` directives.
+* **Follow style while writing code, not only at the commit gate.** Informational-severity style diagnostics do not fail the build, so a clean build does not prove code follows style. Write new and changed code to satisfy every `.editorconfig` rule, including informational ones. After changing a project, run `dotnet format style <project> --no-restore --severity info --verify-no-changes` and `dotnet format analyzers <project> --no-restore --severity info --verify-no-changes` on it, and fix every finding before moving on. Rules that are easy to miss include:
+  * IDE1006 naming: private and internal `static` fields, including `static readonly` ones, use an `s_` prefix (e.g. `internal static readonly TimeSpan s_requestDeadline`); instance fields use `_camelCase`; `const` fields keep PascalCase.
+  * IDE0028 / IDE0300–IDE0305: use collection expressions, including constructor arguments through `with(...)` (e.g. `HashSet<string> names = [with(StringComparer.Ordinal)];`).
 * Follow IDE0007/IDE0008 and the repository's `csharp_style_var_*` settings. Prefer explicit types; do not use `var` where the configured rules prefer a declared type.
 * When a parameter or argument list wraps across lines, put each parameter or argument on its own line, including the first. Apply this to declarations, constructors and calls.
 * Use named arguments when calling methods or constructors with four or more parameters, including optional parameters, so long calls are understandable without consulting their declarations. Expanded `params` elements remain positional when they cannot be named individually.

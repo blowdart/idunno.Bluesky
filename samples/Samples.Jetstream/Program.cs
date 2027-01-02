@@ -90,22 +90,22 @@ public sealed class Program
 
         switch (evt)
         {
-            case JetstreamCommitEvent commitEvent:
+            case JetstreamCommitEvent { Did: Did commitDid } commitEvent:
                 {
                     // Commits are too frequent to resolve every DID, so only use a handle an earlier account event has cached.
                     // A handle which could not be verified is shown as handle.invalid.
-                    string eventBelongsTo = didHandleCache.TryGetCachedHandle(commitEvent.Did, out Handle? handle)
-                        ? $"{commitEvent.Did}/({handle})"
-                        : commitEvent.Did;
+                    string eventBelongsTo = didHandleCache.TryGetCachedHandle(commitDid, out Handle? handle)
+                        ? $"{commitDid}/({handle})"
+                        : commitDid;
 
                     Console.WriteLine($"COMMIT    : {eventBelongsTo} executed a {commitEvent.Commit.Operation} in {commitEvent.Commit.Collection} at {timeStamp}");
                     break;
                 }
 
-            case JetstreamAccountEvent accountEvent:
+            case JetstreamAccountEvent { Did: Did accountDid } accountEvent:
                 {
-                    Handle handle = await didHandleCache.ResolveHandleAsync(accountEvent.Did, cancellationToken).ConfigureAwait(false);
-                    string eventBelongsTo = $"{accountEvent.Did}/({handle})";
+                    Handle handle = await didHandleCache.ResolveHandleAsync(accountDid, cancellationToken).ConfigureAwait(false);
+                    string eventBelongsTo = $"{accountDid}/({handle})";
 
                     if (accountEvent.Account.Active)
                     {

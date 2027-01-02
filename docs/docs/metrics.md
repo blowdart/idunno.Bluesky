@@ -558,6 +558,28 @@ The Spaces meter is separate from the generic HTTP client meter. Space blob down
 
 Managed-access and credential lifecycle events, and verification failures from agent operations (including streamed snapshot enumeration), are also written as structured logs. These logs use bounded outcomes, HTTP status codes, exception type names or protocol codes and do not include credentials or response content. Offline `SpaceRepoReader.OpenAsync()` has no logger; its verification failures are counted but not logged.
 
+## idunno.AtProto.Jetstream.Spaces
+
+The `idunno.AtProto.Jetstream.Spaces` Meter reports measures from a `JetstreamSpacesAppClient`, an application's control connection
+to a `jetstream-spaces` sidecar. Register it with `AddAtProtoJetstreamSpacesMetrics()`.
+
+All instrument names are prefixed with `idunno.atproto.jetstream.spaces.`, which is omitted from the table below for brevity.
+Tags use bounded values; the meter does not include space URIs, DIDs, grant identifiers, delegations or the broker secret.
+
+| Name | Instrument Type | Unit | Description | Tags |
+| --- | --- | --- | --- | --- |
+| `connections.active` | UpDownCounter&lt;long&gt; | {connections} | Number of open control connections. | |
+| `total.connections_opened` | Counter&lt;long&gt; | {connections} | Number of control connections opened. | |
+| `total.connections_closed` | Counter&lt;long&gt; | {connections} | Number of control connections closed. | |
+| `total.connections_failed` | Counter&lt;long&gt; | {connections} | Number of attempts to open a control connection which failed. | |
+| `total.requests` | Counter&lt;long&gt; | {requests} | Number of requests from the sidecar. | `method`, `result` |
+| `request.duration` | Histogram&lt;double&gt; | s | Time taken to handle a request from the sidecar. | `method`, `result` |
+| `total.notifications` | Counter&lt;long&gt; | {notifications} | Number of space availability notifications sent to the sidecar. | `result` |
+
+`method` is `listManagedSpaces`, `getAuthorization`, or `unknown` for a method the client does not implement. `result` is `success`,
+or the protocol error sent or received: `InvalidRequest`, `MethodNotFound`, `InternalServerError`, `Unavailable`, `SpaceNotManaged`,
+`NoEligibleGrant` or `InsufficientScope`.
+
 ## idunno.AtProto.Directory
 
 The `idunno.AtProto.Directory` Meter reports measures from the `idunno.DidPlcDirectory` service.

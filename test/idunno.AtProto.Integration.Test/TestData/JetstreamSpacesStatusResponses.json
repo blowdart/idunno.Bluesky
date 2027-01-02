@@ -1,0 +1,4 @@
+{
+  "getStatus": {"account":{"appliedCursor":"0","connected":true,"receivedCursor":"0"},"archiveId":"AP5GO3AF6WEEAHBVUQWFZDTIN2","completedSpaces":1,"knownSpaces":1,"phase":"steady","sources":[{"authorization":"authorized","complete":true,"credentialExpiresAt":"2027-01-01T03:22:47Z","space":"at:space/did:plc:iqt2nd7dycl2upg6qrh2oqkq/com.example.board/3n5za3qu7dmwr"}]},
+  "getStatusAfterWithdrawal": {"account":{"appliedCursor":"0","connected":true,"receivedCursor":"0"},"archiveId":"AP5GO3AF6WEEAHBVUQWFZDTIN2","completedSpaces":0,"knownSpaces":0,"phase":"steady","sources":[]}
+}

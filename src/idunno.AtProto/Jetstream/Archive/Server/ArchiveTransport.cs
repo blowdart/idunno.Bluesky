@@ -7,6 +7,8 @@ using System.Net.Http.Headers;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 
+using idunno.AtProto.Jetstream.Archive;
+
 namespace idunno.AtProto;
 
 public static partial class AtProtoServer
@@ -31,10 +33,13 @@ public static partial class AtProtoServer
     }
 
     private static HttpRequestMessage CreateArchiveRequest(
-        HttpMethod method, Uri service, string endpoint, string apiKey, string? query = null)
+        HttpMethod method, Uri service, string endpoint, ArchiveAccess access, string? query = null)
     {
         ArgumentNullException.ThrowIfNull(service);
-        ArgumentException.ThrowIfNullOrWhiteSpace(apiKey);
+        if (!access.Spaces)
+        {
+            ArchiveAccess.ValidateApiKey(access.ApiKey);
+        }
 
         if (!service.IsAbsoluteUri || service.Scheme is not ("wss" or "ws" or "https" or "http") ||
             (service.Scheme is "ws" or "http" && !service.IsLoopback))
@@ -45,12 +50,18 @@ public static partial class AtProtoServer
         UriBuilder builder = new(service)
         {
             Scheme = service.Scheme switch { "wss" => "https", "ws" => "http", _ => service.Scheme },
-            Path = $"/xrpc/network.bsky.jetstream.{endpoint}",
+            Path = $"/xrpc/{access.Namespace}.{endpoint}",
             Query = query ?? "",
             Fragment = ""
         };
         HttpRequestMessage message = new(method, builder.Uri);
-        message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
+
+        // A Spaces sidecar has no API key, so a configured key is never sent to it.
+        if (!access.Spaces)
+        {
+            message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", access.ApiKey);
+        }
+
         return message;
     }
 

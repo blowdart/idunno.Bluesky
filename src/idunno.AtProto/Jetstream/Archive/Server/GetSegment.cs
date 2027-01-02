@@ -1,6 +1,8 @@
 // Copyright (c) Barry Dorrans. All rights reserved.
 // Licensed under the MIT License.
 
+using idunno.AtProto.Jetstream.Archive;
+
 namespace idunno.AtProto;
 
 public static partial class AtProtoServer
@@ -33,11 +35,11 @@ public static partial class AtProtoServer
         string? etag = null,
         HttpClientOptions? httpClientOptions = null,
         CancellationToken cancellationToken = default) =>
-        GetSegmentCore(name, service, apiKey, httpClient, offset, etag, httpClientOptions,
+        GetSegmentCore(name, service, new ArchiveAccess(apiKey, Spaces: false), httpClient, offset, etag, httpClientOptions,
             allowCrossOriginRedirect: httpClient is null, cancellationToken);
 
     internal static async Task<AtProtoHttpResult<Stream>> GetSegmentCore(
-        string name, Uri service, string apiKey, HttpClient? httpClient,
+        string name, Uri service, ArchiveAccess access, HttpClient? httpClient,
         long offset, string? etag, HttpClientOptions? httpClientOptions,
         bool allowCrossOriginRedirect, CancellationToken cancellationToken)
     {
@@ -47,7 +49,7 @@ public static partial class AtProtoServer
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(name);
             using HttpRequestMessage message = CreateArchiveRequest(
-                HttpMethod.Get, service, "getSegment", apiKey, $"name={Uri.EscapeDataString(name)}");
+                HttpMethod.Get, service, "getSegment", access, $"name={Uri.EscapeDataString(name)}");
             AtProtoHttpResult<Stream> result = await SendArchiveBinary(message,
                 httpClient ?? configuredClient ?? s_archiveClient, offset, etag,
                 allowCrossOriginRedirect, cancellationToken).ConfigureAwait(false);

@@ -22,18 +22,10 @@ internal sealed record JetstreamV2EventPayload
     [JsonRequired]
     public required long Sequence { get; init; }
 
-    [JsonRequired]
-    public required Did Did
-    {
-        get;
-
-        init
-        {
-            ArgumentNullException.ThrowIfNull(value);
-
-            field = value;
-        }
-    }
+    /// <summary>
+    /// Gets the author. Optional on the wire because space-wide scope events have none; kinds which require one check it.
+    /// </summary>
+    public Did? Did { get; init; }
 
     [JsonRequired]
     public required DateTimeOffset Time { get; init; }

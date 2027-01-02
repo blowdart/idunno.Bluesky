@@ -1,0 +1,99 @@
+name: idunno-spaces-jetstream
+
+# Started by ../Start-SpacesJetstreamHarness.ps1, which supplies HARNESS_STATE (generated certificate, broker token and
+# working-tree snapshot) and the ports.
+#
+# Every service shares devnet's network namespace, so each reaches the others on localhost. That matches the PDS's
+# http://localhost service endpoint in its DID documents and the sidecar's --allow-loopback-upstreams development mode.
+# Only the PLC directory, PDS and sidecar are published, to the host loopback address, on the same ports.
+
+services:
+  devnet:
+    build: ./devnet
+    environment:
+      PLC_PORT: ${PLC_PORT}
+      PDS_PORT: ${PDS_PORT}
+      # The PDS calls the sidecar's HTTPS confirmRegistration callback through Caddy.
+      NODE_EXTRA_CA_CERTS: /certs/cert.pem
+    # Hostname for the sidecar's public notification origin, which must be a dotted DNS name.
+    extra_hosts:
+      - sidecar.localhost=127.0.0.1
+    ports:
+      - 127.0.0.1:${PLC_PORT}:${PLC_PORT}
+      - 127.0.0.1:${PDS_PORT}:${PDS_PORT}
+      - 127.0.0.1:${SIDECAR_PORT}:${SIDECAR_PORT}
+    volumes:
+      - shared:/shared
+      - ${HARNESS_STATE}/certs:/certs:ro
+    healthcheck:
+      test: ["CMD", "test", "-f", "/shared/accounts.json"]
+      interval: 2s
+      retries: 90
+
+  pubjet:
+    build: ./pubjet
+    network_mode: service:devnet
+    depends_on:
+      devnet:
+        condition: service_healthy
+
+  notify-tls:
+    image: caddy:2
+    network_mode: service:devnet
+    depends_on:
+      devnet:
+        condition: service_healthy
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ${HARNESS_STATE}/certs:/certs:ro
+
+  sidecar:
+    build: https://github.com/bluesky-social/jetstream-spaces.git#${JETSTREAM_SPACES_COMMIT}
+    network_mode: service:devnet
+    depends_on:
+      devnet:
+        condition: service_healthy
+      pubjet:
+        condition: service_started
+      notify-tls:
+        condition: service_started
+    secrets:
+      - broker
+    tmpfs:
+      - /data:uid=65532,gid=65532
+    command:
+      - --public-origin=https://sidecar.localhost
+      - --notification-listen=127.0.0.1:3004
+      - --addr=0.0.0.0:${SIDECAR_PORT}
+      - --broker-token-file=/run/secrets/broker
+      - --public-jetstream-url=http://localhost:6008/
+      - --plc-url=http://localhost:${PLC_PORT}
+      - --data-dir=/data
+      - --reconcile-interval=10s
+      - --log-level=debug
+      - --allow-loopback-upstreams
+
+  scenario:
+    profiles: [scenario]
+    build:
+      context: ${HARNESS_STATE}/repo
+      dockerfile: .artifacts/spaces-jetstream/scenario/Dockerfile
+    network_mode: service:devnet
+    environment:
+      PLC_PORT: ${PLC_PORT}
+      PDS_PORT: ${PDS_PORT}
+      SIDECAR_PORT: ${SIDECAR_PORT}
+    depends_on:
+      sidecar:
+        condition: service_started
+    secrets:
+      - broker
+    volumes:
+      - shared:/shared:ro
+
+secrets:
+  broker:
+    file: ${HARNESS_STATE}/broker-token
+
+volumes:
+  shared:

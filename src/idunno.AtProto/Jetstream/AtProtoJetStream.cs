@@ -15,6 +15,7 @@ using System.Text;
 using System.Text.Json;
 using System.Web;
 
+using idunno.AtProto.Jetstream.Archive;
 using idunno.AtProto.Jetstream.Events;
 using idunno.AtProto.Jetstream.Models;
 
@@ -122,6 +123,11 @@ public partial class AtProtoJetstream : IDisposable, IAsyncDisposable
     internal const int MaximumV2Dids = 10000;
 
     /// <summary>
+    /// The largest number of space types a Spaces sidecar accepts in a filter.
+    /// </summary>
+    internal const int MaximumSpaceTypes = 100;
+
+    /// <summary>
     /// The smallest cursor a <see cref="JetstreamProtocolVersion.V2"/> server treats as a Unix microseconds timestamp
     /// rather than as a sequence number.
     /// </summary>
@@ -183,6 +189,8 @@ public partial class AtProtoJetstream : IDisposable, IAsyncDisposable
     private List<Did> _dids = [];
 
     private List<JetStreamEventKind> _kinds = [];
+
+    private List<Nsid> _spaceTypes = [];
 
     // Incremented, under _syncLock, whenever a filter changes, and recorded against each connection, so a reconnection
     // made to apply changed filters can tell whether the connection it would replace already has them.
@@ -326,6 +334,19 @@ public partial class AtProtoJetstream : IDisposable, IAsyncDisposable
         }
 
         _uri = uri ?? (Options.ProtocolVersion == JetstreamProtocolVersion.V2 ? s_defaultV2Uri : s_defaultV1Uri);
+
+        if (Options.UseSpaces)
+        {
+            if (Options.ProtocolVersion != JetstreamProtocolVersion.V2)
+            {
+                throw new ArgumentException("Spaces mode needs a version 2 jetstream.", nameof(options));
+            }
+
+            if (uri is null)
+            {
+                throw new ArgumentException("Spaces mode needs the URI of a jetstream-spaces sidecar, as there is no public Spaces service.", nameof(uri));
+            }
+        }
 
         if (collections is not null)
         {
@@ -514,6 +535,11 @@ public partial class AtProtoJetstream : IDisposable, IAsyncDisposable
                 throw new ArgumentException("The kind filter can only contain known event kinds.", nameof(value));
             }
 
+            if (!Options.UseSpaces && value.Contains(JetStreamEventKind.Scope))
+            {
+                throw new ArgumentException("Scope events can only be filtered on in Spaces mode.", nameof(value));
+            }
+
             lock (_syncLock)
             {
                 _kinds = [.. value.Distinct()];
@@ -521,6 +547,72 @@ public partial class AtProtoJetstream : IDisposable, IAsyncDisposable
             }
 
             ApplyUpdatedFilters();
+        }
+    }
+
+    /// <summary>
+    /// Gets or sets the exact space types to receive events for. If empty events for every space are received.
+    /// </summary>
+    /// <exception cref="ArgumentNullException">Thrown when the value being set is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException">Thrown when the value being set has more than 100 space types.</exception>
+    /// <exception cref="NotSupportedException">Thrown when the value being set is not empty and <see cref="JetstreamOptions.UseSpaces"/> is not set.</exception>
+    /// <remarks>
+    /// <para>Only supported in Spaces mode, where it is sent as the <c>spaceTypes</c> parameter. Account and identity
+    /// events which are not scoped to a space are always received. If the jetstream is connected it reconnects in the
+    /// background to apply the new filter, resuming from <see cref="LastSequence"/>.</para>
+    /// </remarks>
+    public IReadOnlyCollection<Nsid> SpaceTypeFilter
+    {
+        get
+        {
+            lock (_syncLock)
+            {
+                return _spaceTypes.AsReadOnly();
+            }
+        }
+
+        set
+        {
+            ArgumentNullException.ThrowIfNull(value);
+
+            if (value.Count > 0 && !Options.UseSpaces)
+            {
+                throw new NotSupportedException("Filtering by space type needs Spaces mode.");
+            }
+
+            ValidateSpaceTypes(value, nameof(value));
+
+            lock (_syncLock)
+            {
+                _spaceTypes = [.. value.Distinct()];
+                _filterVersion++;
+            }
+
+            ApplyUpdatedFilters();
+        }
+    }
+
+    /// <summary>
+    /// Gets the lexicon namespace of the <see cref="JetstreamProtocolVersion.V2"/> endpoints this jetstream connects to.
+    /// </summary>
+    internal string V2Namespace => Options.UseSpaces ? "network.bsky.jetstream.spaces" : "network.bsky.jetstream";
+
+    /// <summary>
+    /// Gets the archive API this jetstream reads and the credential it is read with.
+    /// </summary>
+    internal ArchiveAccess ArchiveAccess => new(Options.UseSpaces ? null : Options.ApiKey, Options.UseSpaces);
+
+    /// <summary>
+    /// Checks a space type filter is no larger than a Spaces sidecar accepts.
+    /// </summary>
+    /// <param name="spaceTypes">The space types to check.</param>
+    /// <param name="parameterName">The name of the parameter the space types were passed in.</param>
+    /// <exception cref="ArgumentException">Thrown when there are more than <see cref="MaximumSpaceTypes"/> space types or one is <see langword="null"/>.</exception>
+    internal static void ValidateSpaceTypes(IReadOnlyCollection<Nsid> spaceTypes, string parameterName)
+    {
+        if (spaceTypes.Count > MaximumSpaceTypes || spaceTypes.Any(spaceType => spaceType is null))
+        {
+            throw new ArgumentException($"A space type filter can have at most {MaximumSpaceTypes} space types, none of which can be null.", parameterName);
         }
     }
 
@@ -1306,6 +1398,7 @@ public partial class AtProtoJetstream : IDisposable, IAsyncDisposable
         List<CollectionSelector> collections;
         List<Did> dids;
         List<JetStreamEventKind> kinds;
+        List<Nsid> spaceTypes;
         int filterVersion;
 
         lock (_syncLock)
@@ -1315,6 +1408,7 @@ public partial class AtProtoJetstream : IDisposable, IAsyncDisposable
             collections = [.. _collections];
             dids = [.. _dids];
             kinds = [.. _kinds];
+            spaceTypes = [.. _spaceTypes];
             filterVersion = _filterVersion;
         }
 
@@ -1327,7 +1421,7 @@ public partial class AtProtoJetstream : IDisposable, IAsyncDisposable
             dictionaryId = await GetDictionaryIdAsync(uri, httpClient, refreshDictionary, cancellationToken).ConfigureAwait(false);
         }
 
-        Uri jetStreamUri = BuildSubscriptionUri(uri, cursor, collections, dids, kinds, dictionaryId);
+        Uri jetStreamUri = BuildSubscriptionUri(uri, cursor, collections, dids, kinds, dictionaryId, spaceTypes);
 
         WebSocketState previousState = client.State;
 
@@ -1421,6 +1515,7 @@ public partial class AtProtoJetstream : IDisposable, IAsyncDisposable
     /// <param name="dids">The dids to filter on.</param>
     /// <param name="kinds">The kinds of event to filter on.</param>
     /// <param name="dictionaryId">The ID of the zstd dictionary to ask a <see cref="JetstreamProtocolVersion.V2"/> server to compress with, or zero for none.</param>
+    /// <param name="spaceTypes">The space types to filter on when <see cref="JetstreamOptions.UseSpaces"/> is set.</param>
     /// <returns>The <see cref="Uri"/> to subscribe to.</returns>
     /// <exception cref="InvalidOperationException">Thrown when the protocol version is <see cref="JetstreamProtocolVersion.V2"/> and <paramref name="collections"/> is not empty whilst <paramref name="kinds"/> excludes commits.</exception>
     internal Uri BuildSubscriptionUri(
@@ -1429,7 +1524,8 @@ public partial class AtProtoJetstream : IDisposable, IAsyncDisposable
         IReadOnlyCollection<CollectionSelector> collections,
         IReadOnlyCollection<Did> dids,
         IReadOnlyCollection<JetStreamEventKind> kinds,
-        uint dictionaryId)
+        uint dictionaryId,
+        IReadOnlyCollection<Nsid>? spaceTypes = null)
     {
         bool isV2 = Options.ProtocolVersion == JetstreamProtocolVersion.V2;
 
@@ -1439,7 +1535,7 @@ public partial class AtProtoJetstream : IDisposable, IAsyncDisposable
             throw new InvalidOperationException("A collection filter can only be used when the kind filter is empty or includes commit events.");
         }
 
-        Uri endpoint = new(server, isV2 ? "/xrpc/network.bsky.jetstream.subscribeEvents" : "/subscribe");
+        Uri endpoint = new(server, isV2 ? $"/xrpc/{V2Namespace}.subscribeEvents" : "/subscribe");
 
         string collectionParameter = isV2 ? "collections" : "wantedCollections";
         string didParameter = isV2 ? "dids" : "wantedDids";
@@ -1470,6 +1566,13 @@ public partial class AtProtoJetstream : IDisposable, IAsyncDisposable
                 uriBuilder.Append(
                     CultureInfo.InvariantCulture,
                     $"kinds={ToQueryValue(kind)}&");
+            }
+
+            foreach (Nsid spaceType in spaceTypes ?? [])
+            {
+                uriBuilder.Append(
+                    CultureInfo.InvariantCulture,
+                    $"spaceTypes={HttpUtility.UrlEncode(spaceType.ToString())}&");
             }
         }
 
@@ -1537,7 +1640,7 @@ public partial class AtProtoJetstream : IDisposable, IAsyncDisposable
             }
         }
 
-        Uri dictionaryUri = new(ToHttpUri(server), "/xrpc/network.bsky.jetstream.getZstdDictionary");
+        Uri dictionaryUri = new(ToHttpUri(server), $"/xrpc/{V2Namespace}.getZstdDictionary");
 
         using HttpRequestMessage request = new(HttpMethod.Get, dictionaryUri);
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue(MediaTypeNames.Application.Octet));
@@ -1734,6 +1837,7 @@ public partial class AtProtoJetstream : IDisposable, IAsyncDisposable
         JetStreamEventKind.Commit => "commit",
         JetStreamEventKind.Identity => "identity",
         JetStreamEventKind.Sync => "sync",
+        JetStreamEventKind.Scope => "scope",
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "The event kind cannot be filtered on.")
     };
 
@@ -2596,7 +2700,7 @@ public partial class AtProtoJetstream : IDisposable, IAsyncDisposable
     /// <param name="jetstreamEvent">The event about to be raised.</param>
     internal void InvalidateHandle(AtJetstreamEvent jetstreamEvent)
     {
-        if (jetstreamEvent.Kind == JetStreamEventKind.Identity)
+        if (jetstreamEvent is { Kind: JetStreamEventKind.Identity, Did: not null })
         {
             Options.DidHandleResolver?.Invalidate(jetstreamEvent.Did);
         }
@@ -2636,6 +2740,12 @@ public partial class AtProtoJetstream : IDisposable, IAsyncDisposable
                 atJetstreamEvent = JsonSerializer.Deserialize<AtJetstreamEvent>(
                     json,
                     SourceGenerationContext.Default.AtJetstreamEvent);
+
+                if (atJetstreamEvent is { Did: null })
+                {
+                    // Every version 1 event has an author.
+                    throw new JsonException("The event has no DID.");
+                }
 
                 derivedEvent = atJetstreamEvent is null ? null : DeriveEvent(atJetstreamEvent);
             }
@@ -3047,11 +3157,12 @@ public partial class AtProtoJetstream : IDisposable, IAsyncDisposable
 
                 derivedEvent = new JetstreamCommitEvent()
                 {
-                    Did = eventPayload.Did,
+                    Did = RequireDid(eventPayload.Did),
                     TimeStamp = timeStamp,
                     Kind = JetStreamEventKind.Commit,
                     Sequence = eventPayload.Sequence,
                     WitnessedAt = eventPayload.WitnessedAt,
+                    Space = ConsumeSpace(payload, extensionData),
                     Commit = new JetstreamCommit()
                     {
                         Operation = eventPayload.Operation.Value,
@@ -3075,7 +3186,7 @@ public partial class AtProtoJetstream : IDisposable, IAsyncDisposable
 
                 derivedEvent = new JetstreamIdentityEvent()
                 {
-                    Did = eventPayload.Did,
+                    Did = RequireDid(eventPayload.Did),
                     TimeStamp = timeStamp,
                     Kind = JetStreamEventKind.Identity,
                     Sequence = eventPayload.Sequence,
@@ -3095,7 +3206,7 @@ public partial class AtProtoJetstream : IDisposable, IAsyncDisposable
 
                 derivedEvent = new JetstreamAccountEvent()
                 {
-                    Did = eventPayload.Did,
+                    Did = RequireDid(eventPayload.Did),
                     TimeStamp = timeStamp,
                     Kind = JetStreamEventKind.Account,
                     Sequence = eventPayload.Sequence,
@@ -3115,17 +3226,44 @@ public partial class AtProtoJetstream : IDisposable, IAsyncDisposable
 
                 derivedEvent = new JetstreamSyncEvent()
                 {
-                    Did = eventPayload.Did,
+                    Did = RequireDid(eventPayload.Did),
                     TimeStamp = timeStamp,
                     Kind = JetStreamEventKind.Sync,
                     Sequence = eventPayload.Sequence,
                     WitnessedAt = eventPayload.WitnessedAt,
+                    Space = ConsumeSpace(payload, extensionData),
                     Sync = eventPayload.Sync,
                     ExtensionData = extensionData
                 };
 
                 RecordEventParsed("sync");
                 break;
+
+            case "scope":
+                {
+                    string space = ConsumeOptionalString(payload, extensionData, "space") ??
+                        throw new JsonException("The scope event has no space.");
+                    JetstreamScopeOperation operation = JetstreamSpaceCoordinates.ParseOperation(GetStringProperty(payload, "operation"));
+                    JetstreamSpaceCoordinates.ValidateScopeAuthor(operation, eventPayload.Did);
+
+                    derivedEvent = new JetstreamScopeEvent()
+                    {
+                        Did = eventPayload.Did,
+                        TimeStamp = timeStamp,
+                        Kind = JetStreamEventKind.Scope,
+                        Sequence = eventPayload.Sequence,
+                        WitnessedAt = eventPayload.WitnessedAt,
+                        Space = JetstreamSpaceCoordinates.ParseSpace(space),
+                        Operation = operation,
+                        Cause = ConsumeOptionalString(payload, extensionData, "cause"),
+                        LastKnownRev = ConsumeOptionalString(payload, extensionData, "lastKnownRev"),
+                        ExtensionData = extensionData
+                    };
+
+                    // The operation is read from the payload, because the typed payload property is the commit operation.
+                    RecordEventParsed("scope");
+                    break;
+                }
 
             default:
                 // An event kind added to the jetstream after this library was built. It is raised as it is, in the
@@ -3185,6 +3323,51 @@ public partial class AtProtoJetstream : IDisposable, IAsyncDisposable
         element.TryGetProperty(propertyName, out JsonElement property) &&
         property.ValueKind == JsonValueKind.String
             ? property.GetString()
+            : null;
+
+    /// <summary>
+    /// Gets the author an event kind requires.
+    /// </summary>
+    /// <param name="did">The author from the payload.</param>
+    /// <returns>The author.</returns>
+    /// <exception cref="JsonException">Thrown when <paramref name="did"/> is <see langword="null"/>.</exception>
+    private static Did RequireDid(Did? did) => did ?? throw new JsonException("The event has no DID.");
+
+    /// <summary>
+    /// Reads an optional string property and removes it from <paramref name="extensionData"/>, as it becomes a typed property.
+    /// </summary>
+    /// <param name="payload">The event payload.</param>
+    /// <param name="extensionData">The extension data the event will carry.</param>
+    /// <param name="propertyName">The property to read.</param>
+    /// <returns>The value, or <see langword="null"/> when the property is absent.</returns>
+    /// <exception cref="JsonException">Thrown when the property is present but is not a string.</exception>
+    private static string? ConsumeOptionalString(JsonElement payload, Dictionary<string, JsonElement> extensionData, string propertyName)
+    {
+        if (!payload.TryGetProperty(propertyName, out JsonElement value))
+        {
+            return null;
+        }
+
+        if (value.ValueKind != JsonValueKind.String)
+        {
+            throw new JsonException($"The event {propertyName} is not a string.");
+        }
+
+        extensionData.Remove(propertyName);
+
+        return value.GetString();
+    }
+
+    /// <summary>
+    /// Reads the optional space of a commit or sync event and removes it from <paramref name="extensionData"/>.
+    /// </summary>
+    /// <param name="payload">The event payload.</param>
+    /// <param name="extensionData">The extension data the event will carry.</param>
+    /// <returns>The space, or <see langword="null"/> for a public event.</returns>
+    /// <exception cref="JsonException">Thrown when a space is present but is not a valid space reference.</exception>
+    private static SpaceAtUri? ConsumeSpace(JsonElement payload, Dictionary<string, JsonElement> extensionData) =>
+        ConsumeOptionalString(payload, extensionData, "space") is string space
+            ? JetstreamSpaceCoordinates.ParseSpace(space)
             : null;
 
     /// <summary>
