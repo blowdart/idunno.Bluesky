@@ -1,6 +1,7 @@
 // Copyright (c) Barry Dorrans. All rights reserved.
 // Licensed under the MIT License.
 
+using System.Diagnostics.CodeAnalysis;
 using System.Text.Json.Serialization;
 
 using idunno.AtProto;
@@ -122,6 +123,7 @@ public record MutedWord
     /// <para>A target this library does not recognize is reported as <see cref="MutedWordTarget.Unknown"/>.</para>
     /// </remarks>
     [JsonIgnore]
+    [SuppressMessage("Critical Code Smell", "S2365:Properties should not make collection or array copies", Justification = "Would brake existing API shape.")]
     public IReadOnlyList<MutedWordTarget> Targets =>
         [.. TargetValues.Select(ActorWireValues.ToMutedWordTarget)];
 

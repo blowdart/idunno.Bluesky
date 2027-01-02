@@ -442,6 +442,7 @@ public sealed partial class PostBuilder : IEquatable<PostBuilder>
     /// <summary>
     /// Gets a list of facets for the post.
     /// </summary>
+    [SuppressMessage("Critical Code Smell", "S2365:Properties should not make collection or array copies", Justification = "Needs to stay a copy to avoid mutations")]
     public IReadOnlyCollection<Facet> Facets
     {
         get

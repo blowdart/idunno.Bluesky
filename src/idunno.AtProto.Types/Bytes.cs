@@ -95,6 +95,7 @@ public sealed class Bytes : IEquatable<Bytes>
     [JsonInclude]
     [JsonRequired]
     [JsonPropertyName("$bytes")]
+    [SuppressMessage("Critical Code Smell", "S2365:Properties should not make collection or array copies", Justification = "Needs to stay a copy to avoid mutations and support JSON serialization")]
     public ICollection<byte> Value => [.. _bytes];
 
     /// <summary>

@@ -1,6 +1,7 @@
 // Copyright (c) Barry Dorrans. All rights reserved.
 // Licensed under the MIT License.
 
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Reflection;
 using System.Text.RegularExpressions;
@@ -70,6 +71,7 @@ internal sealed partial record SchemaMigration(int Version, string Name, string 
     /// <summary>
     /// Gets the tables the migration creates.
     /// </summary>
+    [SuppressMessage("Critical Code Smell", "S2365:Properties should not make collection or array copies", Justification = "Needs to stay a copy to avoid mutations")]
     internal IReadOnlyList<string> CreatedTables => [.. Statements
         .Where(statement => statement.Table is not null && CreateTablePattern().IsMatch(statement.Sql))
         .Select(statement => statement.Table!)];

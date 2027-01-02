@@ -143,6 +143,7 @@ public record EmbeddedGallery : EmbeddedMediaBase, IValidatableObject, IRecordVa
     /// Setting this property replaces every item, including unknown ones.</para>
     /// </remarks>
     [JsonIgnore]
+    [SuppressMessage("Critical Code Smell", "S2365:Properties should not make collection or array copies", Justification = "Needs to stay a copy to avoid mutations")]
     public IReadOnlyList<GalleryImage> Items
     {
         get => [.. _items.OfType<GalleryImage>()];
