@@ -32,6 +32,7 @@ internal sealed class JetStreamEventKindConverter : JsonConverter<JetStreamEvent
             "commit" => JetStreamEventKind.Commit,
             "identity" => JetStreamEventKind.Identity,
             "sync" => JetStreamEventKind.Sync,
+            "scope" => JetStreamEventKind.Scope,
             _ => JetStreamEventKind.Unknown
         };
     }
@@ -56,6 +57,10 @@ internal sealed class JetStreamEventKindConverter : JsonConverter<JetStreamEvent
 
             case JetStreamEventKind.Sync:
                 writer.WriteStringValue("sync");
+                break;
+
+            case JetStreamEventKind.Scope:
+                writer.WriteStringValue("scope");
                 break;
 
             default:

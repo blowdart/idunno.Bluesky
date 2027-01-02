@@ -5,6 +5,7 @@ using System.Diagnostics.Metrics;
 
 using idunno.AtProto.DidPlcDirectory;
 using idunno.AtProto.Firehose;
+using idunno.AtProto.Jetstream.Spaces;
 using idunno.AtProto.Plc;
 using idunno.AtProto.Space;
 
@@ -109,6 +110,35 @@ public class AtProtoMetricsExtensionsTests
         Assert.True(provider.ForceFlush());
         Assert.Contains("test.spaces.operations", exporter.MetricNames);
         Assert.DoesNotContain("test.unregistered.operations", exporter.MetricNames);
+    }
+
+    [Fact]
+    public void AddAtProtoJetstreamSpacesMetricsRejectsNull()
+    {
+        Assert.Throws<ArgumentNullException>(
+            "builder",
+            () => AtProtoMetricsExtensions.AddAtProtoJetstreamSpacesMetrics(null!));
+    }
+
+    [Fact]
+    public void AddAtProtoJetstreamSpacesMetricsCollectsTheControlClientMeterButNotTheSpacesMeter()
+    {
+        using RecordingMetricExporter exporter = new();
+        using PeriodicExportingMetricReader reader = new(exporter);
+        using MeterProvider provider = Sdk.CreateMeterProviderBuilder()
+            .AddAtProtoJetstreamSpacesMetrics()
+            .AddReader(reader)
+            .Build();
+        JetstreamSpacesAppMetrics metrics = new(meterFactory: null);
+        using Meter spacesMeter = new(SpaceMetrics.MeterName, SpaceMetrics.MeterVersion);
+        Counter<long> spacesCounter = spacesMeter.CreateCounter<long>("test.spaces.operations");
+
+        metrics.RecordNotification(error: null);
+        spacesCounter.Add(1);
+
+        Assert.True(provider.ForceFlush());
+        Assert.Contains("idunno.atproto.jetstream.spaces.total.notifications", exporter.MetricNames);
+        Assert.DoesNotContain("test.spaces.operations", exporter.MetricNames);
     }
 
     // Microsoft.Extensions.Diagnostics.Testing (MetricCollector<T>) attaches directly to System.Diagnostics.Metrics

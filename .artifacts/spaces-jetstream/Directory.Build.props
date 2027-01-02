@@ -1,0 +1,4 @@
+<Project>
+  <!-- Stops MSBuild importing the repository's Directory.Build.props: the harness scenario is a development
+       tool, not a shipped, strong-named, analyzer-gated library. -->
+</Project>

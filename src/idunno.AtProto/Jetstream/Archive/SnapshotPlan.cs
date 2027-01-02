@@ -72,6 +72,21 @@ public sealed record PlannedSegment
     [JsonRequired]
     public required long MaxSeq { get; init; }
 
+    /// <summary>Gets the segment and block format version. An omitted or zero value means version 1.</summary>
+    /// <exception cref="JsonException">The format version is negative.</exception>
+    /// <remarks><para>The server reports this value; the SDK checks it against the segment data before decoding,
+    /// and rejects versions it does not support.</para></remarks>
+    public int FormatVersion
+    {
+        get;
+        init => field = value switch
+        {
+            0 => 1,
+            > 0 => value,
+            _ => throw new JsonException("The archive segment format version cannot be negative.")
+        };
+    } = 1;
+
     /// <summary>Gets the download mode, either <c>blocks</c> or <c>segment</c>.</summary>
     [JsonRequired]
     public required string Mode { get; init; }
@@ -176,6 +191,19 @@ public sealed record SegmentInfo
     /// <summary>Gets the segment metadata checksum.</summary>
     [JsonRequired]
     public required string Checksum { get; init; }
+
+    /// <summary>Gets the segment and block format version. An omitted or zero value means version 1.</summary>
+    /// <exception cref="JsonException">The format version is negative.</exception>
+    public int FormatVersion
+    {
+        get;
+        init => field = value switch
+        {
+            0 => 1,
+            > 0 => value,
+            _ => throw new JsonException("The archive segment format version cannot be negative.")
+        };
+    } = 1;
 
     /// <summary>Gets the number of events in the segment.</summary>
     [JsonRequired]

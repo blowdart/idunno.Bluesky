@@ -52,7 +52,7 @@ public class AtProtoJetstreamReceiveTests
 
         AtJetstreamEvent received = await Receive(server, useCompression: false);
 
-        Assert.Equal(Did, received.Did);
+        Assert.Equal(Did, received.Did?.Value);
         Assert.Equal(JetStreamEventKind.Identity, received.Kind);
     }
 
@@ -68,7 +68,7 @@ public class AtProtoJetstreamReceiveTests
 
         AtJetstreamEvent received = await Receive(server, useCompression: true);
 
-        Assert.Equal(Did, received.Did);
+        Assert.Equal(Did, received.Did?.Value);
         Assert.Equal(JetStreamEventKind.Identity, received.Kind);
     }
 
@@ -645,6 +645,53 @@ public class AtProtoJetstreamReceiveTests
                 Assert.True(jetstream.IsConnected);
             }
         }
+    }
+
+    [Fact]
+    public async Task AVersionOneEventWithoutADidIsCountedAsAParsingFailureAndNotRaised()
+    {
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+
+        await using var server = new TestJetstreamServer();
+
+        await server.Start(async (webSocket, serverCancellationToken) =>
+        {
+            await SendText(webSocket, """{"did":null,"time_us":1746663645473657,"kind":"identity"}""", serverCancellationToken);
+            await SendText(webSocket, IdentityEvent(2), serverCancellationToken);
+        });
+
+        using ServiceProvider services = new ServiceCollection().AddMetrics().BuildServiceProvider();
+        IMeterFactory meterFactory = services.GetRequiredService<IMeterFactory>();
+        TaskCompletionSource<AtJetstreamEvent> attributed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        ConcurrentQueue<AtJetstreamEvent> received = new();
+
+        using var jetstream = new AtProtoJetstream(
+            uri: server.Uri,
+            options: new JetstreamOptions { ProtocolVersion = JetstreamProtocolVersion.V1, UseCompression = false, MeterFactory = meterFactory });
+        using var collector = new MetricCollector<long>(meterFactory, JetstreamMetrics.MeterName, "idunno.atproto.jetstream.total.message_parsing_failures");
+
+        jetstream.RecordReceived += (sender, e) =>
+        {
+            received.Enqueue(e.ParsedEvent);
+            if (e.ParsedEvent.Did is not null)
+            {
+                attributed.TrySetResult(e.ParsedEvent);
+            }
+        };
+
+        using var httpClient = new HttpClient();
+        await jetstream.ConnectAsync(
+            uri: server.Uri,
+            cursor: null,
+            httpClient: httpClient,
+            cancellationToken: cancellationToken);
+
+        await attributed.Task.WaitAsync(TimeSpan.FromSeconds(30), cancellationToken);
+        await jetstream.DrainMessageParsersAsync(cancellationToken).WaitAsync(TimeSpan.FromSeconds(30), cancellationToken);
+
+        Assert.Equal(1, collector.GetMeasurementSnapshot().Sum(measurement => measurement.Value));
+        AtJetstreamEvent only = Assert.Single(received);
+        Assert.Equal(Did, only.Did?.Value);
     }
 
     [Fact]

@@ -38,7 +38,7 @@ public static partial class AtProtoServer
         ArgumentOutOfRangeException.ThrowIfLessThan(limit, 1);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(limit, 1000);
         using HttpRequestMessage message = CreateArchiveRequest(
-            HttpMethod.Get, service, "listSegments", apiKey,
+            HttpMethod.Get, service, "listSegments", new ArchiveAccess(apiKey, Spaces: false),
             $"limit={limit.ToString(CultureInfo.InvariantCulture)}" +
             (cursor is null ? "" : $"&cursor={Uri.EscapeDataString(cursor)}"));
         return await SendArchiveJson<SegmentList>(

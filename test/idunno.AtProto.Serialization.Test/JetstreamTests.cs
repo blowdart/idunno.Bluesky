@@ -41,7 +41,7 @@ public class JetstreamTests
         AtJetstreamEvent? actual = JsonSerializer.Deserialize<AtJetstreamEvent>(json, SourceGenerationContext.Default.AtJetstreamEvent);
 
         Assert.NotNull(actual);
-        Assert.Equal("did:plc:eygmaihciaxprqvxpfvl6flk", actual.Did);
+        Assert.Equal("did:plc:eygmaihciaxprqvxpfvl6flk", actual.Did?.Value);
         Assert.Equal(JetStreamEventKind.Commit, actual.Kind);
         Assert.Equal(1725911162329308, actual.TimeStamp);
         Assert.Equal(2024, actual.DateTimeOffset.Year);
@@ -90,7 +90,7 @@ public class JetstreamTests
         AtJetstreamEvent? actual = JsonSerializer.Deserialize<AtJetstreamEvent>(json, SourceGenerationContext.Default.AtJetstreamEvent);
 
         Assert.NotNull(actual);
-        Assert.Equal("did:plc:ec72yg6n2sydzjvtovvdlxrk", actual.Did);
+        Assert.Equal("did:plc:ec72yg6n2sydzjvtovvdlxrk", actual.Did?.Value);
         Assert.Equal(JetStreamEventKind.Commit, actual.Kind);
 
         var jetStream = new AtProtoJetstream();
@@ -152,7 +152,7 @@ public class JetstreamTests
         AtJetstreamEvent? actual = JsonSerializer.Deserialize<AtJetstreamEvent>(json, SourceGenerationContext.Default.AtJetstreamEvent);
 
         Assert.NotNull(actual);
-        Assert.Equal("did:plc:ec72yg6n2sydzjvtovvdlxrk", actual.Did);
+        Assert.Equal("did:plc:ec72yg6n2sydzjvtovvdlxrk", actual.Did?.Value);
         Assert.Equal(JetStreamEventKind.Commit, actual.Kind);
 
         var jetStream = new AtProtoJetstream();
@@ -188,7 +188,7 @@ public class JetstreamTests
         AtJetstreamEvent? actual = JsonSerializer.Deserialize<AtJetstreamEvent>(json, SourceGenerationContext.Default.AtJetstreamEvent);
 
         Assert.NotNull(actual);
-        Assert.Equal("did:plc:lfpx2poegjaojca4u3ctkrja", actual.Did);
+        Assert.Equal("did:plc:lfpx2poegjaojca4u3ctkrja", actual.Did?.Value);
         Assert.Equal(JetStreamEventKind.Account, actual.Kind);
 
         var jetStream = new AtProtoJetstream();
@@ -225,7 +225,7 @@ public class JetstreamTests
         AtJetstreamEvent? actual = JsonSerializer.Deserialize<AtJetstreamEvent>(json, SourceGenerationContext.Default.AtJetstreamEvent);
 
         Assert.NotNull(actual);
-        Assert.Equal("did:plc:ufbl4k27gp6kzas5glhz7fim", actual.Did);
+        Assert.Equal("did:plc:ufbl4k27gp6kzas5glhz7fim", actual.Did?.Value);
         Assert.Equal(JetStreamEventKind.Account, actual.Kind);
 
         var jetStream = new AtProtoJetstream();
@@ -262,7 +262,7 @@ public class JetstreamTests
         AtJetstreamEvent? actual = JsonSerializer.Deserialize<AtJetstreamEvent>(json, SourceGenerationContext.Default.AtJetstreamEvent);
 
         Assert.NotNull(actual);
-        Assert.Equal("did:plc:g6ylltenitt4tp27bpwalh7b", actual.Did);
+        Assert.Equal("did:plc:g6ylltenitt4tp27bpwalh7b", actual.Did?.Value);
         Assert.Equal(JetStreamEventKind.Identity, actual.Kind);
 
         var jetStream = new AtProtoJetstream();

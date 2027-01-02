@@ -44,8 +44,12 @@ public sealed class AtProtoJetstreamBuilder
             ArgumentNullException.ThrowIfNull(value);
 
             field = value;
+            _serviceSet = true;
         }
     }
+
+    // Spaces mode has no default service, so Build needs to know whether one was chosen.
+    private bool _serviceSet;
 
     /// <summary>
     /// Gets or sets the version of the jetstream protocol to connect with. Defaults to <see cref="JetstreamProtocolVersion.V2"/>.
@@ -96,6 +100,12 @@ public sealed class AtProtoJetstreamBuilder
     /// Gets or sets a flag indicating whether compression should be used with the stream. Defaults to <see langword="true"/>.
     /// </summary>
     public bool EnableCompression { get; set; } = true;
+
+    /// <summary>
+    /// Gets or sets a flag indicating whether to connect to the private endpoints of a <c>jetstream-spaces</c> sidecar. Defaults to <see langword="false"/>.
+    /// </summary>
+    /// <remarks><para>See <see cref="JetstreamOptions.UseSpaces"/>.</para></remarks>
+    public bool EnableSpaces { get; set; }
 
     /// <summary>
     /// Gets or sets the compression dictionary used by zst decompression when <see cref="EnableCompression"/> is <see langword="true"/>.
@@ -294,6 +304,15 @@ public sealed class AtProtoJetstreamBuilder
     /// </remarks>
     [SuppressMessage("Usage", "CA2227:Collection properties should be read only", Justification = "This is meant to be settable.")]
     public ICollection<JetStreamEventKind>? KindsToFilterOn { get; set; }
+
+    /// <summary>
+    /// Gets or sets the exact space types to limit events to.
+    /// </summary>
+    /// <remarks>
+    /// <para>Only supported when <see cref="EnableSpaces"/> is <see langword="true"/>. See <see cref="AtProtoJetstream.SpaceTypeFilter"/>.</para>
+    /// </remarks>
+    [SuppressMessage("Usage", "CA2227:Collection properties should be read only", Justification = "This is meant to be settable.")]
+    public ICollection<Nsid>? SpaceTypesToFilterOn { get; set; }
 
     /// <summary>
     /// Gets or sets the <see cref="IHttpClientFactory"/> to use when creating <see cref="HttpClient"/>s.
@@ -663,6 +682,43 @@ public sealed class AtProtoJetstreamBuilder
     }
 
     /// <summary>
+    /// Configures a filter to only raise events for spaces of the specified <paramref name="spaceTypes"/>.
+    /// </summary>
+    /// <param name="spaceTypes">The exact space type NSIDs to filter on.</param>
+    /// <returns>The same instance of <see cref="AtProtoJetstreamBuilder"/> for chaining.</returns>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="spaceTypes"/> is <see langword="null"/>.</exception>
+    /// <remarks>
+    /// <para>Filtering on space types is only supported in Spaces mode; see <see cref="UseSpaces"/>. Account and identity
+    /// events which are not scoped to a space are always raised.</para>
+    /// <para>This is not an overload of <c>FilterTo</c> because <see cref="Nsid"/> converts implicitly to <see cref="CollectionSelector"/>,
+    /// so an overload would change the meaning of existing calls which filter on collections.</para>
+    /// </remarks>
+    public AtProtoJetstreamBuilder FilterToSpaceTypes(Nsid[] spaceTypes)
+    {
+        ArgumentNullException.ThrowIfNull(spaceTypes);
+
+        SpaceTypesToFilterOn = spaceTypes;
+
+        return this;
+    }
+
+    /// <summary>
+    /// Configures whether the <see cref="AtProtoJetstream"/> connects to the private endpoints of a <c>jetstream-spaces</c> sidecar.
+    /// </summary>
+    /// <param name="useSpaces">A flag indicating whether to connect to a <c>jetstream-spaces</c> sidecar. Defaults to <see langword="true"/>.</param>
+    /// <returns>The same instance of <see cref="AtProtoJetstreamBuilder"/> for chaining.</returns>
+    /// <remarks>
+    /// <para>Requires <see cref="JetstreamProtocolVersion.V2"/>, and the sidecar's URI to be set with <see cref="ConnectTo(Uri)"/>.
+    /// See <see cref="JetstreamOptions.UseSpaces"/>.</para>
+    /// </remarks>
+    public AtProtoJetstreamBuilder UseSpaces(bool useSpaces = true)
+    {
+        EnableSpaces = useSpaces;
+
+        return this;
+    }
+
+    /// <summary>
     /// Sets the <see cref="IHttpClientFactory"/> to use when creating <see cref="HttpClient"/>s.
     /// </summary>
     /// <param name="httpClientFactory">The <see cref="IHttpClientFactory"/> to use.</param>
@@ -714,11 +770,26 @@ public sealed class AtProtoJetstreamBuilder
     /// </summary>
     /// <returns>A configured <see cref="AtProtoJetstream"/>.</returns>
     /// <exception cref="ArgumentException">Thrown when the filters are larger than <see cref="ProtocolVersion"/> allows.</exception>
-    /// <exception cref="InvalidOperationException">Thrown when <see cref="KindsToFilterOn"/> contains a kind which cannot be filtered on.</exception>
-    /// <exception cref="NotSupportedException">Thrown when <see cref="KindsToFilterOn"/> is not empty and <see cref="ProtocolVersion"/> is <see cref="JetstreamProtocolVersion.V1"/>.</exception>
+    /// <exception cref="InvalidOperationException">Thrown when <see cref="KindsToFilterOn"/> contains a kind which cannot be filtered on, or when <see cref="EnableSpaces"/> is <see langword="true"/> without a version 2 protocol and a service set with <see cref="ConnectTo(Uri)"/>.</exception>
+    /// <exception cref="NotSupportedException">Thrown when <see cref="KindsToFilterOn"/> is not empty and <see cref="ProtocolVersion"/> is <see cref="JetstreamProtocolVersion.V1"/>, or <see cref="SpaceTypesToFilterOn"/> is not empty and <see cref="EnableSpaces"/> is <see langword="false"/>.</exception>
     public AtProtoJetstream Build()
     {
         // Checked before the jetstream is created, so an invalid filter does not leave a jetstream behind to dispose.
+        if (EnableSpaces && (ProtocolVersion != JetstreamProtocolVersion.V2 || !_serviceSet))
+        {
+            throw new InvalidOperationException("Spaces mode needs a version 2 jetstream and the URI of a jetstream-spaces sidecar.");
+        }
+
+        if (SpaceTypesToFilterOn is { Count: > 0 })
+        {
+            if (!EnableSpaces)
+            {
+                throw new NotSupportedException("Filtering by space type needs Spaces mode.");
+            }
+
+            AtProtoJetstream.ValidateSpaceTypes([.. SpaceTypesToFilterOn], nameof(SpaceTypesToFilterOn));
+        }
+
         if (KindsToFilterOn is not null && KindsToFilterOn.Count > 0)
         {
             if (ProtocolVersion == JetstreamProtocolVersion.V1)
@@ -726,9 +797,10 @@ public sealed class AtProtoJetstreamBuilder
                 throw new NotSupportedException("Filtering by event kind needs a version 2 jetstream.");
             }
 
-            if (KindsToFilterOn.Any(kind => kind == JetStreamEventKind.Unknown || !Enum.IsDefined(kind)))
+            if (KindsToFilterOn.Any(kind => kind == JetStreamEventKind.Unknown || !Enum.IsDefined(kind)) ||
+                (!EnableSpaces && KindsToFilterOn.Contains(JetStreamEventKind.Scope)))
             {
-                throw new InvalidOperationException($"{nameof(KindsToFilterOn)} can only contain known event kinds.");
+                throw new InvalidOperationException($"{nameof(KindsToFilterOn)} can only contain known event kinds, and only contain scope events in Spaces mode.");
             }
         }
 
@@ -736,6 +808,7 @@ public sealed class AtProtoJetstreamBuilder
         {
             ApiKey = ApiKey,
             ProtocolVersion = ProtocolVersion,
+            UseSpaces = EnableSpaces,
             LoggerFactory = LoggerFactory,
             MeterFactory = MeterFactory,
             UseCompression = EnableCompression,
@@ -778,6 +851,11 @@ public sealed class AtProtoJetstreamBuilder
         if (KindsToFilterOn is not null && KindsToFilterOn.Count > 0)
         {
             jetstream.KindFilter = [.. KindsToFilterOn];
+        }
+
+        if (SpaceTypesToFilterOn is { Count: > 0 })
+        {
+            jetstream.SpaceTypeFilter = [.. SpaceTypesToFilterOn];
         }
 
         return jetstream;

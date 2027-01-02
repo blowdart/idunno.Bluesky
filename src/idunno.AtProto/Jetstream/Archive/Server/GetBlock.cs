@@ -3,6 +3,8 @@
 
 using System.Globalization;
 
+using idunno.AtProto.Jetstream.Archive;
+
 namespace idunno.AtProto;
 
 public static partial class AtProtoServer
@@ -37,11 +39,11 @@ public static partial class AtProtoServer
         string? etag = null,
         HttpClientOptions? httpClientOptions = null,
         CancellationToken cancellationToken = default) =>
-        GetBlockCore(segment, blockIndex, service, apiKey, httpClient, offset, etag, httpClientOptions,
+        GetBlockCore(segment, blockIndex, service, new ArchiveAccess(apiKey, Spaces: false), httpClient, offset, etag, httpClientOptions,
             allowCrossOriginRedirect: httpClient is null, cancellationToken);
 
     internal static async Task<AtProtoHttpResult<Stream>> GetBlockCore(
-        string segment, int blockIndex, Uri service, string apiKey, HttpClient? httpClient,
+        string segment, int blockIndex, Uri service, ArchiveAccess access, HttpClient? httpClient,
         long offset, string? etag, HttpClientOptions? httpClientOptions,
         bool allowCrossOriginRedirect, CancellationToken cancellationToken)
     {
@@ -52,7 +54,7 @@ public static partial class AtProtoServer
             ArgumentException.ThrowIfNullOrWhiteSpace(segment);
             ArgumentOutOfRangeException.ThrowIfNegative(blockIndex);
             using HttpRequestMessage message = CreateArchiveRequest(
-                HttpMethod.Get, service, "getBlock", apiKey,
+                HttpMethod.Get, service, "getBlock", access,
                 $"segment={Uri.EscapeDataString(segment)}&blockIndex={blockIndex.ToString(CultureInfo.InvariantCulture)}");
             AtProtoHttpResult<Stream> result = await SendArchiveBinary(message,
                 httpClient ?? configuredClient ?? s_archiveClient, offset, etag,

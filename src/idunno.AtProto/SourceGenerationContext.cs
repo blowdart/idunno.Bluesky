@@ -150,6 +150,10 @@ namespace idunno.AtProto;
 [JsonSerializable(typeof(SegmentInfo))]
 [JsonSerializable(typeof(SnapshotRequest))]
 [JsonSerializable(typeof(SnapshotCheckpoint))]
+[JsonSerializable(typeof(Jetstream.Spaces.JetstreamSpacesStatus))]
+[JsonSerializable(typeof(Jetstream.Spaces.JetstreamSpacesSourceStatus))]
+[JsonSerializable(typeof(Jetstream.Spaces.JetstreamSpacesAccountStatus))]
+[JsonSerializable(typeof(Jetstream.Spaces.JetstreamSpacesAuthorizationState))]
 
 [JsonSerializable(typeof(OAuthLoginState))]
 

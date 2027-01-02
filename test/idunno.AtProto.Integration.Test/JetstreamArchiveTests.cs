@@ -192,7 +192,7 @@ public class JetstreamArchiveTests
             await context.Response.WriteAsync($$$"""{"error":"{{{error}}}","message":"Archive entry is missing"}""");
         });
         using HttpClient client = server.CreateClient();
-        await using ArchiveDownload download = new(Segment, block ? 0 : null, Checksum, "test-key",
+        await using ArchiveDownload download = new(Segment, block ? 0 : null, Checksum, new ArchiveAccess("test-key", Spaces: false),
             TestServerBuilder.DefaultUri, client, 0, new JetstreamMetrics(null));
 
         if (error == "UnknownEndpoint")
@@ -251,7 +251,7 @@ public class JetstreamArchiveTests
             await context.Response.Body.WriteAsync(new byte[] { 1, 2, 3 });
         });
         using HttpClient client = server.CreateClient();
-        await using ArchiveDownload download = new(Segment, 0, Checksum, "test-key",
+        await using ArchiveDownload download = new(Segment, 0, Checksum, new ArchiveAccess("test-key", Spaces: false),
             TestServerBuilder.DefaultUri, client, 0, new JetstreamMetrics(null),
             readTimeout: TimeSpan.FromMilliseconds(100), timeProvider: timeProvider);
         byte[] bytes = new byte[3];
@@ -279,7 +279,7 @@ public class JetstreamArchiveTests
         });
         using HttpClient client = server.CreateClient();
         SignalingTimeProvider timeProvider = new();
-        await using ArchiveDownload download = new(Segment, 0, Checksum, "test-key",
+        await using ArchiveDownload download = new(Segment, 0, Checksum, new ArchiveAccess("test-key", Spaces: false),
             TestServerBuilder.DefaultUri, client, 0, new JetstreamMetrics(null), timeProvider: timeProvider);
         byte[] bytes = new byte[3];
         Task read = download.ReadExactlyAsync(bytes, TestContext.Current.CancellationToken);
@@ -321,7 +321,7 @@ public class JetstreamArchiveTests
 
             return response;
         }));
-        await using ArchiveDownload download = new(Segment, 0, Checksum, "test-key",
+        await using ArchiveDownload download = new(Segment, 0, Checksum, new ArchiveAccess("test-key", Spaces: false),
             TestServerBuilder.DefaultUri, client, 0, new JetstreamMetrics(null));
         byte[] bytes = new byte[4];
         await download.ReadExactlyAsync(bytes, TestContext.Current.CancellationToken);
@@ -361,7 +361,7 @@ public class JetstreamArchiveTests
 
             return response;
         }));
-        await using ArchiveDownload download = new(Segment, 0, Checksum, "test-key",
+        await using ArchiveDownload download = new(Segment, 0, Checksum, new ArchiveAccess("test-key", Spaces: false),
             TestServerBuilder.DefaultUri, client, 0, new JetstreamMetrics(null),
             readTimeout: TimeSpan.FromMilliseconds(80), timeProvider: timeProvider);
 
@@ -393,7 +393,7 @@ public class JetstreamArchiveTests
             response.Content.Headers.ContentLength = 4;
             return response;
         }));
-        await using ArchiveDownload download = new(Segment, 0, Checksum, "test-key",
+        await using ArchiveDownload download = new(Segment, 0, Checksum, new ArchiveAccess("test-key", Spaces: false),
             TestServerBuilder.DefaultUri, client, 0, new JetstreamMetrics(null),
             readTimeout: TimeSpan.FromMilliseconds(300), timeProvider: timeProvider);
 
@@ -432,7 +432,7 @@ public class JetstreamArchiveTests
             response.Content.Headers.ContentLength = 1;
             return response;
         }));
-        await using ArchiveDownload download = new(Segment, 0, Checksum, "test-key",
+        await using ArchiveDownload download = new(Segment, 0, Checksum, new ArchiveAccess("test-key", Spaces: false),
             TestServerBuilder.DefaultUri, client, 0, new JetstreamMetrics(null),
             readTimeout: TimeSpan.FromMinutes(1));
         using CancellationTokenSource cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
@@ -470,7 +470,7 @@ public class JetstreamArchiveTests
             response.Content.Headers.ContentLength = 1;
             return response;
         }));
-        await using ArchiveDownload download = new(Segment, 0, Checksum, "test-key",
+        await using ArchiveDownload download = new(Segment, 0, Checksum, new ArchiveAccess("test-key", Spaces: false),
             TestServerBuilder.DefaultUri, client, 0, new JetstreamMetrics(null),
             readTimeout: TimeSpan.FromMilliseconds(40), timeProvider: timeProvider);
 
@@ -546,7 +546,7 @@ public class JetstreamArchiveTests
             response.Content.Headers.ContentLength = 1;
             return response;
         }));
-        await using ArchiveDownload download = new(Segment, 0, Checksum, "test-key",
+        await using ArchiveDownload download = new(Segment, 0, Checksum, new ArchiveAccess("test-key", Spaces: false),
             TestServerBuilder.DefaultUri, client, 0, new JetstreamMetrics(null));
 
         await Assert.ThrowsAsync<IOException>(() =>
@@ -580,7 +580,7 @@ public class JetstreamArchiveTests
 
             return response;
         }));
-        await using ArchiveDownload download = new(Segment, 0, Checksum, "test-key",
+        await using ArchiveDownload download = new(Segment, 0, Checksum, new ArchiveAccess("test-key", Spaces: false),
             TestServerBuilder.DefaultUri, client, 0, new JetstreamMetrics(null));
         byte[] bytes = new byte[10];
 
@@ -1500,7 +1500,7 @@ public class JetstreamArchiveTests
         if (trusted)
         {
             AtProtoHttpResult<Stream> result = await AtProtoServer.GetBlockCore(
-                Segment, 0, TestServerBuilder.DefaultUri, "test-key", client, 0, null, null,
+                Segment, 0, TestServerBuilder.DefaultUri, new ArchiveAccess("test-key", Spaces: false), client, 0, null, null,
                 allowCrossOriginRedirect: true, TestContext.Current.CancellationToken);
             Assert.True(result.Succeeded);
             await using Stream stream = result.Result;
@@ -1531,7 +1531,7 @@ public class JetstreamArchiveTests
         }));
 
         await Assert.ThrowsAsync<InvalidDataException>(() => AtProtoServer.GetBlockCore(
-            Segment, 0, new Uri("http://localhost:1234"), "test-key", client, 0, null, null,
+            Segment, 0, new Uri("http://localhost:1234"), new ArchiveAccess("test-key", Spaces: false), client, 0, null, null,
             allowCrossOriginRedirect: true, TestContext.Current.CancellationToken));
         Assert.Equal(1, requests);
     }
@@ -1899,6 +1899,240 @@ public class JetstreamArchiveTests
             timeProvider.Advance(TimeSpan.FromMilliseconds(120));
             return base.ReadAsync(buffer[..1], cancellationToken);
         }
+    }
+
+    private const string BookmarkSpace = "at:space/did:plc:owner/app.bsky.bookmark/self";
+    private const string GroupSpace = "at:space/did:plc:owner/com.example.group/self";
+
+    [Fact]
+    public async Task ASpacesSnapshotUsesTheSpacesNamespaceWithoutAKeyAndFiltersSpaceTypesAfterDecoding()
+    {
+        List<string> requests = [];
+        string? planBody = null;
+        byte[] record = Convert.FromHexString("A164746573746178");
+        using Compressor compressor = new();
+        byte[] frame = compressor.Wrap(V2Block(
+            new ArchiveRow(10, 1, TestDid, BookmarkSpace, "app.bsky.feed.post", record),
+            new ArchiveRow(11, 1, TestDid, GroupSpace, "app.bsky.feed.post", record),
+            new ArchiveRow(12, 1, TestDid, "", "app.bsky.feed.post", record),
+            new ArchiveRow(13, 5, TestDid, "", "", AccountPayload()),
+            new ArchiveRow(14, 8, "", BookmarkSpace, "", ScopePayload("spaceDeleted")),
+            new ArchiveRow(15, 8, "", GroupSpace, "", ScopePayload("spaceDeleted")))).ToArray();
+        byte[] segment = SegmentWithBlocks(frame);
+        BinaryPrimitives.WriteUInt16LittleEndian(segment.AsSpan(12, 2), 2);
+
+        using TestServer server = TestServerBuilder.CreateServer(TestServerBuilder.DefaultUri, async context =>
+        {
+            Assert.False(context.Request.Headers.ContainsKey("Authorization"));
+            requests.Add(context.Request.Path.ToString());
+            if (context.Request.Path.ToString().EndsWith(".planSnapshot", StringComparison.Ordinal))
+            {
+                using StreamReader reader = new(context.Request.Body);
+                planBody = await reader.ReadToEndAsync(TestContext.Current.CancellationToken);
+                context.Response.ContentType = "application/json";
+                await context.Response.WriteAsync("""{"plannedThroughSeq":42,"sealedTipSeq":42,"segments":[{"name":"seg_0000000000.jss","index":0,"checksum":"0123456789abcdef","minSeq":1,"maxSeq":42,"mode":"segment","formatVersion":2}],"stats":{"segmentsExamined":1,"segmentsMatched":1,"blocksMatched":1,"entries":6}}""");
+            }
+            else
+            {
+                context.Response.Headers.ETag = $"\"{Checksum}\"";
+                context.Response.ContentType = "application/octet-stream";
+                context.Response.ContentLength = segment.Length;
+                await context.Response.Body.WriteAsync(segment);
+            }
+        });
+
+        using AtProtoJetstream jetstream = new(
+            httpClientFactory: new TestHttpClientFactory(server),
+            uri: s_server,
+            options: new JetstreamOptions { UseSpaces = true, UseCompression = false });
+        List<JetstreamEvent> events = [];
+        await foreach (JetstreamEvent evt in jetstream.SnapshotAsync(
+            new SnapshotRequest
+            {
+                AfterSeq = 0,
+                Dids = [new Did(TestDid)],
+                SpaceTypes = [new Nsid("app.bsky.bookmark")]
+            },
+            cancellationToken: TestContext.Current.CancellationToken))
+        {
+            events.Add(evt);
+        }
+
+        Assert.Equal([10, 13, 14], events.Select(evt => evt.Sequence));
+        Assert.Equal(new SpaceAtUri(BookmarkSpace), Assert.IsType<JetstreamCommitEvent>(events[0]).Space);
+        Assert.IsType<JetstreamAccountEvent>(events[1]);
+        JetstreamScopeEvent scope = Assert.IsType<JetstreamScopeEvent>(events[2]);
+        Assert.Null(scope.Did);
+        Assert.Equal(JetstreamScopeOperation.SpaceDeleted, scope.Operation);
+        Assert.Equal(
+            ["/xrpc/network.bsky.jetstream.spaces.planSnapshot", "/xrpc/network.bsky.jetstream.spaces.getSegment"],
+            requests);
+        Assert.NotNull(planBody);
+        Assert.DoesNotContain("spaceTypes", planBody, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(2, 1)]
+    [InlineData(1, 2)]
+    [InlineData(3, 3)]
+    public async Task ASegmentWhoseFormatVersionIsUnsupportedOrDisagreesWithThePlanIsRejected(int planVersion, ushort headerVersion)
+    {
+        using Compressor compressor = new();
+        byte[] frame = compressor.Wrap(TwoRecordBlock()).ToArray();
+        byte[] segment = SegmentWithBlocks(frame);
+        BinaryPrimitives.WriteUInt16LittleEndian(segment.AsSpan(12, 2), headerVersion);
+
+        using TestServer server = TestServerBuilder.CreateServer(TestServerBuilder.DefaultUri, async context =>
+        {
+            if (context.Request.Path.ToString().EndsWith(".planSnapshot", StringComparison.Ordinal))
+            {
+                context.Response.ContentType = "application/json";
+                await context.Response.WriteAsync($$$"""{"plannedThroughSeq":42,"sealedTipSeq":42,"segments":[{"name":"seg_0000000000.jss","index":0,"checksum":"0123456789abcdef","minSeq":1,"maxSeq":42,"mode":"segment","formatVersion":{{{planVersion}}}}],"stats":{"segmentsExamined":1,"segmentsMatched":1,"blocksMatched":1,"entries":2}}""");
+            }
+            else
+            {
+                context.Response.Headers.ETag = $"\"{Checksum}\"";
+                context.Response.ContentType = "application/octet-stream";
+                context.Response.ContentLength = segment.Length;
+                await context.Response.Body.WriteAsync(segment);
+            }
+        });
+
+        using AtProtoJetstream jetstream = new(
+            httpClientFactory: new TestHttpClientFactory(server),
+            uri: s_server,
+            options: new JetstreamOptions { UseSpaces = true, UseCompression = false });
+
+        await Assert.ThrowsAsync<InvalidDataException>(async () =>
+        {
+            await foreach (JetstreamEvent _ in jetstream.SnapshotAsync(
+                new SnapshotRequest { AfterSeq = 0 },
+                cancellationToken: TestContext.Current.CancellationToken))
+            {
+            }
+        });
+    }
+
+    [Fact]
+    public void ASpaceTypeFilterOnlyChangesTheFingerprintInSpacesMode()
+    {
+        SnapshotRequest request = new() { AfterSeq = 0 };
+        SnapshotRequest filtered = new() { AfterSeq = 0, SpaceTypes = [new Nsid("com.example.b"), new Nsid("com.example.a")] };
+        SnapshotRequest reordered = new() { AfterSeq = 0, SpaceTypes = [new Nsid("com.example.a"), new Nsid("com.example.b")] };
+
+        Assert.Equal(request.Fingerprint(s_server), request.Fingerprint(s_server, spaces: false));
+        Assert.NotEqual(request.Fingerprint(s_server), request.Fingerprint(s_server, spaces: true));
+        Assert.NotEqual(request.Fingerprint(s_server, spaces: true), filtered.Fingerprint(s_server, spaces: true));
+        Assert.Equal(filtered.Fingerprint(s_server, spaces: true), reordered.Fingerprint(s_server, spaces: true));
+    }
+
+    [Fact]
+    public async Task ASpaceTypeFilterOrScopeKindIsRejectedOutsideSpacesMode()
+    {
+        using TestServer server = TestServerBuilder.CreateServer(TestServerBuilder.DefaultUri, _ => throw new InvalidOperationException("No request is expected."));
+        using AtProtoJetstream jetstream = new(
+            httpClientFactory: new TestHttpClientFactory(server),
+            uri: s_server,
+            options: new JetstreamOptions { ApiKey = "test-key", UseCompression = false });
+
+        foreach (SnapshotRequest request in new SnapshotRequest[]
+        {
+            new() { AfterSeq = 0, SpaceTypes = [new Nsid("app.bsky.bookmark")] },
+            new() { AfterSeq = 0, Kinds = [JetStreamEventKind.Scope] }
+        })
+        {
+            await Assert.ThrowsAsync<ArgumentException>(async () =>
+            {
+                await foreach (JetstreamEvent _ in jetstream.SnapshotAsync(request, cancellationToken: TestContext.Current.CancellationToken))
+                {
+                }
+            });
+        }
+    }
+
+    private static byte[] AccountPayload()
+    {
+        System.Formats.Cbor.CborWriter writer = new(System.Formats.Cbor.CborConformanceMode.Lax);
+        writer.WriteStartMap(4);
+        writer.WriteTextString("did");
+        writer.WriteTextString(TestDid);
+        writer.WriteTextString("seq");
+        writer.WriteUInt64(7);
+        writer.WriteTextString("time");
+        writer.WriteTextString("2026-09-26T00:19:35Z");
+        writer.WriteTextString("active");
+        writer.WriteBoolean(true);
+        writer.WriteEndMap();
+        return writer.Encode();
+    }
+
+    private static byte[] ScopePayload(string operation)
+    {
+        System.Formats.Cbor.CborWriter writer = new(System.Formats.Cbor.CborConformanceMode.Lax);
+        writer.WriteStartMap(1);
+        writer.WriteTextString("operation");
+        writer.WriteTextString(operation);
+        writer.WriteEndMap();
+        return writer.Encode();
+    }
+
+    private static byte[] V2Block(params ArchiveRow[] rows)
+    {
+        string[] spaces = ["", .. rows.Select(row => row.Space).Where(space => space.Length > 0).Distinct()];
+        using MemoryStream stream = new();
+        using BinaryWriter writer = new(stream, Encoding.UTF8, leaveOpen: true);
+        writer.Write(uint.MaxValue);
+        writer.Write((ushort)2);
+        writer.Write((ushort)0);
+        writer.Write(checked((uint)rows.Length));
+        writer.Write(checked((uint)spaces.Length));
+        foreach (string space in spaces)
+        {
+            writer.Write(checked((ushort)Encoding.UTF8.GetByteCount(space)));
+            writer.Write(Encoding.UTF8.GetBytes(space));
+        }
+
+        // The sequence column is written straight after the header; every later column is buffered, then appended in order.
+        BinaryWriter[] columns = [.. Enumerable.Range(0, 14).Select(_ => new BinaryWriter(new MemoryStream(), Encoding.UTF8))];
+
+        foreach (ArchiveRow row in rows)
+        {
+            writer.Write(checked((ulong)row.Sequence));
+            columns[0].Write(123456L);
+            columns[1].Write(0L);
+            columns[2].Write(row.Kind);
+            columns[3].Write((uint)Array.IndexOf(spaces, row.Space));
+            columns[4].Write(checked((ushort)Encoding.UTF8.GetByteCount(row.Collection)));
+            columns[5].Write(checked((ushort)Encoding.UTF8.GetByteCount(row.Did)));
+            columns[6].Write(checked((ushort)row.Rkey.Length));
+            columns[7].Write(checked((byte)row.Rev.Length));
+            columns[8].Write(checked((uint)row.Payload.Length));
+            columns[9].Write(Encoding.UTF8.GetBytes(row.Collection));
+            columns[10].Write(Encoding.UTF8.GetBytes(row.Did));
+            columns[11].Write(Encoding.UTF8.GetBytes(row.Rkey));
+            columns[12].Write(Encoding.UTF8.GetBytes(row.Rev));
+            columns[13].Write(row.Payload);
+        }
+
+        foreach (BinaryWriter column in columns)
+        {
+            column.Flush();
+            writer.Write(((MemoryStream)column.BaseStream).ToArray());
+            column.Dispose();
+        }
+
+        writer.Flush();
+        return stream.ToArray();
+    }
+
+    /// <summary>
+    /// A row of a format version 2 archive block. Commit rows get a record key and revision; other rows have neither.
+    /// </summary>
+    private sealed record ArchiveRow(long Sequence, byte Kind, string Did, string Space, string Collection, byte[] Payload)
+    {
+        public string Rkey => Kind is 1 or 2 or 3 or 7 ? "3mfrqvim56e25" : "";
+
+        public string Rev => Kind is 1 or 2 or 3 or 7 ? "3mpksbjhx5s26" : "";
     }
 
     private static byte[] TwoRecordBlock()

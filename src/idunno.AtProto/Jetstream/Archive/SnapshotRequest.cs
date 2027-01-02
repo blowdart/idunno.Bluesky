@@ -27,14 +27,27 @@ public sealed record SnapshotRequest
     /// <summary>Gets or sets the inclusive upper sequence bound.</summary>
     public long? BeforeSeq { get; init; }
 
+    /// <summary>
+    /// Gets or sets the space types to include when reading the archive of a Spaces sidecar; empty includes every space.
+    /// </summary>
+    /// <remarks>
+    /// <para>Only valid when <see cref="JetstreamOptions.UseSpaces"/> is set, and limited to 100 exact space type NSIDs.
+    /// The archive planner has no space type filter, so this is never sent to the server; decoded events are filtered
+    /// instead, and the live portion of a replay sends it as the <c>spaceTypes</c> parameter. Account and identity
+    /// events which are not scoped to a space are always included.</para>
+    /// </remarks>
+    [JsonIgnore]
+    public IReadOnlyList<Nsid>? SpaceTypes { get; init; }
+
     internal SnapshotRequest SnapshotFilters() => this with
     {
         Kinds = Kinds is null ? null : Array.AsReadOnly(Kinds.ToArray()),
         Dids = Dids is null ? null : Array.AsReadOnly(Dids.ToArray()),
-        Collections = Collections is null ? null : Array.AsReadOnly(Collections.ToArray())
+        Collections = Collections is null ? null : Array.AsReadOnly(Collections.ToArray()),
+        SpaceTypes = SpaceTypes is null ? null : Array.AsReadOnly(SpaceTypes.ToArray())
     };
 
-    internal string Fingerprint(Uri service)
+    internal string Fingerprint(Uri service, bool spaces = false)
     {
         using MemoryStream stream = new();
         using (BinaryWriter writer = new(stream, Encoding.UTF8, leaveOpen: true))
@@ -47,6 +60,13 @@ public sealed record SnapshotRequest
             WriteValues(writer, Kinds?.Select(kind => ((int)kind).ToString(System.Globalization.CultureInfo.InvariantCulture)));
             WriteValues(writer, Dids?.Select(did => did.Value));
             WriteValues(writer, Collections?.Select(collection => collection.ToString()));
+
+            // Appended only for Spaces, so fingerprints of existing public archive checkpoints are unchanged.
+            if (spaces)
+            {
+                writer.Write("spaces");
+                WriteValues(writer, SpaceTypes?.Select(spaceType => spaceType.ToString()));
+            }
         }
 
         return Convert.ToHexString(SHA256.HashData(stream.ToArray()));
